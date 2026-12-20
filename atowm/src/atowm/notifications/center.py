@@ -34,7 +34,7 @@ class Notifications:
         self.previews.render()
 
     def push(self, item: Notice, replace: int = 0) -> int:
-        preview = not (self.ui.prompt or self.ui.form or self.ui.help)
+        preview = not (self.ui.bars.quiet or self.ui.prompt or self.ui.form or self.ui.help)
         ident = self.feed.push(item, replace, preview)
         if item.transient and not preview and not isinstance(self.ui.prompt, Inbox):
             self.feed.remove(ident, 1)

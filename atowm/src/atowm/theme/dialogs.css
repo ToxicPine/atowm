@@ -118,3 +118,68 @@
 #pickerRows .savedTime { color: @textMuted; }
 #pickerRows row:selected .group, #pickerRows row:selected .project,
 #pickerRows row:selected .savedTime, #pickerRows row:selected .branch { color: @textOnFillMuted; }
+
+/* System controls. The disc shows state, the tile shows keyboard focus. */
+.workspace .controlTile {
+  padding: 14px 3px 12px;
+  background: linear-gradient(to bottom right, @surfaceHigh, @surface);
+  border: 1px solid @border;
+  box-shadow: inset 0 1px alpha(@reflection, .055), 0 1px @shadow;
+}
+.controlTile label { font-size: 13px; color: @textSecondary; }
+.controlTile .disc {
+  padding: 16px;
+  border-radius: 50%;
+  background: @surfaceInset;
+  box-shadow: inset 0 0 0 1px @border;
+}
+.controlTile .disc * { color: @textSecondary; }
+.controlTile:disabled .disc { background: transparent; box-shadow: none; }
+.controlTile:checked .disc { background: @info; box-shadow: none; }
+.controlTile:checked .disc * { color: @accentSurface; }
+.controlTile:checked label { color: @textStrong; }
+.workspace .controlTile:hover { border-color: @borderHover; }
+.workspace .controlTile:focus {
+  outline: none;
+  background: linear-gradient(to right, @selectionMuted, @surfaceHigh);
+  border-color: @focus;
+}
+.workspace .controlTile:active { background: @surfacePressed; }
+.controlLevel {
+  background: @surfaceInset;
+  border: 1px solid @border;
+}
+.controlLevel button, .controlLevel .levelIcon {
+  padding: 5px 11px;
+  background: @accentMuted;
+  border: 0;
+}
+.controlLevel button:hover { background: @accent; }
+.controlLevel button:focus { outline: none; box-shadow: inset 0 0 0 2px @focus; }
+.controlLevel scale { padding: 0; }
+.controlLevel scale trough {
+  min-height: 42px;
+  border: none;
+  border-radius: 0;
+  background: @surface;
+}
+.controlLevel scale highlight {
+  margin: 0;
+  background: @accentMuted;
+  border: none;
+  border-radius: 0;
+}
+.controlLevel scale slider {
+  min-width: 2px;
+  min-height: 40px;
+  margin: 0;
+  border-radius: 0;
+  border: none;
+  background: @info;
+}
+.controlLevel scale:focus, .controlLevel scale:focus trough { outline: none; }
+.controlLevel.adjusting { border-color: @focus; }
+.controlLevel:disabled { opacity: .55; }
+.controlLevel:disabled button, .controlLevel:disabled .levelIcon { background: transparent; opacity: 1; }
+.controlLevel.muted scale highlight, .controlLevel.muted button { background: @accentSurface; }
+.controlLevel:disabled scale slider, .controlLevel:disabled scale highlight { background: transparent; }

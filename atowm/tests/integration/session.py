@@ -21,7 +21,9 @@ from atowm.session.launcher import Launcher
 from atowm.session.shell import Shell
 from atowm.session.targets import Pane, Tab, Workspace, panes, workspaces
 from atowm.status import network as links
+from atowm.status import system
 from atowm.status.capture import Source
+from atowm.status.controls import Controls
 from atowm.theme import load_theme
 from atowm.ui.bindings import Gdk, Gio, GLib, Gtk, GtkVnc, Layer
 from atowm.ui.guide_surface import application_icon
@@ -165,6 +167,78 @@ def exercise_topbar() -> None:
     shell.bars.changed(None)
     assert not any(lamp.active for lamp in bar.lamps.values())
     print("Status strip, reserved space, clock and indicators passed")
+
+
+def exercise_controls() -> None:
+    (bar,) = shell.bars.views.values()
+    with (
+        patch.object(system, "wireless", return_value=True) as wifi,
+        patch.object(system, "bluetooth", return_value=None),
+        patch.object(system, "brightness", side_effect=OSError),
+        patch.object(system, "volume", return_value=system.Level(42)) as audio,
+    ):
+        keys("-M", "logo", "-k", "c", "-m", "logo")
+        panel = shell.prompt
+        assert isinstance(panel, Controls)
+        pump(
+            lambda: panel.transition.value == 1 and panel.volume.get_sensitive(), "Controls did not open"
+        )
+        check_centered(panel)
+        check_heading(panel.heading)
+        assert panel.wifi.get_active() and not panel.bluetooth.get_sensitive()
+        assert not panel.brightness.get_sensitive() and panel.volume.scale.get_value() == 42
+        assert panel.brightness.scale.get_allocation().x == panel.volume.scale.get_allocation().x
+        wifi.return_value = False
+        panel.wifi.clicked()
+        pump(lambda: panel.wifi.get_tooltip_text() == "Wi-Fi · Off", "Wireless did not turn off")
+        wifi.assert_any_call(False)
+
+        def refuse_write(on: bool | None = None) -> bool:
+            if on is not None:
+                raise PermissionError("Denied")
+            return False
+
+        wifi.side_effect = refuse_write
+        panel.wifi.clicked()
+        check_error(panel, "Could not change Wi-Fi")
+        pump(lambda: not panel.wifi.get_active(), "Failed change did not restore Wi-Fi state")
+        shell.notifications.remove(panel.error_id)
+        panel.volume.scale.grab_focus()
+        audio.return_value = system.Level(43)
+        keys("-k", "Right")
+        audio.assert_any_call(43)
+        assert panel.volume.scale.get_value() == 43
+        mute = panel.volume.mute
+        assert mute
+        # The first write is in flight until GTK dispatches its callback. A
+        # mute during a drag must preserve the last position, skipping the rest.
+        audio.return_value = system.Level(60, True)
+        for percent in (45, 50, 60):
+            panel.volume.scale.set_value(percent)
+        mute.clicked()
+        pump(lambda: mute.get_tooltip_text() == "Unmute", "Mute state did not update")
+        audio.assert_any_call(muted=True)
+        audio.assert_any_call(60)
+        assert all(args.args != (50,) for args in audio.call_args_list)
+        panel.quiet.grab_focus()
+        keys("-k", "space")
+        pump(lambda: bar.quiet, "Space did not toggle Do Not Disturb")
+        keys("-M", "logo", "-k", "c", "-m", "logo")
+        pump(lambda: shell.prompt is None, "Super+C did not dismiss controls")
+        ident = shell.notifications.push(Notice("Mail", "New message", ""))
+        assert ident in shell.notifications.feed.history and ident not in shell.notifications.feed.queue
+        shell.notifications.remove(ident)
+        bar.controls.clicked()
+        reopened = shell.prompt
+        assert isinstance(reopened, Controls) and reopened.quiet.get_active()
+        reopened.quiet.clicked()
+        assert not bar.quiet
+        reopened.sidebar.clicked()
+        pump(lambda: shell.window.get_allocated_width() == rail.EDGE, "Sidebar did not collapse")
+        reopened.sidebar.clicked()
+        keys("-k", "Escape")
+        pump(lambda: shell.prompt is None, "Esc did not close controls")
+    print("System controls, keyboard, missing devices, failed writes and Do Not Disturb passed")
 
 
 def exercise_status_icons() -> None:
@@ -1182,6 +1256,11 @@ def exercise_displays() -> None:
     pump(lambda: Layer.get_monitor(shell.window) == second, "Rail did not follow leftmost output")
     check_bars(1440, 1280 - rail.WIDTH)
     sway.command("focus output HEADLESS-1")
+    secondary.controls.clicked()
+    controls = shell.prompt
+    assert isinstance(controls, Controls) and Layer.get_monitor(controls.window) == second
+    controls.dismiss()
+    pump(lambda: shell.prompt is None, "Second monitor's controls did not dismiss")
     secondary.inbox.clicked()
     inbox = shell.prompt
     assert isinstance(inbox, Inbox) and Layer.get_monitor(inbox.window) == second
@@ -1601,6 +1680,7 @@ try:
     pump(lambda: all(w.get_opacity() == 1 for w in surfaces), "login fade did not complete")
     exercise_network()
     exercise_topbar()
+    exercise_controls()
     exercise_status_icons()
     exercise_sections()
     exercise()

@@ -30,6 +30,16 @@ atowm runs the entry’s `Exec` command in the workspace directory unless the en
 
 [Browse applications](images/launcher.png) · [Filter by name](images/launcher-search.png)
 
+## System controls
+
+Press **Super+C** on the focused monitor or click the sliders beside the bell on any monitor. Use **Tab** to move, **Space** to toggle and **← →** to adjust a slider. Click the speaker to mute or unmute. **Esc**, another **Super+C** or a click outside closes the panel.
+
+Cyan circles mark enabled controls. **Do Not Disturb** pauses notification previews for this session. The inbox still collects messages and atowm still shows errors. **Sidebar** saves the same setting as **Super+B**.
+
+Dimmed controls are unavailable. Wi-Fi uses NetworkManager and Bluetooth uses the first BlueZ adapter. Brightness adjusts the system backlight, and volume controls the default WirePlumber output. These hardware settings also affect the host when running atowm in a nested window.
+
+[System controls](images/system-controls.png) · [Muted volume and Do Not Disturb](images/system-controls-muted.png)
+
 ## Sidebar and monitors
 
 The sidebar starts hidden on the leftmost monitor. **Super+B** toggles it and saves your choice. **Super+Space** opens the workspace switcher on the focused monitor. Search by title, project, branch or status. Selecting a visible workspace moves focus to its monitor.
