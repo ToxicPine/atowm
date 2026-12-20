@@ -100,20 +100,26 @@
 .workspace .binding .combo { color: @glassText; }
 .workspace .combo { color: @accentHighlight; font-size: 12px; font-family: "JetBrains Mono", monospace; }
 
-/* A continuous two-tone surround stays put when the scrollbar appears. */
+/* Reserve the frame in the size request, but paint it around the viewport only. */
 .workspace .helpScroll { margin: 14px 20px 14px 14px; }
-.workspace .helpScroll viewport { background: @surfaceInset; }
 .workspace .helpScroll, .workspace .fields > scrolledwindow {
+  background: transparent;
+  border: 1px solid transparent;
+}
+.workspace .helpScroll > viewport, .workspace .fields > scrolledwindow > viewport {
   background: @surfaceInset;
-  border: 1px solid @shadow;
   box-shadow: 0 0 0 1px @enamelEdge;
+}
+.workspace .helpScroll > scrollbar.vertical, .workspace .fields > scrolledwindow > scrollbar.vertical {
+  margin-left: 6px;
+  box-shadow: 0 0 0 1px @shadow;
 }
 #pickerRows .path { color: @textMuted; font-size: 12px; }
 #pickerRows row:selected .path { color: @textOnFill; }
 .workspace .emptyState { padding: 18px 12px; color: @textMuted; }
 
 /* The project's top line and title align with the rail's 3px stripe + 10px inset. */
-#pickerRows, .workspace .results viewport { background: @surfaceInset; }
+#pickerRows { background: @surfaceInset; }
 #pickerRows row { padding: 9px 13px 10px; }
 #pickerRows row:hover, .inboxRow .noticeHeadline:hover { background-color: @enamel; }
 #pickerRows row:selected, .inboxRow.chosen {

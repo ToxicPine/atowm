@@ -93,10 +93,9 @@ paned separator { min-width: 5px; min-height: 5px; background: @divider; }
   box-shadow: inset 0 1px @glassLight, inset 0 -1px @glassEdge;
 }
 
-/* One dark seam separates a native scrollbar from the list it controls. */
+/* Native, non-overlay scrollbars. */
 .workspace scrollbar { background: @shadow; border: 0; }
 .workspace scrollbar.vertical {
-  border-left: 1px solid @shadow;
   -GtkScrollbar-has-backward-stepper: true;
   -GtkScrollbar-has-forward-stepper: true;
 }
@@ -115,23 +114,35 @@ paned separator { min-width: 5px; min-height: 5px; background: @divider; }
 .workspace scrollbar slider {
   background:
     repeating-linear-gradient(to bottom, @glassDeep, @glassDeep 1px,
-      @glassLight 1px, @glassLight 2px, transparent 2px, transparent 4px) center / 10px 12px no-repeat,
+      @glassLight 1px, @glassLight 2px, transparent 2px, transparent 4px) center / 8px 10px no-repeat,
     linear-gradient(to right, @glassEdge, @glassRaised 40%, @glass);
   box-shadow: inset 1px 1px @accentHighlight, inset -1px -1px @glassDeep, 0 0 0 1px @shadow;
 }
 .workspace scrollbar.vertical slider { min-height: 28px; }
 .workspace scrollbar.horizontal slider { min-width: 28px; }
+/* Draw the chevrons at their final size without scaling GTK's stepper icons. */
 .workspace scrollbar button {
-  background: linear-gradient(@enamel, @enamelRaised 46%, @enamelDeep);
-  color: @glassHighlight;
+  color: transparent;
+  background-color: @enamel;
+  background-position: 6px center, 10px center;
+  background-size: 4px 6px;
+  background-repeat: no-repeat;
   min-height: 22px;
-  box-shadow: inset 0 1px @enamelLight, inset 0 -1px @shadow;
-  -gtk-icon-shadow: 0 1px @shadow;
-  -gtk-icon-transform: scale(.88);
+  box-shadow: inset 0 1px @enamelLight, inset 0 -1px @shadow, inset 0 -4px 4px @enamelDeep;
 }
-.workspace scrollbar button:hover { background: @enamelRaised; }
+.workspace scrollbar button.up {
+  background-image:
+    linear-gradient(135deg, transparent 35%, @glassHighlight 35%, @glassHighlight 65%, transparent 65%),
+    linear-gradient(225deg, transparent 35%, @glassHighlight 35%, @glassHighlight 65%, transparent 65%);
+}
+.workspace scrollbar button.down {
+  background-image:
+    linear-gradient(45deg, transparent 35%, @glassHighlight 35%, @glassHighlight 65%, transparent 65%),
+    linear-gradient(315deg, transparent 35%, @glassHighlight 35%, @glassHighlight 65%, transparent 65%);
+}
+.workspace scrollbar button:hover { background-color: @enamelRaised; }
 .workspace scrollbar slider:hover { box-shadow: inset 0 0 0 1px @accentHighlight; }
-.workspace scrollbar button:active { background: @enamelDeep; }
+.workspace scrollbar button:active { background-color: @enamelDeep; }
 .workspace scrollbar slider:active { background: @glassEdge; }
 .workspace .inboxRow scrollbar.vertical {
   -GtkScrollbar-has-backward-stepper: false;
