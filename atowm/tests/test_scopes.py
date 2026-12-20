@@ -5,6 +5,7 @@ from unittest.mock import Mock, patch
 
 from atowm.scopes.native import gesture
 from atowm.scopes.protocol import Request, parse_request
+from atowm.session import sway
 from atowm.session.placement import Placement
 from atowm_common.protocol import OutcomeUnknown
 
@@ -25,6 +26,13 @@ class Protocol(unittest.TestCase):
             {"op": "split", "anchor": 42, "axis": "horizontal", "app": "a", "command": ["kitty"]},
             {"op": "tab", "fork": True, "command": ["kitty"]},
             {"op": "tab", "anchor": 42, "wait_for_tiled": 1, "command": ["kitty"]},
+            {"op": "resize", "window": 42, "percent": 100},
+            {"op": "resize", "window": 42, "percent": True},
+            {"op": "place", "window": 42, "position": "left", "anchor": 42},
+            {"op": "place", "window": 42, "position": "left; focus", "anchor": 43},
+            {"op": "swap", "window": 42},
+            {"op": "swap", "window": 42, "other": 42},
+            {"op": "swap", "window": 42, "other": "1; focus"},
             {"op": "wm", "window": 42, "action": "focus", "anchor": 43},
             {"op": "capture"},
             {"op": "type", "window": 3},
@@ -68,3 +76,8 @@ class Acknowledgements(unittest.TestCase):
                 with self.assertRaises(OutcomeUnknown):
                     placement.result.result()
                 kill.assert_not_called()
+
+    def test_edits_require_one_acknowledgement(self) -> None:
+        for reply in ([], [{"success": True}] * 2):
+            with patch.object(sway, "query", return_value=reply), self.assertRaises(OutcomeUnknown):
+                sway.edit("test")

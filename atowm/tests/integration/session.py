@@ -442,6 +442,47 @@ class Native:
         pump(lambda: ident not in self.windows(), "Placed client did not exit")
 
 
+def exercise_layout(client: Native, anchor: int, tab: int, pane: int, foreign: int) -> None:
+    run, group = client.run, client.group
+    a, b, c = map(str, (anchor, tab, pane))
+    run("swap", a, str(foreign), reject=True)
+    run("place", a, "tab", str(foreign), reject=True)
+    run("place", str(foreign), "right", a, reject=True)
+    run("resize", str(foreign), "40", reject=True)
+
+    # A cross-group swap preserves which slot in the outer strip is selected.
+    run("swap", b, c)
+    assert group(tab)["id"] == group(anchor)["id"]
+    assert group(pane)["focus"][0] == group(anchor)["id"]
+    run("swap", b, c)
+    run("place", c, "right", b)
+    assert [w["id"] for w in group(tab)["nodes"]] == [tab, pane]
+    assert group(tab)["layout"] == "splith"
+    run("place", c, "tab", b)
+    assert group(pane)["layout"] == "tabbed" and group(pane)["focus"][0] == tab
+    run("place", c, "below", a)
+    run("resize", c, "30")
+    heights = [w["rect"]["height"] + w["deco_rect"]["height"] for w in group(pane)["nodes"]]
+    assert abs(heights[1] - sum(heights) * 0.30) <= 1, heights
+    shape = sway.subtree(client.task)
+    run("place", c, "below", a)
+    run("resize", c, "30")
+    run("resize", c, "1", reject=True)
+    run("resize", b, "50", reject=True)
+    assert sway.subtree(client.task) == shape
+
+    # Moving the last child out removes its empty wrapper.
+    empty = group(tab)["id"]
+    run("place", b, "left", a)
+    assert empty not in [n["id"] for n in sway.nodes(sway.subtree(client.task))]
+    assert [w["id"] for w in group(tab)["nodes"]] == [tab, anchor]
+    run("place", b, "tab", a)
+    assert group(tab)["focus"][0] == anchor
+    run("place", c, "below", a)
+    run("swap", a, c)
+    assert group(pane)["nodes"][0]["id"] == pane
+
+
 def exercise_placement(task: Task, *, visible: bool) -> None:
     client = Native(task)
     run, windows, group = client.run, client.windows, client.group
@@ -531,6 +572,7 @@ def exercise_placement(task: Task, *, visible: bool) -> None:
         assert group(pane)["layout"] == "splitv"
         assert group(tab)["focus"][0] == group(pane)["id"]
         assert windows()[anchor]["visible"] == visible and not windows()[tab]["visible"]
+        exercise_layout(client, anchor, tab, pane, foreign)
         client.close(pane)
 
         gate = cwd / "release-client"
@@ -570,6 +612,7 @@ def exercise_placement(task: Task, *, visible: bool) -> None:
         with no_focus_change():
             gate.touch()
             new = client.placed(client.finish(slow))
+            run("place", str(new), "above", target, reject=True)
             assert windows()[anchor]["focused"]
             assert "activated" not in (cwd / "delayed-log").read_text()
             client.close(new)

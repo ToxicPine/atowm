@@ -22,7 +22,7 @@ from atowm.scopes import native
 from atowm.scopes.agent import AgentWindow
 from atowm.scopes.control import Control
 from atowm.scopes.desktop import Desktop
-from atowm.scopes.protocol import Request
+from atowm.scopes.protocol import EDITS, Request
 from atowm.session import outputs, sway
 from atowm.session.closing import Closing
 from atowm.session.launcher import Launcher
@@ -530,9 +530,9 @@ class Shell:
         op = req["op"]
         if op in ("tree", "windows"):
             return sway.subtree(task)
-        if op in ("tab", "split") and task.id in self.closing:
+        if (op in EDITS or op in ("tab", "split")) and task.id in self.closing:
             raise ValueError("Workspace is closing")
-        if op in ("wm", "capture", "type", "key", "click"):
+        if op in EDITS or op in ("wm", "capture", "type", "key", "click"):
             return native.operate(task, req)
         if op not in ("tab", "split"):
             raise ValueError("This operation requires an independent display")
