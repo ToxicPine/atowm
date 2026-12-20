@@ -39,13 +39,18 @@ class Task:
 
     @property
     def elapsed(self) -> str:
+        return self.elapsed_at(time.monotonic())[0]
+
+    def elapsed_at(self, now: float) -> tuple[str, float | None]:
+        """Display text and the monotonic instant when it next changes."""
         if self.started is None:
-            return ""
-        minutes, seconds = divmod(int(time.monotonic() - self.started), 60)
+            return "", None
+        minutes, seconds = divmod(int(now - self.started), 60)
         if not minutes:
-            return f"{seconds}s"
+            return f"{seconds}s", self.started + seconds + 1
+        next_change = self.started + (minutes + 1) * 60
         hours, minutes = divmod(minutes, 60)
-        return f"{hours}h {minutes}m" if hours else f"{minutes}m"
+        return (f"{hours}h {minutes}m" if hours else f"{minutes}m"), next_change
 
     @property
     def section(self) -> str:

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import time
 from concurrent.futures import Future, ThreadPoolExecutor
+from math import ceil
 from pathlib import Path
 
 from atowm.model import Launch, Task
@@ -153,18 +155,41 @@ class Activity:
         self.worktrees = Worktrees(pool)
         self.clocks: dict[Gtk.Label, Task] = {}
         self.timer: int | None = None
+        self.deadline = 0.0
+
+    def update_clock(self, clock: Gtk.Label, task: Task, now: float) -> float | None:
+        text, deadline = task.elapsed_at(now)
+        if clock.get_text() != text:
+            clock.set_text(text)
+        return deadline
+
+    def schedule(self, deadline: float | None) -> None:
+        if deadline is None:
+            return
+        # Coalesce staggered starts into at most one wakeup per second.
+        now = time.monotonic()
+        deadline = max(now + 1, deadline)
+        if self.timer is not None and self.deadline <= deadline:
+            return
+        self.cancel_timer()
+        self.deadline = deadline
+        delay = ceil(1000 * (deadline - now))
+        self.timer = GLib.timeout_add(delay, self.tick)
 
     def tick(self) -> bool:
-        for clock, task in self.clocks.items():
-            elapsed = task.elapsed
-            if clock.get_text() != elapsed:
-                clock.set_text(elapsed)
-        return GLib.SOURCE_CONTINUE
+        self.timer = None
+        now = time.monotonic()
+        deadlines = (self.update_clock(w, task, now) for w, task in self.clocks.items())
+        self.schedule(min((t for t in deadlines if t is not None), default=None))
+        return GLib.SOURCE_REMOVE
 
-    def stop(self) -> None:
+    def cancel_timer(self) -> None:
         if self.timer is not None:
             GLib.source_remove(self.timer)
             self.timer = None
+
+    def stop(self) -> None:
+        self.cancel_timer()
         self.worktrees.stop()
 
     def status(self, task: Task, *, show_time: bool = True) -> Gtk.Box:
@@ -190,16 +215,13 @@ class Activity:
         return state
 
     def add_clock(self, clock: Gtk.Label, task: Task) -> None:
-        clock.set_text(task.elapsed)
         self.clocks[clock] = task
-        if self.timer is None:
-            self.timer = GLib.timeout_add(1000, self.tick)
+        self.schedule(self.update_clock(clock, task, time.monotonic()))
 
     def remove_clock(self, clock: Gtk.Label) -> None:
         self.clocks.pop(clock, None)
-        if not self.clocks and self.timer is not None:
-            GLib.source_remove(self.timer)
-            self.timer = None
+        if not self.clocks:
+            self.cancel_timer()
 
     def content(self, task: Task, *, compact: bool = False) -> WorkspaceRow:
         row = WorkspaceRow(task.project, task.title)

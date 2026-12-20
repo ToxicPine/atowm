@@ -852,9 +852,9 @@ def exercise_sections() -> None:
     check_timer_column()
     short_width = clock.get_allocated_width()
     saved.started = time.monotonic() - 3660
-    shell.activity.tick()
     pump(lambda: clock.get_allocated_width() > short_width, "Hour timer did not expand")
     check_timer_column()
+    assert shell.activity.deadline == saved.started + 3720
     shell.change(saved, "pin")
     assert not working.get_visible() and pinned.get_visible() and not pinned.header.get_active()
     pump(
@@ -1642,6 +1642,21 @@ def exercise() -> None:
     shell.form.close.clicked()
     pump(lambda: shell.form is None, "Interrupted dismissal failed")
     assert len(native()) == 2
+    # Simulate slow initial layout. A mapped window can still be waiting
+    # for its first frame, which must start at the closed pose.
+    shell.create()
+    opening = shell.form
+    assert opening is not None
+    frame_clock = opening.window.get_frame_clock()
+    assert frame_clock is not None
+    poses: list[float] = []
+    handler = frame_clock.connect("after-paint", lambda *_: poses.append(opening.transition.value))
+    time.sleep(0.21)
+    pump(lambda: poses, "Modal did not paint")
+    frame_clock.disconnect(handler)
+    assert poses[0] == 0
+    opening.dismiss()
+    pump(lambda: shell.form is None, "Modal did not dismiss")
     shell.catalogue.appearance["motion"] = False
     shell.create()
     assert shell.form is not None
@@ -1815,6 +1830,7 @@ def exercise_launcher(task: Task) -> None:
     keys("-k", "Return")
     assert shell.prompt is picker and not picker.matches
     picker.entry.set_text("KITTY")
+    assert picker.rows.get_row_at_index(1) is row, "Filtering rebuilt the launcher row"
     assert [app.get_id() for app in picker.matches] == ["kitty.desktop", "fixture.desktop"]
     for index, name in enumerate(["kitty", "application-x-executable"]):
         row = picker.rows.get_row_at_index(index)
@@ -1938,10 +1954,20 @@ def exercise_keyboard() -> None:
     go = form.selector.go
     assert go.get_label() == "Open" and form.submit.get_label() == "Create"
     assert background(go) == go.get_style_context().lookup_color("glassLight")[1]
+    # An exact match jumps ahead of another retained row, including when
+    # the exact match itself was selected before filtering.
+    selector = form.selector
+    selector.projects.extend(("/projects/beta-app", "/projects/app"))
+    selector.filter()
+    selector.rows.select(len(selector.options) - 1)
+    selector.entry.set_text("app")
+    assert selector.rows.get_selected_row() is selector.rows.get_row_at_index(0)
+    assert selector.index == 0 and selector.selected_path() == "/projects/app"
+    del selector.projects[-2:]
+    selector.entry.set_text("")
     form.selector.projects.extend(f"/project/{n}" for n in range(20))
     form.selector.filter()
     keys("-k", "Page_Down")
-    selector = form.selector
     assert selector.index == selector.page_size and form.window.get_focus() == selector.entry
     assert selector.scroll.get_vadjustment().get_value() > 0
     keys("kybd")
@@ -2603,6 +2629,10 @@ def exercise_notifications() -> None:
             0,
             card.widget.get_allocated_height() - card.meter.get_allocated_height(),
         )
+        crossing = Gdk.EventCrossing()
+        crossing.detail = Gdk.NotifyType.NONLINEAR
+        stack.hover(stack.window, crossing, True)
+        assert not stack.timer
         typing = card.typing.tick
         center.push(Notice("Test", "Second", ""))
         center.push(Notice("Test", "Third", ""))
@@ -2612,6 +2642,9 @@ def exercise_notifications() -> None:
         assert stack.cards[first_id] is card
         center.push(Notice("Updates", "Finished", "Details"), first_id)
         assert stack.cards[first_id] is card and card.title.get_text() == "Finished"
+        assert not stack.timer, "Updating a hovered stack restarted expiry"
+        stack.hover(stack.window, crossing, False)
+        assert stack.timer
         pump(lambda: card.visibility.value == 1, "Card never settled")
         for text in card.header.get_children():
             assert isinstance(text, Gtk.Label)

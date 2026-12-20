@@ -25,11 +25,13 @@ let
     mode = lib.mkOption {
       type = lib.types.nullOr (lib.types.enum [ "fill" "fit" "stretch" "center" "tile" ]);
       default = defaults.mode;
+      defaultText = lib.literalExpression (if defaults ? outputs then "config.programs.atowm.wallpaper.mode" else "null");
       description = "Sway image scaling. Null tiles the bundled mesh and fills the display for other images.";
     };
     color = lib.mkOption {
       type = lib.types.nullOr (lib.types.strMatching "#[0-9a-fA-F]{6}");
       default = defaults.color;
+      defaultText = lib.literalExpression (if defaults ? outputs then "config.programs.atowm.wallpaper.color" else "null");
       description = "Solid background or fallback behind the image. Null uses the theme canvas.";
     };
   };

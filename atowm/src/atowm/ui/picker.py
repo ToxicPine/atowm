@@ -20,9 +20,21 @@ class PickerRows(Gtk.ListBox):
         super().__init__()
         self.scroll = scroll
         self.entries: list[tuple[object, Gtk.ListBoxRow]] = []
+        self.filtered: dict[int, Gtk.ListBoxRow] | None = None
         self.set_name("pickerRows")
         self.connect("size-allocate", self.reveal)
         scroll.add(self)
+
+    def retain_snapshot(self) -> None:
+        """Reuse filtered rows only when the model lives as long as the dialog."""
+        self.filtered = {}
+        self.connect("destroy", self.clear_snapshot)
+
+    def clear_snapshot(self, *_: object) -> None:
+        if self.filtered:
+            for row in self.filtered.values():
+                row.destroy()
+            self.filtered.clear()
 
     def replace[T](self, items: Sequence[T], content: Callable[[T], Gtk.Widget]) -> None:
         # Filtering keeps the same model objects. A new snapshot (including a
@@ -33,12 +45,22 @@ class PickerRows(Gtk.ListBox):
             return
         old = {id(item): row for item, row in self.entries}
         wanted = set(map(id, items))
+        # GTK clears the list's selection on removal but leaves the flag on
+        # the row itself. Clear both before transferring or parking a row.
+        self.unselect_all()
         for item, row in self.entries:
-            if id(item) not in wanted or old[id(item)] is not row:
+            if id(item) not in wanted and self.filtered is not None:
+                self.remove(row)
+                self.filtered[id(item)] = row
+            elif id(item) not in wanted or old[id(item)] is not row:
                 row.destroy()
         self.entries = []
         for index, item in enumerate(items):
             row = old.pop(id(item), None)
+            if row is None and self.filtered:
+                row = self.filtered.pop(id(item), None)
+                if row is not None:
+                    self.insert(row, index)
             if row is None:
                 row = Gtk.ListBoxRow()
                 row.set_can_focus(False)

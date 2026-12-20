@@ -209,7 +209,6 @@ class Previews:
         self.catalogue, self.feed, self.open_item = catalogue, feed, open_item
         self.cards: dict[int, Card] = {}
         self.retiring: dict[int, Card] = {}
-        self.hovered = False
         self.wheel = Wheel()
         self.timer = 0
         self.last = 0.0
@@ -252,9 +251,16 @@ class Previews:
 
     def hover(self, _: Gtk.Window, event: Gdk.EventCrossing, inside: bool) -> bool:
         if event.detail != Gdk.NotifyType.INFERIOR:
-            self.hovered = inside
-            self.last = time.monotonic()
+            self.run_timer(bool(self.cards) and not inside)
         return False
+
+    def run_timer(self, running: bool) -> None:
+        if running and not self.timer:
+            self.last = time.monotonic()
+            self.timer = GLib.timeout_add(40, self.tick)
+        elif not running and self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = 0
 
     def press(self, _: Gtk.Button, event: Gdk.EventButton) -> bool:
         if event.button == 3:
@@ -296,7 +302,8 @@ class Previews:
 
     def render(self, shift: int = 0) -> None:
         feed = self.feed
-        if feed.queue and not self.timer:
+        showing = bool(self.cards)
+        if feed.queue and not showing:
             monitor = outputs.focused(self.window.get_display())
             outputs.place(self.window, monitor)
             height = monitor.get_geometry().height if monitor else 720
@@ -304,10 +311,8 @@ class Previews:
             self.max_height = height - BAR_HEIGHT
             available = self.max_height - TOP - DEPTH
             feed.capacity = max(1, min(feed.policy.visible, (available + NOTICE.gap) // STEP))
-            self.hovered = False
             self.wheel = Wheel()
-            self.last = time.monotonic()
-            self.timer = GLib.timeout_add(40, self.tick)
+            self.run_timer(True)
             self.window.show()
             self.fade.play(1, NOTICE.reveal_ms if enabled(self.catalogue) else 0)
         current = feed.visible
@@ -319,11 +324,10 @@ class Previews:
                 self.retiring[ident] = self.cards.pop(ident)
                 old.retire(-direction)
         if not current:
-            if self.timer:
+            if showing:
                 self.upper.arrange(0, TOP - DEPTH)
                 self.lower.arrange(0, TOP + HEIGHT)
-                GLib.source_remove(self.timer)
-                self.timer = 0
+                self.run_timer(False)
                 self.window.input_shape_combine_region(cairo.Region())
                 self.fade.play(0, RESIZE if enabled(self.catalogue) else 0, self.finish_hide, curve=ease_in)
             return
@@ -363,14 +367,12 @@ class Previews:
     def tick(self) -> bool:
         now = time.monotonic()
         elapsed, self.last = now - self.last, now
-        if not self.hovered:
-            if self.feed.tick(elapsed):
-                self.render()
-            for card in self.cards.values():
-                card.progress()
+        if self.feed.tick(elapsed):
+            self.render()
+        for card in self.cards.values():
+            card.progress()
         return bool(self.timer)
 
     def stop(self) -> None:
-        if self.timer:
-            GLib.source_remove(self.timer)
+        self.run_timer(False)
         self.window.destroy()

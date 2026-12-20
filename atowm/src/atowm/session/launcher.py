@@ -68,6 +68,7 @@ class Launcher(Picker[GioUnix.DesktopAppInfo]):
             ).casefold()
             self.apps.append((name, text, app))
         self.apps.sort(key=lambda entry: entry[0])
+        self.rows.retain_snapshot()
         self.rows.set_activate_on_single_click(True)
         self.present()
 

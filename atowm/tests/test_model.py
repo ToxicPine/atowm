@@ -153,6 +153,9 @@ class Tasks(unittest.TestCase):
                 patch("atowm.model.time.monotonic", return_value=100 + seconds),
             ):
                 self.assertEqual(task.elapsed, expected)
+                step = 1 if seconds < 60 else 60
+                next_change = 100 + (seconds // step + 1) * step
+                self.assertEqual(task.elapsed_at(100 + seconds), (expected, next_change))
 
     def test_run_status_and_clock(self) -> None:
         with tempfile.TemporaryDirectory() as d, patch("atowm.model.time.monotonic") as now:

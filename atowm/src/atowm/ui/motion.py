@@ -73,12 +73,17 @@ class Transition:
                 done()
             return
 
-        # GDK frame times use the monotonic clock. Start at the input event so
-        # a reversal doesn't spend its first frame repainting the old pose.
-        first = GLib.get_monotonic_time()
+        # A newly mapped surface can spend its whole entrance negotiating
+        # layout. Only live surfaces should measure from the input event.
+        clock = self.widget.get_frame_clock()
+        first = GLib.get_monotonic_time() if clock and clock.get_frame_counter() >= 0 else None
 
         def frame(_: Gtk.Widget, clock: Gdk.FrameClock) -> bool:
-            t = phase(clock.get_frame_time(), first, first + duration)
+            nonlocal first
+            now = clock.get_frame_time()
+            if first is None:
+                first = now
+            t = phase(now, first, first + duration)
             if t == 1:
                 self.tick = None
             self.value = target if t == 1 else start + (target - start) * curve(t)
