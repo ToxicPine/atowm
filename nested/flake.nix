@@ -13,7 +13,7 @@
           atowm = atowm.packages.${system}.default;
         };
       });
-      checks = each (system: nixpkgs.lib.genAttrs [ "gnome" "kde" ] (host:
+      checks = each (system: nixpkgs.lib.genAttrs [ "gnome" "kde" "sway" ] (host:
         nixpkgs.legacyPackages.${system}.callPackage ./tests {
           inherit host;
           app = self.packages.${system}.default;

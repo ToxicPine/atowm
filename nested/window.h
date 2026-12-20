@@ -3,9 +3,9 @@
 
 #include <stdbool.h>
 struct wlr_backend;
-struct wlr_input_device;
 
 bool window_open(struct wlr_backend *backend);
-void window_coordinates(struct wlr_input_device *device, double *x, double *y);
+bool window_ready(void);
+bool window_has_pointer_focus(void);
 
 #endif

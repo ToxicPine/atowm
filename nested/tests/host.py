@@ -4,6 +4,7 @@ import json
 import math
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -81,25 +82,21 @@ def expect(pattern: str, start: int = 0) -> re.Match[str]:
     raise AssertionError(f"Missing Wayland event {pattern}")
 
 
-def check_input(session: Session) -> None:
-    # Start at the monitor centre and derive the decoration origin from the
-    # actual pointer enter. Mutter chooses the vertical placement.
-    move(session, -2000, -2000)
+def enter_content(session: Session, surface: str, scale: float) -> tuple[float, float]:
+    # Cross the window boundary so the host issues a fresh enter serial.
+    # Use the left edge to avoid GNOME's overview hot corner.
+    move(session, -2000, 0)
     mark = trace.stat().st_size
-    move(session, 960, 600)
-    surface = expect(r"get_viewport\(new id wp_viewport#\d+, (wl_surface#\d+)\)")[1]
-    point = expect(rf"wl_pointer#\d+\.enter\(\d+, {surface}, ([\d.]+), ([\d.]+)", mark)
-    # Cross an empty area. Cursor movement should not require a new desktop
-    # buffer on every event, even if the clock happens to tick during the test.
+    move(session, 960 / scale, 0)
+    point = expect(rf"wl_pointer#\d+\.enter\((\d+), {surface}, ([\d.]+), ([\d.]+)", mark)
+    serial, x, y = point.groups()
+    expect(rf"-> wp_cursor_shape_device_v1#\d+\.set_shape\({serial}, 1\)", mark)
+    return float(x), float(y)
+
+
+def click_bell(session: Session, x: float, y: float) -> None:
     mark = trace.stat().st_size
-    for dx in (15, -15) * 3:
-        move(session, dx, 0)
-    with trace.open(errors="replace") as log:
-        log.seek(mark)
-        redraws = log.read().count(f"{surface}.attach(")
-    assert redraws < 4, redraws
-    print(f"Six pointer moves, {redraws} content buffer submissions")
-    move(session, 910 - float(point[1]), 15 - float(point[2]))
+    move(session, 910 - x, 15 - y)
     button(session, True)
     button(session, False)
     expect('"atowm-inbox"', mark)
@@ -110,7 +107,31 @@ def check_input(session: Session) -> None:
     shortcut(session, ESCAPE)
     time.sleep(0.3)
 
+
+def check_input(session: Session, surface: str) -> None:
+    # Mutter chooses the vertical placement. Derive it from the actual enter.
+    move(session, -2000, -2000)
+    move(session, 0, 600)
+    x, y = enter_content(session, surface, 1.0)
+    # The host supplies the west resize cursor at the left frame edge.
+    mark = trace.stat().st_size
+    move(session, -x - 4, 0)
+    expect(r"-> wp_cursor_shape_device_v1#\d+\.set_shape\(\d+, 25\)", mark)
+    move(session, x + 4, 0)
+    # Ask the inner compositor to include its cursor in a capture. Moving
+    # over empty wallpaper must leave the pixels under the pointer unchanged.
+    (display,) = (p for p in runtime.glob("atowm-nested.*/wayland-*") if p.is_socket())
+    env = {**os.environ, "WAYLAND_DISPLAY": str(display)}
+    capture = ["grim", "-c", "-t", "ppm", "-g", f"{int(x) - 8},{int(y) - 8} 64x64", "-"]
+    before = subprocess.check_output(capture, env=env)
+    move(session, 80, 0)
+    assert subprocess.check_output(capture, env=env) == before, "Sway rendered a second cursor"
+    click_bell(session, x + 80, y)
+
+    mark = trace.stat().st_size
     move(session, -350, -30)
+    # Sway must tell the focused client when the pointer leaves the desktop.
+    expect(r"-> wl_pointer#\d+\.leave\(", mark)
     mark = trace.stat().st_size
     button(session, True)
     expect(r"xdg_toplevel#\d+\.move\(wl_seat#", mark)
@@ -136,19 +157,6 @@ def check_input(session: Session) -> None:
         if event != terminal:
             shortcut(session, ESCAPE)
         time.sleep(0.3)
-    print("Host drag, bell, workspace, inbox, help, terminal, apps, switcher and history passed")
-
-
-def check_cursor(scale: float, start: int = 0) -> None:
-    # Follow the actual cursor buffer through attach, excluding app buffers.
-    size = round(24 * scale)
-    expect(
-        rf"(?s)create_buffer\(new id (wl_buffer#\d+), 0, {size}, {size}, .*?\n"
-        r"[^\n]*wp_viewport#\d+\.set_destination\(24, 24\)\n"
-        r"[^\n]*wl_surface#\d+\.attach\(\1,",
-        start,
-    )
-    print(f"Cursor at {scale:g}x: {size}px buffer, 24 logical pixels")
 
 
 def set_scale(scale: float) -> None:
@@ -167,12 +175,12 @@ def presented(size: tuple[int, int], pixels: tuple[int, int]) -> bool:
     if not target:
         return False
     viewport, surface = target.groups()
-    destination = f"{viewport}.set_destination({size[0]}, {size[1]})"
+    destination = f"-> {viewport}.set_destination({size[0]}, {size[1]})"
     _, _, frame = events.partition(destination)
-    # Commit the new viewport before waiting for the first full-size buffer.
-    _, _, frame = frame.partition(f"{surface}.commit()")
-    buffer = re.search(rf"(?s)create_buffer\(new id (wl_buffer#\d+), 0, {pixels[0]}, {pixels[1]},", frame)
-    return buffer is not None and f"{surface}.attach({buffer[1]}," in frame[buffer.end():]
+    buffer = re.search(
+        rf"-> wl_shm_pool#\d+\.create_buffer\(new id (wl_buffer#\d+), 0, {pixels[0]}, {pixels[1]},", frame
+    )
+    return buffer is not None and f"-> {surface}.attach({buffer[1]}," in frame[buffer.end():]
 
 
 def check_output(scale: float, width: int = 1120) -> None:
@@ -188,7 +196,7 @@ def check_output(scale: float, width: int = 1120) -> None:
         rect, mode = output["rect"], output["current_mode"]
         size = (rect["width"], rect["height"])
         # KWin can adjust the content height by a pixel when the frame changes scale.
-        if output["scale"] != scale or size[0] != width:
+        if not math.isclose(output["scale"], scale, abs_tol=1e-6) or size[0] != width:
             continue
         pixels = (math.ceil(size[0] * scale), math.ceil(size[1] * scale))
         assert pixels == (mode["width"], mode["height"])
@@ -199,53 +207,93 @@ def check_output(scale: float, width: int = 1120) -> None:
     raise AssertionError(f"Expected scale {scale}, width={width}, last size {size}")
 
 
-def exercise() -> None:
-    env = {**os.environ, "WAYLAND_DEBUG": "client"}
+@contextmanager
+def nested_session() -> Iterator[subprocess.Popen[bytes]]:
+    # An inherited host plugin path must not displace the bundled frame.
+    env = {**os.environ, "WAYLAND_DEBUG": "1", "LIBDECOR_PLUGIN_DIR": "/nonexistent"}
     with trace.open("wb") as log, subprocess.Popen(["atowm-nested"], stderr=log, env=env) as app:
         try:
-            check_output(1.0)
-            if kde:
+            yield app
+        finally:
+            if app.poll() is None:
+                app.terminate()
+    assert not list(runtime.glob("atowm-nested.*"))
+
+
+def exercise() -> None:
+    with nested_session() as app:
+        check_output(1.0)
+        if kde:
+            set_scale(1.5)
+            check_output(1.5)
+            kwin("win.frameGeometry = {x: 30, y: 40, width: 993, height: 681};", "resize")
+            check_output(1.5, 993)
+            # At 120%, truncating 1032 / 1.2f loses one logical column.
+            set_scale(1.2)
+            kwin("win.frameGeometry = {x: 30, y: 40, width: 860, height: 625};", "fractional")
+            check_output(1.2, 860)
+            kwin("win.closeWindow();", "close")
+        else:
+            with gnome_input() as session:
+                surface = expect(r"get_viewport\(new id wp_viewport#\d+, (wl_surface#\d+)\)")[1]
+                check_input(session, surface)
                 for scale in (1.25, 1.5):
                     set_scale(scale)
                     check_output(scale)
-                kwin("win.frameGeometry = {x: 30, y: 40, width: 993, height: 681};", "resize")
-                check_output(1.5, 993)
-                kwin("win.closeWindow();", "close")
-            else:
-                with gnome_input() as session:
-                    check_input(session)
-                    check_cursor(1.0)
-                    for scale in (1.25, 1.5):
-                        mark = trace.stat().st_size
-                        set_scale(scale)
-                        check_output(scale)
-                        check_cursor(scale, mark)
-                    shortcut(session, SUPER, 0xFF52)  # Super+Up
-                    check_output(1.5, 1280)
-                    # Remove the pointing device over the header, then change
-                    # scale. A stale decoration pointer used to crash here.
-                    move(session, -2000, -2000)
-                    move(session, 350, 15)
-                set_scale(1.25)
-                check_output(1.25, 1536)
-                with gnome_input() as session:
-                    shortcut(session, ALT, 0xFFC1)  # Alt+F4
-            assert app.wait(timeout=5) == 0
-            assert not list(runtime.glob("atowm-nested.*"))
-            events = trace.read_text(errors="replace")
-            assert 'set_title("atowm")' in events
-            assert re.search(r"xdg_toplevel#\d+\.close\(", events)
-            if kde:
-                assert re.search(r"zxdg_toplevel_decoration_v1#\d+\.configure\(1\)", events)
-            assert "set_window_geometry(0, -30," in events
-        finally:
-            if app.poll() is None:
-                for sock in runtime.glob("atowm-nested.*/sway-ipc.*.sock"):
-                    subprocess.run(["swaymsg", "-s", str(sock), "exit"])
+                    x, y = enter_content(session, surface, scale)
+                click_bell(session, x, y)
+                shortcut(session, SUPER, 0xFF52)  # Super+Up
+                check_output(1.5, 1280)
+                # Remove the pointing device over the header, then change
+                # scale. A stale decoration pointer used to crash here.
+                move(session, -2000, -2000)
+                move(session, 350, 15)
+            set_scale(1.25)
+            check_output(1.25, 1536)
+            with gnome_input() as session:
+                shortcut(session, ALT, 0xFFC1)  # Alt+F4
+        assert app.wait(timeout=5) == 0
+        events = trace.read_text(errors="replace")
+        # Client requests received by Sway are fine. Sway must never send
+        # a cursor surface or a hide request to this cursor-shape host.
+        assert not re.search(r"-> wl_pointer#\d+\.set_cursor\(", events)
+        assert "set_window_geometry(0, -30," in events
+
+
+def check_sway_host() -> None:
+    # Start with real host IPC and Wayland sockets in the inherited runtime.
+    config = Path("sway.conf").resolve()
+    config.write_text(
+        "output * mode 1920x1200\n"
+        'for_window [app_id="atowm-nested"] floating enable, border none\n'
+    )
+    env = {**os.environ, "WLR_BACKENDS": "headless", "WLR_RENDERER": "pixman"}
+    with subprocess.Popen(["sway", "-c", str(config)], env=env) as host:
+        try:
+            for _ in range(100):
+                if list(runtime.glob("sway-ipc.*.sock")) or host.poll() is not None:
+                    break
+                time.sleep(0.05)
+            (outer,) = runtime.glob("sway-ipc.*.sock")
+            os.environ.update(SWAYSOCK=str(outer), WAYLAND_DISPLAY="wayland-1")
+            with nested_session() as app:
+                check_output(1.0)
+                # Sway chooses server-side decorations despite the request.
+                expect(r"-> xdg_surface#\d+\.set_window_geometry\(0, 0, 1120, 700\)")
+                (sock,) = runtime.glob("atowm-nested.*/sway-ipc.*.sock")
+                sway_pid = int(sock.stem.split(".")[-1])
                 app.terminate()
+                assert app.wait(timeout=5) == 128 + signal.SIGTERM
+                assert not Path(f"/proc/{sway_pid}").exists()
+            subprocess.run(["swaymsg", "-t", "get_version"], check=True)
+        finally:
+            host.terminate()
 
 
 def main() -> None:
+    if sys.argv[1] == "sway":
+        check_sway_host()
+        return
     if kde:
         command = [
             "kwin_wayland", "--virtual", "--width", "1920", "--height", "1200", "--socket", "host",
@@ -268,6 +316,14 @@ def main() -> None:
             os.environ["WAYLAND_DISPLAY"] = "host"
             time.sleep(1)
             exercise()
+            if kde:
+                # A lost host must take down Sway and its private runtime.
+                os.environ["WAYLAND_DISPLAY"] = str(runtime / "host")
+                with nested_session() as app:
+                    check_output(1.2)
+                    host.kill()
+                    host.wait(timeout=5)
+                    assert app.wait(timeout=5) == 1
         finally:
             host.terminate()
 

@@ -1,6 +1,7 @@
 // One host toplevel and one wlroots output. libdecor owns the native frame.
+#include <errno.h>
 #include <libdecor.h>
-#include <math.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wlr/backend/multi.h>
@@ -21,36 +22,26 @@ static struct {
 	struct wl_surface *surface;
 	struct libdecor *decor;
 	struct libdecor_frame *frame;
+	struct wlr_backend *backend;
 	struct wlr_output *output;
 	struct wl_listener destroy;
 	int width, height;
 	uint32_t scale;
-	bool configured, failed;
 } window = {.width = 1120, .height = 700, .scale = 120};
 
 static void resize(void) {
 	if (!window.output) {
 		return;
 	}
-	// wp_viewport uses logical units. wlroots truncates mode / scale, so
-	// round pixels up to preserve every logical row and column at odd sizes.
-	float scale = window.scale / 120.f;
+	// Round up in protocol units to preserve every logical row and column.
+	int width = ((int64_t)window.width * window.scale + 119) / 120;
+	int height = ((int64_t)window.height * window.scale + 119) / 120;
 	struct wlr_output_state state;
 	wlr_output_state_init(&state);
-	wlr_output_state_set_custom_mode(&state, ceilf(window.width * scale),
-		ceilf(window.height * scale), 0);
-	wlr_output_state_set_scale(&state, scale);
+	wlr_output_state_set_custom_mode(&state, width, height, 0);
+	wlr_output_state_set_scale(&state, window.scale / 120.f);
 	wlr_output_send_request_state(window.output, &state);
 	wlr_output_state_finish(&state);
-}
-
-// The Wayland backend normalizes host surface coordinates by buffer pixels.
-// Undo that conversion before Sway maps the event into the output layout.
-void window_coordinates(struct wlr_input_device *device, double *x, double *y) {
-	if (window.output && wlr_input_device_is_wl(device)) {
-		*x *= (double)window.output->width / window.width;
-		*y *= (double)window.output->height / window.height;
-	}
 }
 
 static void apply_scale(uint32_t scale) {
@@ -88,7 +79,7 @@ static const struct wp_fractional_scale_v1_listener scale_listener = {
 static void configure(struct libdecor_frame *frame,
 		struct libdecor_configuration *config, void *data) {
 	int width, height;
-	bool changed = !window.configured;
+	bool changed = !window.output;
 	if (libdecor_configuration_get_content_size(config, frame, &width, &height)
 			&& width > 0 && height > 0) {
 		changed |= width != window.width || height != window.height;
@@ -106,10 +97,20 @@ static void configure(struct libdecor_frame *frame,
 	// Fit the last buffer immediately, even if a tiled app is slow to redraw.
 	wp_viewport_set_destination(window.viewport, window.width, window.height);
 	// The first commit must include the actual buffer and its geometry together.
-	if (window.configured) {
+	if (window.output) {
 		wl_surface_commit(window.surface);
+	} else {
+		window.output = wlr_wl_output_create_from_surface(window.backend, window.surface);
+		if (!window.output) {
+			// wlroots destroys the supplied surface on failure.
+			window.surface = NULL;
+			sway_log(SWAY_ERROR, "Failed to create the host window output");
+			sway_terminate(EXIT_FAILURE);
+			return;
+		}
+		wl_list_remove(&window.destroy.link);
+		wl_signal_add(&window.output->events.destroy, &window.destroy);
 	}
-	window.configured = true;
 	resize();
 }
 
@@ -123,7 +124,6 @@ static void commit(struct libdecor_frame *frame, void *data) {
 
 static void error(struct libdecor *context, enum libdecor_error code, const char *message) {
 	sway_log(SWAY_ERROR, "Host window: %s", message);
-	window.failed = true;
 	sway_terminate(EXIT_FAILURE);
 }
 
@@ -151,71 +151,107 @@ static void removed(void *data, struct wl_registry *registry, uint32_t name) {
 
 static const struct wl_registry_listener globals = {.global = global, .global_remove = removed};
 
+// Until the first configure the backend owns the connection. Once the
+// output exists its destroy event runs before wlroots disconnects.
 static void destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&listener->link);
 	window.output = NULL;
-	libdecor_frame_unref(window.frame);
-	libdecor_unref(window.decor);
+	if (window.frame) {
+		libdecor_frame_unref(window.frame);
+	}
+	if (window.decor) {
+		libdecor_unref(window.decor);
+	}
 	if (window.fractional) {
 		wp_fractional_scale_v1_destroy(window.fractional);
+	}
+	if (window.scales) {
 		wp_fractional_scale_manager_v1_destroy(window.scales);
 	}
-	wp_viewport_destroy(window.viewport);
-	wp_viewporter_destroy(window.viewporter);
-	wl_surface_destroy(window.surface);
-	wl_compositor_destroy(window.compositor);
+	if (window.viewport) {
+		wp_viewport_destroy(window.viewport);
+	}
+	if (window.viewporter) {
+		wp_viewporter_destroy(window.viewporter);
+	}
+	if (window.surface) {
+		wl_surface_destroy(window.surface);
+	}
+	if (window.compositor) {
+		wl_compositor_destroy(window.compositor);
+	}
+	// If the host disappeared, there is no desktop left to operate.
+	sway_terminate(EXIT_FAILURE);
 }
 
-static void open_window(struct wlr_backend *backend, void *data) {
-	if (!wlr_backend_is_wl(backend)) {
-		return;
+static void find_backend(struct wlr_backend *backend, void *data) {
+	if (wlr_backend_is_wl(backend)) {
+		window.backend = backend;
 	}
-	struct wl_display *display = wlr_wl_backend_get_remote_display(backend);
+}
+
+bool window_has_pointer_focus(void) {
+	return window.output && wlr_wl_output_has_pointer_focus(window.output);
+}
+
+bool window_ready(void) {
+	return window.output != NULL;
+}
+
+bool window_open(struct wlr_backend *backend) {
+	wlr_multi_for_each_backend(backend, find_backend, NULL);
+	if (!window.backend) {
+		sway_log(SWAY_ERROR, "Nested Sway requires the Wayland backend");
+		return false;
+	}
+	window.destroy.notify = destroy;
+	wl_signal_add(&window.backend->events.destroy, &window.destroy);
+
+	struct wl_display *display = wlr_wl_backend_get_remote_display(window.backend);
 	struct wl_registry *registry = wl_display_get_registry(display);
+	if (!registry) {
+		return false;
+	}
 	wl_registry_add_listener(registry, &globals, NULL);
-	wl_display_roundtrip(display);
+	int result = wl_display_roundtrip(display);
 	wl_registry_destroy(registry);
+	if (result < 0) {
+		sway_log(SWAY_ERROR, "Lost the host display during startup");
+		return false;
+	}
 	if (!window.compositor || !window.viewporter) {
-		sway_log(SWAY_ERROR, "The host must support wl_compositor and wp_viewporter");
-		return;
+		sway_log(SWAY_ERROR, "The host must support wl_compositor v4 and wp_viewporter");
+		return false;
 	}
 	window.surface = wl_compositor_create_surface(window.compositor);
+	if (!window.surface) {
+		return false;
+	}
 	window.viewport = wp_viewporter_get_viewport(window.viewporter, window.surface);
+	if (!window.viewport) {
+		return false;
+	}
 	if (window.scales) {
 		window.fractional = wp_fractional_scale_manager_v1_get_fractional_scale(
 			window.scales, window.surface);
+		if (!window.fractional) {
+			return false;
+		}
 		wp_fractional_scale_v1_add_listener(window.fractional, &scale_listener, NULL);
 	} else {
 		wl_surface_add_listener(window.surface, &surface_listener, NULL);
 	}
 	window.decor = libdecor_new(display, &decor_events);
 	if (!window.decor) {
-		return;
+		return false;
 	}
 	window.frame = libdecor_decorate(window.decor, window.surface, &frame_events, NULL);
 	if (!window.frame) {
-		return;
+		return false;
 	}
 	libdecor_frame_set_title(window.frame, "atowm");
 	libdecor_frame_set_app_id(window.frame, "atowm-nested");
 	libdecor_frame_set_min_content_size(window.frame, 640, 400);
 	libdecor_frame_map(window.frame);
-	// xdg-shell forbids attaching the first buffer before initial configure.
-	// Once mapped, wlroots dispatches this connection in Sway's event loop.
-	while (!window.configured) {
-		if (window.failed || wl_display_dispatch(display) < 0) {
-			return;
-		}
-	}
-	window.output = wlr_wl_output_create_from_surface(backend, window.surface);
-	if (window.output) {
-		window.destroy.notify = destroy;
-		wl_signal_add(&window.output->events.destroy, &window.destroy);
-		resize();
-	}
-}
-
-bool window_open(struct wlr_backend *backend) {
-	wlr_multi_for_each_backend(backend, open_window, NULL);
-	return window.output != NULL;
+	return wl_display_flush(display) >= 0 || errno == EAGAIN;
 }
