@@ -110,6 +110,9 @@ With atowm’s Sway build, a controller can work in a hidden workspace or on ano
 ```sh
 atowm tab --anchor 42 -- kitty
 atowm split --anchor 42 vertical -- kitty
+atowm place 57 below 42
+atowm resize 57 30
+atowm swap 42 57
 ```
 
 **Launch.** A tab joins the anchor’s strip. A split opens right (`horizontal`) or below (`vertical`). The reply identifies the mapped window and its Wayland client, e.g. `{"window":57,"pid":1234}`. Without an anchor, launches require focus and return a PID.
@@ -117,6 +120,8 @@ atowm split --anchor 42 vertical -- kitty
 One launch can reserve an anchor for up to 12 seconds. Before the split direction or command, add `--fork` to allow early launcher exit or `--wait-for-tiled` to allow startup dialogs. Only a tiled window completes placement. Cancellation disconnects pending clients.
 
 Use a separate Wayland instance. Later windows on the private display stay in the workspace. X11 fallback is disabled. D-Bus activation and existing instances can open windows elsewhere even if placement fails.
+
+**Layout.** `place WINDOW left|right|above|below|tab ANCHOR` regroups windows. `resize WINDOW PERCENT` sets the window’s share of its immediate split (1–99), preserving siblings’ proportions. `swap` exchanges positions. Regrouping and cross-group swaps require an unfocused workspace.
 
 **Retry.** `not_placed` confirms no tiled window took the reservation. With `unknown`, inspect `atowm tree` before retrying. The operation may already have succeeded.
 

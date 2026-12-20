@@ -8,6 +8,7 @@ from atowm_tools.cli import TEXT_HELP, Parser, add_reports, fail
 from atowm_tools.ipc import request
 
 from atowm.scopes.desktop import WINDOW_OPERATIONS
+from atowm.scopes.protocol import POSITIONS
 
 
 def main() -> None:
@@ -46,6 +47,16 @@ def main() -> None:
     split.add_argument("axis", choices=["horizontal", "vertical"])
     for p in (remember, tab, split):
         p.add_argument("command", nargs=argparse.REMAINDER, help="-- executable [arguments...]")
+    swap = sub.add_parser("swap", help="exchange two native windows without taking focus")
+    swap.add_argument("window", type=int)
+    swap.add_argument("other", type=int)
+    place = sub.add_parser("place", help="move a tiled window relative to another in this workspace")
+    place.add_argument("window", type=int)
+    place.add_argument("position", choices=POSITIONS)
+    place.add_argument("anchor", type=int)
+    resize = sub.add_parser("resize", help="set a tiled window's share of its parent split")
+    resize.add_argument("window", type=int)
+    resize.add_argument("percent", type=int, help="percentage from 1 to 99")
     for op in ("display", "windows", "wm"):
         p = sub.add_parser(op)
         p.add_argument("--app", help="application ID from tree (default: own display)")

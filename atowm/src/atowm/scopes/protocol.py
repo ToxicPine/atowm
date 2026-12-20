@@ -15,6 +15,9 @@ class Request(TypedDict, total=False):
     command: list[str]
     window: int
     anchor: int
+    other: int
+    position: str
+    percent: int
     fork: bool
     wait_for_tiled: bool
     x: int
@@ -28,9 +31,14 @@ _REQUIRED = {
     "key": ("window", "command"),
     "type": ("window", "value"),
     "wm": ("window", "action"),
+    "swap": ("window", "other"),
+    "place": ("window", "anchor", "position"),
+    "resize": ("window", "percent"),
 }
 
 
+POSITIONS = ("left", "right", "above", "below", "tab")
+EDITS = frozenset({"swap", "place", "resize"})
 _LAUNCH_OPTIONS = {"fork", "wait_for_tiled"}
 
 
@@ -58,10 +66,12 @@ def parse_request(data: object) -> Request:
     for name, value in fields.items():
         if name == "command":
             valid = isinstance(value, list) and all(_text(arg) for arg in value)
-        elif name in ("anchor", "window"):
+        elif name in ("anchor", "other", "window"):
             valid = type(value) is int and 0 < value < 2**32
         elif name in _LAUNCH_OPTIONS:
             valid = type(value) is bool
+        elif name == "percent":
+            valid = type(value) is int and 1 <= value <= 99
         elif name in ("x", "y"):
             valid = type(value) is int
         else:
@@ -73,15 +83,22 @@ def parse_request(data: object) -> Request:
     if any(name not in req for name in _REQUIRED.get(req["op"], ())):
         raise ValueError("Incomplete window request")
     op = req["op"]
-    if "anchor" in req:
-        if op not in ("tab", "split"):
+    if op in EDITS or "anchor" in req:
+        if op in ("tab", "split"):
+            allowed = {"anchor", "command"} | _LAUNCH_OPTIONS
+            if op == "split":
+                allowed.add("axis")
+        elif op in EDITS:
+            allowed = set(_REQUIRED[op])
+        else:
             raise ValueError("Invalid native placement request")
-        allowed = {"op", "token", "anchor", "command"} | _LAUNCH_OPTIONS
-        if op == "split":
-            allowed.add("axis")
-        if fields.keys() - allowed:
+        if fields.keys() - allowed - {"op", "token"}:
             raise ValueError("Invalid native placement request")
-    elif fields.keys() & _LAUNCH_OPTIONS:
+        if op == "place" and req["position"] not in POSITIONS:
+            raise ValueError("Invalid window position")
+        if op in ("place", "swap") and req["window"] in (req.get("anchor"), req.get("other")):
+            raise ValueError("Expected two different windows")
+    elif fields.keys() & (_LAUNCH_OPTIONS | {"other", "percent", "position"}):
         raise ValueError("Unexpected native placement option")
     command = req.get("command", [])
     if (command and not command[0]) or (req["op"] in ("tab", "split") and not command):

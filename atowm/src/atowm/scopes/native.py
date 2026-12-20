@@ -4,7 +4,7 @@ import re
 
 from atowm.model import Task
 from atowm.scopes.desktop import WINDOW_OPERATIONS
-from atowm.scopes.protocol import Request
+from atowm.scopes.protocol import EDITS, Request, parse_request
 from atowm.session import sway
 
 # Other actions can change focus or move a window onto another output.
@@ -42,6 +42,18 @@ def operate(task: Task, req: Request) -> str | None:
     target = req["window"]
     # Sway checks both criteria in the same dispatch that delivers the gesture.
     scope = selector(task, target)
+    if req["op"] in EDITS:
+        # Validate even for direct callers before interpolating any Sway syntax.
+        parse_request(req)
+        match req["op"]:
+            case "swap":
+                command = f"atowm_swap {req['other']}"
+            case "place":
+                command = f"atowm_place {req['position']} {req['anchor']}"
+            case _:
+                command = f"atowm_resize {req['percent']}"
+        sway.edit(f"{scope} {command}")
+        return None
     if req["op"] in ("key", "type", "click"):
         sway.command(f"{scope} atowm_input {gesture(req)}")
         return None

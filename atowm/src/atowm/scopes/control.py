@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from atowm_common.protocol import MAX_REQUEST_BYTES, NotPlaced, OutcomeUnknown
 
 from atowm.model import TASK_ACTIONS, App, Launch, Task, Tile, View
-from atowm.scopes.protocol import Request, parse_request
+from atowm.scopes.protocol import EDITS, Request, parse_request
 
 if TYPE_CHECKING:
     from atowm.scopes.desktop import Desktop
@@ -157,7 +157,7 @@ class Control:
             return task.section, None
         if grant is None:
             return self.ui.native_request(task, req), None
-        if "anchor" in req:
+        if "anchor" in req or op in EDITS:
             raise ValueError("This operation requires native workspace control")
         scope = grant.tile
         if op == "tree":
