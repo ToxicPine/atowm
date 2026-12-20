@@ -8,6 +8,10 @@ To try atowm [in a window](nested/README.md) on a Linux Wayland desktop, run `ni
 
 ## Install
 
+For a complete workstation, use the [x86-64 or Arm64 NixOS configuration](docs/workstation.md) in the main flake. Both enable the full desktop, boot splash, greeter, Nushell and Waterfall.
+
+### Add the session to an existing system
+
 Add the private repository to your system flake using SSH.
 
 ```nix

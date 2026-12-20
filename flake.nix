@@ -18,7 +18,31 @@
     inputs.uv2nix.follows = "uv2nix";
   };
 
-  outputs = { self, nixpkgs, uv2nix, pyproject-nix, pyproject-build-systems }:
+  inputs.determinate.url = "https://flakehub.com/f/DeterminateSystems/determinate/3";
+  inputs.agents.url = "github:ToxicPine/agents.nix/main";
+  inputs.direnv-instant = {
+    url = "github:Mic92/direnv-instant";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
+
+  inputs.agent-browser-skills = {
+    url = "github:vercel-labs/agent-browser/main";
+    flake = false;
+  };
+  inputs.agent-desktop-skills = {
+    url = "github:vercel-labs/agent-desktop/main";
+    flake = false;
+  };
+  inputs.google-skills = {
+    url = "github:googleworkspace/cli/a03c82b813732736e64d62910fd98f48b01a40c7";
+    flake = false;
+  };
+  inputs.miscellaneous-skills = {
+    url = "github:ToxicPine/skills/main";
+    flake = false;
+  };
+
+  outputs = inputs@{ self, nixpkgs, uv2nix, pyproject-nix, pyproject-build-systems, ... }:
     let
       inherit (nixpkgs) lib;
       linux = [ "aarch64-linux" "x86_64-linux" ];
@@ -49,6 +73,13 @@
         login = ./login;
         default.imports = with self.nixosModules; [ wm nushell plymouth login ];
       };
+
+      nixosConfigurations = lib.genAttrs linux (system: lib.nixosSystem {
+        modules = [
+          { nixpkgs.hostPlatform = system; }
+          (import ./nixos { inherit inputs; })
+        ];
+      });
 
       packages = each (system: let pkgs = nixpkgs.legacyPackages.${system}; in {
         tools = toolsFor pkgs;
