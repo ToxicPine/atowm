@@ -1,4 +1,5 @@
 use super::*;
+use crate::config::CommandShortcut;
 
 impl Preferences {
     pub(super) fn general(&self, cfg: &ConfigFile) {
@@ -109,6 +110,23 @@ impl Preferences {
             tr("Available while sharing. Enter sends your prompt. Shift+Enter adds a new line."),
         );
         action(&g, tr("Open Command Editor"), "command");
+        let shortcuts = CommandShortcut::ALL;
+        self.choice(
+            &g,
+            tr("Global Shortcut"),
+            &shortcuts.map(|key| {
+                if key == CommandShortcut::Disabled {
+                    tr("Disabled")
+                } else {
+                    key.label()
+                }
+            }),
+            shortcuts
+                .iter()
+                .position(|key| *key == cfg.command_shortcut.unwrap_or_default())
+                .unwrap_or_default(),
+            move |cfg, i| cfg.command_shortcut = Some(shortcuts[i]),
+        );
         let sender = self.sender.clone();
         rows::navigation(&group(&page, "", ""), tr("Keyboard Shortcuts"), "")
             .connect_activated(move |_| sender.input(Settings::Shortcuts));
@@ -126,8 +144,9 @@ impl Preferences {
         self.subpage(tr("Keyboard Shortcuts"))
             .set_content(Some(&page));
         let g = group(&page, "", tr("Global shortcuts are provided by atowm."));
+        let command = self.opts.loaded_config.command_shortcut.unwrap_or_default();
         for (title, local, global) in [
-            (tr("Type a Command"), "Ctrl+L", "Super+Shift+K"),
+            (tr("Type a Command"), "Ctrl+L", command.label()),
             (tr("Connect or Stop"), "Ctrl+Shift+Space", "Super+Shift+G"),
             (tr("Mute or Unmute"), "Ctrl+M", "Super+Shift+M"),
             (tr("Preferences"), "Ctrl+,", "Super+Shift+Comma"),

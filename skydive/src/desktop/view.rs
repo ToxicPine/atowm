@@ -5,6 +5,7 @@ use super::*;
 pub(super) struct DesktopWidgets {
     actions: Vec<(Action, gio::SimpleAction)>,
     status: gio::SimpleAction,
+    shortcut: gio::SimpleAction,
     last: Option<Presentation>,
 }
 
@@ -14,6 +15,7 @@ struct Presentation {
     attached: bool,
     busy: bool,
     ink: Option<bool>,
+    shortcut: &'static str,
 }
 
 impl DesktopWidgets {
@@ -23,7 +25,11 @@ impl DesktopWidgets {
             gio::SimpleAction::new_stateful("status", None, &("checking", false).to_variant());
         status.connect_change_state(|_, _| {});
         model.app.add_action(&status);
+        let shortcut = gio::SimpleAction::new_stateful("command-shortcut", None, &"".to_variant());
+        shortcut.connect_change_state(|_, _| {});
+        model.app.add_action(&shortcut);
         Self {
+            shortcut,
             status,
             actions: model.bind(sender),
             last: None,
@@ -40,11 +46,20 @@ impl DesktopWidgets {
             attached: model.remote.attached(),
             busy: model.state.idle_access().is_none(),
             ink: model.state.live_ink(),
+            shortcut: model
+                .opts
+                .loaded_config
+                .command_shortcut
+                .unwrap_or_default()
+                .accelerator(),
         };
         let previous = self.last.replace(next);
         if previous.is_none_or(|old| old.phase != next.phase || old.attached != next.attached) {
             self.status
                 .set_state(&(next.phase, next.attached).to_variant());
+        }
+        if previous.is_none_or(|old| old.shortcut != next.shortcut) {
+            self.shortcut.set_state(&next.shortcut.to_variant());
         }
         if previous.is_none_or(|old| old.busy != next.busy) {
             model.settings.emit(Settings::Busy(next.busy));

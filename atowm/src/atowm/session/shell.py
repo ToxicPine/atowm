@@ -150,6 +150,9 @@ class Shell:
         self.help = None
 
     def event(self, event: sway.Event) -> None:
+        if event.get("change") == "reload":
+            for item in self.bars.items.values():
+                item.reload()
         binding = event.get("binding", {}).get("command", "").removeprefix("focus, ")
         if self.guide and (
             event.get("change") in ("new", "close", "move", "floating", "reload", "fullscreen_mode")

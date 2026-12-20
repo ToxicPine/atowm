@@ -39,6 +39,9 @@ class StatusItem:
     def activate(self) -> None:
         """Optional action when the status is clicked."""
 
+    def reload(self) -> None:
+        """Restore runtime bindings after a Sway configuration reload."""
+
     def stop(self) -> None:
         """Release session resources."""
 

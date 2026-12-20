@@ -1103,6 +1103,8 @@ def exercise_waterfall() -> None:
     assert provider.status.label == "Offline"
     bus = Gio.bus_get_sync(Gio.BusType.SESSION)
     actions = Gio.SimpleActionGroup()
+    shortcut = Gio.SimpleAction.new_stateful("command-shortcut", None, GLib.Variant("s", ""))
+    actions.add_action(shortcut)
     status = Gio.SimpleAction.new_stateful("status", None, GLib.Variant("(sb)", ("idle", False)))
     actions.add_action(status)
     opened: list[str] = []
@@ -1144,12 +1146,28 @@ def exercise_waterfall() -> None:
             pump(lambda: opened == expected, f"Unexpected actions for {phase}: {opened}")
         status.set_state(GLib.Variant("(sb)", ("sharing", False)))
         pump(lambda: provider.status.label == "Skydiving", "Second share missing")
+        for accelerator, label in (
+            ("<Super><Shift>k", "Super+Shift+K"),
+            ("<Super><Shift>Return", "Super+Shift+Return"),
+            ("<Control><Alt>k", "Ctrl+Alt+K"),
+            ("", None),
+            ("<Super><Shift>k", "Super+Shift+K"),
+            ("; exit", None),
+            ("<Control><Alt>k", "Ctrl+Alt+K"),
+        ):
+            shortcut.set_state(GLib.Variant("s", accelerator))
+            pump(
+                lambda: bool(provider.shortcuts)
+                and dict((action, key) for key, action in provider.shortcuts[1]).get("Send a prompt") == label,
+                f"Prompt shortcut did not change to {label}",
+            )
         # Losing Skydive must not extinguish a separate PipeWire recording.
         bars.changed(frozenset([Source.SCREEN]))
     finally:
         Gio.bus_unown_name(owner)
         bus.unexport_action_group(registration)
     pump(lambda: provider.status.label == "Offline", "Stale Waterfall status")
+    assert provider.shortcuts and "Send a prompt" not in dict(provider.shortcuts[1]).values()
     assert all(bar.lamps[Source.SCREEN].active for bar in bars.views.values())
     bars.changed(None)
     assert all(not bar.lamps[Source.SCREEN].active for bar in bars.views.values())
