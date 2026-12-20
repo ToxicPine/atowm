@@ -6,6 +6,9 @@ use crate::backend::{
 };
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
+const WIDTH: i32 = 380;
+const MAX_HEIGHT: i32 = 240;
+
 fn edges(corner: CommandCorner) -> [Edge; 2] {
     use CommandCorner::*;
     match corner {
@@ -70,7 +73,7 @@ impl Component for Composer {
     }
     fn init(_: (), window: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
         let field = text_view();
-        field.set_size_request(380, -1);
+        field.set_size_request(WIDTH, -1);
         field.update_property(&[gtk::accessible::Property::Label(tr("Command for Skydive"))]);
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -83,26 +86,33 @@ impl Component for Composer {
         });
         field.add_controller(keys);
         window.add_css_class("command");
-        let viewport = scroll(&field, 40);
+        // The frame keeps its padding even when the text scrolls.
+        let (top, bottom) = (field.top_margin(), field.bottom_margin());
+        field.set_top_margin(0);
+        field.set_bottom_margin(0);
+        let maximum = MAX_HEIGHT - top - bottom;
+        let minimum = field
+            .create_pango_layout(Some("Ag"))
+            .pixel_size()
+            .1
+            .min(maximum);
+        let viewport = scroll(&field, minimum);
+        viewport.set_margin_top(top);
+        viewport.set_margin_bottom(bottom);
+        viewport.set_max_content_height(maximum);
         viewport.set_vscrollbar_policy(gtk::PolicyType::External);
-        // A TextView has no natural height inside a scroller. Measure the wrapped
-        // draft with the same GTK font, growing until scrolling becomes necessary.
+        // Use TextView's actual line breaks. A separate Pango layout can wrap
+        // at different words and leave the first line scrolled out of view.
         let weak = field.downgrade();
         let scroller = viewport.downgrade();
         field.buffer().connect_changed(move |buffer| {
             let (Some(field), Some(view)) = (weak.upgrade(), scroller.upgrade()) else {
                 return;
             };
-            let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
-            let layout = field.create_pango_layout(Some(&text));
-            layout.set_width(
-                (field.width().max(380) - field.left_margin() - field.right_margin())
-                    * gtk::pango::SCALE,
-            );
-            layout.set_wrap(gtk::pango::WrapMode::WordChar);
-            let height = layout.pixel_size().1 + field.top_margin() + field.bottom_margin();
-            view.set_min_content_height(height.clamp(40, 240));
-            view.set_vscrollbar_policy(if height > 240 {
+            let last = field.iter_location(&buffer.end_iter());
+            let height = last.y() + last.height();
+            view.set_min_content_height(height.clamp(minimum, maximum));
+            view.set_vscrollbar_policy(if height > maximum {
                 gtk::PolicyType::Automatic
             } else {
                 gtk::PolicyType::External
