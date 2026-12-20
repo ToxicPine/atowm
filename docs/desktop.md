@@ -48,9 +48,9 @@ Enable the optional [Waterfall integration](../skydive/README.md) alongside `pro
 programs.atowm.waterfall.enable = true;
 ```
 
-The session starts one background provider. Click the status on any monitor or run `waterfall-preferences` to choose an account, microphone and display. Sharing is off by default. Starting a session lets Skydive see and control the desktop. On Sway the start command can grant access immediately, without a portal dialog.
+The session starts one background provider. Press **Super+Shift+,** or run `waterfall-preferences` to choose an account, microphone and display. Sharing is off by default. Starting a session lets Skydive see and control the desktop. On Sway the start command can grant access immediately, without a portal dialog.
 
-**Idle** means ready. **Connecting** means a request is pending. **Skydiving** stays lit throughout a live session, even when the pointer and keyboard are still. The bar uses the session state and needs no RPC permissions.
+Click **Login** for browser or device-code sign-in, **Idle** or **Listening** to start sharing, and **Skydiving** to stop. The button is disabled while connecting or stopping.
 
 | Shortcut | Command | Action |
 | --- | --- | --- |

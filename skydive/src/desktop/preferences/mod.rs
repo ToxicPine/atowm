@@ -50,7 +50,7 @@ pub(super) enum Settings {
     Shortcuts,
     ResetAccount,
     Show,
-    ShowActivity,
+    ShowPage(&'static str),
     RefreshDevices,
     Account(String, bool),
     Busy(bool),
@@ -287,9 +287,9 @@ impl AsyncComponent for Preferences {
                     self.sender.input(Settings::RefreshDevices);
                 }
             }
-            Settings::ShowActivity => {
+            Settings::ShowPage(page) => {
                 self.prefs.pop_subpage();
-                self.prefs.set_visible_page_name("activity");
+                self.prefs.set_visible_page_name(page);
                 self.present();
             }
             Settings::RefreshDevices => {

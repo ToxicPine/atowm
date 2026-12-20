@@ -105,6 +105,21 @@ fn blocked_desktop_requires_explicit_retry_and_still_handles_account_loss() {
 }
 
 #[test]
+fn direct_sign_in_is_unavailable_during_oauth_and_after_login() {
+    for mut state in [
+        AppState::SignedOut,
+        AppState::RequiresSignIn,
+        AppState::Unavailable,
+    ] {
+        assert!(state.allows(Action::SignIn));
+        assert!(state.begin_sign_in());
+        assert!(!state.allows(Action::SignIn));
+    }
+    assert!(!AppState::Checking.allows(Action::SignIn));
+    assert!(!AppState::Ready(state::Access::External).allows(Action::SignIn));
+}
+
+#[test]
 fn submit_respects_modifiers_and_keypad() {
     use gdk::{Key, ModifierType as Mods};
     assert!(submits(Key::Return, Mods::empty()));

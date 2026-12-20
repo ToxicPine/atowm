@@ -19,6 +19,7 @@ class Status:
     tooltip: str
     tone: Tone = "muted"
     sources: frozenset[Source] = frozenset()
+    enabled: bool = False
 
 
 class StatusItem:
@@ -60,6 +61,7 @@ class StatusButton(Gtk.Button):
         if self.previous:
             context.remove_class(self.previous.tone)
         context.add_class(status.tone)
+        self.set_sensitive(status.enabled)
         self.set_label(status.label)
         self.set_tooltip_text(status.tooltip)
         self.get_accessible().set_name(status.tooltip)

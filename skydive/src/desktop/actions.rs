@@ -8,6 +8,7 @@ pub(super) enum Action {
     Disconnect,
     Mute,
     Command,
+    SignIn,
     Settings,
     Dismiss,
     Stop,
@@ -27,6 +28,7 @@ const ACTIONS: &[(Action, &str, &str)] = &[
     (Action::Dismiss, "dismiss", "<Control>w"),
     (Action::Quit, "quit", "<Control>q"),
     (Action::Stop, "stop", "<Control><Shift>Escape"),
+    (Action::SignIn, "signin", ""),
     (Action::Start, "start", ""),
     (Action::Disconnect, "disconnect", ""),
     (Action::Details, "details", ""),
@@ -164,8 +166,11 @@ impl Desktop {
                 self.serial,
                 self.opts.loaded_config.command_corner.unwrap_or_default(),
             )),
+            SignIn => self.account.emit(Login::Click),
             Settings => self.settings.emit(preferences::Settings::Show),
-            Details => self.settings.emit(preferences::Settings::ShowActivity),
+            Details => self
+                .settings
+                .emit(preferences::Settings::ShowPage("activity")),
             Dismiss => self.dismiss_auxiliary(),
             Quit => {
                 self.state.request_quit();

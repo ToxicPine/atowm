@@ -1105,24 +1105,43 @@ def exercise_waterfall() -> None:
     actions = Gio.SimpleActionGroup()
     status = Gio.SimpleAction.new_stateful("status", None, GLib.Variant("(sb)", ("idle", False)))
     actions.add_action(status)
-    settings = Gio.SimpleAction.new("settings", None)
-    opened: list[bool] = []
-    settings.connect("activate", lambda *_: opened.append(True))
-    actions.add_action(settings)
+    opened: list[str] = []
+    start = Gio.SimpleAction.new("start", None)
+    for name in ("start", "disconnect", "signin", "settings"):
+        action = start if name == "start" else Gio.SimpleAction.new(name, None)
+        action.connect("activate", lambda a, _: opened.append(a.get_name()))
+        actions.add_action(action)
     registration = bus.export_action_group(PATH, actions)
     owner = Gio.bus_own_name_on_connection(bus, NAME, Gio.BusNameOwnerFlags.DO_NOT_QUEUE)
     try:
         pump(lambda: provider.status.label == "Idle", "Missing initial Waterfall state")
-        for phase in ("connecting", "sharing", "stopping", "idle"):
+        start.set_enabled(False)
+        pump(lambda: not provider.status.enabled, "Start stayed enabled")
+        start.set_enabled(True)
+        pump(lambda: provider.status.enabled, "Start stayed disabled")
+        expected: list[str] = []
+        for phase, command in (
+            ("signed-out", "signin"),
+            ("listening", "start"),
+            ("blocked", "settings"),
+            ("idle", "start"),
+            ("connecting", None),
+            ("sharing", "disconnect"),
+            ("stopping", None),
+            ("idle", "start"),
+        ):
             status.set_state(GLib.Variant("(sb)", (phase, True)))
-            label = "Skydiving" if phase == "sharing" else phase.title()
+            label = {"signed-out": "Login", "sharing": "Skydiving"}.get(phase, phase.title())
             pump(lambda: provider.status.label == label, "Waterfall state did not change")
             for bar in bars.views.values():
-                assert bar.items["waterfall"].get_label() == label
+                button = bar.items["waterfall"]
+                assert button.get_label() == label
+                assert button.get_sensitive() == (command is not None)
                 assert bar.lamps[Source.SCREEN].active == (phase == "sharing")
-        for bar in bars.views.values():
-            bar.items["waterfall"].clicked()
-        pump(lambda: len(opened) == len(bars.views), "Preferences action missing")
+                button.clicked()
+                if command:
+                    expected.append(command)
+            pump(lambda: opened == expected, f"Unexpected actions for {phase}: {opened}")
         status.set_state(GLib.Variant("(sb)", ("sharing", False)))
         pump(lambda: provider.status.label == "Skydiving", "Second share missing")
         # Losing Skydive must not extinguish a separate PipeWire recording.
@@ -1134,7 +1153,7 @@ def exercise_waterfall() -> None:
     assert all(bar.lamps[Source.SCREEN].active for bar in bars.views.values())
     bars.changed(None)
     assert all(not bar.lamps[Source.SCREEN].active for bar in bars.views.values())
-    print("Waterfall session state, preferences and provider loss passed")
+    print("Waterfall status actions, transitions and provider loss passed")
 
 
 def exercise_displays() -> None:

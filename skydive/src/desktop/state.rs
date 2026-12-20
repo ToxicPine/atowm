@@ -207,6 +207,7 @@ impl AppState {
         use Action::*;
         match action {
             Quit | Settings | Dismiss | Stop => true,
+            SignIn => matches!(self, Self::SignedOut | Self::RequiresSignIn | Self::Unavailable),
             Start => self.idle_access().is_some(),
             Disconnect => matches!(self.phase(), Phase::Connecting | Phase::Live),
             RecheckAuth => self.watching().is_some(),
