@@ -14,14 +14,14 @@ Both commands are silent on success. Failure returns a nonzero exit status and o
 
 ## Initial application
 
-Workspaces open in Foot by default. Set `programs.atowm.controllers` to choose the initial app. **Open with** appears when multiple commands are configured and defaults to the first name alphabetically.
+Workspaces open in Kitty by default. Set `programs.atowm.controllers` to choose the initial app. **Open with** appears when multiple commands are configured and defaults to the first name alphabetically.
 
 ```nix
 programs.atowm = {
   enable = true;
   controllers = {
-    Agent = [ "foot" "codex" ];
-    Terminal = [ "foot" ];
+    Agent = [ "kitty" "codex" ];
+    Terminal = [ "kitty" ];
   };
 };
 ```
@@ -51,7 +51,7 @@ From a native terminal or a tab with workspace scope, use `atowm close` to close
 
 The [OpenCode plugin](examples/atowm.js) calls `atowmctl` for you. It follows one top-level conversation per OpenCode process. The session title becomes the workspace title, a busy turn starts the timer and permission requests appear in the notification inbox. The completion check means the turn ended without a session error. Check the conversation for the actual test results.
 
-To try it with OpenCode 1.19.3, copy the file to `~/.config/opencode/plugins/atowm.js` and start `opencode` in the terminal holding the controller lock. Use a local process that inherits the workspace environment. Once the session has a title, the plugin saves `foot opencode --session <id>` for **Super+R**. Change `foot` in the example if you use another terminal.
+To try it with OpenCode 1.19.3, copy the file to `~/.config/opencode/plugins/atowm.js` and start `opencode` in the terminal holding the controller lock. Use a local process that inherits the workspace environment. Once the session has a title, the plugin saves `kitty opencode --session <id>` for **Super+R**. Change `kitty` in the example if you use another terminal.
 
 ## Resume a session
 
@@ -63,14 +63,14 @@ This Bash exit hook saves a command to reopen the current checkout in Vim. It ig
 trap '
   trap "" HUP
   trap - EXIT
-  exec atowm remember --title "Review sidebar" -- foot -e vim atowm/src/atowm/workspaces/rail.py </dev/null >/dev/null 2>&1
+  exec atowm remember --title "Review sidebar" -- kitty vim atowm/src/atowm/workspaces/rail.py </dev/null >/dev/null 2>&1
 ' HUP EXIT
 ```
 
 For a session-aware controller, pass its resume arguments after `--`, including the terminal wrapper if needed. This example assumes the agent provides a session ID and a `resume` command.
 
 ```bash
-atowm remember --cwd "$PWD" --title "Review sidebar" -- foot -e my-agent resume "$SESSION_ID"
+atowm remember --cwd "$PWD" --title "Review sidebar" -- kitty my-agent resume "$SESSION_ID"
 ```
 
 atowm passes arguments directly to the program. The controller is responsible for restoring its conversation or application state. Other windows and split layouts are not replayed. Commands are stored in plain text in the user-only catalogue, so keep credentials out of arguments. When the controller exits, its exit hook has five seconds for one final history write. Claiming the lock in another terminal ends that grace period immediately. Save history before an explicit unlock. Programs that exit abruptly may miss their hook. Run `atowm remember` as soon as a session ID is available if losing it would be costly.
@@ -107,9 +107,9 @@ Inside the agent window, use **Ctrl+Alt+T** for a terminal tab, **Ctrl+Alt+H/V**
 
 ```sh
 atowm tree                            # JSON layout inside the grant
-atowm tab foot                        # open in the background, returns app and tile IDs
-atowm split horizontal foot
-atowm tab --tile "$tile" foot
+atowm tab kitty                        # open in the background, returns app and tile IDs
+atowm split horizontal kitty
+atowm tab --tile "$tile" kitty
 atowm windows --app "$app"            # Sway tree, including numeric window IDs
 atowm wm --app "$app" "$window" focus
 atowm display --app "$app"            # WAYLAND_DISPLAY and SWAYSOCK as JSON

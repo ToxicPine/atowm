@@ -1,4 +1,4 @@
-{ lib, atowm, sway, libdecor, adwaita-icon-theme, runCommand, writeText, writeShellApplication, dbus, foot, makeFontsConf
+{ lib, atowm, sway, libdecor, adwaita-icon-theme, runCommand, writeText, writeShellApplication, dbus, kitty, makeFontsConf
 , dejavu_fonts, orbitron, jetbrains-mono, swaybg }:
 let
   # The Cairo plugin shares the host connection. The GTK plugin would open
@@ -51,7 +51,7 @@ let
   '';
 in writeShellApplication {
   name = "atowm-nested";
-  runtimeInputs = [ compositor atowm dbus foot swaybg ];
+  runtimeInputs = [ compositor atowm dbus kitty swaybg ];
   runtimeEnv = {
     XCURSOR_THEME = "Adwaita";
     XCURSOR_SIZE = "24";

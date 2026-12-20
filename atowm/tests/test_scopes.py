@@ -10,10 +10,10 @@ class Protocol(unittest.TestCase):
             None,
             {"op": "title", "value": 42},
             {"op": "attention", "value": "\ud800"},
-            {"op": "tab", "command": "foot"},
+            {"op": "tab", "command": "kitty"},
             {"op": "tab", "command": [""]},
-            {"op": "remember", "command": ["foot", "bad\0arg"]},
-            {"op": "split", "axis": "invalid", "command": ["foot"]},
+            {"op": "remember", "command": ["kitty", "bad\0arg"]},
+            {"op": "split", "axis": "invalid", "command": ["kitty"]},
             {"op": "wm", "window": True},
             {"op": "capture"},
             {"op": "type", "window": 3},
@@ -23,8 +23,8 @@ class Protocol(unittest.TestCase):
             with self.subTest(message=message), self.assertRaises(ValueError):
                 parse_request(message)
         self.assertEqual(
-            parse_request({"op": "tab", "tile": None, "command": ["foot", ""]}),
-            {"op": "tab", "command": ["foot", ""]},
+            parse_request({"op": "tab", "tile": None, "command": ["kitty", ""]}),
+            {"op": "tab", "command": ["kitty", ""]},
         )
 
     def test_input_is_data_in_sway_commands(self) -> None:

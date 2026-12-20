@@ -1,6 +1,6 @@
 [project]
 name = "atowm-nushell-theme"
 version = "0.1.0"
-description = "Build the Nushell and Foot theme"
+description = "Build the Nushell and Kitty theme"
 requires-python = ">=3.13"
 dependencies = ["atowm-common"]

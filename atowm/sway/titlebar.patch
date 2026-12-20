@@ -1,0 +1,78 @@
+--- a/sway/tree/container.c
++++ b/sway/tree/container.c
+@@ -200,13 +200,27 @@
+-void container_update(struct sway_container *con) {
+-	struct border_colors *colors = container_get_current_colors(con);
+-	list_t *siblings = NULL;
+-	enum sway_container_layout layout = L_NONE;
+-	float alpha = con->alpha;
+-
+-	if (con->current.parent) {
+-		siblings = con->current.parent->current.children;
+-		layout = con->current.parent->current.layout;
+-	} else if (con->current.workspace) {
+-		siblings = con->current.workspace->current.tiling;
+-		layout = con->current.workspace->current.layout;
+-	}
++// Read the committed layout. Pending children can already belong to the
++// next transaction when a title changes.
++struct title_group {
++	enum sway_container_layout layout;
++	list_t *siblings;
++	struct sway_container *active;
++};
++
++static struct title_group title_group(struct sway_container *con) {
++	if (con->current.parent) {
++		struct sway_container_state *parent = &con->current.parent->current;
++		return (struct title_group){parent->layout, parent->children,
++			parent->focused_inactive_child};
++	}
++	if (con->current.workspace && !container_is_current_floating(con)) {
++		struct sway_workspace_state *ws = &con->current.workspace->current;
++		return (struct title_group){ws->layout, ws->tiling, ws->focused_inactive_child};
++	}
++	return (struct title_group){0};
++}
++
++void container_update(struct sway_container *con) {
++	struct border_colors *colors = container_get_current_colors(con);
++	struct title_group group = title_group(con);
++	list_t *siblings = group.siblings;
++	enum sway_container_layout layout = group.layout;
++	float alpha = con->alpha;
+@@ -218,1 +232,1 @@
+-	if (!container_is_current_floating(con) && siblings && siblings->length == 1) {
++	if (siblings && siblings->length == 1) {
+@@ -226,2 +240,7 @@
+-	struct wlr_scene_node *node;
+-	wl_list_for_each(node, &con->title_bar.border->children, link) {
++	// All titles share the visible pane's frame, but keep their own fill.
++	struct border_colors *frame = colors;
++	if ((layout == L_TABBED || layout == L_STACKED) && group.active && group.active != con) {
++		frame = container_get_current_colors(group.active);
++	}
++	struct wlr_scene_node *node;
++	wl_list_for_each(node, &con->title_bar.border->children, link) {
+@@ -229,1 +248,1 @@
+-		scene_rect_set_color(rect, colors->border, alpha);
++		scene_rect_set_color(rect, frame->border, alpha);
+@@ -355,3 +374,15 @@
+-	pixman_region32_init_rect(&background,
+-		thickness, thickness,
+-		width - thickness * 2, height - thickness * 2);
++	int rule = MIN(1, thickness);
++	int left = thickness, right = thickness, top = thickness;
++	struct title_group group = title_group(con);
++	list_t *tabs = group.siblings;
++	if (tabs && tabs->length > 1) {
++		// Each interior seam is painted once, by the preceding title.
++		if (group.layout == L_TABBED) {
++			left = tabs->items[0] == con ? thickness : 0;
++			right = tabs->items[tabs->length - 1] == con ? thickness : rule;
++		} else if (group.layout == L_STACKED && tabs->items[0] != con) {
++			top = 0;
++		}
++	}
++	pixman_region32_init_rect(&background, left, top,
++		MAX(0, width - left - right), MAX(0, height - top - rule));

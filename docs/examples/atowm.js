@@ -23,7 +23,7 @@ export const Atowm = async () => {
         if (session !== p.info.id || !name || name.startsWith("New session - ") || name === title) return
         title = name
         send("atowmctl", "title", "--", title)
-        send("atowm", "remember", "--", "foot", "opencode", "--session", session)
+        send("atowm", "remember", "--", "kitty", "opencode", "--session", session)
         return
       }
       if (!session || p.sessionID !== session) return

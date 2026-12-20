@@ -4,7 +4,7 @@ From the repository root on Linux, run `nix build ./atowm` or start the shell in
 
 ## Development
 
-Keep the [uv workspace](../pyproject.toml) together. Run `nix develop` at the root, then `nix flake check ./atowm` for type checks, unit tests and a headless Sway session with Foot.
+Keep the [uv workspace](../pyproject.toml) together. Run `nix develop` at the root, then `nix flake check ./atowm` for type checks, unit tests and a headless Sway session with Kitty.
 
 - [Session](src/atowm/session) owns Sway IPC, outputs and focus.
 - [Workspaces](src/atowm/workspaces) renders the [task catalogue](src/atowm/model.py), project picker and history.

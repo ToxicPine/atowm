@@ -21,7 +21,6 @@ from atowm.session.shell import Shell
 from atowm.session.targets import Pane, Tab, Workspace, panes, workspaces
 from atowm.status import network as links
 from atowm.status.capture import Source
-from atowm.status.item import Status, StatusItem
 from atowm.theme import load_theme
 from atowm.ui.bindings import Gdk, Gio, GLib, Gtk, GtkVnc, Layer
 from atowm.workspaces import rail
@@ -162,7 +161,7 @@ def exercise_topbar() -> None:
 
 
 def exercise_status_icons() -> None:
-    task = Task(uid(), "Example", "/project", "/project", ["foot"])
+    task = Task(uid(), "Example", "/project", "/project", ["kitty"])
     for outcome, title in (("complete", "Done"), ("failed", "Failed"), ("stopped", "Stopped")):
         task.update(outcome)
         state = shell.activity.status(task)
@@ -227,7 +226,7 @@ def exercise_sections() -> None:
     assert shell.activity.timer is None
     pump(lambda: active.get_allocation().y == top, "Empty Pinned left a gap")
     for i in range(40):
-        shell.catalogue.tasks.append(Task(uid(), str(i), saved.project, saved.cwd, ["foot"]))
+        shell.catalogue.tasks.append(Task(uid(), str(i), saved.project, saved.cwd, ["kitty"]))
     shell.sidebar()
     adjustment = active.scroll.get_vadjustment()
     pump(
@@ -403,9 +402,9 @@ def exercise() -> None:
     root = view.root
     a = root.current
     assert isinstance(a, App)
-    b = shell.launch(task, root, ["foot", "bash", "--norc"], "horizontal")
+    b = shell.launch(task, root, ["kitty", "bash", "--norc"], "horizontal")
     right = root.find(b["tile"])
-    c = shell.launch(task, right, ["foot", "bash", "--norc"], "vertical")
+    c = shell.launch(task, right, ["kitty", "bash", "--norc"], "vertical")
     panel.expand(right)
     panel.expand(right.find(c["tile"]))
     panel.back()
@@ -440,11 +439,11 @@ def exercise() -> None:
             for node in node.get("nodes", []):
                 yield from leaves(node)
 
-        window = next(w for w in leaves(windows) if w["app_id"] == "foot")
+        window = next(w for w in leaves(windows) if w["app_id"] == "kitty")
         cli(controller, "wm", "--app", b["app"], str(window["id"]), "focus")
         assert cli(sibling, "windows", "--app", a.id, check=False).returncode != 0
         assert cli(child, "close", check=False).returncode != 0
-        assert cli(child, "remember", "--", "foot", check=False).returncode != 0
+        assert cli(child, "remember", "--", "kitty", check=False).returncode != 0
         assert cli(controller, "working").stdout.strip() == b"Working"
         for action in ("complete", "stopped", "failed", "idle"):
             assert cli(controller, action).stdout.strip() == b"Active"
@@ -460,7 +459,7 @@ def exercise() -> None:
         def interact(i: int) -> None:
             app_id = devices[i].variables["ATOWM_APP"]
             for _ in range(40):
-                if b'"app_id": "foot"' in cli(controller, "windows", "--app", app_id).stdout:
+                if b'"app_id": "kitty"' in cli(controller, "windows", "--app", app_id).stdout:
                     break
                 time.sleep(0.1)
             else:
@@ -511,7 +510,7 @@ def exercise() -> None:
     project.mkdir()
     shell.catalogue.projects.append(str(project))
     shell.controllers["Terminal"] = [
-        "foot",
+        "kitty",
         "bash",
         "--norc",
         "-c",
@@ -534,7 +533,7 @@ def exercise() -> None:
         return sway.windows(sway.subtree(other))
 
     pump(lambda: len(native()) == 1, "Native terminal did not launch")
-    assert native()[0]["app_id"] == "foot"
+    assert native()[0]["app_id"] == "kitty"
     pump(lambda: (project / "native-cwd").exists(), "Terminal started outside project")
     assert (project / "native-cwd").read_text().strip() == other.cwd == str(project)
     shell.open(other)
@@ -581,7 +580,7 @@ def exercise() -> None:
     pump(lambda: tabs()[0]["nodes"][1]["focused"], "Previous tab failed")
     shell.native_request(
         other,
-        {"op": "tab", "command": ["bash", "-c", "sleep .3; exec foot --title=delayed bash --norc"]},
+        {"op": "tab", "command": ["bash", "-c", "sleep .3; exec kitty --title=delayed bash --norc"]},
     )
     sway.command(f"[con_id={left['id']}] focus")
     pump(lambda: len(tabs()[0]["nodes"]) == 3, "Slow client landed outside its tile")
@@ -634,7 +633,7 @@ def exercise() -> None:
     shell.open(task)
     original_tab = view.focus.current
     assert isinstance(original_tab, App)
-    extra = panel.launch(task, view.focus, ["foot", "bash", "--norc"])
+    extra = panel.launch(task, view.focus, ["kitty", "bash", "--norc"])
     pump(
         lambda: extra["app"] in panel.screens and panel.screens[extra["app"]].get_mapped(),
         "Agent tab missing",
@@ -662,7 +661,7 @@ def exercise() -> None:
     keys(
         # The terminal may send another hangup while Bash is running its EXIT trap.
         """mkdir -p sub; cd sub; trap 'trap "" HUP; trap - EXIT; exec atowm remember """
-        """--title "Resume test" -- foot bash --norc </dev/null >hook.log 2>&1' HUP EXIT; touch ready""",
+        """--title "Resume test" -- kitty bash --norc </dev/null >hook.log 2>&1' HUP EXIT; touch ready""",
         "-k",
         "Return",
     )
@@ -688,7 +687,7 @@ def exercise() -> None:
     keys("-k", "Return")
     pump(lambda: shell.current and shell.current.title == "Resume test", "History did not resume")
     resumed = shell.current
-    assert resumed and resumed.id != other.id and resumed.command == ["foot", "bash", "--norc"]
+    assert resumed and resumed.id != other.id and resumed.command == ["kitty", "bash", "--norc"]
     pump(lambda: len(sway.windows(sway.subtree(resumed))) == 1, "Controller missing")
     keys("pwd > resume-cwd", "-k", "Return")
     proof = project / "sub" / "resume-cwd"
@@ -824,7 +823,7 @@ def exercise_keyboard() -> None:
     assert scratch and scratch.title == "Home"
     pump(
         lambda: any(
-            w.get("focused") and w.get("app_id") == "foot" for w in sway.windows(sway.query("get_tree"))
+            w.get("focused") and w.get("app_id") == "kitty" for w in sway.windows(sway.query("get_tree"))
         ),
         "Home terminal missing",
     )
@@ -844,7 +843,7 @@ def exercise_keyboard() -> None:
     quick = shell.current
     assert quick and not shell.form
     pump(lambda: sway.windows(sway.subtree(quick)), "Quick Home terminal missing")
-    keys("-M", "logo", "-k", "d", "-m", "logo", "-s", "650", "foot", "-k", "Return")
+    keys("-M", "logo", "-k", "d", "-m", "logo", "-s", "650", "kitty", "-k", "Return")
     pump(lambda: len(sway.windows(sway.subtree(quick))) == 2, "App launcher failed")
     first, second = sway.windows(sway.subtree(quick))
     keys("atowmctl lock >out 2>err; echo $? >rc", "-k", "Return")
@@ -870,7 +869,7 @@ def exercise_keyboard() -> None:
     keys("-M", "logo", "-k", "q", "-m", "logo")
     pump(lambda: len(sway.windows(sway.subtree(quick))) == 1, "Expected the first Home terminal")
     assert quick in shell.catalogue.tasks
-    pump(lambda: not shell.control.lock_path(quick).exists(), "Closing Foot left a lock behind")
+    pump(lambda: not shell.control.lock_path(quick).exists(), "Closing Kitty left a lock behind")
     keys("atowm lock && atowmctl title Reclaimed", "-k", "Return")
     pump(lambda: quick.title == "Reclaimed", "Terminal could not reclaim the workspace")
     print("Controller conflict, explicit handoff, automatic release and reclaim passed")
@@ -897,23 +896,10 @@ def exercise_keyboard() -> None:
     print("Keyboard navigation, worktree preview, creation and errors passed")
 
 
-class TestItem(StatusItem):
-    stopped = False
-
-    def __init__(self, changed: Callable[[], None]) -> None:
-        super().__init__(changed)
-        self.publish(Status("Ready", "Test provider"))
-
-    def stop(self) -> None:
-        self.stopped = True
-
-
 def exercise_waterfall() -> None:
     bars = shell.bars
     provider = bars.items["waterfall"]
-    other = bars.items["test"]
-    assert list(bars.items) == ["test", "waterfall"]
-    assert all(bar.items["test"].get_label() == "Ready" for bar in bars.views.values())
+    assert list(bars.items) == ["waterfall"]
     assert provider.status.label == "Offline"
     bus = Gio.bus_get_sync(Gio.BusType.SESSION)
     actions = Gio.SimpleActionGroup()
@@ -939,13 +925,14 @@ def exercise_waterfall() -> None:
         pump(lambda: len(opened) == len(bars.views), "Preferences action missing")
         status.set_state(GLib.Variant("(sb)", ("sharing", False)))
         pump(lambda: provider.status.label == "Skydiving", "Second share missing")
-        other.publish(Status("Recording", "Independent recording", "live", frozenset([Source.SCREEN])))
+        # Losing Skydive must not extinguish a separate PipeWire recording.
+        bars.changed(frozenset([Source.SCREEN]))
     finally:
         Gio.bus_unown_name(owner)
         bus.unexport_action_group(registration)
     pump(lambda: provider.status.label == "Offline", "Stale Waterfall status")
     assert all(bar.lamps[Source.SCREEN].active for bar in bars.views.values())
-    other.publish(Status("Ready", "Test provider"))
+    bars.changed(None)
     assert all(not bar.lamps[Source.SCREEN].active for bar in bars.views.values())
     print("Waterfall session state, preferences and provider loss passed")
 
@@ -1027,7 +1014,7 @@ def exercise_displays() -> None:
     assert len(guide.badges) == min(9, len(guide.targets))
     guide.close()
     assert shell.window.get_allocated_width() == rail.EDGE
-    task = Task(uid(), "Cold start", str(Path.home()), str(Path.home()), ["foot"])
+    task = Task(uid(), "Cold start", str(Path.home()), str(Path.home()), ["kitty"])
     shell.catalogue.tasks.append(task)
     shell.change(task, "snooze")
     sway.command("focus output HEADLESS-2")
@@ -1050,7 +1037,7 @@ def exercise_displays() -> None:
     if working.header.get_active():
         working.header.clicked()
     shell.change(original, "pin")
-    third = Task(uid(), "Background", task.project, task.cwd, ["foot"])
+    third = Task(uid(), "Background", task.project, task.cwd, ["kitty"])
     shell.catalogue.tasks.append(third)
     for member in (original, task, third):
         shell.change(member, "working")
@@ -1115,7 +1102,7 @@ def exercise_displays() -> None:
 def exercise_pickers() -> None:
     original = shell.catalogue.history
     tasks = shell.catalogue.tasks
-    sample = Task(uid(), "A long workspace title " * 6, "/tmp/example", "/tmp/example", ["foot"])
+    sample = Task(uid(), "A long workspace title " * 6, "/tmp/example", "/tmp/example", ["kitty"])
     sample.update("working")
     tasks.append(sample)
     shell.sidebar()
@@ -1132,7 +1119,7 @@ def exercise_pickers() -> None:
             "Picker not ready",
         )
         if isinstance(picker, Switcher):
-            active = Task(uid(), "Done", "/tmp/example", "/tmp/example", ["foot"])
+            active = Task(uid(), "Done", "/tmp/example", "/tmp/example", ["kitty"])
             active.update("complete")
             target = Workspace("Done", "", "Active", active, selected=True, output="HEADLESS-1")
             row = picker.content(target)
@@ -1347,17 +1334,14 @@ def exercise_notifications() -> None:
 
 load_theme()
 catalogue = Catalogue()
-catalogue.tasks.append(Task(uid(), "Saved", str(Path.home()), str(Path.home()), ["foot"]))
+catalogue.tasks.append(Task(uid(), "Saved", str(Path.home()), str(Path.home()), ["kitty"]))
 catalogue.save()
-with (
-    patch.dict(integrations.PROVIDERS, test=TestItem),
-    patch.dict(os.environ, ATOWM_LOGIN_ANIMATION="1"),
-):
+with patch.dict(os.environ, ATOWM_LOGIN_ANIMATION="1"):
     assert integrations.load([], lambda: None) == {}
     shell = Shell(
         Path(os.environ["XDG_RUNTIME_DIR"]),
-        {"Terminal": ["foot", "bash", "--norc"]},
-        status_items=["test", "waterfall", "test"],
+        {"Terminal": ["kitty", "bash", "--norc"]},
+        status_items=["waterfall", "waterfall"],
     )
     assert "ATOWM_LOGIN_ANIMATION" not in os.environ
 try:
@@ -1373,6 +1357,7 @@ try:
     exercise_pickers()
     exercise_notifications()
 finally:
-    shell.shutdown()
-    item = shell.bars.items["test"]
-    assert isinstance(item, TestItem) and item.stopped
+    provider = shell.bars.items["waterfall"]
+    with patch.object(provider, "stop", wraps=provider.stop) as stop:
+        shell.shutdown()
+        stop.assert_called_once_with()

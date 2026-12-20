@@ -8,7 +8,7 @@ import sys
 from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
-from atowm.model import App, Split, Task, Tile, View
+from atowm.model import DEFAULT_TERMINAL, App, Split, Task, Tile, View
 from atowm.scopes.desktop import Desktop
 from atowm.ui.bindings import Gdk, GLib, Gtk, GtkVnc, GVnc
 from atowm.ui.widgets import box, button, label, picker
@@ -280,7 +280,7 @@ class AgentWindow:
         body.set_size_request(350, -1)
         body.add(label("Split tile" if axis else "New tab", "heading"))
         popup.add(body)
-        entry = Gtk.Entry(text="foot")
+        entry = Gtk.Entry(text=DEFAULT_TERMINAL)
         body.add(label("Application and arguments", "muted"))
         body.add(entry)
         scope = picker([("tile", "Control this tile"), ("workspace", "Control workspace")])
@@ -434,7 +434,9 @@ class AgentWindow:
         elif key == "f":
             self.expand(tile)
         elif key in ("t", "h", "v"):
-            self.launch(self.current, tile, ["foot"], {"h": "horizontal", "v": "vertical"}.get(key))
+            self.launch(
+                self.current, tile, [DEFAULT_TERMINAL], {"h": "horizontal", "v": "vertical"}.get(key)
+            )
         elif key in ("bracketleft", "bracketright"):
             if group := self.views[self.current.id].tab_group():
                 self.select(

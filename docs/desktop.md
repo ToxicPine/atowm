@@ -99,7 +99,7 @@ programs.atowm.notifications = {
 };
 ```
 
-## Nushell and Foot
+## Nushell and Kitty
 
 Set `programs.atowm.nushell.enable = true;` with the default module, rebuild and log in again. You can also import `atowm.nixosModules.nushell` or `atowm.nixosModules.wm` separately.
 
@@ -107,4 +107,4 @@ Nushell becomes the default for accounts using the system shell, including remot
 
 The [shared palette](../common/src/atowm_common/colors.py) adjusts OKLCH chroma to fit sRGB while preserving hue and lightness. The [generator](../nushell-theme/generate.py) writes both files during the Nix build. Run `nix build .#theme` to inspect the generated files in `result/share/`.
 
-Put Nushell overrides in `~/.config/nushell/autoload/`. If you have a personal `foot.ini`, add `include=/etc/xdg/foot/foot.ini` near the top to inherit the theme. Set `programs.atowm.nushell.footTheme = false;` to disable the Foot theme.
+Put Nushell overrides in `~/.config/nushell/autoload/`. Kitty loads `/etc/xdg/kitty/kitty.conf` before your own `~/.config/kitty/kitty.conf`. Override individual settings there. Set `programs.atowm.nushell.kittyTheme = false;` to disable the Kitty theme.

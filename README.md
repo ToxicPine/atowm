@@ -49,7 +49,7 @@ The [desktop guide](docs/desktop.md) covers panes, tabs, monitors and notificati
 | --- | --- |
 | `programs.atowm.plymouth.enable` | [Boot splash and disk unlock theme](docs/login.md) |
 | `programs.atowm.login.enable` | [Graphical login with greetd and PAM](docs/login.md) |
-| `programs.atowm.nushell.enable` | [Nushell as the default shell and a matching Foot theme](docs/desktop.md#nushell-and-foot) |
+| `programs.atowm.nushell.enable` | [Nushell as the default shell and a matching Kitty theme](docs/desktop.md#nushell-and-kitty) |
 | `programs.atowm.waterfall.enable` | [Skydive screen sharing and remote control](docs/desktop.md#skydive) |
 
 Disable any other display manager before enabling the login module.

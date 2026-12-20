@@ -14,7 +14,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from atowm.model import RUN_ACTIONS, SECTIONS, Catalogue, Task, Tile, View, uid
+from atowm.model import DEFAULT_TERMINAL, RUN_ACTIONS, SECTIONS, Catalogue, Task, Tile, View, uid
 from atowm.notifications.center import Notifications
 from atowm.notifications.feed import Policy
 from atowm.notifications.inbox import Inbox
@@ -182,7 +182,7 @@ class Shell:
 
     def home(self) -> None:
         title = self.catalogue.default_title("", "Home")
-        task = Task(uid(), title, "", str(Path.home()), ["foot"])
+        task = Task(uid(), title, "", str(Path.home()), [DEFAULT_TERMINAL])
         self.catalogue.add(task)
         self.open(task)
 
@@ -306,11 +306,13 @@ class Shell:
                     return select_tab(self, tree, group[(index + step) % len(group)])
             return
         if action == "tab":
-            self.spawn(self.current, ["foot"], tab=True)
+            self.spawn(self.current, [DEFAULT_TERMINAL], tab=True)
             return
         if action in ("horizontal", "vertical"):
             sway.command({"horizontal": "split h", "vertical": "split v"}[action])
-        argv = [sys.executable, "-m", "atowm.session.launcher"] if action == "apps" else ["foot"]
+        argv = (
+            [sys.executable, "-m", "atowm.session.launcher"] if action == "apps" else [DEFAULT_TERMINAL]
+        )
         self.spawn(self.current, argv)
 
     def sidebar(self, *, changed: bool = False) -> None:
@@ -520,7 +522,7 @@ class Shell:
 
 def run(config: Path | None) -> None:
     settings = json.loads(config.read_text()) if config else {}
-    controllers = settings.get("controllers", {"Terminal": ["foot"]})
+    controllers = settings.get("controllers", {"Terminal": [DEFAULT_TERMINAL]})
     policy = Policy(**settings.get("notifications", {}))
     load_theme()
     base = Path(os.environ["XDG_RUNTIME_DIR"])

@@ -12,6 +12,9 @@ fi
 # separate from an atowm session that may be hosting this window.
 runtime=$(mktemp -d "$XDG_RUNTIME_DIR/atowm-nested.XXXXXXXX")
 trap 'rm -rf -- "$runtime"' EXIT
+# Kitty can recreate its runtime directory as the last window exits.
+# Keep its per-user files outside the compositor's temporary directory.
+export KITTY_RUNTIME_DIRECTORY="${KITTY_RUNTIME_DIRECTORY:-$XDG_RUNTIME_DIR}"
 export PIPEWIRE_RUNTIME_DIR="${PIPEWIRE_RUNTIME_DIR:-$XDG_RUNTIME_DIR}"
 export XDG_RUNTIME_DIR="$runtime"
 export XDG_STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}/atowm-nested"

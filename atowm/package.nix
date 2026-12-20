@@ -1,10 +1,10 @@
 { lib, stdenvNoCC, makeWrapper, python3, gtk3, gtk-vnc, gtk-layer-shell, wmenu
 , gobject-introspection, sway-unwrapped, grim, wayvnc, pipewire, gitMinimal, iw, util-linux
-, foot, adwaita-icon-theme, gsettings-desktop-schemas, wrapGAppsHook3
+, kitty, adwaita-icon-theme, gsettings-desktop-schemas, wrapGAppsHook3
 , pythonSet }:
 let
   env = pythonSet.mkVirtualEnv "atowm-env" { atowm = [ ]; };
-  tools = [ sway-unwrapped grim wayvnc pipewire gitMinimal iw util-linux foot wmenu ];
+  tools = [ sway-unwrapped grim wayvnc pipewire gitMinimal iw util-linux kitty wmenu ];
 in stdenvNoCC.mkDerivation {
   pname = "atowm";
   version = (builtins.fromTOML (builtins.readFile ./pyproject.toml)).project.version;

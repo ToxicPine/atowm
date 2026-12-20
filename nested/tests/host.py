@@ -119,7 +119,7 @@ def check_input(session: Session) -> None:
     # A completed drag leaves the pointer on the same part of the header.
     expect(r"wl_pointer#\d+\.enter\(\d+, wl_surface#\d+, 560\.0+, 15\.0+", mark)
     move(session, 0, 120)
-    terminal = r'set_app_id\("foot"\)'
+    terminal = r'set_app_id\("kitty"\)'
     for keys, event in [
         ((SUPER, ALT, ord("n")), '"atowm-create"'),
         ((SUPER, ord("i")), '"atowm-inbox"'),

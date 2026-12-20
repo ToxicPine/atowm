@@ -1,4 +1,4 @@
-"""Generate one dark palette for Nushell and Foot at Nix build time."""
+"""Generate one dark palette for Nushell and Kitty at Nix build time."""
 
 from __future__ import annotations
 
@@ -9,19 +9,23 @@ from pathlib import Path
 from atowm_common.colors import HUES, palette
 
 
-def foot_config(colors: dict[str, str]) -> str:
-    roles = {
-        "background": "background",
-        "foreground": "white",
-        "selection-background": "selection",
-        "selection-foreground": "bright_white",
-    }
-    for index, name in enumerate(("black", *HUES, "white")):
-        roles[f"regular{index}"] = name
-        roles[f"bright{index}"] = f"bright_{name}"
-    lines = [f"{key}={colors[name][1:]}" for key, name in roles.items()]
-    lines.append(f"cursor={colors['background'][1:]} {colors['bright_cyan'][1:]}")
-    return "[main]\nfont=JetBrains Mono:size=11\npad=12x10\n\n[colors-dark]\n" + "\n".join(lines) + "\n"
+def kitty_config(colors: dict[str, str]) -> str:
+    lines = [
+        "font_family JetBrains Mono",
+        "font_size 11",
+        "window_padding_width 7.5 9",
+        f"background {colors['background']}",
+        f"foreground {colors['white']}",
+        f"selection_background {colors['selection']}",
+        f"selection_foreground {colors['bright_white']}",
+        f"cursor {colors['bright_cyan']}",
+        f"cursor_text_color {colors['background']}",
+    ]
+    ansi = ("black", *HUES, "white")
+    for offset, prefix in ((0, ""), (8, "bright_")):
+        for index, name in enumerate(ansi, offset):
+            lines.append(f"color{index} {colors[prefix + name]}")
+    return "\n".join(lines) + "\n"
 
 
 def generate(output: Path) -> None:
@@ -31,7 +35,7 @@ def generate(output: Path) -> None:
     script.parent.mkdir(parents=True, exist_ok=True)
     script.write_text(template.read_text().replace("@palette@", json.dumps(colors, indent=4)))
     (output / "share/atowm").mkdir(exist_ok=True)
-    (output / "share/atowm/foot.ini").write_text(foot_config(colors))
+    (output / "share/atowm/kitty.conf").write_text(kitty_config(colors))
 
 
 if __name__ == "__main__":

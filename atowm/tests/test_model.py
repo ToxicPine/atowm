@@ -15,7 +15,7 @@ class History(unittest.TestCase):
             shell = Mock()
             shell.activity.worktrees.branches = {d + "/work tree": "feature/review"}
             c = shell.catalogue = Catalogue(Path(d))
-            task = Task("old", "Session", d, d, ["foot"], pinned=True, agent=True)
+            task = Task("old", "Session", d, d, ["kitty"], pinned=True, agent=True)
             c.tasks.append(task)
             task.update("working")
             ctl = Control(Path(d) / "sock", shell, lambda f: f())
@@ -25,7 +25,7 @@ class History(unittest.TestCase):
             c.close(task)
             with self.assertRaisesRegex(ValueError, "expired"):
                 ctl.prepare({"token": token, "op": "close"})
-            command = ["foot", "-e", "demo", "--resume", "an id; $PATH", ""]
+            command = ["kitty", "demo", "--resume", "an id; $PATH", ""]
             ctl.prepare(
                 {
                     "token": token,
@@ -55,12 +55,14 @@ class History(unittest.TestCase):
             c = Catalogue(Path(d))
             c.tasks = [
                 Task("old", "From disk", d, d, ["foot"], status="settled"),
-                Task("live", "Current", d, d, ["foot", "-e", "vim"]),
+                Task("live", "Current", d, d, ["foot", "--custom", "vim"]),
             ]
             c.save()
             c = Catalogue(Path(d))
             (live,) = c.tasks
             self.assertEqual(c.history[0].title, "From disk")
+            self.assertEqual(c.history[0].command, ["kitty"])
+            self.assertEqual(live.command, ["foot", "--custom", "vim"])
             c.close(live)
             restored = Catalogue(Path(d))
             self.assertFalse(restored.tasks)
@@ -71,7 +73,7 @@ class History(unittest.TestCase):
     def test_failed_write_keeps_workspace(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             c = Catalogue(Path(d))
-            task = Task("one", "Title", d, d, ["foot"])
+            task = Task("one", "Title", d, d, ["kitty"])
             c.tasks.append(task)
             with patch.object(c, "save", side_effect=OSError("Disk full")):
                 with self.assertRaises(OSError):
@@ -88,7 +90,7 @@ class History(unittest.TestCase):
             catalogue.save()
             with patch("atowm.model.os.replace", side_effect=OSError("Disk full")):
                 with self.assertRaises(OSError):
-                    catalogue.add(Task("new", "Title", d, d, ["foot"]), register=True)
+                    catalogue.add(Task("new", "Title", d, d, ["kitty"]), register=True)
             self.assertEqual(catalogue.projects, ["/existing"])
             self.assertFalse(catalogue.tasks)
             self.assertEqual(list(Path(d).iterdir()), [catalogue.file])
@@ -101,7 +103,7 @@ class Tasks(unittest.TestCase):
             catalogue = Catalogue(Path(d))
             project = Path(d) / "metro"
             title = catalogue.default_title(str(project), "Terminal")
-            task = Task("one", title, str(project), str(project), ["foot"])
+            task = Task("one", title, str(project), str(project), ["kitty"])
             catalogue.add(task)
             self.assertEqual((title, task.section), ("Terminal", "Active"))
             self.assertFalse(task.working or task.attention or task.outcome or task.elapsed)
@@ -115,7 +117,7 @@ class Tasks(unittest.TestCase):
     def test_priorities_and_restart(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             c = Catalogue(Path(d))
-            t = Task("t", "One", d, d, ["foot"])
+            t = Task("t", "One", d, d, ["kitty"])
             c.tasks.append(t)
             for action, section in [
                 ("working", "Working"),
@@ -136,7 +138,7 @@ class Tasks(unittest.TestCase):
     def test_run_status_and_clock(self) -> None:
         with tempfile.TemporaryDirectory() as d, patch("atowm.model.time.monotonic") as now:
             c = Catalogue(Path(d))
-            task = Task("t", "One", d, d, ["foot"])
+            task = Task("t", "One", d, d, ["kitty"])
             c.tasks.append(task)
             now.return_value = 100
             task.update("working")
@@ -209,7 +211,7 @@ class Tasks(unittest.TestCase):
             control.ended(task, second)
             self.assertEqual(task.outcome, "stopped")
             self.assertFalse(path.exists())
-            view, app = View(), App(["foot"])
+            view, app = View(), App(["kitty"])
             view.root.add(app)
             agent = control.grant(task, view, view.root, app, controller=True)
             with self.assertRaisesRegex(ValueError, "expired"):
@@ -254,7 +256,7 @@ class Tasks(unittest.TestCase):
 
     def test_socket_and_revocation(self) -> None:
         with tempfile.TemporaryDirectory() as d:
-            v, a = View(), App(["foot"])
+            v, a = View(), App(["kitty"])
             tile = v.root.add(App(["editor"]))
             child = tile.add(a, "horizontal")
             ctl = Control(Path(d) / "sock", Mock(), lambda f: f())

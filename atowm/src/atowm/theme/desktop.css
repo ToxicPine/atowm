@@ -10,7 +10,7 @@
   background-size: 100% 100%, 5px 5px, 100% 100%;
   background-repeat: no-repeat, repeat, no-repeat;
   padding: 0;
-  border-right: 1px solid @frame;
+  border-right: 1px solid @desktopEdge;
 }
 .rail scrolledwindow, .rail viewport { background: transparent; }
 .section {
@@ -73,7 +73,7 @@ button#railEdge {
   border: 0;
   border-radius: 0;
   background: linear-gradient(to right, #a12b3c, #701226 35%, #430e1b 70%, #802637);
-  box-shadow: inset -1px 0 #bc4255;
+  box-shadow: inset -1px 0 @desktopEdge;
 }
 button#railEdge:hover {
   background: linear-gradient(to right, #db4d5e, #871426 65%, #c9374a);
@@ -89,6 +89,7 @@ button#railEdge:hover {
 .topbar {
   padding: 0 13px;
   background: linear-gradient(to bottom, #251e23, #201a1f 48%, #1b161b 52%, #161318);
+  box-shadow: inset 0 1px @desktopEdge, inset 0 -1px @desktopEdge;
 }
 .topbar .linkName { font-size: 11px; font-weight: 600; color: #ded3d6; }
 .topbar button {

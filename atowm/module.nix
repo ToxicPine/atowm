@@ -1,5 +1,5 @@
 { packageFor }:
-{ config, lib, pkgs, ... }:
+{ config, lib, options, pkgs, ... }:
 let
   cfg = config.programs.atowm;
   settings = pkgs.writeText "atowm.json" (builtins.toJSON {
@@ -47,8 +47,8 @@ in {
     };
     controllers = lib.mkOption {
       type = lib.types.attrsOf (lib.types.listOf lib.types.str);
-      default = { Terminal = [ "foot" ]; };
-      example = { Agent = [ "foot" "codex" ]; Terminal = [ "foot" ]; };
+      default = { Terminal = [ "kitty" ]; };
+      example = { Agent = [ "kitty" "codex" ]; Terminal = [ "kitty" ]; };
       description = "The selected application acquires the workspace controller lock at launch. The first name alphabetically is selected by default.";
     };
     notifications = {
@@ -83,8 +83,11 @@ in {
       message = "programs.atowm.controllers needs at least one initial app and a command for each.";
     }];
     programs.sway.enable = true;
+    # Keep Sway's other utilities and respect explicit package selections.
+    programs.sway.extraPackages = lib.mkDefault
+      (lib.remove pkgs.foot options.programs.sway.extraPackages.default);
     services.displayManager.sessionPackages = [ session ];
-    environment.systemPackages = [ cfg.package start pkgs.foot ];
+    environment.systemPackages = [ cfg.package start pkgs.kitty ];
     fonts.packages = [ pkgs.dejavu_fonts pkgs.orbitron pkgs.jetbrains-mono ];
   };
 }

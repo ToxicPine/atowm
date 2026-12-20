@@ -15,6 +15,7 @@ from atowm_common.protocol import RUN_ACTIONS
 
 TASK_ACTIONS = (*RUN_ACTIONS, "attention", "ack", "title", "remember", "close")
 SECTIONS = ("Pinned", "Active", "Working", "Snoozed")
+DEFAULT_TERMINAL = "kitty"
 
 
 def uid() -> str:
@@ -125,6 +126,13 @@ class Catalogue:
         self.path.mkdir(exist_ok=True, parents=True, mode=0o700)
         self.file = self.path / "tasks.json"
         data = json.loads(self.file.read_text()) if self.file.exists() else {}
+        # Upgrade the old default and bundled OpenCode hook. Leave custom
+        # controller commands alone, including terminal-specific options.
+        for group in ("tasks", "history"):
+            for entry in data.get(group, []):
+                match entry.get("command"):
+                    case ["foot"] | ["foot", "opencode", "--session", _]:
+                        entry["command"][0] = DEFAULT_TERMINAL
         self.appearance: dict[str, bool] = data.get("appearance", {})
         self.projects: list[str] = data.get("projects", [])
         self.history: list[Launch] = [Launch(**entry) for entry in data.get("history", [])]
