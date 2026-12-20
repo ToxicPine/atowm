@@ -151,7 +151,9 @@ Projects, tasks and history live in `$XDG_STATE_HOME/atowm/tasks.json`. The defa
 
 ## Notifications
 
-Hover to pause the preview timers. Scroll to browse the stack. **Super+Esc** hides previews and **Super+I** opens the inbox. Search or use **↑ ↓** to select a message, **Tab** to choose an action and **Enter** to run it. **Delete** dismisses the message.
+Hover to pause the preview timers. Scroll to browse the stack. **Super+Esc** hides previews and **Super+I** opens the [notification inbox](images/scroll-inbox.png). Search or use **↑ ↓** to select a message.
+
+Press **Enter** to run the default action marked **»**. **Tab** and **Shift+Tab** cycle through search, the message’s actions and the **×** button. The focused action scrolls into view. Press **Enter** to activate it, or use **Delete** to dismiss the selected message. In the search field, **Delete** edits the query when text is selected or follows the cursor.
 
 The inbox keeps messages in memory until dismissal, withdrawal, eviction or logout. Transient messages skip history. If another service owns desktop notifications, atowm still shows workspace requests and errors. Errors appear in the preview stack even while a dialog is open.
 

@@ -49,18 +49,70 @@
 .inboxRow.unread { box-shadow: inset 2px 0 @primaryHighlight; }
 .inboxRow .noticeHeadline { border: 0; padding: 9px 14px 7px; }
 .inboxRow .subject { color: @textStrong; font-weight: bold; }
-.inboxRow .noticeDetail { padding: 0 14px 13px; }
+.inboxRow .noticeBody { margin: 0 14px; }
 .workspace .inboxRow scrolledwindow, .workspace .inboxRow viewport { background: transparent; }
 /* A long scrollbar thumb otherwise reserves two lines for a one-line message. */
 .inboxRow scrollbar.vertical slider { min-height: 16px; }
 .inboxRow .message { color: @textSecondary; }
-.workspace .inboxRow .noticeActions button {
-  min-height: 30px;
-  padding: 0 8px;
+/* Leave the selection stripe exposed. The entire strip height is clickable. */
+.inboxRow .noticeActions {
+  margin-left: 3px;
+  border-top: 1px solid alpha(@primaryShadow, .65);
+  box-shadow: inset 0 1px alpha(@primaryHighlight, .19);
 }
-.workspace .noticeActions .actionLabel { font-size: 12px; font-weight: bold; color: @textStrong; }
-.workspace .inboxRow .noticeActions .cross {
-  min-width: 30px;
-  padding: 0;
+.noticeChoices { margin-left: 6px; }
+.noticeChoices button {
+  min-height: 38px;
+  padding: 0 11px;
+  outline: none;
 }
-.workspace .noticeActions .cross .actionLabel { font-size: 16px; }
+.noticeChoices button + button {
+  background: linear-gradient(alpha(@reflection, .22), alpha(@reflection, .22))
+    left center / 1px 16px no-repeat;
+  background-origin: border-box;
+}
+.noticeChoices button:hover + button:not(:hover),
+.noticeChoices button:focus + button:not(:hover) {
+  background-image: none;
+}
+.noticeChoices .actionLabel {
+  font-size: 12px;
+  font-weight: bold;
+  color: @textOnFill;
+  text-shadow: 0 1px @primaryShadow;
+}
+.noticeChoices .defaultAction .actionLabel { color: @info; }
+.noticeChoices .actionCue {
+  font-size: 16px;
+  font-weight: bold;
+  color: @accentHighlight;
+  text-shadow: 0 0 4px alpha(@accent, .8);
+}
+.noticeChoices button:hover {
+  background: linear-gradient(@primaryBright, @primaryStrong 48%, @primary 51%, @primaryShade);
+  border-color: @borderHover;
+  box-shadow: inset 0 1px alpha(@primaryHighlight, .36), inset 0 -1px @accentBright;
+}
+.noticeChoices button:hover label { color: @textStrong; }
+
+.noticeActions .noticeDismiss {
+  padding: 5px;
+  border: 0;
+  background: transparent;
+  outline: none;
+}
+.noticeDismiss .dismissSquare {
+  min-width: 28px;
+  min-height: 28px;
+  background: alpha(@reflection, .035);
+  border: 1px solid alpha(@primaryHighlight, .34);
+}
+.noticeDismiss .dismissSquare > * { color: @textSecondary; }
+.noticeDismiss:hover .dismissSquare { background: @primary; border-color: @borderHover; }
+.noticeDismiss:hover .dismissSquare > * { color: @textStrong; }
+.noticeChoices button:focus, .noticeDismiss:focus .dismissSquare {
+  border-color: @focus;
+  background: alpha(@surfaceInset, .46);
+  box-shadow: 0 0 4px alpha(@accentBright, .32);
+}
+.noticeChoices button:active, .noticeDismiss:active .dismissSquare { background: @surfacePressed; }
