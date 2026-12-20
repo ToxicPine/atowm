@@ -7,6 +7,8 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from gi.repository import Gio, GLib
@@ -33,20 +35,120 @@ def kwin(action: str, name: str) -> None:
     call(*service, "start")
 
 
-def gnome_shortcut(modifier: int, key: int) -> None:
-    # The virtual monitor has no keyboard. Use a temporary device on the private bus.
+Session = tuple[str, str, str]
+SUPER, ALT, SHIFT, ESCAPE = 0xFFEB, 0xFFE9, 0xFFE1, 0xFF1B
+
+
+@contextmanager
+def gnome_input() -> Iterator[Session]:
+    # Inject into the host so these tests catch shortcuts swallowed by GNOME.
     name = "org.gnome.Mutter.RemoteDesktop"
     (path,) = call(name, "/org/gnome/Mutter/RemoteDesktop", name, "CreateSession")
     assert isinstance(path, str)
     session = (name, path, name + ".Session")
     call(*session, "Start")
     try:
-        for symbol in (modifier, key, -key, -modifier):
-            args = GLib.Variant("(ub)", (abs(symbol), symbol > 0))
-            call(*session, "NotifyKeyboardKeysym", args)
-            time.sleep(0.05)
+        yield session
     finally:
         call(*session, "Stop")
+
+
+def shortcut(session: Session, *keys: int) -> None:
+    for symbol in (*keys, *(-key for key in reversed(keys))):
+        args = GLib.Variant("(ub)", (abs(symbol), symbol > 0))
+        call(*session, "NotifyKeyboardKeysym", args)
+        time.sleep(0.05)
+
+
+def move(session: Session, x: float, y: float) -> None:
+    call(*session, "NotifyPointerMotionRelative", GLib.Variant("(dd)", (x, y)))
+    time.sleep(0.1)
+
+
+def button(session: Session, pressed: bool) -> None:
+    call(*session, "NotifyPointerButton", GLib.Variant("(ib)", (272, pressed)))
+    time.sleep(0.08)
+
+
+def expect(pattern: str, start: int = 0) -> re.Match[str]:
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        with trace.open(errors="replace") as log:
+            log.seek(start)
+            if match := re.search(pattern, log.read()):
+                return match
+        time.sleep(0.05)
+    raise AssertionError(f"Missing Wayland event {pattern}")
+
+
+def check_input(session: Session) -> None:
+    # Start at the monitor centre and derive the decoration origin from the
+    # actual pointer enter. Mutter chooses the vertical placement.
+    move(session, -2000, -2000)
+    mark = trace.stat().st_size
+    move(session, 960, 600)
+    surface = expect(r"get_viewport\(new id wp_viewport#\d+, (wl_surface#\d+)\)")[1]
+    point = expect(rf"wl_pointer#\d+\.enter\(\d+, {surface}, ([\d.]+), ([\d.]+)", mark)
+    # Cross an empty area. Cursor movement should not require a new desktop
+    # buffer on every event, even if the clock happens to tick during the test.
+    mark = trace.stat().st_size
+    for dx in (15, -15) * 3:
+        move(session, dx, 0)
+    with trace.open(errors="replace") as log:
+        log.seek(mark)
+        redraws = log.read().count(f"{surface}.attach(")
+    assert redraws < 4, redraws
+    print(f"Six pointer moves, {redraws} content buffer submissions")
+    move(session, 910 - float(point[1]), 15 - float(point[2]))
+    button(session, True)
+    button(session, False)
+    expect('"atowm-inbox"', mark)
+    # Mutter creates the keyboard on first use. Wait for the overlay to
+    # receive focus before sending the first meaningful key.
+    shortcut(session, SHIFT)
+    expect(r"wl_keyboard#\d+\.enter", mark)
+    shortcut(session, ESCAPE)
+    time.sleep(0.3)
+
+    move(session, -350, -30)
+    mark = trace.stat().st_size
+    button(session, True)
+    expect(r"xdg_toplevel#\d+\.move\(wl_seat#", mark)
+    move(session, 60, 40)
+    button(session, False)
+    # A completed drag leaves the pointer on the same part of the header.
+    expect(r"wl_pointer#\d+\.enter\(\d+, wl_surface#\d+, 560\.0+, 15\.0+", mark)
+    move(session, 0, 120)
+    terminal = r'set_app_id\("foot"\)'
+    for keys, event in [
+        ((SUPER, ALT, ord("n")), '"atowm-create"'),
+        ((SUPER, ord("i")), '"atowm-inbox"'),
+        ((SUPER, ord("/")), '"atowm-help"'),
+        ((SUPER, SHIFT, ord("n")), terminal),
+        ((SUPER, 0xFF0D), terminal),
+        ((SUPER, ALT, ord("d")), '"menu"'),
+        ((SUPER, ord("j")), '"atowm-switch"'),
+        ((SUPER, ord("r")), '"atowm-history"'),
+    ]:
+        mark = trace.stat().st_size
+        shortcut(session, *keys)
+        expect(event, mark)
+        if event != terminal:
+            shortcut(session, ESCAPE)
+        time.sleep(0.3)
+    print("Host drag, bell, workspace, inbox, help, terminal, apps, switcher and history passed")
+
+
+def check_cursor(scale: float, start: int = 0) -> None:
+    # Follow the actual cursor buffer through attach, excluding app buffers.
+    size = round(24 * scale)
+    expect(
+        rf"(?s)create_buffer\(new id (wl_buffer#\d+), 0, {size}, {size}, .*?\n"
+        r"[^\n]*wp_viewport#\d+\.set_destination\(24, 24\)\n"
+        r"[^\n]*wl_surface#\d+\.attach\(\1,",
+        start,
+    )
+    print(f"Cursor at {scale:g}x: {size}px buffer, 24 logical pixels")
 
 
 def set_scale(scale: float) -> None:
@@ -69,7 +171,7 @@ def presented(size: tuple[int, int], pixels: tuple[int, int]) -> bool:
     _, _, frame = events.partition(destination)
     # Commit the new viewport before waiting for the first full-size buffer.
     _, _, frame = frame.partition(f"{surface}.commit()")
-    buffer = re.search(rf"create_buffer\(new id (wl_buffer#\d+), 0, {pixels[0]}, {pixels[1]},", frame)
+    buffer = re.search(rf"(?s)create_buffer\(new id (wl_buffer#\d+), 0, {pixels[0]}, {pixels[1]},", frame)
     return buffer is not None and f"{surface}.attach({buffer[1]}," in frame[buffer.end():]
 
 
@@ -102,27 +204,40 @@ def exercise() -> None:
     with trace.open("wb") as log, subprocess.Popen(["atowm-nested"], stderr=log, env=env) as app:
         try:
             check_output(1.0)
-            set_scale(1.25)
-            check_output(1.25)
-            set_scale(1.5)
-            check_output(1.5)
             if kde:
+                for scale in (1.25, 1.5):
+                    set_scale(scale)
+                    check_output(scale)
                 kwin("win.frameGeometry = {x: 30, y: 40, width: 993, height: 681};", "resize")
                 check_output(1.5, 993)
                 kwin("win.closeWindow();", "close")
             else:
-                gnome_shortcut(0xFFEB, 0xFF52)  # Super+Up
-                check_output(1.5, 1280)
-                gnome_shortcut(0xFFE9, 0xFFC1)  # Alt+F4
+                with gnome_input() as session:
+                    check_input(session)
+                    check_cursor(1.0)
+                    for scale in (1.25, 1.5):
+                        mark = trace.stat().st_size
+                        set_scale(scale)
+                        check_output(scale)
+                        check_cursor(scale, mark)
+                    shortcut(session, SUPER, 0xFF52)  # Super+Up
+                    check_output(1.5, 1280)
+                    # Remove the pointing device over the header, then change
+                    # scale. A stale decoration pointer used to crash here.
+                    move(session, -2000, -2000)
+                    move(session, 350, 15)
+                set_scale(1.25)
+                check_output(1.25, 1536)
+                with gnome_input() as session:
+                    shortcut(session, ALT, 0xFFC1)  # Alt+F4
             assert app.wait(timeout=5) == 0
             assert not list(runtime.glob("atowm-nested.*"))
             events = trace.read_text(errors="replace")
             assert 'set_title("atowm")' in events
             assert re.search(r"xdg_toplevel#\d+\.close\(", events)
             if kde:
-                assert re.search(r"zxdg_toplevel_decoration_v1#\d+\.configure\(2\)", events)
-            else:
-                assert "set_window_geometry(0, -" in events
+                assert re.search(r"zxdg_toplevel_decoration_v1#\d+\.configure\(1\)", events)
+            assert "set_window_geometry(0, -30," in events
         finally:
             if app.poll() is None:
                 for sock in runtime.glob("atowm-nested.*/sway-ipc.*.sock"):

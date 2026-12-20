@@ -1,0 +1,1378 @@
+"""An actual headless host, GTK shell, RFB clients and three Sway seats."""
+
+import concurrent.futures
+import json
+import os
+import socket
+import subprocess
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from unittest.mock import patch
+
+from atowm.integrations.waterfall import NAME, PATH
+from atowm.model import App, Catalogue, Launch, Task, uid
+from atowm.notifications.feed import Notice
+from atowm.notifications.inbox import Inbox
+from atowm.notifications.widgets import NoticeScroll
+from atowm.scopes.desktop import Desktop
+from atowm.session import sway
+from atowm.session.shell import Shell
+from atowm.session.targets import Pane, Tab, Workspace, panes, workspaces
+from atowm.status import network as links
+from atowm.status.capture import Source
+from atowm.status.item import Status, StatusItem
+from atowm.theme import load_theme
+from atowm.ui.bindings import Gdk, Gio, GLib, Gtk, GtkVnc, Layer
+from atowm.workspaces import rail
+from atowm.workspaces.activity import StatusIcon, WorkspaceRow
+from atowm.workspaces.create import Create
+from atowm.workspaces.history import ConfirmClose, History
+from atowm.workspaces.switcher import Switcher
+
+from atowm import integrations
+
+
+def pump(until: Callable[[], object], message: str) -> None:
+    end = time.monotonic() + 10
+    while time.monotonic() < end:
+        while Gtk.events_pending():
+            Gtk.main_iteration_do(False)
+        if until():
+            return
+        time.sleep(0.01)
+    raise RuntimeError(message)
+
+
+def cli(
+    desktop: Desktop, *args: str, check: bool = True, program: str = "atowm"
+) -> subprocess.CompletedProcess[bytes]:
+    p = subprocess.run([program, *args], env={**os.environ, **desktop.variables}, capture_output=True)
+    if check and p.returncode:
+        raise RuntimeError(f"{args}: {p.stderr.decode()}")
+    return p
+
+
+def exercise_network() -> None:
+    (bar,) = shell.bars.views.values()
+    network = bar.network
+    v4, v6 = socket.AF_INET, socket.AF_INET6
+    interfaces = {
+        "lo": {v4: [{"addr": "127.0.0.1"}], v6: [{"addr": "::1"}]},
+        "bridge": {v4: [{"addr": "172.17.0.1"}]},
+        "lan": {v4: [{"addr": "192.168.1.23"}], v6: [{"addr": "fe80::1%lan"}]},
+    }
+    default = {v4: ("192.168.1.1", "lan")}
+    with (
+        patch.object(links.netifaces, "interfaces", side_effect=interfaces.keys),
+        patch.object(links.netifaces, "gateways", return_value={"default": default}),
+        patch.object(links.netifaces, "ifaddresses", side_effect=interfaces.__getitem__),
+    ):
+        network.display(*links.connection())
+        assert network.name.get_tooltip_text() == "lan · 192.168.1.23"
+        default.clear()
+        del interfaces["bridge"]
+        assert links.local_interface() == ("192.168.1.23", "lan")
+        del interfaces["lan"][v4]
+        network.display(*links.connection())
+        assert network.name.get_text() == "Offline"
+        address = "2001:db8:1234:5678:9abc:def0:1111:2222"
+        interfaces["lan"][v6].append({"addr": address})
+        network.display(*links.connection())
+        assert network.name.get_tooltip_text() == f"lan · {address}"
+    assert network.get_children() == [network.signal, network.name]
+    with patch.object(links, "local_interface", return_value=("10.0.0.1", "wlan0")):
+        ssid = "Studio · West Wing Laboratory"
+        props = {"Ssid": GLib.Variant("ay", list(ssid.encode())), "Strength": GLib.Variant("y", 68)}
+        replies = [
+            GLib.Variant("(o)", ("/device",)),
+            GLib.Variant("(v)", (GLib.Variant("o", "/access_point"),)),
+            GLib.Variant("(a{sv})", (props,)),
+        ]
+        with patch.object(links, "read", side_effect=replies):
+            network.display(*links.connection())
+        assert network.name.get_text() == ssid and network.name.get_max_width_chars() == 26
+        assert network.signal.get_visible() and network.bars == 3
+        assert network.name.get_tooltip_text() == f"{ssid} · 68%\nwlan0 · 10.0.0.1"
+        with (
+            patch.object(links, "read", side_effect=GLib.Error("No service")),
+            patch.object(
+                subprocess, "check_output", return_value=b"\tSSID: Caf\\xc3\\xa9\n\tsignal: -62 dBm\n"
+            ),
+        ):
+            assert links.connection()[0] == links.Link("Café", 76)
+    modem = {
+        "Ports": GLib.Variant("a(su)", [("wwan0", 2)]),
+        "AccessTechnologies": GLib.Variant("u", (1 << 15) | (1 << 14)),
+        "SignalQuality": GLib.Variant("(ub)", (40, True)),
+        "Bearers": GLib.Variant("ao", ["/bearer"]),
+    }
+    objects = {
+        "/modem": {links.MM + ".Modem": modem},
+        "/bearer": {links.MM + ".Bearer": {"Interface": GLib.Variant("s", "ppp0")}},
+    }
+    with patch.object(links, "read", return_value=GLib.Variant("(a{oa{sa{sv}}})", (objects,))):
+        assert links.cellular("wwan1") is None
+        assert links.cellular("ppp0") == links.Link("5G", 40)
+        with patch.object(links, "local_interface", return_value=("10.0.0.2", "wwan0")):
+            network.display(*links.connection())
+        assert network.name.get_text() == "5G" and network.bars == 2
+    modem["SignalQuality"] = GLib.Variant("(ub)", (40, False))
+    modem["AccessTechnologies"] = GLib.Variant("u", 1 << 14)
+    with patch.object(links, "read", return_value=GLib.Variant("(a{oa{sa{sv}}})", (objects,))):
+        assert links.cellular("wwan0") == links.Link("4G")
+    network.display(links.Link("4G"), "wwan0", "10.0.0.2")
+    assert not network.signal.get_visible()
+    with patch.object(links, "local_interface", return_value=("10.0.0.2", "enp2s0")):
+        network.display(*links.connection())
+    assert network.name.get_text() == "Ethernet" and not network.signal.get_visible()
+    network.display(*links.connection())
+    print("Network tooltip, offline, IPv6, Ethernet, Wi-Fi and modem strengths passed")
+
+
+def exercise_topbar() -> None:
+    (bar,) = shell.bars.views.values()
+    pump(lambda: bar.window.get_allocated_width() == 1440 - rail.WIDTH, "Bar did not clear the rail")
+    assert shell.window.get_allocated_height() == 900
+    height = bar.window.get_allocated_height()
+    assert height == 30
+    assert shell.sections["Active"].header.get_allocated_height() == height
+    # The bell is centered in its hit area. The divider gap belongs outside it.
+    inset = bar.bell.translate_coordinates(bar.inbox, 0, 0)
+    assert (
+        inset is not None
+        and inset[0] * 2 + bar.bell.get_allocated_width() == bar.inbox.get_allocated_width()
+    )
+    assert bar.inbox.get_allocated_width() == bar.lamps[Source.SCREEN].get_allocated_width()
+    assert time.strptime(bar.clock.get_text(), "%H:%M")
+    rect = sway.query("get_workspaces")[0]["rect"]
+    assert rect["x"] == rail.WIDTH + 5 and rect["y"] == height + 5
+    keys("-M", "logo", "-k", "b", "-m", "logo")
+    pump(lambda: bar.window.get_allocated_width() == 1440 - rail.EDGE, "Edge did not release space")
+    assert shell.window.get_allocated_width() == rail.EDGE
+    assert Catalogue().appearance["collapsed"]
+    shell.rail.edge.clicked()
+    pump(lambda: bar.window.get_allocated_width() == 1440 - rail.WIDTH, "Top bar covered the rail")
+    shell.bars.changed(frozenset([Source.CAMERA, Source.MIC]))
+    assert bar.lamps[Source.MIC].active and bar.lamps[Source.CAMERA].active
+    assert not bar.lamps[Source.SCREEN].active
+    shell.bars.changed(None)
+    assert not any(lamp.active for lamp in bar.lamps.values())
+    print("Status strip, reserved space, clock and indicators passed")
+
+
+def exercise_status_icons() -> None:
+    task = Task(uid(), "Example", "/project", "/project", ["foot"])
+    for outcome, title in (("complete", "Done"), ("failed", "Failed"), ("stopped", "Stopped")):
+        task.update(outcome)
+        state = shell.activity.status(task)
+        (icon,) = state.get_children()
+        assert isinstance(icon, StatusIcon) and icon.kind == outcome
+        assert state.get_tooltip_text() == icon.get_accessible().get_name() == title
+    task.update("working")
+    for motion in (True, False):
+        with patch.dict(shell.catalogue.appearance, motion=motion):
+            state = shell.activity.status(task)
+            indicator, elapsed = state.get_children()
+            assert isinstance(indicator, Gtk.Spinner if motion else StatusIcon)
+            assert indicator.get_accessible().get_name() == "Working"
+            assert isinstance(elapsed, Gtk.Label) and elapsed.get_text() == task.elapsed
+    task.update("attention", "Choose a branch")
+    state = shell.activity.status(task)
+    (icon,) = state.get_children()
+    assert isinstance(icon, StatusIcon) and icon.kind == "attention"
+    assert state.get_tooltip_text() == task.attention
+    print("Task icons, elapsed time, attention and reduced motion passed")
+
+
+def exercise_sections() -> None:
+    sections = shell.sections
+    pinned, active, working, snoozed = sections.values()
+    (saved,) = shell.catalogue.tasks
+    assert [name for name, group in sections.items() if group.get_visible()] == ["Active"]
+    assert [name for name, group in sections.items() if group.header.get_active()] == ["Active"]
+    assert len(active.rows.get_children()) == 1
+    top = active.get_allocation().y
+    assert top == 0, "Active must start at the top edge"
+    shell.change(saved, "snooze")
+    assert active.get_visible() and not active.rows.get_children()
+    assert snoozed.get_visible() and not snoozed.header.get_active()
+    snoozed.header.clicked()
+    pump(snoozed.reveal.get_child_revealed, "Snoozed did not open")
+    assert snoozed.get_allocation().y > 650
+    shell.change(saved, "attention", "Confirm")
+    assert not snoozed.get_visible() and active.header.get_active()
+    shell.change(saved, "ack")
+    shell.change(saved, "working")
+    assert working.get_visible() and not working.header.get_active()
+    working.header.clicked()
+    shell.change(saved, "title", "Renamed")
+    assert working.header.get_active(), "Task update folded the section"
+    pump(lambda: bool(shell.activity.clocks), "Visible working row lost its clock")
+    clock = next(iter(shell.activity.clocks))
+    shell.sidebar()
+    assert clock in shell.activity.clocks, "An unchanged row restarted its timer"
+    pump(lambda: clock.get_text() != "0:00", "Working time did not advance")
+    shell.change(saved, "pin")
+    assert not working.get_visible() and pinned.get_visible() and not pinned.header.get_active()
+    pump(
+        lambda: pinned.get_allocation().y == top < active.get_allocation().y,
+        "Pinned did not appear above Active",
+    )
+    (bar,) = shell.bars.views.values()
+    assert pinned.header.get_allocated_height() == bar.window.get_allocated_height()
+    shell.change(saved, "pin")
+    shell.change(saved, "idle")
+    assert not pinned.get_visible()
+    assert shell.activity.timer is None
+    pump(lambda: active.get_allocation().y == top, "Empty Pinned left a gap")
+    for i in range(40):
+        shell.catalogue.tasks.append(Task(uid(), str(i), saved.project, saved.cwd, ["foot"]))
+    shell.sidebar()
+    adjustment = active.scroll.get_vadjustment()
+    pump(
+        lambda: adjustment.get_upper() > adjustment.get_page_size() > 100,
+        "Long task list did not scroll",
+    )
+    adjustment.set_value(adjustment.get_upper())
+    last = active.rows.get_children()[-1].get_allocation()
+    assert last.y + last.height <= adjustment.get_value() + adjustment.get_page_size()
+    active.header.clicked()
+    pump(lambda: not active.reveal.get_child_revealed(), "Active did not fold")
+    assert active.scroll.get_allocated_height() <= 1
+    keys("-M", "logo", "-P", "g", "-s", "160", "-k", "0", "-s", "220", "-p", "g", "-m", "logo")
+    pump(lambda: shell.guide is None, "Paging lost the Super release")
+    with patch.object(shell, "open") as opened:
+        keys(
+            "-M",
+            "logo",
+            "-P",
+            "g",
+            "-s",
+            "160",
+            "-k",
+            "0",
+            "-s",
+            "250",
+            "-k",
+            "2",
+            "-s",
+            "150",
+            "-p",
+            "g",
+            "-m",
+            "logo",
+        )
+        pump(lambda: opened.called, "Could not select a workspace on page two")
+        opened.assert_called_once_with(shell.catalogue.tasks[10])
+    with patch.object(shell, "open") as opened:
+        hold("g", "Up", "Return")
+        opened.assert_called_once_with(shell.catalogue.tasks[-1])
+        opened.reset_mock()
+        hold("g", "Down", "Escape")
+        opened.assert_not_called()
+    del shell.catalogue.tasks[1:]
+    shell.sidebar()
+    assert not active.header.get_active()
+    active.header.clicked()
+    print("Sidebar defaults, grouping, disclosure and overflow passed")
+
+
+def hold(key: str, *sequence: str) -> None:
+    args = ["-M", "logo", "-P", key, "-s", "300"]
+    for stroke in sequence:
+        args.extend(["-k", stroke, "-s", "110"])
+    args.extend(["-p", key, "-m", "logo", "-s", "120"])
+    with subprocess.Popen(["wtype", "-s", "100", *args]) as device:
+        pump(lambda: shell.guide or device.poll() is not None, "Hold timed out")
+        guide = shell.guide
+        assert guide is not None
+        if not sequence:
+            pump(lambda: all(b.get_allocated_width() > 1 for b in guide.badges), "Numbers never mapped")
+            for target, badge in zip(guide.targets, guide.badges):
+                rect = badge.get_allocation()
+                corner = (rect.x + rect.width, rect.y + rect.height)
+                if isinstance(target, Pane):
+                    assert corner == (target.right, target.bottom)
+                elif isinstance(target, Tab) and target.anchor:
+                    assert corner == (target.anchor[0] - 1, target.anchor[1] - 1)
+                else:
+                    row = badge.get_parent()
+                    assert row is not None
+                    # The fade must stop above the one-pixel separator.
+                    assert badge.translate_coordinates(row, rect.width, rect.height) == (
+                        row.get_allocated_width(),
+                        row.get_allocated_height() - 1,
+                    )
+        pump(lambda: device.poll() is not None, "Guide keys timed out")
+        assert device.wait() == 0
+    pump(lambda: shell.guide is None, "Guide remained after release")
+
+
+def keys(*args: str) -> None:
+    with subprocess.Popen(["wtype", "-s", "100", *args, "-s", "120"]) as keyboard:
+        pump(lambda: keyboard.poll() is not None, "Keyboard input timed out")
+        assert keyboard.wait() == 0
+
+
+def exercise_background(task: Task, visible: Task) -> None:
+    # Headless wlroots has no input devices. Attach a test keyboard and pointer.
+    path = shell.runtime / "input.rfb"
+    server = subprocess.Popen(["wayvnc", "-C", "/dev/null", f"unix:{path}"])
+    screen = GtkVnc.Display.new()
+    host = Gtk.OffscreenWindow()
+    host.add(screen)
+    host.show_all()
+    try:
+        pump(path.is_socket, "No virtual devices")
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.connect(str(path))
+            assert screen.open_fd(sock.detach())
+        pump(screen.get_connection().is_initialized, "No keyboard")
+        env = dict(
+            os.environ, ATOWM_SOCKET=shell.control.path, ATOWM_TOKEN=shell.control.owners[task.id]
+        )
+        window, second = sway.windows(sway.subtree(task))
+        target = str(second["id"])
+
+        def run(*args: str, reject: bool = False) -> bytes:
+            future = shell.pool.submit(
+                lambda: subprocess.run(["atowm", *args], env=env, capture_output=True, timeout=6)
+            )
+            pump(future.done, "Native request hung")
+            result = future.result()
+            assert bool(result.returncode) == reject, (args, result.stderr)
+            return result.stdout
+
+        focused = next(w for w in (window, second) if w["focused"])
+        run("key", str(focused["id"]), "Return", reject=True)
+        shell.open(visible)
+        pump(lambda: not sway.focus_path(sway.subtree(task)), "Workspace still focused")
+        focus = sway.focus_path(sway.query("get_tree"))[-1]["id"]
+        run("key", str(focus), "Return", reject=True)
+        run("capture", str(focus), reject=True)
+        run("key", target, "bad;focus", reject=True)
+        run("key", target, "r", "NotAKeysym", reject=True)
+        run("wm", target, "focus", reject=True)
+        run("click", target, "99999", "0", reject=True)
+        first = run("capture", target)
+        assert first.startswith(b"\x89PNG")
+        run("type", target, "discard")
+        run("key", target, "Ctrl+u")
+        run("type", target, "echo Background > proof")
+        run("key", target, "Return")
+        proof = Path(task.cwd) / "proof"
+        pump(proof.exists, "No text from hidden terminal")
+        assert proof.read_text().strip() == "Background"
+        assert run("capture", target) != first
+        run(
+            "type",
+            target,
+            r"stty raw -echo; printf '\033[?1000h\033[?1006h'; touch ready; "
+            r"read -r -t 4 -d m event; printf '\033[?1000l\033[?1006l'; stty sane; "
+            'echo "$event" > mouse',
+        )
+        run("key", target, "Return")
+        pump((Path(task.cwd) / "ready").exists, "Mouse reporting did not start")
+        run("click", target, "40", "40")
+        mouse = Path(task.cwd) / "mouse"
+        pump(lambda: mouse.exists() and mouse.stat().st_size > 0, "No pointer input")
+        assert mouse.read_bytes().startswith(b"\x1b[<0;")
+        run("wm", target, "layout tabbed")
+        run("wm", target, "layout toggle split")
+        assert sway.focus_path(sway.query("get_tree"))[-1]["id"] == focus
+        assert shell.current is visible
+        print("Native background keyboard, pointer, capture and workspace boundaries passed")
+    finally:
+        screen.close()
+        host.destroy()
+        server.terminate()
+        server.wait()
+        shell.open(task)
+
+
+def exercise() -> None:
+    shell.catalogue.projects.append(os.environ["HOME"])
+    # Existing independent-display catalogue entries retain their private seats.
+    home = str(Path.home())
+    task = Task(uid(), "Session test", home, home, shell.controllers["Terminal"], agent=True)
+    shell.catalogue.add(task)
+    shell.open(task)
+    panel = shell.agents[task.id]
+    view = shell.views[task.id]
+    root = view.root
+    a = root.current
+    assert isinstance(a, App)
+    b = shell.launch(task, root, ["foot", "bash", "--norc"], "horizontal")
+    right = root.find(b["tile"])
+    c = shell.launch(task, right, ["foot", "bash", "--norc"], "vertical")
+    panel.expand(right)
+    panel.expand(right.find(c["tile"]))
+    panel.back()
+    panel.back()
+    assert view.visible is root
+    pump(
+        lambda: len(panel.screens) == 3 and all(s.get_width() > 0 for s in panel.screens.values()),
+        "Screens did not initialize",
+    )
+    pump(lambda: len(panes(shell, sway.query("get_tree"))) == 3, "Nested panes were not numbered")
+    hold("p", "1")
+    assert view.focus.current == a
+    hold("p", "3")
+    assert view.focus.current and view.focus.current.id == c["app"]
+    before = root.describe()
+    shell.open(task)
+    assert shell.views[task.id] is view
+    panel.expand(right)
+    panel.expand(right.find(c["tile"]))
+    pump(lambda: len(panes(shell, sway.query("get_tree"))) == 1, "Zoomed pane included hidden children")
+    devices = [shell.desktops[i] for i in (a.id, b["app"], c["app"])]
+
+    def worker() -> None:
+        controller, child, sibling = devices
+        tree = json.loads(cli(controller, "tree").stdout)
+        assert tree == before
+        windows = json.loads(cli(controller, "windows", "--app", b["app"]).stdout)
+
+        def leaves(node: sway.Node) -> Iterator[sway.Node]:
+            if node.get("app_id"):
+                yield node
+            for node in node.get("nodes", []):
+                yield from leaves(node)
+
+        window = next(w for w in leaves(windows) if w["app_id"] == "foot")
+        cli(controller, "wm", "--app", b["app"], str(window["id"]), "focus")
+        assert cli(sibling, "windows", "--app", a.id, check=False).returncode != 0
+        assert cli(child, "close", check=False).returncode != 0
+        assert cli(child, "remember", "--", "foot", check=False).returncode != 0
+        assert cli(controller, "working").stdout.strip() == b"Working"
+        for action in ("complete", "stopped", "failed", "idle"):
+            assert cli(controller, action).stdout.strip() == b"Active"
+        cli(controller, "unlock")
+        cli(child, "lock", program="atowmctl")
+        assert cli(child, "close", check=False).returncode != 0
+        assert cli(child, "display", "--app", a.id, check=False).returncode != 0
+        cli(child, "title", "Verified", program="atowmctl")
+        cli(child, "unlock")
+        cli(controller, "lock")
+        cli(controller, "attention", "Check output", program="atowmctl")
+
+        def interact(i: int) -> None:
+            app_id = devices[i].variables["ATOWM_APP"]
+            for _ in range(40):
+                if b'"app_id": "foot"' in cli(controller, "windows", "--app", app_id).stdout:
+                    break
+                time.sleep(0.1)
+            else:
+                raise RuntimeError("Missing terminal")
+            sockets = json.loads(cli(controller, "display", "--app", app_id).stdout)
+            assert set(sockets) == {"WAYLAND_DISPLAY", "SWAYSOCK"}
+            env = {**os.environ, **sockets}
+            subprocess.run(
+                ["wtype", f'echo "$ATOWM_APP" > proof{i}', "-k", "Return"], env=env, check=True
+            )
+            png = subprocess.check_output(["grim", "-"], env=env)
+            assert png.startswith(b"\x89PNG")
+            for _ in range(50):
+                path = Path.home() / f"proof{i}"
+                if path.exists() and path.read_text().strip() == app_id:
+                    return
+                time.sleep(0.05)
+            raise RuntimeError(f"Input was not routed to terminal {i}")
+
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            list(pool.map(interact, range(3)))
+
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        result = pool.submit(worker)
+        pump(result.done, "IPC timed out")
+        result.result()
+    panel.back()
+    panel.back()
+    assert root.describe() == before
+    original = panel.screens[a.id]
+    original.close()
+    pump(
+        lambda: (
+            a.id in panel.screens
+            and panel.screens[a.id] is not original
+            and panel.screens[a.id].get_width() > 0
+        ),
+        "Display did not reconnect",
+    )
+    assert shell.desktops[a.id] is devices[0]
+    assert task.title == "Verified" and task.attention == "Check output"
+    assert not panel.errors
+    assert all(d.app.poll() is None for d in devices)
+    shell.change(task, "snooze")
+    shell.open(task)
+    assert shell.views[task.id] is view
+    project = Path.home() / "native"
+    project.mkdir()
+    shell.catalogue.projects.append(str(project))
+    shell.controllers["Terminal"] = [
+        "foot",
+        "bash",
+        "--norc",
+        "-c",
+        "pwd > native-cwd; exec bash --norc",
+    ]
+    form = Create(shell)
+    form.choose(str(project))
+    pump(lambda: form.submit.get_sensitive(), "No valid directory")
+    assert not form.title.get_text()
+    keys("-k", "Return")
+    pump(lambda: shell.current is not task, "Other task was not created")
+    other = shell.current
+    assert other is not None and other is not task
+    assert other.title == "Terminal" and not other.agent
+
+    def shortcut(key: str) -> None:
+        subprocess.run(["wtype", "-s", "100", "-M", "logo", "-k", key, "-m", "logo"], check=True)
+
+    def native() -> list[sway.Node]:
+        return sway.windows(sway.subtree(other))
+
+    pump(lambda: len(native()) == 1, "Native terminal did not launch")
+    assert native()[0]["app_id"] == "foot"
+    pump(lambda: (project / "native-cwd").exists(), "Terminal started outside project")
+    assert (project / "native-cwd").read_text().strip() == other.cwd == str(project)
+    shell.open(other)
+    shortcut("h")
+    pump(lambda: len(native()) == 2, "Missing native split")
+    pump(lambda: all(w["deco_rect"]["height"] > 0 for w in native()), "Title bars did not map")
+    assert all(w["border"] == "normal" and w["current_border_width"] == 2 for w in native())
+    assert native()[0]["rect"]["x"] != native()[1]["rect"]["x"]
+    left, right = native()
+
+    def tabs() -> list[sway.Node]:
+        return [n for n in sway.nodes(sway.subtree(other)) if n["layout"] == "tabbed"]
+
+    shortcut("t")
+    pump(lambda: len(native()) == 3, "No title-bar tab")
+    assert len(tabs()) == 1 and len(tabs()[0]["nodes"]) == 2
+    assert native()[0]["rect"] == left["rect"] and native()[0]["visible"]
+    assert tabs()[0]["nodes"][0]["id"] == right["id"]
+    group_id = tabs()[0]["id"]
+    assert len(panes(shell, sway.query("get_tree"))) == 2
+    hold("p")
+    assert shell.guide is None
+    hold("p", "Left")
+    assert native()[2]["focused"], "Browsing alone moved the real focus"
+    hold("p", "Left", "Return")
+    assert native()[0]["focused"], "Enter did not confirm the pane"
+    hold("p", "9", "2")
+    assert native()[2]["focused"], "An unused digit cancelled the selection"
+    hold("p", "1")
+    pump(lambda: native()[0]["focused"], "Number did not focus the first pane")
+    hold("p", "2")
+    pump(lambda: native()[2]["focused"], "Number did not focus the visible tab")
+    hold("grave")
+    assert tabs()[0]["nodes"][1]["focused"]
+    hold("grave", "Right", "Return")
+    assert tabs()[0]["nodes"][0]["focused"]
+    hold("grave", "1")
+    assert tabs()[0]["nodes"][0]["focused"]
+    hold("grave", "2")
+    assert tabs()[0]["nodes"][1]["focused"]
+    shortcut("bracketright")
+    pump(lambda: tabs()[0]["nodes"][0]["focused"], "Tab wraparound failed")
+    shortcut("bracketleft")
+    pump(lambda: tabs()[0]["nodes"][1]["focused"], "Previous tab failed")
+    shell.native_request(
+        other,
+        {"op": "tab", "command": ["bash", "-c", "sleep .3; exec foot --title=delayed bash --norc"]},
+    )
+    sway.command(f"[con_id={left['id']}] focus")
+    pump(lambda: len(tabs()[0]["nodes"]) == 3, "Slow client landed outside its tile")
+    assert len(tabs()) == 1 and tabs()[0]["id"] == group_id
+    assert native()[0]["rect"] == left["rect"]
+    for index in (2, 1):
+        sway.command(f"[con_id={tabs()[0]['nodes'][index]['id']}] focus")
+        shell.action("close-tab")
+        pump(lambda: len(native()) == index + 1, "Tab did not close")
+    assert {n["id"] for n in native()} == {left["id"], right["id"]}
+    sway.command(f"[con_id={right['id']}] focus")
+    shell.action("close-tab")
+    assert len(native()) == 2
+    sway.command("split none")
+    print("Local tabs, keyboard wraparound, delayed placement and closing passed")
+    widths = [n["rect"]["width"] for n in native()]
+    sway.command("resize shrink width 50 px")
+    assert widths != [n["rect"]["width"] for n in native()]
+    sway.command("floating toggle")
+    assert len(sway.subtree(other)["floating_nodes"]) == 1
+    floating = sway.subtree(other)["floating_nodes"][0]
+    assert (floating["border"], floating["current_border_width"]) == ("normal", 2)
+    sway.command("floating toggle")
+    sway.command("layout tabbed")
+    assert any(node["layout"] == "tabbed" for node in sway.nodes(sway.subtree(other)))
+    sway.command("layout toggle split")
+    try:
+        shell.native_request(other, {"op": "display"})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Native workspaces must not expose the host display")
+    exercise_background(other, task)
+    assert len(native()) == 2
+    subprocess.run(["wtype", "-s", "100", "-M", "logo", "-k", "n", "-m", "logo"], check=True)
+    pump(lambda: shell.form and shell.form.transition.value > 0, "Modal did not open")
+    assert shell.form is not None
+    shell.form.close.clicked()
+    pump(lambda: shell.form is None, "Interrupted dismissal failed")
+    assert len(native()) == 2
+    shell.catalogue.appearance["motion"] = False
+    shell.create()
+    assert shell.form is not None
+    assert shell.form.transition.value == 1 and shell.form.transition.tick is None
+    shell.form.dismiss()
+    assert shell.form is None
+    png = subprocess.check_output(["grim", "-"], env=devices[0].env)
+    assert png.startswith(b"\x89PNG")
+    assert shell.current is other
+    shell.open(task)
+    original_tab = view.focus.current
+    assert isinstance(original_tab, App)
+    extra = panel.launch(task, view.focus, ["foot", "bash", "--norc"])
+    pump(
+        lambda: extra["app"] in panel.screens and panel.screens[extra["app"]].get_mapped(),
+        "Agent tab missing",
+    )
+    hold("grave", "1")
+    assert view.focus.current is original_tab
+    hold("grave", "2")
+    assert view.focus.current and view.focus.current.id == extra["app"]
+    shortcut("bracketright")
+    pump(lambda: view.focus.current is original_tab, "Super+] skipped the nested tab group")
+    shell.open(other)
+    # A background controller can close its own nested displays without taking focus.
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        future = pool.submit(cli, devices[0], "close")
+        pump(future.done, "Close command blocked")
+        future.result()
+    pump(lambda: task not in shell.catalogue.tasks, "Agent workspace did not close")
+    assert task.id not in shell.views and task.id not in shell.agents
+    assert all(d.app.poll() is not None for d in devices)
+    assert shell.current is other and len(native()) == 2
+    assert shell.catalogue.history[0].agent
+
+    # Save a shell-specific resume command. No arguments go through a shell on replay.
+    sway.command(f"[con_id={left['id']}] focus")
+    keys(
+        # The terminal may send another hangup while Bash is running its EXIT trap.
+        """mkdir -p sub; cd sub; trap 'trap "" HUP; trap - EXIT; exec atowm remember """
+        """--title "Resume test" -- foot bash --norc </dev/null >hook.log 2>&1' HUP EXIT; touch ready""",
+        "-k",
+        "Return",
+    )
+    pump((project / "sub" / "ready").exists, "Exit hook was not installed")
+    keys("-M", "logo", "-M", "shift", "-k", "q", "-m", "shift", "-m", "logo")
+    pump(lambda: isinstance(shell.prompt, ConfirmClose), "Missing workspace close confirmation")
+    keys("-k", "Escape")
+    assert shell.prompt is None and len(native()) == 2
+    sway.command("floating enable")
+    keys(
+        "-M", "logo", "-M", "shift", "-k", "q", "-m", "shift", "-m", "logo", "-s", "250", "-k", "Return"
+    )
+    pump(lambda: other not in shell.catalogue.tasks, "Native workspace stayed open")
+    assert not native() and not sway.subtree(other)
+    pump(lambda: shell.catalogue.history[0].title == "Resume test", "Controller exit hook not saved")
+    assert shell.catalogue.history[0].cwd == str(project / "sub")
+    keys("-M", "logo", "-k", "r", "-m", "logo", "-s", "250", "resume test")
+    pump(lambda: isinstance(shell.prompt, History), "Workspace history did not open")
+    history = shell.prompt
+    assert isinstance(history, History)
+    assert len(history.matches) == 1
+    check_heading(history.heading)
+    keys("-k", "Return")
+    pump(lambda: shell.current and shell.current.title == "Resume test", "History did not resume")
+    resumed = shell.current
+    assert resumed and resumed.id != other.id and resumed.command == ["foot", "bash", "--norc"]
+    pump(lambda: len(sway.windows(sway.subtree(resumed))) == 1, "Controller missing")
+    keys("pwd > resume-cwd", "-k", "Return")
+    proof = project / "sub" / "resume-cwd"
+    pump(proof.exists, "Resumed shell did not start")
+    assert proof.read_text().strip() == str(project / "sub")
+    print("Close, independent teardown, terminal history and fresh controller launch passed")
+    print("Three concurrent terminals, nested zoom, permissions, capture and input passed")
+
+
+def check_heading(heading: Gtk.Label) -> None:
+    bar = heading.get_parent()
+    assert bar is not None
+    pump(lambda: bar.get_allocated_height() > 1, "Missing title bar")
+    ink, _ = heading.get_layout().get_pixel_extents()
+    _, y = heading.get_layout_offsets()
+    center = y + ink.y + ink.height / 2
+    # An odd number of ink pixels on an even-height bar rounds to a half pixel.
+    assert abs(center - bar.get_allocation().y - bar.get_allocated_height() / 2) <= 1
+
+
+def exercise_keyboard() -> None:
+    keys("-M", "logo", "-k", "slash", "-m", "logo")
+    pump(lambda: shell.help and shell.help.window.get_mapped(), "Help did not open")
+    assert shell.help
+    check_heading(shell.help.heading)
+    hold("g")
+    assert not shell.help, "Help retained keyboard focus over the guide"
+    keys("-M", "logo", "-k", "slash", "-m", "logo")
+    pump(lambda: shell.help is not None, "Help did not reopen")
+    keys("-M", "logo", "-k", "slash", "-m", "logo")
+    pump(lambda: shell.help is None, "Help shortcut did not toggle")
+    repo = Path.home() / "keyboard"
+    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.org",
+            "commit",
+            "-qm",
+            "first",
+            "--allow-empty",
+        ],
+        check=True,
+    )
+    linked = Path.home() / "review"
+    subprocess.run(["git", "-C", str(repo), "worktree", "add", "-qb", "review", str(linked)], check=True)
+    shell.catalogue.projects.append(str(repo))
+
+    keys("-M", "logo", "-k", "n", "-m", "logo")
+    pump(lambda: shell.form is not None, "Super+N did not open Workspace")
+    form = shell.form
+    assert form is not None
+    pump(form.window.get_mapped, "Form did not map")
+    pump(lambda: form.transition.value == 1, "Workspace did not finish opening")
+    check_heading(form.heading)
+    heading_y = form.heading.get_allocation().y
+    assert form.window.get_focus() is form.selector.entry
+    assert form.selector.options[0] is None
+    keys("kybd", "-k", "Return")
+    pump(lambda: form.project and form.project.path == repo, "Project keys failed")
+    pump(form.folder.get_child_revealed, "Project path did not appear in the title bar")
+    assert form.path_label.get_text() == "~/keyboard"
+    check_heading(form.heading)
+    assert form.heading.get_allocation().y == heading_y
+    form.back.clicked()
+    assert form.picking and not form.back.get_sensitive()
+    assert form.selector.entry.get_text() == "kybd" and form.selector.options[0] == str(repo)
+    keys("-k", "Return")
+    pump(lambda: not form.picking and form.project, "Project selection was lost on back")
+    assert form.title.get_style_context().has_class("current-field")
+    keys("-k", "Tab", "-k", "Down")
+    pump(lambda: form.detail.get_text() == str(linked), "Linked worktree was not previewed")
+    keys("-k", "Down")
+    pump(lambda: form.mode.get_active_id() == "new", "Arrow selection failed")
+    assert f"atowm/{form.task_id}" in form.status.get_text()
+    assert form.title.get_placeholder_text() == "Terminal"
+    target = Path(form.detail.get_text())
+    assert target == Path.home() / ".atowm" / "worktrees" / form.task_id
+    assert not target.exists()
+    assert form.initial_app not in form.detail_order
+    keys("-k", "Tab", "-k", "Tab")
+    assert form.window.get_focus() is form.submit, form.window.get_focus()
+    keys("-M", "shift", "-k", "Tab", "-m", "shift")
+    pump(lambda: form.choice.get_style_context().has_class("current-field"), "Shift+Tab lost focus")
+    keys("-M", "ctrl", "-k", "Return", "-m", "ctrl")
+    pump(
+        lambda: shell.current and shell.current.id == form.task_id, "Ctrl+Enter did not create workspace"
+    )
+    assert shell.current and shell.current.cwd == str(target)
+    assert shell.current.title == "Terminal" and shell.current.section == "Active"
+    assert (
+        subprocess.check_output(
+            ["git", "-C", str(target), "branch", "--show-current"], text=True
+        ).strip()
+        == f"atowm/{form.task_id}"
+    )
+    branches = shell.activity.worktrees.branches
+    pump(lambda: branches.get(str(target)) == f"atowm/{form.task_id}", "Linked branch missing")
+    subprocess.run(["git", "-C", str(target), "switch", "-qc", "topic/renamed"], check=True)
+    pump(lambda: branches.get(str(target)) == "topic/renamed", "Stale worktree branch")
+    keys("-M", "logo", "-k", "n", "-m", "logo")
+    pump(lambda: shell.form is not None, "Workspace did not reopen for quick launch")
+    direct = shell.form
+    assert direct is not None
+    keys("kybd", "-M", "ctrl", "-k", "Return", "-m", "ctrl")
+    pump(lambda: shell.current and shell.current.id == direct.task_id, "Default launch failed")
+    assert direct.picking, "Quick launch flashed the options form"
+    assert shell.current and shell.current.cwd == str(repo) and not shell.current.agent
+    assert shell.current.title == "Terminal 2"
+    keys("-M", "logo", "-k", "n", "-m", "logo")
+    pump(lambda: shell.form is not None, "Workspace did not reopen")
+    invalid = shell.form
+    assert invalid is not None
+    keys(str(repo / "missing"), "-M", "ctrl", "-k", "Return", "-m", "ctrl")
+    pump(lambda: "Could not" in invalid.selector.hint.get_text(), "Quick launch failed silently")
+    assert invalid.picking and invalid.window.get_focus() is invalid.selector.entry
+    keys("-k", "Return")
+    pump(lambda: invalid.status.get_name() == "error", "Invalid project was not explained")
+    assert not invalid.submit.get_sensitive()
+    keys("-k", "Escape")
+    pump(lambda: invalid.picking, "Escape did not return to the picker")
+    keys("-k", "Escape")
+    pump(lambda: shell.form is None, "Escape did not dismiss the modal")
+    original = shell.catalogue.file.read_bytes()
+    keys("-M", "logo", "-k", "n", "-m", "logo", "-s", "250", "-k", "Return")
+    pump(lambda: shell.form is None and shell.current and not shell.current.project, "Home failed")
+    scratch = shell.current
+    assert scratch and scratch.title == "Home"
+    pump(
+        lambda: any(
+            w.get("focused") and w.get("app_id") == "foot" for w in sway.windows(sway.query("get_tree"))
+        ),
+        "Home terminal missing",
+    )
+    keys("pwd > home-cwd", "-k", "Return")
+    proof = Path.home() / "home-cwd"
+    pump(proof.exists, "Home terminal did not use the home directory")
+    assert proof.read_text().strip() == str(Path.home())
+    assert len(shell.sections["Active"].onscreen.get_children()) == 1
+    assert original == shell.catalogue.file.read_bytes()
+    keys("atowmctl title Scratch", "-k", "Return")
+    pump(lambda: scratch.title == "Scratch", "Home terminal could not report a title")
+    keys("-M", "logo", "-M", "shift", "-k", "n", "-m", "shift", "-m", "logo")
+    pump(
+        lambda: shell.current and shell.current is not scratch and not shell.current.project,
+        "Quick Home failed",
+    )
+    quick = shell.current
+    assert quick and not shell.form
+    pump(lambda: sway.windows(sway.subtree(quick)), "Quick Home terminal missing")
+    keys("-M", "logo", "-k", "d", "-m", "logo", "-s", "650", "foot", "-k", "Return")
+    pump(lambda: len(sway.windows(sway.subtree(quick))) == 2, "App launcher failed")
+    first, second = sway.windows(sway.subtree(quick))
+    keys("atowmctl lock >out 2>err; echo $? >rc", "-k", "Return")
+    pump((Path.home() / "rc").exists, "Lock request never returned")
+    assert (Path.home() / "rc").read_text().strip() == "1"
+    assert not (Path.home() / "out").read_bytes()
+    error = (Path.home() / "err").read_text()
+    assert len(error.splitlines()) == 1 and "Another" in json.loads(error)["error"]
+    sway.command(f"[con_id={first['id']}] focus")
+    keys("atowmctl unlock", "-k", "Return")
+    pump(lambda: quick.id not in shell.control.owners, "Initial terminal did not release control")
+    sway.command(f"[con_id={second['id']}] focus")
+    keys(
+        """(atowmctl lock && trap 'atowmctl unlock' EXIT && atowmctl title Trapped) && touch trapped""",
+        "-k",
+        "Return",
+    )
+    pump((Path.home() / "trapped").exists, "Controller shell trap did not finish")
+    assert quick.title == "Trapped" and quick.id not in shell.control.owners
+    keys("atowmctl lock >out 2>err && atowmctl title Launched", "-k", "Return")
+    pump(lambda: quick.title == "Launched", "Selected app could not take over")
+    assert not (Path.home() / "out").read_bytes() and not (Path.home() / "err").read_bytes()
+    keys("-M", "logo", "-k", "q", "-m", "logo")
+    pump(lambda: len(sway.windows(sway.subtree(quick))) == 1, "Expected the first Home terminal")
+    assert quick in shell.catalogue.tasks
+    pump(lambda: not shell.control.lock_path(quick).exists(), "Closing Foot left a lock behind")
+    keys("atowm lock && atowmctl title Reclaimed", "-k", "Return")
+    pump(lambda: quick.title == "Reclaimed", "Terminal could not reclaim the workspace")
+    print("Controller conflict, explicit handoff, automatic release and reclaim passed")
+    keys("-M", "logo", "-k", "q", "-m", "logo")
+    pump(lambda: quick not in shell.catalogue.tasks, "Closing the last window left Home behind")
+    assert original == shell.catalogue.file.read_bytes()
+    saved = next(t for t in shell.catalogue.tasks if t.project)
+    shell.change(saved, "pin")
+    assert not shell.sections["Pinned"].header.get_active()
+    hold("g")
+    assert not shell.sections["Pinned"].header.get_active()
+    hold("g", "1")
+    pump(lambda: shell.current == saved, "Folded workspace was not reachable")
+    assert not shell.sections["Pinned"].header.get_active()
+    assert len(shell.sections["Pinned"].onscreen.get_children()) == 1
+    targets = workspaces(shell, sway.query("get_tree"))
+    number = next(i for i, t in enumerate(targets, 1) if t.task is scratch)
+    assert number <= 9
+    keys("-M", "logo", "-k", str(number), "-m", "logo")
+    pump(lambda: shell.current is scratch, "Direct number skipped the Home desktop")
+    keys("-M", "logo", "-k", "1", "-m", "logo")
+    pump(lambda: shell.current == saved, "Direct number disagreed with the guide")
+    print("Held workspace, pane and Home shortcuts passed")
+    print("Keyboard navigation, worktree preview, creation and errors passed")
+
+
+class TestItem(StatusItem):
+    stopped = False
+
+    def __init__(self, changed: Callable[[], None]) -> None:
+        super().__init__(changed)
+        self.publish(Status("Ready", "Test provider"))
+
+    def stop(self) -> None:
+        self.stopped = True
+
+
+def exercise_waterfall() -> None:
+    bars = shell.bars
+    provider = bars.items["waterfall"]
+    other = bars.items["test"]
+    assert list(bars.items) == ["test", "waterfall"]
+    assert all(bar.items["test"].get_label() == "Ready" for bar in bars.views.values())
+    assert provider.status.label == "Offline"
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    actions = Gio.SimpleActionGroup()
+    status = Gio.SimpleAction.new_stateful("status", None, GLib.Variant("(sb)", ("idle", False)))
+    actions.add_action(status)
+    settings = Gio.SimpleAction.new("settings", None)
+    opened: list[bool] = []
+    settings.connect("activate", lambda *_: opened.append(True))
+    actions.add_action(settings)
+    registration = bus.export_action_group(PATH, actions)
+    owner = Gio.bus_own_name_on_connection(bus, NAME, Gio.BusNameOwnerFlags.DO_NOT_QUEUE)
+    try:
+        pump(lambda: provider.status.label == "Idle", "Missing initial Waterfall state")
+        for phase in ("connecting", "sharing", "stopping", "idle"):
+            status.set_state(GLib.Variant("(sb)", (phase, True)))
+            label = "Skydiving" if phase == "sharing" else phase.title()
+            pump(lambda: provider.status.label == label, "Waterfall state did not change")
+            for bar in bars.views.values():
+                assert bar.items["waterfall"].get_label() == label
+                assert bar.lamps[Source.SCREEN].active == (phase == "sharing")
+        for bar in bars.views.values():
+            bar.items["waterfall"].clicked()
+        pump(lambda: len(opened) == len(bars.views), "Preferences action missing")
+        status.set_state(GLib.Variant("(sb)", ("sharing", False)))
+        pump(lambda: provider.status.label == "Skydiving", "Second share missing")
+        other.publish(Status("Recording", "Independent recording", "live", frozenset([Source.SCREEN])))
+    finally:
+        Gio.bus_unown_name(owner)
+        bus.unexport_action_group(registration)
+    pump(lambda: provider.status.label == "Offline", "Stale Waterfall status")
+    assert all(bar.lamps[Source.SCREEN].active for bar in bars.views.values())
+    other.publish(Status("Ready", "Test provider"))
+    assert all(not bar.lamps[Source.SCREEN].active for bar in bars.views.values())
+    print("Waterfall session state, preferences and provider loss passed")
+
+
+def exercise_displays() -> None:
+    display = shell.window.get_display()
+    first = display.get_monitor(0)
+    assert first is not None
+    original = shell.current
+    assert original
+    sway.command("output HEADLESS-1 position 0 0")
+    bars = shell.bars
+    primary = bars.views[first]
+    bars.unread(2)
+    sway.command("create_output")
+    pump(lambda: display.get_n_monitors() == 2, "No second monitor")
+    second = display.get_monitor(1)
+    assert second is not None
+    pump(lambda: second in bars.views, "No status bar on the new output")
+    secondary = bars.views[second]
+    assert primary.count == secondary.count == 2
+    shell.notifications.update_count()
+    assert primary.count == secondary.count == bars.count
+    bars.changed(frozenset([Source.MIC]))
+    assert primary.lamps[Source.MIC].active and secondary.lamps[Source.MIC].active
+    bars.changed(None)
+    assert primary.clock.get_text() == secondary.clock.get_text()
+    assert primary.network.name.get_text() == secondary.network.name.get_text()
+    exercise_waterfall()
+
+    def check_bars(first_width: int, second_width: int) -> None:
+        pump(
+            lambda: (
+                primary.window.get_allocated_width() == first_width
+                and secondary.window.get_allocated_width() == second_width
+            ),
+            "Status bars did not follow the sidebar",
+        )
+        assert Layer.get_monitor(primary.window) == first
+        assert Layer.get_monitor(secondary.window) == second
+        height = primary.window.get_allocated_height()
+        assert height == secondary.window.get_allocated_height()
+        workspaces = [w for w in sway.query("get_workspaces") if w["visible"]]
+        assert len(workspaces) == 2 and all(w["rect"]["y"] == height + 5 for w in workspaces)
+
+    sway.command("output HEADLESS-2 mode 1280x720 position -1280 0")
+    pump(lambda: Layer.get_monitor(shell.window) == second, "Rail did not follow leftmost output")
+    check_bars(1440, 1280 - rail.WIDTH)
+    sway.command("focus output HEADLESS-1")
+    secondary.inbox.clicked()
+    inbox = shell.prompt
+    assert isinstance(inbox, Inbox) and Layer.get_monitor(inbox.window) == second
+    inbox.dismiss()
+    pump(lambda: shell.prompt is None, "Second monitor's inbox did not dismiss")
+    shell.toggle()
+    pump(lambda: shell.window.get_allocated_width() == rail.EDGE, "Rail stayed open")
+    keys("-M", "logo", "-k", "j", "-m", "logo")
+    picker = shell.prompt
+    assert isinstance(picker, Switcher)
+    assert Layer.get_monitor(picker.window) == first
+    assert picker.window.get_allocated_width() == 1440
+    assert any(t.task and not t.task.project and t.title == "Scratch" for t in picker.targets)
+    start = picker.index
+    keys("-k", "Down")
+    assert picker.index == (start + 1) % len(picker.matches)
+    keys("-k", "Up")
+    assert picker.index == start
+    keys("nonexistent target")
+    assert not picker.matches
+    keys("-k", "Escape")
+    pump(lambda: shell.prompt is None, "Switcher did not dismiss")
+    assert shell.current == original
+    shell.action("switch")
+    hold("p")
+    assert shell.prompt is None and shell.current == original
+    shell.action("workspaces")
+    guide = shell.guide
+    assert guide and Layer.get_monitor(guide.window) == second
+    assert len(guide.badges) == min(9, len(guide.targets))
+    guide.close()
+    assert shell.window.get_allocated_width() == rail.EDGE
+    task = Task(uid(), "Cold start", str(Path.home()), str(Path.home()), ["foot"])
+    shell.catalogue.tasks.append(task)
+    shell.change(task, "snooze")
+    sway.command("focus output HEADLESS-2")
+    pump(lambda: shell.current is None, "Output focus did not follow Sway")
+    keys("-M", "logo", "-k", "j", "-m", "logo", "-s", "250", "cold")
+    picker = shell.prompt
+    assert isinstance(picker, Switcher) and Layer.get_monitor(picker.window) == second
+    assert [w.task for w in picker.matches] == [task]
+    keys("-k", "Return")
+    pump(lambda: shell.current == task and sway.windows(sway.subtree(task)), "Dormant task not launched")
+    assert task.section == "Active" and shell.window.get_allocated_width() == rail.EDGE
+    assert sway.subtree(task)["rect"]["x"] == -1280 + rail.EDGE + 5
+    keys("-M", "logo", "-k", "j", "-m", "logo", "-s", "250", original.title, "-k", "Return")
+    pump(lambda: shell.current == original, "Switcher did not focus existing task")
+    assert sway.subtree(original)["rect"]["x"] == 5
+    # Two outputs can be selected simultaneously in a folded three-task section.
+    shell.toggle()
+    pump(lambda: shell.window.get_allocated_width() == rail.WIDTH, "Sidebar did not expand")
+    working = shell.sections["Working"]
+    if working.header.get_active():
+        working.header.clicked()
+    shell.change(original, "pin")
+    third = Task(uid(), "Background", task.project, task.cwd, ["foot"])
+    shell.catalogue.tasks.append(third)
+    for member in (original, task, third):
+        shell.change(member, "working")
+    assert not working.header.get_active() and working.count.get_text() == "03"
+    pump(
+        lambda: (
+            len(working.onscreen.get_children()) == 2
+            and all(row.get_mapped() for row in working.onscreen.get_children())
+        ),
+        "Fold hid a visible workspace",
+    )
+    assert len(working.rows.get_children()) == 1 and not working.reveal.get_reveal_child()
+    assert shell.visible[sway.workspace(original)] == "HEADLESS-1"
+    assert shell.visible[sway.workspace(task)] == "HEADLESS-2"
+    styles = shell.monitors.styles.copy()
+    assert styles["HEADLESS-1"] != styles["HEADLESS-2"]
+
+    def check_selection(secondary: list[bool]) -> None:
+        rows = working.onscreen.get_children()
+        assert all(row.get_style_context().has_class("selected") for row in rows)
+        assert [row.get_style_context().has_class("secondary-output") for row in rows] == secondary
+
+    check_selection([False, True])
+    sway.command("focus output HEADLESS-2")
+    pump(lambda: shell.current == task, "Keyboard focus did not move")
+    check_selection([True, False])
+    working.header.clicked()
+    pump(working.reveal.get_child_revealed, "Working did not expand")
+    assert len(working.rows.get_children()) == 1
+    working.header.clicked()
+    shell.toggle()
+    pump(lambda: shell.window.get_allocated_width() == rail.EDGE, "Sidebar did not collapse")
+    sway.command("output HEADLESS-2 position 1440 0")
+    pump(lambda: Layer.get_monitor(shell.window) == first, "Rail did not follow rearrangement")
+    check_bars(1440 - rail.EDGE, 1280)
+    sway.command("output HEADLESS-2 position -1280 0")
+    pump(lambda: Layer.get_monitor(shell.window) == second, "Rail did not return to left")
+    sway.command("focus output HEADLESS-2")
+    keys("-M", "logo", "-k", "j", "-m", "logo")
+    assert isinstance(shell.prompt, Switcher)
+    assert {target.output for target in shell.prompt.targets if target.output} == {
+        "HEADLESS-1",
+        "HEADLESS-2",
+    }
+    assert [target.task for target in shell.prompt.targets if target.selected] == [task]
+    sway.command("output HEADLESS-2 disable")
+    pump(lambda: display.get_n_monitors() == 1, "Output removal missed")
+    pump(lambda: Layer.get_monitor(shell.window) == first, "Rail did not survive unplug")
+    pump(lambda: shell.prompt is None, "Disconnected output kept keyboard focus")
+    assert bars.views == {first: primary}
+    pump(lambda: primary.window.get_allocated_width() == 1440 - rail.EDGE, "Bar did not survive unplug")
+    print("Per-monitor status bars, shared indicators, local inbox and hotplug passed")
+    shell.toggle()
+    pump(lambda: shell.window.get_allocated_width() == rail.WIDTH, "Rail did not expand")
+    pump(lambda: len(working.onscreen.get_children()) == 1, "Unplug left a stale selection")
+    assert shell.monitors.styles == styles
+    assert not working.header.get_active() and len(working.rows.get_children()) == 2
+    print("Concurrent selections, folding, output colors and focus passed")
+    print("Leftmost rail, collapsed edge, focused switcher and cross-monitor launch passed")
+
+
+def exercise_pickers() -> None:
+    original = shell.catalogue.history
+    tasks = shell.catalogue.tasks
+    sample = Task(uid(), "A long workspace title " * 6, "/tmp/example", "/tmp/example", ["foot"])
+    sample.update("working")
+    tasks.append(sample)
+    shell.sidebar()
+    shell.catalogue.history = [
+        Launch.from_task(sample, title=f"Result {i}", branch=f"feature/row-{i}") for i in range(16)
+    ]
+    geometry = []
+    for action in ("switch", "history"):
+        shell.action(action)
+        picker = shell.prompt
+        assert isinstance(picker, (History, Switcher))
+        pump(
+            lambda: picker.transition.value == 1 and picker.scroll.get_allocated_width() > 1,
+            "Picker not ready",
+        )
+        if isinstance(picker, Switcher):
+            active = Task(uid(), "Done", "/tmp/example", "/tmp/example", ["foot"])
+            active.update("complete")
+            target = Workspace("Done", "", "Active", active, selected=True, output="HEADLESS-1")
+            row = picker.content(target)
+            group = row.metadata.get_children()[-1]
+            current = row.headline.get_children()[-1]
+            assert isinstance(group, Gtk.Label) and group.get_text() == "ACTIVE"
+            assert isinstance(current, Gtk.Label) and current.get_text() == "Current"
+            row.destroy()
+            picker.entry.set_text("long workspace")
+        else:
+            picker.select(15)
+            assert picker.index == 15
+            assert picker.scroll.get_vadjustment().get_value() > 0
+            picker.entry.set_text("feature/row-12")
+            assert picker.matches == [shell.catalogue.history[12]]
+        pump(lambda: picker.rows.get_allocated_height() < 100, "Search did not reduce the list")
+        entry = picker.entry.get_allocation()
+        selected = picker.rows.get_selected_row()
+        assert selected is not None
+        content = selected.get_child()
+        assert isinstance(content, WorkspaceRow)
+        assert content.project.get_text() == "example"
+        if isinstance(picker, Switcher):
+            _, status, group = content.metadata.get_children()
+            assert isinstance(group, Gtk.Label) and group.get_text() == "WORKING"
+            assert isinstance(status, Gtk.Box)
+            icon, timer = status.get_children()
+            assert icon.get_accessible().get_name() == "Working"
+            assert isinstance(timer, Gtk.Label) and shell.activity.clocks[timer] is sample
+        geometry.append(
+            (
+                entry.x,
+                entry.y,
+                entry.width,
+                picker.scroll.get_allocation().y,
+                content.project.translate_coordinates(selected, 0, 0),
+                content.title.translate_coordinates(selected, 0, 0),
+            )
+        )
+        picker.entry.set_text("no matching rows")
+        assert not picker.matches and picker.rows.get_selected_row() is None
+        picker.dismiss()
+        pump(lambda: shell.prompt is None, "Picker did not close")
+    assert geometry[0] == geometry[1], geometry
+    tasks.remove(sample)
+    shell.catalogue.history = original
+    shell.sidebar()
+    print("Switcher and history alignment, scrolling, branch search and empty results passed")
+
+
+def exercise_notifications() -> None:
+    wheel = NoticeScroll()
+    event = Gdk.EventScroll()
+    event.direction, event.time = Gdk.ScrollDirection.DOWN, 42
+    assert wheel.step(event) == 1
+    event.direction, event.delta_y = Gdk.ScrollDirection.SMOOTH, 1.5
+    assert wheel.step(event) == 0, "Duplicate wheel notch"
+    event.time, event.delta_y = 52, -0.5
+    assert wheel.step(event) == 0 and wheel.step(event) == -1
+
+    center = shell.notifications
+    stack, feed = center.previews, center.feed
+    for ident in list(feed.history):
+        center.remove(ident)
+    pump(lambda: center.bus.connection, "No notification service")
+
+    def send(title: str, *options: str) -> int:
+        with subprocess.Popen(
+            ["notify-send", "-p", "-a", "Builds", *options, title, "Details"], stdout=subprocess.PIPE
+        ) as client:
+            pump(lambda: client.poll() is not None, "D-Bus notification timed out")
+            result = client.communicate()[0]
+            assert client.returncode == 0
+            return int(result)
+
+    task = shell.current
+    with patch.dict(shell.catalogue.appearance, motion=True):
+        first_id = center.push(Notice("Builds", "Checking the workspace", "Details"))
+        card = stack.cards[first_id]
+        pump(lambda: card.visibility.value > 0, "Card did not animate in")
+        typing = card.typing.tick
+        center.push(Notice("Test", "Second", ""))
+        center.push(Notice("Test", "Third", ""))
+        assert card.typing.tick == typing
+        stack.shift(1)
+        stack.shift(-1)
+        assert stack.cards[first_id] is card
+        center.push(Notice("Updates", "Finished", "Details"), first_id)
+        assert stack.cards[first_id] is card and card.title.get_text() == "Finished"
+        pump(lambda: card.visibility.value == 1, "Card never settled")
+        for text in card.header.get_children():
+            assert isinstance(text, Gtk.Label)
+            check_heading(text)
+        stack.hide()
+        center.push(Notice("Apps", "Reopened", ""))
+        pump(lambda: not stack.retiring and stack.fade.value == 1, "Dismissal left stale cards")
+        assert len(stack.canvas.get_children()) == 3
+        stack.hide()
+        pump(lambda: not stack.window.get_visible(), "Dismissal did not complete")
+        for ident in list(feed.history):
+            center.remove(ident)
+    first = send("One", "-t", "350")
+    pump(lambda: not stack.window.get_visible(), "Timer did not hide preview")
+    assert first in feed.history and shell.bars.count == 1
+    a, b, c = [send(title) for title in ("Two", "Three", "Four")]
+    assert feed.visible == [a, b] and feed.below == 1 and stack.lower.get_visible()
+    pump(lambda: stack.cards[a].meter.get_allocated_height() >= 3, "Countdown too thin")
+    stack.lower.clicked()
+    assert feed.visible == [b, c] and stack.upper.get_visible()
+    assert stack.upper.goal == 1 and stack.lower.goal == 0
+    original = stack.cards[c]
+    assert send("Updated", "-r", str(c)) == c and len(feed.history) == 4
+    assert original is stack.cards[c] and original.title.get_text() == "Updated"
+    stack.upper.clicked()
+    assert feed.visible == [a, b] and shell.current is task
+    keys("-M", "logo", "-k", "Escape", "-m", "logo")
+    pump(lambda: not stack.window.get_visible(), "Hide shortcut failed")
+    assert not feed.queue and len(feed.history) == 4
+    keys("-M", "logo", "-k", "i", "-m", "logo", "-s", "260", "-k", "Down")
+    inbox = shell.prompt
+    assert isinstance(inbox, Inbox) and inbox.selected == b
+    extra = send("While reading")
+    assert inbox.selected == b and not feed.queue
+    chosen = inbox.visible[b]
+    assert chosen.reveal.get_child_revealed()
+    assert chosen.dismiss.get_allocated_width() == chosen.header.get_allocated_width()
+    assert chosen.dismiss.get_allocated_width() < chosen.get_allocated_width()
+    assert not chosen.actions.get_children()
+    keys("updated")
+    assert inbox.ids == [c]
+    keys("-k", "Delete")
+    assert c not in feed.history and extra in feed.history
+    keys("-k", "Escape")
+    pump(lambda: shell.prompt is None, "Inbox did not close")
+    with patch.dict(shell.catalogue.appearance, motion=True):
+        plain = center.push(Notice("Chat", "Update", "Welcome"))
+        actions = (("default", "Join"), ("later", "Remind me later"), ("decline", "Decline"))
+        ident = center.push(Notice("Calendar", "Meeting", "Design", actions=actions))
+        center.open(plain)
+        dialog = shell.prompt
+        assert isinstance(dialog, Inbox)
+        pump(lambda: dialog.transition.value == 1, "Inbox did not open")
+        row = dialog.visible[ident]
+        assert row.get_style_context().has_class("unread")
+        source_x = row.header.source.get_allocation().x
+        assert source_x == dialog.visible[plain].header.source.get_allocation().x
+        dialog.select(0)
+        pump(row.reveal.get_child_revealed, "Inline actions did not open")
+        assert not row.get_style_context().has_class("unread")
+        assert source_x == row.header.source.get_allocation().x
+        assert not dialog.visible[plain].reveal.get_reveal_child()
+        buttons = row.actions.get_children()
+        widths = [b.get_allocated_width() for b in buttons]
+        assert len(widths) == 3 and max(widths) - min(widths) <= 1
+        gap = row.actions.get_spacing()
+        inset = (row.get_allocated_width() - row.header.get_allocated_width()) // 2
+        assert inset > gap > 0
+        assert (
+            sum(widths) + row.dismiss.get_allocated_width() + len(buttons) * gap
+            == row.header.get_allocated_width()
+        )
+        first = buttons[0].translate_coordinates(row, 0, 0)
+        last = row.dismiss.translate_coordinates(row, 0, 0)
+        assert first and last and first[0] == inset and first[1] == last[1]
+        assert last[0] + row.dismiss.get_allocated_width() == row.get_allocated_width() - inset
+        assert row.get_allocated_height() - last[1] - row.dismiss.get_allocated_height() == inset
+        assert abs(row.dismiss.get_allocated_height() - row.dismiss.get_allocated_width()) <= 1
+        for text in row.header.get_children():
+            assert isinstance(text, Gtk.Label)
+            check_heading(text)
+        baselines = set()
+        for control in [*buttons, row.dismiss]:
+            assert isinstance(control, Gtk.Button)
+            caption = control.get_child()
+            assert isinstance(caption, Gtk.Label)
+            check_heading(caption)
+            if control is not row.dismiss:
+                _, y = caption.get_layout_offsets()
+                baselines.add(y + caption.get_layout().get_baseline() / 1024)
+        assert len(baselines) == 1
+        keys("-k", "Tab")
+        assert dialog.window.get_focus() == buttons[0]
+        keys("-M", "shift", "-k", "Tab", "-k", "Tab", "-m", "shift")
+        assert dialog.window.get_focus() == row.dismiss
+        keys("-k", "Down")
+        assert dialog.selected == plain and dialog.window.get_focus() == dialog.entry
+        assert not row.detail.get_sensitive()
+        row.dismiss.clicked()
+        assert ident in feed.history
+        keys("-k", "Tab", "-k", "Return")
+        assert plain not in feed.history and shell.prompt is dialog
+        dialog.select(0)
+        row.dismiss.clicked()
+        assert ident not in feed.history and shell.prompt is dialog
+        dialog.dismiss()
+        pump(lambda: shell.prompt is None, "Inbox did not close after dismissals")
+    with subprocess.Popen(
+        ["notify-send", "-A", "default=Open", "-t", "0", "Action"], stdout=subprocess.PIPE
+    ) as client:
+        try:
+            pump(lambda: feed.queue, "Missing app action")
+            stack.cards[feed.visible[0]].widget.clicked()
+            keys("-s", "250", "-k", "Return")
+            pump(lambda: client.poll() is not None, "Action not delivered")
+            assert client.communicate()[0].strip() == b"default"
+        finally:
+            if client.poll() is None:
+                client.terminate()
+    assert shell.current is task
+    print("Notification timers, stacking, replacement, inbox and app actions passed")
+
+
+load_theme()
+catalogue = Catalogue()
+catalogue.tasks.append(Task(uid(), "Saved", str(Path.home()), str(Path.home()), ["foot"]))
+catalogue.save()
+with (
+    patch.dict(integrations.PROVIDERS, test=TestItem),
+    patch.dict(os.environ, ATOWM_LOGIN_ANIMATION="1"),
+):
+    assert integrations.load([], lambda: None) == {}
+    shell = Shell(
+        Path(os.environ["XDG_RUNTIME_DIR"]),
+        {"Terminal": ["foot", "bash", "--norc"]},
+        status_items=["test", "waterfall", "test"],
+    )
+    assert "ATOWM_LOGIN_ANIMATION" not in os.environ
+try:
+    surfaces = [shell.window, *(bar.window for bar in shell.bars.views.values())]
+    pump(lambda: all(w.get_opacity() == 1 for w in surfaces), "login fade did not complete")
+    exercise_network()
+    exercise_topbar()
+    exercise_status_icons()
+    exercise_sections()
+    exercise()
+    exercise_keyboard()
+    exercise_displays()
+    exercise_pickers()
+    exercise_notifications()
+finally:
+    shell.shutdown()
+    item = shell.bars.items["test"]
+    assert isinstance(item, TestItem) and item.stopped

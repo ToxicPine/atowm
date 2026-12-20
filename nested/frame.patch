@@ -1,0 +1,257 @@
+--- a/src/libdecor.c
++++ b/src/libdecor.c
+@@ -511,4 +511,6 @@
+ 				frame_priv->xdg_toplevel);
+ 
++	zxdg_toplevel_decoration_v1_set_mode(frame_priv->toplevel_decoration,
++				ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
+ 	zxdg_toplevel_decoration_v1_add_listener(
+ 				frame_priv->toplevel_decoration,
+--- a/src/plugins/cairo/libdecor-cairo.c
++++ b/src/plugins/cairo/libdecor-cairo.c
+@@ -49,17 +49,16 @@
+ 
+ static const size_t SHADOW_MARGIN = 24;	/* graspable part of the border */
+-static const size_t TITLE_HEIGHT = 24;
+-static const size_t BUTTON_WIDTH = 32;
+-static const size_t SYM_DIM = 14;
+-
+-static const uint32_t COL_TITLE = 0xFF080706;
+-static const uint32_t COL_TITLE_INACT = 0xFF303030;
+-static const uint32_t COL_BUTTON_MIN = 0xFFFFBB00;
+-static const uint32_t COL_BUTTON_MAX = 0xFF238823;
+-static const uint32_t COL_BUTTON_CLOSE = 0xFFFB6542;
+-static const uint32_t COL_BUTTON_INACT = 0xFF404040;
+-static const uint32_t COL_SYM = 0xFFF4F4EF;
+-static const uint32_t COL_SYM_ACT = 0xFF20322A;
+-static const uint32_t COL_SYM_INACT = 0xFF909090;
++static const size_t TITLE_HEIGHT = 30;
++static const size_t BUTTON_WIDTH = 36;
++static const size_t SYM_DIM = 10;
++
++static const uint32_t COL_TITLE = 0xFF801528;
++static const uint32_t COL_TITLE_INACT = 0xFF301520;
++static const uint32_t COL_BUTTON_HOVER = 0xFFA32B42;
++static const uint32_t COL_BUTTON_CLOSE = 0xFFC43147;
++static const uint32_t COL_BUTTON_INACT = 0xFF582330;
++static const uint32_t COL_SYM = 0xFFFFF4EF;
++static const uint32_t COL_SYM_ACT = 0xFFFFFFFF;
++static const uint32_t COL_SYM_INACT = 0xFFD2ACB6;
+ 
+ static const uint32_t DOUBLE_CLICK_TIME_MS = 400;
+@@ -280,4 +279,5 @@
+ 
+ 	PangoFontDescription *font;
++	cairo_surface_t *art;
+ };
+ 
+@@ -409,4 +409,5 @@
+ 		wl_shm_destroy(plugin_cairo->wl_shm);
+ 
++	cairo_surface_destroy(plugin_cairo->art);
+ 	pango_font_description_free(plugin_cairo->font);
+ 
+@@ -1112,72 +1113,5 @@
+ }
+ 
+-static void
+-draw_title_text(struct libdecor_frame_cairo *frame_cairo,
+-		cairo_t *cr,
+-		const int *title_width,
+-		bool active)
+-{
+-	const uint32_t col_title = active ? COL_TITLE : COL_TITLE_INACT;
+-	const uint32_t col_title_text = active ? COL_SYM : COL_SYM_INACT;
+-
+-	PangoLayout *layout;
+-
+-	/* title fade out at buttons */
+-	const int fade_width = 5 * BUTTON_WIDTH;
+-	int fade_start;
+-	cairo_pattern_t *fade;
+-
+-	/* text position and dimensions */
+-	int text_extents_width, text_extents_height;
+-	double text_x, text_y;
+-	double text_width, text_height;
+-
+-	const char *title;
+-
+-	title = libdecor_frame_get_title((struct libdecor_frame*) frame_cairo);
+-	if (!title)
+-		return;
+-
+-	layout = pango_cairo_create_layout(cr);
+-
+-	pango_layout_set_text(layout,
+-			      title,
+-			      -1);
+-	pango_layout_set_font_description(layout, frame_cairo->plugin_cairo->font);
+-	pango_layout_get_size(layout, &text_extents_width, &text_extents_height);
+-
+-	/* set text position and dimensions */
+-	text_width = text_extents_width / PANGO_SCALE;
+-	text_height = text_extents_height / PANGO_SCALE;
+-	text_x = *title_width / 2.0 - text_width / 2.0;
+-	text_x += MIN(0.0, ((*title_width - fade_width) - (text_x + text_width)));
+-	text_x = MAX(text_x, BUTTON_WIDTH);
+-	text_y = TITLE_HEIGHT / 2.0 - text_height / 2.0;
+-
+-	/* draw title text */
+-	cairo_move_to(cr, text_x, text_y);
+-	cairo_set_rgba32(cr, &col_title_text);
+-	pango_cairo_show_layout(cr, layout);
+-
+-	/* draw fade-out from title text to buttons */
+-	fade_start = *title_width - fade_width;
+-	fade = cairo_pattern_create_linear(fade_start, 0,
+-					   fade_start + 2 * BUTTON_WIDTH, 0);
+-	cairo_pattern_add_color_stop_rgba(fade, 0,
+-					  red(&col_title),
+-					  green(&col_title),
+-					  blue(&col_title),
+-					  0);
+-	cairo_pattern_add_color_stop_rgb(fade, 1,
+-					 red(&col_title),
+-					 green(&col_title),
+-					 blue(&col_title));
+-	cairo_rectangle(cr, fade_start, 0, fade_width, TITLE_HEIGHT);
+-	cairo_set_source(cr, fade);
+-	cairo_fill(cr);
+-
+-	cairo_pattern_destroy(fade);
+-	g_object_unref(layout);
+-}
++#include "header.h"
+ 
+ static void
+@@ -1202,6 +1136,4 @@
+ 	bool active;
+ 
+-	uint32_t col_title;
+-
+ 	bool cap_min, cap_max, cap_close;
+ 
+@@ -1216,6 +1148,4 @@
+ 
+ 	active = state & LIBDECOR_WINDOW_STATE_ACTIVE;
+-
+-	col_title = active ? COL_TITLE : COL_TITLE_INACT;
+ 
+ 	/* clear buffer */
+@@ -1265,27 +1195,15 @@
+ 		break;
+ 	case TITLE:
+-		cairo_set_rgba32(cr, &col_title);
+-		cairo_paint(cr);
++		draw_header(frame_cairo, cr, component_width, active);
+ 		break;
+ 	case BUTTON_MIN:
+-		if (cap_min && frame_cairo->active == &frame_cairo->title_bar.min)
+-			cairo_set_rgba32(cr, active ? &COL_BUTTON_MIN : &COL_BUTTON_INACT);
+-		else
+-			cairo_set_rgba32(cr, &col_title);
+-		cairo_paint(cr);
+-		break;
+ 	case BUTTON_MAX:
+-		if (cap_max && frame_cairo->active == &frame_cairo->title_bar.max)
+-			cairo_set_rgba32(cr, active ? &COL_BUTTON_MAX : &COL_BUTTON_INACT);
+-		else
+-			cairo_set_rgba32(cr, &col_title);
+-		cairo_paint(cr);
+-		break;
+ 	case BUTTON_CLOSE:
+-		if (cap_close && frame_cairo->active == &frame_cairo->title_bar.close)
+-			cairo_set_rgba32(cr, active ? &COL_BUTTON_CLOSE : &COL_BUTTON_INACT);
+-		else
+-			cairo_set_rgba32(cr, &col_title);
+-		cairo_paint(cr);
++		if (frame_cairo->active == border_component) {
++			cairo_set_rgba32(cr, !active ? &COL_BUTTON_INACT :
++				component == BUTTON_CLOSE ? &COL_BUTTON_CLOSE : &COL_BUTTON_HOVER);
++			cairo_rectangle(cr, 0, 1, BUTTON_WIDTH, TITLE_HEIGHT - 2);
++			cairo_fill(cr);
++		}
+ 		break;
+ 	}
+@@ -1293,10 +1211,7 @@
+ 	/* button symbols */
+ 	/* https://www.cairographics.org/FAQ/#sharp_lines */
+-	cairo_set_line_width(cr, 1);
++	cairo_set_line_width(cr, 1.3);
+ 
+ 	switch (component) {
+-	case TITLE:
+-		draw_title_text(frame_cairo,cr, &component_width, active);
+-		break;
+ 	case BUTTON_MIN:
+ 		if (!active) {
+@@ -1333,5 +1248,5 @@
+ 
+ 		if (state & LIBDECOR_WINDOW_STATE_MAXIMIZED) {
+-			const size_t small = 12;
++			const size_t small = 8;
+ 			cairo_rectangle(cr,
+ 					x,
+@@ -1603,8 +1518,8 @@
+ 					    buffer->scale);
+ 		buffer->in_use = true;
+-		wl_surface_commit(border_component->server.wl_surface);
+ 		wl_surface_damage_buffer(border_component->server.wl_surface, 0, 0,
+ 					 component_width * scale,
+ 					 component_height * scale);
++		wl_surface_commit(border_component->server.wl_surface);
+ 		wl_subsurface_set_position(border_component->server.wl_subsurface,
+ 					   component_x, component_y);
+@@ -2180,6 +2095,7 @@
+ 	old_active = frame_cairo->active;
+ 	update_component_focus(frame_cairo, seat->pointer_focus, seat);
+-	if (old_active != frame_cairo->active) {
+-		draw_decoration(frame_cairo);
++	if (old_active != frame_cairo->active &&
++	    (is_button(old_active) || is_button(frame_cairo->active))) {
++		draw_title_bar(frame_cairo);
+ 		libdecor_frame_toplevel_commit(&frame_cairo->frame);
+ 	}
+@@ -2207,6 +2123,6 @@
+ 
+ 	/* update decorations */
+-	if (frame_cairo->active) {
+-		draw_decoration(frame_cairo);
++	if (is_button(frame_cairo->active)) {
++		draw_title_bar(frame_cairo);
+ 		libdecor_frame_toplevel_commit(&frame_cairo->frame);
+ 	}
+@@ -2233,7 +2149,10 @@
+ 		return;
+ 
++	bool hovered = is_button(frame_cairo->active);
+ 	frame_cairo->active = NULL;
+-	draw_decoration(frame_cairo);
+-	libdecor_frame_toplevel_commit(&frame_cairo->frame);
++	if (hovered) {
++		draw_title_bar(frame_cairo);
++		libdecor_frame_toplevel_commit(&frame_cairo->frame);
++	}
+ 	update_local_cursor(seat);
+ }
+@@ -2448,4 +2367,7 @@
+ 	} else if (!(capabilities & WL_SEAT_CAPABILITY_POINTER) &&
+ 		   seat->wl_pointer) {
++		/* Device removal need not be preceded by a pointer leave. */
++		synthesize_pointer_leave(seat);
++		seat->pointer_focus = NULL;
+ 		wl_pointer_release(seat->wl_pointer);
+ 		seat->wl_pointer = NULL;
+@@ -2720,9 +2642,6 @@
+ 	}
+ 
+-	/* define a sens-serif bold font at symbol size */
+-	plugin_cairo->font = pango_font_description_new();
+-	pango_font_description_set_family(plugin_cairo->font, "sans");
+-	pango_font_description_set_weight(plugin_cairo->font, PANGO_WEIGHT_BOLD);
+-	pango_font_description_set_absolute_size(plugin_cairo->font, SYM_DIM * PANGO_SCALE);
++	plugin_cairo->art = cairo_image_surface_create_from_png("@meridian@");
++	plugin_cairo->font = pango_font_description_from_string("Orbitron Bold 13px");
+ 
+ 	wl_display = libdecor_get_wl_display(context);

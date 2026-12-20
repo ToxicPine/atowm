@@ -27,10 +27,18 @@
 +	if (!server_start(&server) || !window_open(server.backend)) {
 --- a/sway/input/cursor.c
 +++ b/sway/input/cursor.c
-@@ -28,1 +28,2 @@
+@@ -28,1 +28,3 @@
 -#include "sway/server.h"
 +#include "sway/server.h"
 +#include "sway/window.h"
++#include <wlr/backend/wayland.h>
+@@ -328,1 +330,5 @@
+-	struct wlr_pointer_motion_event *e = data;
++	struct wlr_pointer_motion_event *e = data;
++	// The host also sends absolute motion. Apply each move only once.
++	if (wlr_input_device_is_wl(&e->pointer->base) && !cursor->active_constraint) {
++		return;
++	}
 @@ -338,1 +339,2 @@
 -	struct wlr_pointer_motion_absolute_event *event = data;
 +	struct wlr_pointer_motion_absolute_event *event = data;

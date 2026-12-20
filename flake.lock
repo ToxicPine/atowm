@@ -1,39 +1,5 @@
 {
   "nodes": {
-    "atowm": {
-      "inputs": {
-        "nixpkgs": [
-          "atowm",
-          "tools",
-          "nixpkgs"
-        ],
-        "pyproject-build-systems": [
-          "atowm",
-          "tools",
-          "pyproject-build-systems"
-        ],
-        "pyproject-nix": [
-          "atowm",
-          "tools",
-          "pyproject-nix"
-        ],
-        "tools": "tools",
-        "uv2nix": [
-          "atowm",
-          "tools",
-          "uv2nix"
-        ]
-      },
-      "locked": {
-        "path": "./python",
-        "type": "path"
-      },
-      "original": {
-        "path": "./python",
-        "type": "path"
-      },
-      "parent": []
-    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1797616968,
@@ -53,18 +19,12 @@
     "pyproject-build-systems": {
       "inputs": {
         "nixpkgs": [
-          "atowm",
-          "tools",
           "nixpkgs"
         ],
         "pyproject-nix": [
-          "atowm",
-          "tools",
           "pyproject-nix"
         ],
         "uv2nix": [
-          "atowm",
-          "tools",
           "uv2nix"
         ]
       },
@@ -85,8 +45,6 @@
     "pyproject-nix": {
       "inputs": {
         "nixpkgs": [
-          "atowm",
-          "tools",
           "nixpkgs"
         ]
       },
@@ -106,42 +64,18 @@
     },
     "root": {
       "inputs": {
-        "atowm": "atowm",
-        "nixpkgs": [
-          "atowm",
-          "nixpkgs"
-        ]
-      }
-    },
-    "tools": {
-      "inputs": {
         "nixpkgs": "nixpkgs",
         "pyproject-build-systems": "pyproject-build-systems",
         "pyproject-nix": "pyproject-nix",
         "uv2nix": "uv2nix"
-      },
-      "locked": {
-        "path": "./tools",
-        "type": "path"
-      },
-      "original": {
-        "path": "./tools",
-        "type": "path"
-      },
-      "parent": [
-        "atowm"
-      ]
+      }
     },
     "uv2nix": {
       "inputs": {
         "nixpkgs": [
-          "atowm",
-          "tools",
           "nixpkgs"
         ],
         "pyproject-nix": [
-          "atowm",
-          "tools",
           "pyproject-nix"
         ]
       },

@@ -32,7 +32,7 @@ Each monitor has its own clock, network status and capture indicators. Red indic
 
 ## Skydive
 
-Enable the optional [Waterfall integration](../vendor/README.md) alongside `programs.atowm.enable`.
+Enable the optional [Waterfall integration](../skydive/README.md) alongside `programs.atowm.enable`.
 
 ```nix
 programs.atowm.waterfall.enable = true;
@@ -52,7 +52,7 @@ The session starts one background provider. Click the status on any monitor or r
 
 Scripts can use `waterfall start`, `waterfall stop` and `waterfall status`. A successful start request can still fail to connect. Wait for `sharing` before sending work. If you quit the provider, run `waterfall serve` to restart it.
 
-`waterfall rpc` speaks JSON-RPC over standard input and output. Observation, screenshots and control each require an explicit grant in **Preferences → Agent**. See the [RPC contract](../vendor/waterfall/schemas/control-v1.json).
+`waterfall rpc` speaks JSON-RPC over standard input and output. Observation, screenshots and control each require an explicit grant in **Preferences → Agent**. See the [RPC contract](../skydive/schemas/control-v1.json).
 
 ## Window controls
 
@@ -73,7 +73,7 @@ Hold **Super+G**, **Super+P** or **Super+Backtick** to number workspaces, visibl
 | Super+/ | Show keyboard help |
 | Super+Shift+E | Confirm session exit |
 
-Right-click a title bar to add a terminal tab. Scroll over the strip to switch tabs. Middle-click a tab to close its window. See the [Sway configuration](../python/config/sway.conf) for the complete bindings.
+Right-click a title bar to add a terminal tab. Scroll over the strip to switch tabs. Middle-click a tab to close its window. See the [Sway configuration](../atowm/config/sway.conf) for the complete bindings.
 
 ## Close and reopen
 
@@ -105,6 +105,6 @@ Set `programs.atowm.nushell.enable = true;` with the default module, rebuild and
 
 Nushell becomes the default for accounts using the system shell, including remote commands. Root keeps Bash by default. Set an explicit shell for accounts that require POSIX syntax over SSH.
 
-The [palette generator](../python/src/atowm/theme/palette.py) adjusts OKLCH chroma to fit sRGB while preserving hue and lightness. Run `nix build .#theme` to inspect the generated files in `result/share/`.
+The [shared palette](../common/src/atowm_common/colors.py) adjusts OKLCH chroma to fit sRGB while preserving hue and lightness. The [generator](../nushell-theme/generate.py) writes both files during the Nix build. Run `nix build .#theme` to inspect the generated files in `result/share/`.
 
 Put Nushell overrides in `~/.config/nushell/autoload/`. If you have a personal `foot.ini`, add `include=/etc/xdg/foot/foot.ini` near the top to inherit the theme. Set `programs.atowm.nushell.footTheme = false;` to disable the Foot theme.

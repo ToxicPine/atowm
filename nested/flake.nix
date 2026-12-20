@@ -1,6 +1,6 @@
 {
   description = "Run atowm in a resizable Wayland window";
-  inputs.atowm.url = "path:../python";
+  inputs.atowm.url = "path:..";
   inputs.nixpkgs.follows = "atowm/nixpkgs";
 
   outputs = { self, atowm, nixpkgs }:

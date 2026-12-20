@@ -1,0 +1,90 @@
+{ packageFor }:
+{ config, lib, pkgs, ... }:
+let
+  cfg = config.programs.atowm;
+  settings = pkgs.writeText "atowm.json" (builtins.toJSON {
+    inherit (cfg) controllers notifications statusItems;
+  });
+  hostSway = config.programs.sway.package.override {
+    sway-unwrapped = pkgs.callPackage ./sway { };
+  };
+  swayConfig = pkgs.writeText "atowm-sway.conf" ''
+    include /etc/sway/config.d/nixos.conf
+    include ${cfg.package}/share/atowm/sway.conf
+    output * bg ${cfg.package}/share/atowm/mesh.png tile
+    bindsym Mod4+Shift+e exec ${pkgs.sway-unwrapped}/bin/swaynag -t warning -m 'End the atowm session and close all applications?' -b 'End session' 'swaymsg exit'
+    exec ${cfg.package}/bin/atowm session --config ${settings}
+    ${cfg.extraSwayConfig}
+  '';
+  start = pkgs.writeShellScriptBin "atowm-session" ''
+    export XDG_CURRENT_DESKTOP=sway
+    exec ${hostSway}/bin/sway --config ${swayConfig} "$@"
+  '';
+  session = pkgs.runCommand "atowm-session" { passthru.providedSessions = [ "atowm" ]; } ''
+    mkdir -p $out/share/wayland-sessions
+    cat > $out/share/wayland-sessions/atowm.desktop <<DESKTOP
+    [Desktop Entry]
+    Name=atowm
+    Comment=Task-oriented Sway desktop
+    Exec=${start}/bin/atowm-session
+    Type=Application
+    DesktopNames=sway
+    DESKTOP
+  '';
+in {
+  options.programs.atowm = {
+    enable = lib.mkEnableOption "the atowm Wayland session";
+    statusItems = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      internal = true;
+      default = [ ];
+      description = "Top-bar providers contributed by enabled integrations.";
+    };
+    package = lib.mkOption {
+      type = lib.types.package;
+      default = packageFor pkgs;
+      description = "atowm package used by the session.";
+    };
+    controllers = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.listOf lib.types.str);
+      default = { Terminal = [ "foot" ]; };
+      example = { Agent = [ "foot" "codex" ]; Terminal = [ "foot" ]; };
+      description = "The selected application acquires the workspace controller lock at launch. The first name alphabetically is selected by default.";
+    };
+    notifications = {
+      visible = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 2;
+        description = "Maximum previews visible at once on the focused display.";
+      };
+      limit = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 100;
+        description = "Number of notifications kept in session memory, including previews.";
+      };
+      timeout = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 7;
+        description = "Default preview lifetime in seconds of visible time.";
+      };
+    };
+    extraSwayConfig = lib.mkOption {
+      type = lib.types.lines;
+      default = "";
+      description = "Host Sway settings, for example input and output configuration.";
+    };
+  };
+  config = lib.mkIf cfg.enable {
+    assertions = [{
+      assertion = cfg.notifications.visible <= cfg.notifications.limit;
+      message = "programs.atowm.notifications.visible cannot exceed the history limit.";
+    } {
+      assertion = cfg.controllers != {} && lib.all (v: v != [] && builtins.head v != "") (lib.attrValues cfg.controllers);
+      message = "programs.atowm.controllers needs at least one initial app and a command for each.";
+    }];
+    programs.sway.enable = true;
+    services.displayManager.sessionPackages = [ session ];
+    environment.systemPackages = [ cfg.package start pkgs.foot ];
+    fonts.packages = [ pkgs.dejavu_fonts pkgs.orbitron pkgs.jetbrains-mono ];
+  };
+}

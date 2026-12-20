@@ -1,0 +1,110 @@
+"""Shared GTK controls and list navigation."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+
+from atowm.ui.bindings import Gdk, Gtk, Pango
+
+
+def box(vertical: bool = False, spacing: int = 0, style: str | None = None) -> Gtk.Box:
+    widget = Gtk.Box(
+        orientation=Gtk.Orientation.VERTICAL if vertical else Gtk.Orientation.HORIZONTAL, spacing=spacing
+    )
+    if style:
+        widget.get_style_context().add_class(style)
+    return widget
+
+
+def label(text: str, style: str | None = None, limit: int | None = None) -> Gtk.Label:
+    widget = Gtk.Label(label=text, xalign=0)
+    if style:
+        widget.get_style_context().add_class(style)
+    if limit:
+        widget.set_ellipsize(Pango.EllipsizeMode.END)
+        widget.set_max_width_chars(limit)
+        widget.set_tooltip_text(text)
+    return widget
+
+
+def _center_ink(text: Gtk.Label, *_: object) -> None:
+    # GTK centers the entire line box, including unused ascenders/descenders.
+    # A one-sided margin shifts its center by half the margin.
+    layout = text.get_layout()
+    if text.get_ellipsize() != Pango.EllipsizeMode.NONE:
+        # Before allocation a narrow source label can consist solely of an ellipsis.
+        layout = layout.copy()
+        layout.set_width(-1)
+    ink, line = layout.get_pixel_extents()
+    offset = 2 * (line.y - ink.y) + line.height - ink.height
+    text.set_margin_top(max(0, offset))
+    text.set_margin_bottom(max(0, -offset))
+
+
+def _show_truncated(text: Gtk.Label, _x: int, _y: int, _keyboard: bool, tooltip: Gtk.Tooltip) -> bool:
+    if not text.get_layout().is_ellipsized():
+        return False
+    tooltip.set_text(text.get_text())
+    return True
+
+
+def clipped_label(text: str, style: str, limit: int) -> Gtk.Label:
+    """Show the full text on hover only when the label is ellipsized."""
+    widget = label(text, style, limit)
+    widget.set_tooltip_text(None)
+    widget.set_has_tooltip(True)
+    widget.connect("query-tooltip", _show_truncated)
+    return widget
+
+
+def optical_label(text: str, style: str, limit: int | None = None) -> Gtk.Label:
+    """Center the visible ink of a short heading or glyph, including after a font change."""
+    widget = clipped_label(text, style, limit) if limit else label(text, style)
+    for signal in ("realize", "style-updated", "notify::label"):
+        widget.connect(signal, _center_ink)
+    return widget
+
+
+def button(
+    text: str, callback: Callable[[Gtk.Button], object], tip: str | None = None, style: str | None = None
+) -> Gtk.Button:
+    widget = Gtk.Button(label=text)
+    if tip:
+        widget.set_tooltip_text(tip)
+    if style:
+        widget.get_style_context().add_class(style)
+    widget.connect("clicked", callback)
+    return widget
+
+
+def menu(anchor: Gtk.Widget, items: Iterable[tuple[str, Callable[[], None]]]) -> None:
+    popup = Gtk.Menu()
+    for text, callback in items:
+        item = Gtk.MenuItem(label=text)
+        item.connect("activate", lambda _, f=callback: f())
+        popup.append(item)
+    popup.show_all()
+    popup.popup_at_widget(anchor, Gdk.Gravity.SOUTH_WEST, Gdk.Gravity.NORTH_WEST, None)
+
+
+def picker(items: Iterable[tuple[str, str]]) -> Gtk.ComboBoxText:
+    widget = Gtk.ComboBoxText()
+    for key, text in items:
+        widget.append(key, text)
+    widget.set_active(0)
+    return widget
+
+
+PAGE_SIZE = 5
+
+
+def selection_index(key: int, index: int, count: int, page: int = PAGE_SIZE) -> int | None:
+    """Arrow keys wrap. Page keys stop at the ends of the list."""
+    if key in (Gdk.KEY_Down, Gdk.KEY_Up):
+        step = 1 if key == Gdk.KEY_Down else -1
+        return (index + step) % count if count else 0
+    if key == Gdk.KEY_Page_Down:
+        return min(index + page, max(0, count - 1))
+    if key == Gdk.KEY_Page_Up:
+        return max(0, index - page)
+    return None

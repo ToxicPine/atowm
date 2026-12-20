@@ -46,4 +46,4 @@ Each command is an argument list. Use absolute executable paths and keep secrets
 
 From another TTY, run `journalctl -b -u greetd` for the session manager and `journalctl -b -t atowm-greeter` for Cage and the sign-in panel. Keep a working TTY or previous boot generation available when changing PAM.
 
-The shared artwork lives in `nix/appearance`. Plymouth renders its animation layers at build time. The greeter uses the same base image at login. The flake's `login` check compares those images, checks the initrd theme and drives the greeter over a test greetd socket on headless Sway. It exercises multi-step prompts, cancellation, retries and session selection with motion on and off.
+The greeter and Plymouth share the [Meridian renderer](../art/boot-login.nix). Plymouth renders its animation layers at build time. The greeter uses the same base image at login. The flake's `login` check compares those images, checks the initrd theme and drives the greeter over a test greetd socket on headless Sway. It exercises multi-step prompts, cancellation, retries and session selection with motion on and off.

@@ -1,57 +1,121 @@
 {
   description = "atowm · NixOS boot, login, desktop and shell";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
 
-  inputs.atowm.url = "path:./python";
-  inputs.nixpkgs.follows = "atowm/nixpkgs";
+  inputs.pyproject-nix = {
+    url = "github:pyproject-nix/pyproject.nix";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
+  inputs.uv2nix = {
+    url = "github:pyproject-nix/uv2nix";
+    inputs.nixpkgs.follows = "nixpkgs";
+    inputs.pyproject-nix.follows = "pyproject-nix";
+  };
+  inputs.pyproject-build-systems = {
+    url = "github:pyproject-nix/build-system-pkgs";
+    inputs.nixpkgs.follows = "nixpkgs";
+    inputs.pyproject-nix.follows = "pyproject-nix";
+    inputs.uv2nix.follows = "uv2nix";
+  };
 
-  outputs = { self, atowm, nixpkgs }:
+  outputs = { self, nixpkgs, uv2nix, pyproject-nix, pyproject-build-systems }:
     let
-      inherit (nixpkgs.lib) mapAttrs;
-      pkgsFor = system: nixpkgs.legacyPackages.${system};
+      inherit (nixpkgs) lib;
+      linux = [ "aarch64-linux" "x86_64-linux" ];
+      each = lib.genAttrs (linux ++ [ "aarch64-darwin" "x86_64-darwin" ]);
+      workspaceFor = pkgs: pkgs.callPackage ./workspace.nix {
+        inherit uv2nix pyproject-nix pyproject-build-systems;
+      };
+      build = path: pkgs: pkgs.callPackage path { pythonSet = workspaceFor pkgs; };
+      packageFor = build ./atowm/package.nix;
+      toolsFor = build ./tools/package.nix;
+      themeFor = build ./nushell-theme/package.nix;
     in {
+      lib = { mkPackage = packageFor; mkTools = toolsFor; };
+      overlays.default = final: _: {
+        atowm = packageFor final;
+        atowm-tools = toolsFor final;
+      };
       nixosModules = {
-        wm.imports = [
-          (import ./nix/module.nix { packageFor = atowm.lib.mkPackage; })
-          ./nix/integrations/waterfall.nix
-        ];
-        nushell = ./nix/nushell.nix;
-        plymouth = ./nix/plymouth;
-        login = ./nix/login;
+        wm.imports = [ (import ./atowm/module.nix { inherit packageFor; }) ./skydive/module.nix ];
+        nushell = import ./nushell-theme/module.nix { inherit themeFor; };
+        plymouth = ./plymouth;
+        login = ./login;
         default.imports = with self.nixosModules; [ wm nushell plymouth login ];
       };
 
-      inherit (atowm) overlays;
-      packages = mapAttrs (system: packages: packages // {
-        theme = (pkgsFor system).callPackage ./nix/theme.nix { };
-        plymouth = (pkgsFor system).callPackage ./nix/plymouth/theme.nix { };
-        greeter = (pkgsFor system).callPackage ./nix/login/package.nix {
+      packages = each (system: let pkgs = nixpkgs.legacyPackages.${system}; in {
+        tools = toolsFor pkgs;
+        theme = themeFor pkgs;
+      } // lib.optionalAttrs pkgs.stdenv.isLinux {
+        default = packageFor pkgs;
+        sway = pkgs.callPackage ./atowm/sway { };
+        plymouth = pkgs.callPackage ./plymouth/theme.nix { };
+        greeter = pkgs.callPackage ./login/package.nix {
           sessions = [{ name = "atowm"; command = [ "/run/current-system/sw/bin/atowm-session" ]; }];
         };
-        waterfall = (pkgsFor system).callPackage ./nix/waterfall.nix { };
-      }) atowm.packages;
+        waterfall = pkgs.callPackage ./skydive/package.nix { };
+      });
 
-      checks = mapAttrs (system: checks: checks // {
-        login = import ./nix/login/check.nix {
-          pkgs = pkgsFor system;
-          inherit (nixpkgs.lib) nixosSystem;
+      checks = each (system: let
+        pkgs = nixpkgs.legacyPackages.${system};
+        packages = self.packages.${system};
+        moduleArgs = {
+          inherit pkgs;
+          inherit (lib) nixosSystem;
           modules = self.nixosModules;
         };
-        nushell = import ./nix/check-nushell.nix {
-          pkgs = pkgsFor system;
-          inherit (nixpkgs.lib) nixosSystem;
-          modules = self.nixosModules;
+      in {
+        inherit (packages) theme;
+        tools = pkgs.runCommand "atowm-tools-check" {
+          nativeBuildInputs = [ packages.tools packages.tools.env ];
+        } ''
+          python -I -m unittest discover -s ${./tools/tests} -v
+          atowmctl --help >/dev/null
+          touch "$out"
+        '';
+        common = pkgs.runCommand "atowm-common-check" {
+          nativeBuildInputs = [ packages.theme.env ];
+        } ''
+          python -I -m unittest discover -s ${./common/tests} -v
+          cd ${./nushell-theme}
+          python -B -m unittest discover -s tests -v
+          touch "$out"
+        '';
+      } // lib.optionalAttrs pkgs.stdenv.isLinux {
+        inherit (packages) default;
+        types = pkgs.callPackage ./check-python.nix { inherit (packages.default) devEnv; };
+        session = pkgs.callPackage ./atowm/tests/session.nix {
+          atowm = packages.default;
+          inherit (packages) sway;
         };
-      }) atowm.checks;
+        login = import ./login/check.nix moduleArgs;
+        nushell = import ./nushell-theme/check.nix (moduleArgs // { inherit (packages) theme; });
+      });
 
-      devShells = mapAttrs (system: shells: let pkgs = pkgsFor system; in {
-        default = shells.default.overrideAttrs (old: {
-          nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.nushell ];
-        });
-      } // nixpkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+      devShells = each (system: let
+        pkgs = nixpkgs.legacyPackages.${system};
+        app = self.packages.${system}.default;
+        inherit (pkgs.stdenv) isLinux;
+        python = [ pkgs.uv pkgs.ty pkgs.ruff pkgs.gitMinimal ];
+        env = { UV_PYTHON = pkgs.python3.interpreter; UV_PYTHON_DOWNLOADS = "never"; };
+      in {
+        default = pkgs.mkShell {
+          packages = python ++ [ pkgs.nushell ]
+            ++ (if isLinux then [ app.devEnv ] ++ app.runtimeTools else [ pkgs.python3 ]);
+          inputsFrom = lib.optional isLinux app;
+          env = env // lib.optionalAttrs isLinux {
+            UV_NO_SYNC = "1";
+            UV_PROJECT_ENVIRONMENT = "${app.devEnv}";
+            TY_PYTHON = "${app.devEnv}";
+          };
+        };
+        tools = pkgs.mkShell { packages = python ++ [ pkgs.python3 ]; inherit env; };
+      } // lib.optionalAttrs isLinux {
         waterfall = pkgs.mkShell {
           inputsFrom = [ self.packages.${system}.waterfall ];
           packages = [ pkgs.clippy pkgs.rustfmt ];
         };
-      }) atowm.devShells;
+      });
     };
 }

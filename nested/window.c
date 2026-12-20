@@ -1,5 +1,4 @@
-// One host toplevel, one wlroots output. libdecor negotiates server decorations
-// where available and draws the frame itself on hosts such as GNOME.
+// One host toplevel and one wlroots output. libdecor owns the native frame.
 #include <libdecor.h>
 #include <math.h>
 #include <stdlib.h>
@@ -106,7 +105,10 @@ static void configure(struct libdecor_frame *frame,
 	}
 	// Fit the last buffer immediately, even if a tiled app is slow to redraw.
 	wp_viewport_set_destination(window.viewport, window.width, window.height);
-	wl_surface_commit(window.surface);
+	// The first commit must include the actual buffer and its geometry together.
+	if (window.configured) {
+		wl_surface_commit(window.surface);
+	}
 	window.configured = true;
 	resize();
 }
@@ -209,7 +211,6 @@ static void open_window(struct wlr_backend *backend, void *data) {
 	if (window.output) {
 		window.destroy.notify = destroy;
 		wl_signal_add(&window.output->events.destroy, &window.destroy);
-		wlr_output_lock_software_cursors(window.output, true);
 		resize();
 	}
 }

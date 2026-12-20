@@ -30,7 +30,7 @@ Use foreground, Wayland-native commands. A GUI that reuses another process or st
 
 ## Report task status
 
-Use [atowmctl](../python/tools/README.md) in shell hooks or import `atowm_tools` from Python. Both use the workspace inherited from the launching app. The desktop package includes `atowmctl`. To build just the client, run `nix build .#tools` from the repository root.
+Use [atowmctl](../tools/README.md) in shell hooks or import `atowm_tools` from Python. Both use the workspace inherited from the launching app. The desktop package includes `atowmctl`. To build just the client, run `nix build .#tools` from the repository root.
 
 ```sh
 atowmctl title "Review index rebuild"
@@ -63,7 +63,7 @@ This Bash exit hook saves a command to reopen the current checkout in Vim. It ig
 trap '
   trap "" HUP
   trap - EXIT
-  exec atowm remember --title "Review sidebar" -- foot -e vim python/src/atowm/workspaces/rail.py </dev/null >/dev/null 2>&1
+  exec atowm remember --title "Review sidebar" -- foot -e vim atowm/src/atowm/workspaces/rail.py </dev/null >/dev/null 2>&1
 ' HUP EXIT
 ```
 

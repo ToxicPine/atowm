@@ -1,0 +1,33 @@
+[tool.uv.workspace]
+members = ["atowm", "common", "tools", "nushell-theme"]
+
+[tool.uv.sources]
+atowm-common = { workspace = true }
+atowm-tools = { workspace = true }
+
+[tool.ty.environment]
+extra-paths = ["atowm/typings", "atowm/src", "common/src", "tools/src", "nushell-theme"]
+python-version = "3.13"
+
+[tool.ty.rules]
+possibly-unresolved-reference = "error"
+unused-ignore-comment = "error"
+
+[tool.ruff]
+target-version = "py313"
+line-length = 105
+
+[tool.ruff.lint]
+select = ["ANN", "F", "E9", "I"]
+
+[dependency-groups]
+dev = ["ty==0.0.38", "ruff==0.15.14"]
+
+[tool.uv]
+config-settings-package = { pygobject-stubs = { config = "Gtk3,Gdk3" } }
+
+# The stubs import no native code during static analysis on non-Linux hosts.
+[[tool.uv.dependency-metadata]]
+name = "pygobject-stubs"
+version = "2.20.0"
+requires-dist = ["typing-extensions"]
