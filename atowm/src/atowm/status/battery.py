@@ -1,0 +1,137 @@
+"""One UPower display device combines the laptop batteries for all outputs."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from atowm.ui.bindings import Gio, GLib, Gtk
+from atowm.ui.widgets import label
+
+NAME = "org.freedesktop.UPower"
+PATH = "/org/freedesktop/UPower/devices/DisplayDevice"
+INTERFACE = NAME + ".Device"
+
+# UPower Device.State
+STATES = {
+    1: "Charging",
+    2: "Discharging",
+    3: "Empty",
+    4: "Fully charged",
+    5: "Waiting to charge",
+    6: "Waiting to discharge",
+}
+
+
+@dataclass(frozen=True)
+class Battery:
+    percent: int
+    state: int
+    warning: int
+
+    @property
+    def icon(self) -> str:
+        level = self.percent // 10 * 10
+        if self.state == 4 or (self.state == 1 and level == 100):
+            return "battery-level-100-charged-symbolic"
+        if self.state == 1:
+            return f"battery-level-{level}-charging-symbolic"
+        if self.state == 5:
+            return f"battery-level-{level}-plugged-in-symbolic"
+        return f"battery-level-{level}-symbolic"
+
+    @property
+    def description(self) -> str:
+        text = f"Battery · {self.percent}%"
+        return f"{text} · {STATES[self.state]}" if self.state in STATES else text
+
+
+class BatteryMonitor:
+    def __init__(
+        self, changed: Callable[[Battery | None], None], bus: Gio.BusType = Gio.BusType.SYSTEM
+    ) -> None:
+        self.changed = changed
+        self.current: Battery | None = None
+        self.device: Gio.DBusProxy | None = None
+        self.cancel = Gio.Cancellable()
+        Gio.DBusProxy.new_for_bus(
+            bus,
+            Gio.DBusProxyFlags.GET_INVALIDATED_PROPERTIES,
+            None,
+            NAME,
+            PATH,
+            INTERFACE,
+            self.cancel,
+            self.ready,
+        )
+
+    def ready(self, _: object, result: Gio.AsyncResult) -> None:
+        try:
+            device = Gio.DBusProxy.new_for_bus_finish(result)
+        except GLib.Error:
+            return  # A nested session may not have a system bus.
+        if self.cancel.is_cancelled():
+            return
+        self.device = device
+        self.handlers = (
+            device.connect("g-properties-changed", self.update),
+            device.connect("notify::g-name-owner", self.update),
+        )
+        self.update(device)
+
+    def update(self, device: Gio.DBusProxy, *_: object) -> None:
+        props = {
+            key: value.unpack()
+            for key in ("Type", "IsPresent", "Percentage", "State", "WarningLevel")
+            if (value := device.get_cached_property(key)) is not None
+        }
+        battery = None
+        # The display device may instead represent a desktop UPS.
+        percent = props.get("Percentage")
+        if (
+            device.get_name_owner()
+            and props.get("Type") == 2
+            and props.get("IsPresent")
+            and percent is not None
+            and 0 <= percent <= 100
+        ):
+            battery = Battery(round(percent), props.get("State", 0), props.get("WarningLevel", 0))
+        if battery != self.current:
+            self.current = battery
+            self.changed(battery)
+
+    def stop(self) -> None:
+        self.cancel.cancel()
+        if self.device:
+            for handler in self.handlers:
+                self.device.disconnect(handler)
+            self.device = None
+
+
+class BatteryIndicator(Gtk.Box):
+    def __init__(self, show_percentage: bool) -> None:
+        super().__init__(spacing=5)
+        self.get_style_context().add_class("battery")
+        self.icon = Gtk.Image()
+        self.percent = label("")
+        self.percent.set_xalign(0.5)
+        self.add(self.icon)
+        self.add(self.percent)
+        self.icon.show()
+        self.percent.set_visible(show_percentage)
+        self.set_no_show_all(True)
+
+    def display(self, battery: Battery | None) -> None:
+        if battery is None:
+            self.hide()
+            return
+        self.icon.set_from_icon_name(battery.icon, Gtk.IconSize.MENU)
+        self.percent.set_text(f"{battery.percent}%")
+        self.set_tooltip_text(battery.description)
+        self.get_accessible().set_name(battery.description)
+        context = self.get_style_context()
+        if battery.warning >= 3:  # UPower low, critical or action
+            context.add_class("low")
+        else:
+            context.remove_class("low")
+        self.show()

@@ -61,6 +61,14 @@ in {
           description = "Whether to show the 24-hour clock in the top bar.";
         };
       };
+      battery = {
+        enable = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = "Show the system battery when present and enable UPower by default.";
+        };
+        showPercentage = lib.mkEnableOption "the charge percentage beside the battery icon";
+      };
     };
     notifications = {
       visible = lib.mkOption {
@@ -95,6 +103,7 @@ in {
     }];
     programs.atowm.kitty.enable = lib.mkDefault true;
     programs.sway.enable = true;
+    services.upower.enable = lib.mkIf cfg.topBar.battery.enable (lib.mkDefault true);
     # Keep Sway's other utilities and respect explicit package selections.
     programs.sway.extraPackages = lib.mkDefault
       (lib.remove pkgs.foot options.programs.sway.extraPackages.default);

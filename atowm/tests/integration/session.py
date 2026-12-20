@@ -22,7 +22,7 @@ from atowm.session import sway
 from atowm.session.launcher import Launcher
 from atowm.session.shell import Shell
 from atowm.session.targets import Pane, Tab, Workspace, panes, workspaces
-from atowm.status import displays, system
+from atowm.status import battery, displays, system
 from atowm.status import network as links
 from atowm.status.capture import Sink, Source
 from atowm.status.controls import Controls, tile_row_sizes
@@ -192,6 +192,101 @@ def exercise_capture_controls() -> None:
     print("Microphone and camera actions, external changes and cross-output state passed")
 
 
+def exercise_battery() -> None:
+    theme = Gtk.IconTheme.get_default()
+    for state in (1, 2, 4, 5):
+        for level in range(0, 101, 10):
+            icon = battery.Battery(level, state, 1).icon
+            assert theme.has_icon(icon), icon
+
+    # Serve a display device on the private session bus, with no host hardware.
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    props = {
+        "Type": GLib.Variant("u", 2),
+        "IsPresent": GLib.Variant("b", True),
+        "Percentage": GLib.Variant("d", 63.7),
+        "State": GLib.Variant("u", 2),
+        "WarningLevel": GLib.Variant("u", 1),
+    }
+    fields = "".join(
+        f'<property name="{key}" type="{value.get_type_string()}" access="read"/>'
+        for key, value in props.items()
+    )
+    info = Gio.DBusNodeInfo.new_for_xml(
+        f'<node><interface name="{battery.INTERFACE}">{fields}</interface></node>'
+    )
+    registration = bus.register_object(
+        battery.PATH, info.interfaces[0], None, lambda *args: props[args[-1]]
+    )
+    owner = Gio.bus_own_name_on_connection(bus, battery.NAME, Gio.BusNameOwnerFlags.DO_NOT_QUEUE)
+    bars = shell.bars
+    assert bars.battery_monitor is not None
+    bars.battery_monitor.stop()
+    bars.battery_monitor = battery.BatteryMonitor(bars.battery_changed, Gio.BusType.SESSION)
+
+    def update(**changes: int | float | bool) -> None:
+        delta = {k: GLib.Variant(props[k].get_type_string(), v) for k, v in changes.items()}
+        props.update(delta)
+        bus.emit_signal(
+            None,
+            battery.PATH,
+            "org.freedesktop.DBus.Properties",
+            "PropertiesChanged",
+            GLib.Variant("(sa{sv}as)", (battery.INTERFACE, delta, [])),
+        )
+
+    def expect(percent: str | None, icon: str = "", low: bool = False) -> None:
+        for bar in bars.views.values():
+            view = bar.battery
+            assert view is not None
+            pump(
+                lambda: (
+                    view.get_visible() == (percent is not None)
+                    and (
+                        percent is None
+                        or view.percent.get_text() == percent
+                        and view.icon.get_icon_name()[0] == icon
+                    )
+                ),
+                f"Battery did not update to {percent} {icon}",
+            )
+            check_dividers(bar)
+            if percent is not None:
+                assert not view.percent.get_visible()
+                assert view.get_style_context().has_class("low") == low
+                assert percent in (view.get_tooltip_text() or "")
+
+    try:
+        expect("64%", "battery-level-60-symbolic")
+        view = next(iter(bars.views.values())).battery
+        assert view is not None and "Discharging" in (view.get_tooltip_text() or "")
+        update(State=1)
+        expect("64%", "battery-level-60-charging-symbolic")
+        update(Percentage=80, State=5)
+        expect("80%", "battery-level-80-plugged-in-symbolic")
+        update(Percentage=100, State=4)
+        expect("100%", "battery-level-100-charged-symbolic")
+        update(Percentage=8, State=2, WarningLevel=3)
+        expect("8%", "battery-level-0-symbolic", low=True)
+        update(Type=3)  # A desktop UPS is not a laptop battery.
+        expect(None)
+        update(Type=2, WarningLevel=1)
+        expect("8%", "battery-level-0-symbolic")
+        update(IsPresent=False)
+        expect(None)
+        update(IsPresent=True, Percentage=0)
+        expect("0%", "battery-level-0-symbolic")
+        Gio.bus_unown_name(owner)
+        owner = 0
+        expect(None)
+    finally:
+        if owner:
+            Gio.bus_unown_name(owner)
+        bus.unregister_object(registration)
+        bars.battery_monitor.stop()
+    print("Battery state, charging, low power and hidden dividers passed")
+
+
 def check_dividers(bar: TopBar) -> None:
     row = bar.window.get_child()
     assert isinstance(row, Gtk.Box)
@@ -199,11 +294,14 @@ def check_dividers(bar: TopBar) -> None:
     assert network == bar.network
     indicators = bar.lamps[Source.SCREEN].get_parent()
     expected = [*bar.items.values(), bar.inbox, bar.controls, indicators]
+    if bar.battery is not None:
+        expected.append(bar.battery)
     if bar.clock is not None:
         expected.append(bar.clock)
     assert right[::2] == expected
     assert len(right) == 2 * len(expected) - 1
-    for divider in right[1::2]:
+    for divider, section in zip(right[1::2], right[2::2], strict=True):
+        assert divider.get_visible() == section.get_visible()
         assert isinstance(divider, Gtk.Separator)
         assert divider.get_orientation() == Gtk.Orientation.VERTICAL
         margin = divider.get_style_context().get_margin(divider.get_state_flags())
@@ -220,9 +318,9 @@ def exercise_topbar() -> None:
         monitor,
         {},
         shell.bars.capture_controls,
-        options=BarOptions.from_settings({"clock": {"enable": False}}),
+        options=BarOptions.from_settings({"clock": {"enable": False}, "battery": {"enable": False}}),
     )
-    assert compact.clock is None
+    assert compact.clock is None and compact.battery is None
     check_dividers(compact)
     compact.window.destroy()
 
@@ -231,8 +329,11 @@ def exercise_topbar() -> None:
         monitor,
         {"first": provider, "second": provider},
         shell.bars.capture_controls,
-        options=BarOptions(),
+        options=BarOptions.from_settings({"battery": {"showPercentage": True}}),
     )
+    assert other.battery is not None
+    other.battery.display(battery.Battery(73, 2, 1))
+    assert other.battery.percent.get_visible() and other.battery.percent.get_text() == "73%"
     check_dividers(other)
     other.window.destroy()
     pump(lambda: bar.window.get_allocated_width() == 1440 - rail.EDGE, "Sidebar did not start collapsed")
@@ -1951,6 +2052,7 @@ def exercise_displays() -> None:
     assert primary.clock.get_text() == secondary.clock.get_text()
     assert primary.network.name.get_text() == secondary.network.name.get_text()
     exercise_capture_controls()
+    exercise_battery()
     exercise_waterfall()
 
     def check_bars(first_width: int, second_width: int) -> None:
