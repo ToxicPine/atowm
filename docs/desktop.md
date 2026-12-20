@@ -6,7 +6,7 @@ Press **Super+Shift+N** to open a terminal at Home immediately. **Super+N** foll
 
 For a project, press **Super+N** and type a name, abbreviation or directory path. Relative paths start at Home. Highlight a result with **↑ ↓**. Press **Ctrl+Enter** to open the current checkout with the default app and an automatic name, or **Enter** to review the options first. A successful launch registers the directory.
 
-Leave the name blank to use the initial app’s name. Additional unnamed workspaces in the same project get a number, such as **Terminal 2**. A new workspace starts idle in **Active**. Any app in the workspace can rename it with `atowmctl title "Fare checks"` and start its timer with `atowmctl working`.
+Leave the name blank to use the initial app’s name. Additional unnamed workspaces in the same project get a number, such as **Terminal 2**. A new workspace starts idle in **Active**. The first terminal holds the [controller lock](controllers.md) and can rename the workspace with `atowmctl title "Fare checks"` and start its timer with `atowmctl working`.
 
 | Checkout | What opens |
 | --- | --- |
@@ -18,7 +18,7 @@ New worktrees live in `~/.atowm/worktrees/<task-id>`. Existing worktrees stay in
 
 Press **Enter** in the name field to create the workspace. Use **Tab** to move between fields and **↑ ↓** to change a selection. **Ctrl+Enter** launches from any field. Click the folder in the title bar or press **Esc** to return to your search. **×** closes the dialog.
 
-Ordinary windows support [background capture, typing and clicks](controllers.md#background-control). Toggle **Independent display** with **Space** for a private seat and separate Wayland tools per tab.
+The controller can [capture, type and click in background windows](controllers.md#background-control) directly. To change controllers, close the owning terminal or run `atowmctl unlock` there, then run `atowmctl lock` in another terminal in the workspace.
 
 ## Sidebar and monitors
 

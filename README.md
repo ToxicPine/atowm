@@ -39,7 +39,7 @@ Press **Super+N** and type a project name or directory. Press **Enter** to choos
 | Super+R | Reopen from history |
 | Super+/ | Show all shortcuts |
 
-Agents can [capture and control background windows](docs/controllers.md#background-control) in a normal workspace.
+The first terminal owns the [controller lock](docs/controllers.md). It can update the sidebar and [control background windows](docs/controllers.md#background-control). Close it or run `atowmctl unlock`, then run `atowmctl lock` in another terminal to take over.
 
 The [desktop guide](docs/desktop.md) covers panes, tabs, monitors and notifications. See the [OpenCode example](docs/controllers.md#opencode-example) for automatic titles, timers and attention requests using [atowmctl](python/tools/README.md).
 

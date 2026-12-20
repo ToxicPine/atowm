@@ -11,4 +11,4 @@ done
 export WAYLAND_DISPLAY=wayland-1
 export SWAYSOCK=$(echo "$XDG_RUNTIME_DIR"/sway-ipc.*.sock)
 swaymsg -t get_version
-timeout 60 python -X faulthandler -u "$1"
+timeout 90 python -X faulthandler -u "$1"

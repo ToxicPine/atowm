@@ -1,4 +1,4 @@
-"""Report changes to the calling workspace. Each operation returns its sidebar section."""
+"""Claim the calling workspace and report activity from its controller."""
 
 from typing import Literal, get_args
 
@@ -7,6 +7,16 @@ from .ipc import request as _request
 RunState = Literal["working", "idle", "complete", "stopped", "failed"]
 Report = RunState | Literal["title", "attention", "ack"]
 RUN_ACTIONS: tuple[RunState, ...] = get_args(RunState)
+
+
+def lock() -> None:
+    """Claim control for the lifetime of this application or until unlock()."""
+    _request({"op": "lock"}, timeout=3)
+
+
+def unlock() -> None:
+    """Give up control without closing the application."""
+    _request({"op": "unlock"}, timeout=3)
 
 
 def _report(op: Report, value: str = "") -> str:

@@ -1,6 +1,18 @@
 # Controllers
 
-Any app launched in a workspace can set its title, report activity, request attention or save a resume command. No registration is needed. The most recent report wins. The last app to report `working` owns the timer, so closing a different terminal leaves it running.
+Each workspace has one controller. The first terminal or configured app acquires the lock before it starts, including when reopening from history. Commands and agents launched inside that terminal inherit control. Other terminals opened through atowm get separate tokens.
+
+To switch controllers, close the first terminal or run `atowmctl unlock` in it. In the other terminal, run `atowmctl lock`. Repeating `lock` as the owner succeeds. Only the owner can release control, report status, remember or close the workspace, inspect windows or send input.
+
+The broker creates an empty, private lock file beside its socket and removes it when the owning app exits, even after a crash. Bash scripts that want to release control earlier can use an exit trap in the shell that should own it.
+
+```bash
+atowmctl lock && trap 'atowmctl unlock' EXIT
+```
+
+Both commands are silent on success. Failure returns a nonzero exit status and one JSON line on stderr, for example `{"error":"Another application controls this workspace"}`. The full CLI also accepts `atowm lock` and `atowm unlock`.
+
+## Initial application
 
 Workspaces open in Foot by default. Set `programs.atowm.controllers` to choose the initial app. **Open with** appears when multiple commands are configured and defaults to the first name alphabetically.
 
@@ -14,7 +26,7 @@ programs.atowm = {
 };
 ```
 
-Use foreground, Wayland-native commands. A GUI that reuses another process or starts through D-Bus can open outside the requested display. Use its independent-instance or separate-profile options. Each independent display follows the lifetime of its launch command.
+Use foreground, Wayland-native commands. A GUI that reuses another process or starts through D-Bus can open outside the requested display. Use its independent-instance or separate-profile options. The controller lock follows the foreground process launched by atowm.
 
 ## Report task status
 
@@ -39,7 +51,7 @@ From a native terminal or a tab with workspace scope, use `atowm close` to close
 
 The [OpenCode plugin](examples/atowm.js) calls `atowmctl` for you. It follows one top-level conversation per OpenCode process. The session title becomes the workspace title, a busy turn starts the timer and permission requests appear in the notification inbox. The completion check means the turn ended without a session error. Check the conversation for the actual test results.
 
-To try it with OpenCode 1.19.3, copy the file to `~/.config/opencode/plugins/atowm.js` and start `opencode` in a project terminal opened by atowm. Use a local process that inherits the workspace environment. Once the session has a title, the plugin saves `foot opencode --session <id>` for **Super+R**. Change `foot` in the example if you use another terminal.
+To try it with OpenCode 1.19.3, copy the file to `~/.config/opencode/plugins/atowm.js` and start `opencode` in the terminal holding the controller lock. Use a local process that inherits the workspace environment. Once the session has a title, the plugin saves `foot opencode --session <id>` for **Super+R**. Change `foot` in the example if you use another terminal.
 
 ## Resume a session
 
@@ -61,13 +73,13 @@ For a session-aware controller, pass its resume arguments after `--`, including 
 atowm remember --cwd "$PWD" --title "Review sidebar" -- foot -e my-agent resume "$SESSION_ID"
 ```
 
-atowm passes arguments directly to the program. The controller is responsible for restoring its conversation or application state. Other windows and split layouts are not replayed. Commands are stored in plain text in the user-only catalogue, so keep credentials out of arguments. A terminal exit hook has a five-second grace period for one final history write after its grant ends. Programs that exit abruptly may miss their hook. Run `atowm remember` as soon as a session ID is available if losing it would be costly.
+atowm passes arguments directly to the program. The controller is responsible for restoring its conversation or application state. Other windows and split layouts are not replayed. Commands are stored in plain text in the user-only catalogue, so keep credentials out of arguments. When the controller exits, its exit hook has five seconds for one final history write. Claiming the lock in another terminal ends that grace period immediately. Save history before an explicit unlock. Programs that exit abruptly may miss their hook. Run `atowm remember` as soon as a session ID is available if losing it would be costly.
 
 ## Background control
 
 **Use trusted applications and agents.** The broker limits its own commands to the granted subtree. All processes still run as the same Unix user with ordinary access to that user's filesystem, session bus and discoverable sockets. A malicious process could bypass the broker. Use a separate OS account or VM for untrusted code. Agents targeting the same display share its seat.
 
-Leave **Independent display** off to control ordinary Wayland windows in the same workspace. Run these commands from an app launched by atowm. Choose a window’s numeric `id` from `atowm windows`, including windows in hidden tabs.
+Run these commands from the controller in an ordinary workspace. Choose a window’s numeric `id` from `atowm windows`, including windows in hidden tabs.
 
 ```sh
 atowm windows
@@ -87,11 +99,9 @@ Use up to 256 printable characters or XKB key names per call. The active keyboar
 
 In the background, `atowm wm "$window" ACTION` accepts `kill`, `split h`, `split v`, `layout tabbed` and `layout toggle split`. Quote multiword actions. Launching a native tab or split and actions that can change focus or move windows across outputs require the workspace to have focus.
 
-## Independent displays
+## Previously saved independent displays
 
-Use this mode for a private seat, continuous pointer gestures, per-tile grants or tools that need their own Wayland display.
-
-Enable **Independent display** when creating a task. The first app has workspace-wide window access. Each new tab can manage windows in its own tile or the whole workspace. Tile-scoped apps can still report status and save a resume command, but cannot close the entire workspace. A grant follows the original tile and covers its descendants, including hidden tabs and future splits. To separate two agents, first split a tile, then launch each agent within one of the child tiles.
+Older workspaces and history entries with independent displays still open with their original layout tools. The controller lock applies to the whole workspace. A tile-scoped controller can only operate on its own subtree and cannot close the whole workspace.
 
 Inside the agent window, use **Ctrl+Alt+T** for a terminal tab, **Ctrl+Alt+H/V** for a split, **Ctrl+Alt+[ / ]** to switch tabs and **Ctrl+Alt+Q** to close a tab. Drag dividers to resize. **Ctrl+Alt+F** expands a focused tile and **Ctrl+Alt+Escape** restores its parent. These operations can be repeated at any depth. The window toolbar provides a command picker and scope selector.
 

@@ -83,8 +83,8 @@ class AgentWindow:
         return {"app": app.id, "tile": dest.id}
 
     def start(self, task: Task, scope: Tile, app: App) -> None:
+        variables = self.control.grant(task, self.views[task.id], scope, app, controller=not self.scopes)
         self.scopes[app.id] = scope
-        variables = self.control.grant(task, self.views[task.id], scope, app)
         desktop = Desktop(self.runtime, task.cwd, app.command, variables)
         self.desktops[app.id] = desktop
         future = self.pool.submit(desktop.start)

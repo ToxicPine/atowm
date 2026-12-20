@@ -1,17 +1,16 @@
 import argparse
 import json
 import os
-import sys
 from pathlib import Path
 
-from atowm_tools.cli import add_reports
+from atowm_tools.cli import Parser, add_reports, fail
 from atowm_tools.ipc import request
 
 from atowm.scopes.desktop import WINDOW_OPERATIONS
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="atowm", description="Control your task or a tile within it.")
+    parser = Parser(prog="atowm", description="Control your task or a tile within it.")
     sub = parser.add_subparsers(dest="op", required=True)
     sub.add_parser("session", help="start the shell inside Sway").add_argument("--config", type=Path)
     add_reports(sub.add_parser)
@@ -70,7 +69,7 @@ def cli() -> None:
     try:
         main()
     except (OSError, ValueError) as e:
-        sys.exit(f"atowm: {e}")
+        fail(str(e))
 
 
 if __name__ == "__main__":

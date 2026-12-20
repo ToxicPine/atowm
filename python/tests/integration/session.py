@@ -318,7 +318,9 @@ def exercise_background(task: Task, visible: Task) -> None:
             sock.connect(str(path))
             assert screen.open_fd(sock.detach())
         pump(screen.get_connection().is_initialized, "No keyboard")
-        env = {**os.environ, **shell.control.grant_native(task)}
+        env = dict(
+            os.environ, ATOWM_SOCKET=shell.control.path, ATOWM_TOKEN=shell.control.owners[task.id]
+        )
         window, second = sway.windows(sway.subtree(task))
         target = str(second["id"])
 
@@ -353,7 +355,8 @@ def exercise_background(task: Task, visible: Task) -> None:
         assert proof.read_text().strip() == "Background"
         assert run("capture", target) != first
         run(
-            "type", target,
+            "type",
+            target,
             r"stty raw -echo; printf '\033[?1000h\033[?1006h'; touch ready; "
             r"read -r -t 4 -d m event; printf '\033[?1000l\033[?1006l'; stty sane; "
             'echo "$event" > mouse',
@@ -378,15 +381,11 @@ def exercise_background(task: Task, visible: Task) -> None:
 
 def exercise() -> None:
     shell.catalogue.projects.append(os.environ["HOME"])
-    form = Create(shell)
-    form.choose(str(Path.home()))
-    form.agent.set_active(True)
-    form.title.set_text("Session test")
-    pump(lambda: form.submit.get_sensitive(), "No valid project")
-    form.submit.clicked()
-    pump(lambda: shell.current is not None, "Task was not created")
-    task = shell.current
-    assert task is not None
+    # Existing independent-display catalogue entries retain their private seats.
+    home = str(Path.home())
+    task = Task(uid(), "Session test", home, home, shell.controllers["Terminal"], agent=True)
+    shell.catalogue.add(task)
+    shell.open(task)
     panel = shell.agents[task.id]
     view = shell.views[task.id]
     root = view.root
@@ -433,34 +432,38 @@ def exercise() -> None:
         cli(controller, "wm", "--app", b["app"], str(window["id"]), "focus")
         assert cli(sibling, "windows", "--app", a.id, check=False).returncode != 0
         assert cli(child, "close", check=False).returncode != 0
-        cli(child, "remember", "--", "foot")
+        assert cli(child, "remember", "--", "foot", check=False).returncode != 0
         assert cli(controller, "working").stdout.strip() == b"Working"
         for action in ("complete", "stopped", "failed", "idle"):
             assert cli(controller, action).stdout.strip() == b"Active"
-            cli(child, action, program="atowmctl")
-        cli(child, "working", program="atowmctl")
-        cli(sibling, "idle", program="atowmctl")
-        assert cli(sibling, "display", "--app", a.id, check=False).returncode != 0
+        cli(controller, "unlock")
+        cli(child, "lock", program="atowmctl")
+        assert cli(child, "close", check=False).returncode != 0
+        assert cli(child, "display", "--app", a.id, check=False).returncode != 0
         cli(child, "title", "Verified", program="atowmctl")
-        cli(sibling, "attention", "Check output", program="atowmctl")
+        cli(child, "unlock")
+        cli(controller, "lock")
+        cli(controller, "attention", "Check output", program="atowmctl")
 
         def interact(i: int) -> None:
-            d = devices[i]
+            app_id = devices[i].variables["ATOWM_APP"]
             for _ in range(40):
-                if b'"app_id": "foot"' in cli(d, "windows").stdout:
+                if b'"app_id": "foot"' in cli(controller, "windows", "--app", app_id).stdout:
                     break
                 time.sleep(0.1)
             else:
                 raise RuntimeError("Missing terminal")
-            sockets = json.loads(cli(controller, "display", "--app", d.variables["ATOWM_APP"]).stdout)
+            sockets = json.loads(cli(controller, "display", "--app", app_id).stdout)
             assert set(sockets) == {"WAYLAND_DISPLAY", "SWAYSOCK"}
             env = {**os.environ, **sockets}
-            subprocess.run(["wtype", f'echo "$ATOWM_APP" > proof{i}', "-k", "Return"], env=env, check=True)
+            subprocess.run(
+                ["wtype", f'echo "$ATOWM_APP" > proof{i}', "-k", "Return"], env=env, check=True
+            )
             png = subprocess.check_output(["grim", "-"], env=env)
             assert png.startswith(b"\x89PNG")
             for _ in range(50):
                 path = Path.home() / f"proof{i}"
-                if path.exists() and path.read_text().strip() == d.variables["ATOWM_APP"]:
+                if path.exists() and path.read_text().strip() == app_id:
                     return
                 time.sleep(0.05)
             raise RuntimeError(f"Input was not routed to terminal {i}")
@@ -505,7 +508,7 @@ def exercise() -> None:
     form = Create(shell)
     form.choose(str(project))
     pump(lambda: form.submit.get_sensitive(), "No valid directory")
-    assert not form.title.get_text() and not form.agent.get_active()
+    assert not form.title.get_text()
     keys("-k", "Return")
     pump(lambda: shell.current is not task, "Other task was not created")
     other = shell.current
@@ -759,11 +762,10 @@ def exercise_keyboard() -> None:
     assert target == Path.home() / ".atowm" / "worktrees" / form.task_id
     assert not target.exists()
     assert form.initial_app not in form.detail_order
-    keys("-k", "Tab", "-k", "Tab", "-k", "space")
-    pump(form.agent.get_active, "Space did not toggle the independent display")
-    keys("-k", "space", "-M", "shift", "-k", "Tab", "-m", "shift")
+    keys("-k", "Tab", "-k", "Tab")
+    assert form.window.get_focus() is form.submit, form.window.get_focus()
+    keys("-M", "shift", "-k", "Tab", "-m", "shift")
     pump(lambda: form.choice.get_style_context().has_class("current-field"), "Shift+Tab lost focus")
-    assert not form.agent.get_active()
     keys("-M", "ctrl", "-k", "Return", "-m", "ctrl")
     pump(
         lambda: shell.current and shell.current.id == form.task_id, "Ctrl+Enter did not create workspace"
@@ -823,17 +825,43 @@ def exercise_keyboard() -> None:
     keys("atowmctl title Scratch", "-k", "Return")
     pump(lambda: scratch.title == "Scratch", "Home terminal could not report a title")
     keys("-M", "logo", "-M", "shift", "-k", "n", "-m", "shift", "-m", "logo")
-    pump(lambda: shell.current and shell.current is not scratch and not shell.current.project, "Quick Home failed")
+    pump(
+        lambda: shell.current and shell.current is not scratch and not shell.current.project,
+        "Quick Home failed",
+    )
     quick = shell.current
     assert quick and not shell.form
     pump(lambda: sway.windows(sway.subtree(quick)), "Quick Home terminal missing")
     keys("-M", "logo", "-k", "d", "-m", "logo", "-s", "650", "foot", "-k", "Return")
     pump(lambda: len(sway.windows(sway.subtree(quick))) == 2, "App launcher failed")
-    keys("atowmctl title Launched", "-k", "Return")
-    pump(lambda: quick.title == "Launched", "Selected app lost its workspace grant")
+    first, second = sway.windows(sway.subtree(quick))
+    keys("atowmctl lock >out 2>err; echo $? >rc", "-k", "Return")
+    pump((Path.home() / "rc").exists, "Lock request never returned")
+    assert (Path.home() / "rc").read_text().strip() == "1"
+    assert not (Path.home() / "out").read_bytes()
+    error = (Path.home() / "err").read_text()
+    assert len(error.splitlines()) == 1 and "Another" in json.loads(error)["error"]
+    sway.command(f"[con_id={first['id']}] focus")
+    keys("atowmctl unlock", "-k", "Return")
+    pump(lambda: quick.id not in shell.control.owners, "Initial terminal did not release control")
+    sway.command(f"[con_id={second['id']}] focus")
+    keys(
+        """(atowmctl lock && trap 'atowmctl unlock' EXIT && atowmctl title Trapped) && touch trapped""",
+        "-k",
+        "Return",
+    )
+    pump((Path.home() / "trapped").exists, "Controller shell trap did not finish")
+    assert quick.title == "Trapped" and quick.id not in shell.control.owners
+    keys("atowmctl lock >out 2>err && atowmctl title Launched", "-k", "Return")
+    pump(lambda: quick.title == "Launched", "Selected app could not take over")
+    assert not (Path.home() / "out").read_bytes() and not (Path.home() / "err").read_bytes()
     keys("-M", "logo", "-k", "q", "-m", "logo")
     pump(lambda: len(sway.windows(sway.subtree(quick))) == 1, "Expected the first Home terminal")
     assert quick in shell.catalogue.tasks
+    pump(lambda: not shell.control.lock_path(quick).exists(), "Closing Foot left a lock behind")
+    keys("atowm lock && atowmctl title Reclaimed", "-k", "Return")
+    pump(lambda: quick.title == "Reclaimed", "Terminal could not reclaim the workspace")
+    print("Controller conflict, explicit handoff, automatic release and reclaim passed")
     keys("-M", "logo", "-k", "q", "-m", "logo")
     pump(lambda: quick not in shell.catalogue.tasks, "Closing the last window left Home behind")
     assert original == shell.catalogue.file.read_bytes()
@@ -1309,7 +1337,10 @@ load_theme()
 catalogue = Catalogue()
 catalogue.tasks.append(Task(uid(), "Saved", str(Path.home()), str(Path.home()), ["foot"]))
 catalogue.save()
-with patch.dict(integrations.PROVIDERS, test=TestItem), patch.dict(os.environ, ATOWM_LOGIN_ANIMATION="1"):
+with (
+    patch.dict(integrations.PROVIDERS, test=TestItem),
+    patch.dict(os.environ, ATOWM_LOGIN_ANIMATION="1"),
+):
     assert integrations.load([], lambda: None) == {}
     shell = Shell(
         Path(os.environ["XDG_RUNTIME_DIR"]),

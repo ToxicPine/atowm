@@ -49,7 +49,7 @@ in {
       type = lib.types.attrsOf (lib.types.listOf lib.types.str);
       default = { Terminal = [ "foot" ]; };
       example = { Agent = [ "foot" "codex" ]; Terminal = [ "foot" ]; };
-      description = "Initial workspace applications. The first name alphabetically is selected by default.";
+      description = "The selected application acquires the workspace controller lock at launch. The first name alphabetically is selected by default.";
     };
     notifications = {
       visible = lib.mkOption {

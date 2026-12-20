@@ -20,7 +20,7 @@ class History(unittest.TestCase):
             c.tasks.append(task)
             task.update("working")
             ctl = Control(Path(d) / "sock", shell, lambda f: f())
-            token = ctl.grant_native(task)["ATOWM_TOKEN"]
+            token = ctl.grant_native(task, controller=True)["ATOWM_TOKEN"]
             ctl.prepare({"token": token, "op": "remember", "title": "First"})
             ctl.forget(task)
             c.close(task)
@@ -165,25 +165,60 @@ class Tasks(unittest.TestCase):
             task.update("idle")
             self.assertEqual((task.elapsed, task.outcome), ("", ""))
 
-    def test_only_reporting_controller_exit_interrupts_a_run(self) -> None:
+    def test_controller_lifetime_and_handoff(self) -> None:
         shell = Mock()
         shell.change.side_effect = Task.update
-        control = Control(Path("sock"), shell, lambda f: f())
-        task = Task("t", "One", "/", "/", [])
-        token = control.grant_native(task)["ATOWM_TOKEN"]
-        other = control.grant_native(task)["ATOWM_TOKEN"]
-        control.prepare({"token": token, "op": "working"})
-        control.ended(task, other)
-        self.assertTrue(task.working)
-        control.ended(task, token)
-        self.assertEqual(task.outcome, "stopped")
-        view, app = View(), App(["foot"])
-        view.root.add(app)
-        agent = control.grant(task, view, view.root, app)
-        control.prepare({"token": agent["ATOWM_TOKEN"], "op": "working"})
-        control.prepare({"token": agent["ATOWM_TOKEN"], "op": "complete"})
-        control.revoke(app)
-        self.assertEqual(task.outcome, "complete")
+        with tempfile.TemporaryDirectory() as root:
+            control = Control(Path(root) / "sock", shell, lambda f: f())
+            task = Task("t", "One", "/", "/", [])
+            first = control.grant_native(task, controller=True)["ATOWM_TOKEN"]
+            second = control.grant_native(task)["ATOWM_TOKEN"]
+            path = control.lock_path(task)
+            self.assertTrue(path.is_file())
+            self.assertEqual(path.read_bytes(), b"")
+            control.prepare({"token": first, "op": "lock"})
+            control.prepare({"token": first, "op": "working"})
+            with self.assertRaisesRegex(ValueError, "Another"):
+                control.prepare({"token": second, "op": "lock"})
+            for op in (
+                "unlock",
+                "idle",
+                "title",
+                "remember",
+                "close",
+                "windows",
+                "capture",
+                "type",
+                "click",
+                "key",
+                "wm",
+                "tree",
+                "tab",
+                "split",
+                "display",
+            ):
+                with self.subTest(op=op), self.assertRaisesRegex(ValueError, "lock required"):
+                    control.prepare({"token": second, "op": op})
+            control.prepare({"token": first, "op": "unlock"})
+            self.assertFalse(path.exists())
+            self.assertEqual(task.outcome, "stopped")
+            control.prepare({"token": second, "op": "lock"})
+            control.prepare({"token": second, "op": "working"})
+            control.ended(task, first)
+            self.assertTrue(task.working)
+            self.assertNotIn(first, control.departed)
+            control.ended(task, second)
+            self.assertEqual(task.outcome, "stopped")
+            self.assertFalse(path.exists())
+            view, app = View(), App(["foot"])
+            view.root.add(app)
+            agent = control.grant(task, view, view.root, app, controller=True)
+            with self.assertRaisesRegex(ValueError, "expired"):
+                control.prepare({"token": second, "op": "remember"})
+            control.prepare({"token": agent["ATOWM_TOKEN"], "op": "complete"})
+            control.revoke(app)
+            self.assertEqual(task.outcome, "complete")
+            self.assertFalse(path.exists())
 
     def test_recursive_zoom_and_grants(self) -> None:
         v = View()
@@ -228,6 +263,9 @@ class Tasks(unittest.TestCase):
             ctl.start()
             try:
                 with patch.dict(os.environ, env):
+                    with self.assertRaisesRegex(ValueError, "lock required"):
+                        request({"op": "tree"})
+                    self.assertIsNone(request({"op": "lock"}))
                     self.assertEqual(request({"op": "tree"}), child.describe())
                     with self.assertRaisesRegex(ValueError, "workspace"):
                         request({"op": "close"})

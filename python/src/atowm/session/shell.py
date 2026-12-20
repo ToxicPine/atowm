@@ -437,20 +437,25 @@ class Shell:
         elif not any(t == task for t, _, _ in self.pending.values()) and not sway.windows(
             sway.subtree(task)
         ):
-            self.spawn(task, task.command)
+            self.spawn(task, task.command, controller=True)
 
-    def spawn(self, task: Task | None, argv: list[str], *, tab: bool = False) -> int | None:
+    def spawn(
+        self, task: Task | None, argv: list[str], *, tab: bool = False, controller: bool = False
+    ) -> int | None:
         if task and task.id in self.closing:
             return None
         anchor = sway.prepare_tab() if tab else None
-        variables = self.control.grant_native(task) if task else {}
         cwd = task.cwd if task else str(Path.home())
+        variables: dict[str, str] = {}
         try:
+            if task:
+                variables = self.control.grant_native(task, controller=controller)
             process = subprocess.Popen(
                 argv, cwd=cwd, start_new_session=True, env={**os.environ, **variables, "PWD": cwd}
             )
-        except OSError as e:
-            self.control.native.pop(variables.get("ATOWM_TOKEN", ""), None)
+        except (OSError, ValueError) as e:
+            if task and variables:
+                self.control.ended(task, variables["ATOWM_TOKEN"], launched=False)
             self.dialog(str(e))
             return
         if task or anchor:
@@ -461,9 +466,7 @@ class Shell:
             if pending and task and not task.project:
                 self.remove_empty_homes()
             if task:
-                token = variables["ATOWM_TOKEN"]
-                if token in self.control.native:
-                    self.control.ended(task, token)
+                self.control.ended(task, variables["ATOWM_TOKEN"])
 
         def reap() -> None:
             process.wait()

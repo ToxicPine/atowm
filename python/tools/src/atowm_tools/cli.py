@@ -1,18 +1,32 @@
 """Small, silent-on-success commands for shell and agent hooks."""
 
 import argparse
+import json
 import sys
 from collections.abc import Callable
+from typing import Literal, Never
 
-from . import RUN_ACTIONS, Report, ack, attention, status, title
+from . import RUN_ACTIONS, Report, ack, attention, lock, status, title, unlock
+
+
+def fail(message: str, code: int = 1) -> Never:
+    print(json.dumps({"error": message}), file=sys.stderr)
+    raise SystemExit(code)
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> Never:
+        fail(message, 2)
 
 
 class Arguments(argparse.Namespace):
-    op: Report
+    op: Report | Literal["lock", "unlock"]
     value: str
 
 
 def add_reports(add: Callable[[str], argparse.ArgumentParser]) -> None:
+    add("lock")
+    add("unlock")
     add("title").add_argument("value", metavar="TITLE")
     for state in RUN_ACTIONS:
         add(state)
@@ -21,11 +35,15 @@ def add_reports(add: Callable[[str], argparse.ArgumentParser]) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Report activity to the current atowm workspace.")
+    parser = Parser(description="Claim a workspace controller lock and report task activity.")
     add_reports(parser.add_subparsers(dest="op", required=True).add_parser)
     args = parser.parse_args(namespace=Arguments())
     try:
         match args.op:
+            case "lock":
+                lock()
+            case "unlock":
+                unlock()
             case "title":
                 title(args.value)
             case "attention":
@@ -35,4 +53,4 @@ def main() -> None:
             case state:
                 status(state)
     except (OSError, ValueError) as exc:
-        sys.exit(f"atowmctl: {exc}")
+        fail(str(exc))

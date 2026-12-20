@@ -93,20 +93,9 @@ class Create(Overlay):
             cell.set_property("max-width-chars", 20)
 
         self.initial_app = picker((k, k) for k in ui.controllers)
-        self.agent = Gtk.CheckButton(label="Independent display")
-        self.agent.set_tooltip_text(
-            "Give each tab a private Sway session for its own pointer, keyboard and Wayland tools. "
-            "Ordinary windows already support background commands."
-        )
         if len(ui.controllers) > 1:
-            launch = box(spacing=12)
-            launch.set_homogeneous(True)
-            launch.add(self.initial_app)
-            launch.add(self.agent)
             self.initial_app.get_accessible().set_name("Open with")
-            field("Open with", launch)
-        else:
-            body.add(self.agent)
+            field("Open with", self.initial_app)
 
         summary = box(True, 4, "summary")
         self.status = label("", "status", 54)
@@ -122,7 +111,6 @@ class Create(Overlay):
         details.add(actions)
         self.mode.connect("changed", self.choices)
         self.choice.connect("changed", self.preview)
-        self.agent.connect("toggled", self.preview)
         self.initial_app.connect("changed", self.preview)
         self.pick_order: list[Gtk.Widget] = [
             self.selector.entry,
@@ -134,7 +122,6 @@ class Create(Overlay):
             self.mode,
             self.choice,
             *([self.initial_app] if len(ui.controllers) > 1 else []),
-            self.agent,
             self.submit,
         ]
         self.window.connect("set-focus", self.focus_changed)
@@ -235,7 +222,6 @@ class Create(Overlay):
             in (
                 self.selector.browse_button,
                 self.selector.go,
-                self.agent,
                 self.submit,
                 self.close,
             )
@@ -334,8 +320,7 @@ class Create(Overlay):
         if not controller:
             return
         self.title.set_placeholder_text(self.ui.catalogue.default_title(str(target), controller))
-        display = " on an independent display" if self.agent.get_active() else ""
-        message = f"Open {controller}{display}"
+        message = f"Open {controller}"
         if mode == "existing":
             target = Path(choice)
         elif mode == "new":
@@ -368,7 +353,6 @@ class Create(Overlay):
             mode=mode,
             choice=choice,
             title=self.title.get_text().strip(),
-            independent=self.agent.get_active(),
         )
 
     def launch(
@@ -379,7 +363,6 @@ class Create(Overlay):
         mode: str = "current",
         choice: str | None = None,
         title: str = "",
-        independent: bool = False,
     ) -> None:
         c, task_id = self.ui.catalogue, self.task_id
         argv = self.ui.controllers[controller]
@@ -409,7 +392,7 @@ class Create(Overlay):
                 cwd = future.result()
                 project = str(cwd if mode == "current" else path)
                 name = title or c.default_title(project, controller)
-                task = Task(task_id, name, project, str(cwd), argv, agent=independent)
+                task = Task(task_id, name, project, str(cwd), argv)
                 c.add(task, register=True)
             except (OSError, ValueError, RuntimeError) as exc:
                 for control in controls:

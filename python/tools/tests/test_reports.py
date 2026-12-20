@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import socket
@@ -24,6 +25,26 @@ class Reports(unittest.TestCase):
                 with patch("atowm_tools._request", return_value="Active") as send:
                     main()
                     send.assert_called_once_with({"op": op, "value": args[0] if args else ""}, timeout=3)
+
+    def test_controller_commands(self) -> None:
+        for op in ("lock", "unlock"):
+            with (
+                self.subTest(op=op),
+                patch.object(sys, "argv", ["atowmctl", op]),
+                patch.object(sys, "stdout", new_callable=io.StringIO) as stdout,
+                patch.object(sys, "stderr", new_callable=io.StringIO) as stderr,
+                patch("atowm_tools._request") as send,
+            ):
+                main()
+                send.assert_called_once_with({"op": op}, timeout=3)
+                self.assertEqual((stdout.getvalue(), stderr.getvalue()), ("", ""))
+                send.side_effect = ValueError("Already held\nby another app")
+                with self.assertRaises(SystemExit) as error:
+                    main()
+                self.assertEqual(error.exception.code, 1)
+                self.assertEqual(stdout.getvalue(), "")
+                self.assertEqual(len(stderr.getvalue().splitlines()), 1)
+                self.assertEqual(json.loads(stderr.getvalue()), {"error": str(send.side_effect)})
 
     def test_workspace_socket(self) -> None:
         with tempfile.TemporaryDirectory() as root, socket.socket(socket.AF_UNIX) as server:

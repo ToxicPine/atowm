@@ -1,6 +1,8 @@
 # atowmctl
 
-Report activity from a terminal or agent running in an atowm workspace. The tool uses Python’s standard library and the inherited `ATOWM_SOCKET` and `ATOWM_TOKEN`. It targets the launching workspace even when focus moves.
+Claim control and report activity from a terminal or agent in an atowm workspace. The tool uses Python’s standard library and the inherited `ATOWM_SOCKET` and `ATOWM_TOKEN`. It targets the launching workspace even when focus moves.
+
+The first terminal in a workspace already holds the lock. Close it or run `atowmctl unlock` there to release it. Run `atowmctl lock` in another terminal to take over. Closing the owning terminal automatically releases the lock, even if the shell has no exit trap.
 
 ```sh
 atowmctl title "Review sidebar"
@@ -17,7 +19,7 @@ fi
 - `idle` clears the timer and result. Use `complete`, `failed` or `stopped` to record an outcome.
 - `attention [MESSAGE]` asks for input. `ack` clears the request.
 
-Commands stay quiet on success. Errors go to stderr and return a nonzero exit code. All apps launched by atowm can report, including those with only tile-level window access. Keep the token out of arguments and logs.
+Commands stay quiet on success. Errors return a nonzero exit code and one JSON line on stderr, such as `{"error":"Another application controls this workspace"}`. Only the controller can report. Keep the token out of arguments and logs.
 
 ## Python
 
@@ -31,7 +33,7 @@ ack()
 status("complete")
 ```
 
-Each call returns the resulting sidebar section. Invalid reports and broker rejections raise `ValueError`. Socket failures raise `OSError`.
+Reports return the resulting sidebar section. The `lock()` and `unlock()` functions return `None`. Invalid reports and broker rejections raise `ValueError`. Socket failures raise `OSError`.
 
 ## Build and test
 

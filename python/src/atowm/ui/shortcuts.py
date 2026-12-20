@@ -66,6 +66,9 @@ RIGHT = (
             ("Super+Shift+Q", "Close workspace…"),
         ),
     ),
+)
+
+LEGACY_DISPLAY = (
     (
         "Independent display",
         (
@@ -94,7 +97,10 @@ class Help(Overlay):
         grid = Gtk.Grid(column_spacing=28, row_spacing=3, column_homogeneous=True)
         grid.get_style_context().add_class("fields")
         y = 0
-        right = RIGHT + tuple(item.shortcuts for item in ui.bars.items.values() if item.shortcuts)
+        right = RIGHT
+        if ui.current and ui.current.agent:
+            right += LEGACY_DISPLAY
+        right += tuple(item.shortcuts for item in ui.bars.items.values() if item.shortcuts)
         for col, groups in enumerate((LEFT, right)):
             if not narrow:
                 y = 0

@@ -46,25 +46,47 @@ class Control:
         self.path, self.ui, self.dispatch = str(path), ui, dispatch
         self.grants: dict[str, Grant] = {}
         self.native: dict[str, Task] = {}
-        self.reporters: dict[str, str] = {}
+        self.owners: dict[str, str] = {}
         self.departed: dict[str, tuple[float, Task]] = {}
 
-    def grant_native(self, task: Task) -> dict[str, str]:
+    def lock_path(self, task: Task) -> Path:
+        return Path(self.path).with_name(f"{task.id}.lock")
+
+    def lock(self, task: Task, token: str) -> None:
+        # The GTK thread serializes claims and dispatch. Never put tokens on disk.
+        owner = self.owners.get(task.id)
+        if owner == token:
+            return
+        if owner is not None:
+            raise ValueError("Another application controls this workspace")
+        self.lock_path(task).touch(mode=0o600, exist_ok=False)
+        self.owners[task.id] = token
+        # An earlier controller's exit hook cannot overwrite its successor's history.
+        self.departed = {k: v for k, v in self.departed.items() if v[1] is not task}
+
+    def unlock(self, task: Task) -> None:
+        self.lock_path(task).unlink(missing_ok=True)
+        del self.owners[task.id]
+        if task.working:
+            self.ui.change(task, "stopped")
+
+    def _issue(self, task: Task, controller: bool) -> dict[str, str]:
         token = secrets.token_urlsafe(32)
-        self.native[token] = task
+        if controller:
+            self.lock(task, token)
         return dict(ATOWM_SOCKET=self.path, ATOWM_TOKEN=token, ATOWM_TASK=task.id, ATOWM_CWD=task.cwd)
 
-    def grant(self, task: Task, view: View, tile: Tile, app: App) -> dict[str, str]:
-        token = secrets.token_urlsafe(32)
-        self.grants[token] = Grant(task, view, tile, app)
-        return dict(
-            ATOWM_SOCKET=self.path,
-            ATOWM_TOKEN=token,
-            ATOWM_TASK=task.id,
-            ATOWM_TILE=tile.id,
-            ATOWM_APP=app.id,
-            ATOWM_CWD=task.cwd,
-        )
+    def grant_native(self, task: Task, *, controller: bool = False) -> dict[str, str]:
+        env = self._issue(task, controller)
+        self.native[env["ATOWM_TOKEN"]] = task
+        return env
+
+    def grant(
+        self, task: Task, view: View, tile: Tile, app: App, *, controller: bool = False
+    ) -> dict[str, str]:
+        env = self._issue(task, controller)
+        self.grants[env["ATOWM_TOKEN"]] = Grant(task, view, tile, app)
+        return dict(env, ATOWM_TILE=tile.id, ATOWM_APP=app.id)
 
     def revoke(self, app: App) -> None:
         for token, grant in list(self.grants.items()):
@@ -72,17 +94,17 @@ class Control:
                 del self.grants[token]
                 self.ended(grant.task, token)
 
-    def ended(self, task: Task, token: str) -> None:
+    def ended(self, task: Task, token: str, *, launched: bool = True) -> None:
         self.native.pop(token, None)
-        # Only a final history write survives for a terminal's HUP/EXIT trap.
+        if self.owners.get(task.id) != token:
+            return
+        self.unlock(task)
+        if not launched:
+            return
+        # Allow a terminal's HUP/EXIT trap to finish after its process is reaped.
         now = time.monotonic()
         self.departed = {k: v for k, v in self.departed.items() if v[0] > now}
         self.departed[token] = (now + 5, task)
-        # Extra terminals can exit while the originating controller is still working.
-        if self.reporters.get(task.id) == token:
-            del self.reporters[task.id]
-            if task.working:
-                self.ui.change(task, "stopped")
 
     def forget(self, task: Task) -> None:
         for token, owner in list(self.native.items()):
@@ -105,15 +127,23 @@ class Control:
         if task is None:
             if grant is None:
                 late = self.departed.get(token)
-                if op == "remember" and late and late[0] > time.monotonic():
-                    self.remember(late[1], req)
+                if op in ("remember", "unlock") and late and late[0] > time.monotonic():
+                    if op == "remember":
+                        self.remember(late[1], req)
                     self.departed.pop(token)
                     return None, None
                 raise ValueError("Invalid or expired scope")
             task = grant.task
             grant.view.root.find(grant.tile.id)
+        if op == "lock":
+            self.lock(task, token)
+            return None, None
+        if self.owners.get(task.id) != token:
+            raise ValueError("Controller lock required. Run atowmctl lock")
+        if op == "unlock":
+            self.unlock(task)
+            return None, None
         if op in TASK_ACTIONS:
-            # All apps can report activity. Closing other tiles still requires workspace scope.
             if op == "close" and grant and grant.tile is not grant.view.root:
                 raise ValueError("This operation requires workspace control")
             if op == "remember":
@@ -123,10 +153,6 @@ class Control:
                 self.ui.close_workspace(task)
                 return None, None
             self.ui.change(task, op, req.get("value", ""))
-            if op == "working":
-                self.reporters[task.id] = token
-            elif not task.working:
-                self.reporters.pop(task.id, None)
             return task.section, None
         if grant is None:
             return self.ui.native_request(task, req), None
