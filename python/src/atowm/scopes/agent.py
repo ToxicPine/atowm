@@ -1,4 +1,4 @@
-"""Optional multi-seat viewer. Only tasks requesting background input use it."""
+"""Optional multi-seat viewer. Each tab has a private compositor."""
 
 from __future__ import annotations
 

@@ -25,6 +25,7 @@ class Node(TypedDict, total=False):
     visible: bool
     output: str
     app_id: str
+    foreign_toplevel_identifier: str | None
     rect: dict[str, int]
     window_rect: dict[str, int]
     deco_rect: dict[str, int]
@@ -59,7 +60,11 @@ def query(kind: Literal["command"], *args: str) -> list[Reply]: ...
 
 
 def query(kind: str, *args: str) -> Node | list[Node] | list[Reply]:
-    return json.loads(subprocess.check_output(["swaymsg", "-r", "-t", kind, *args]))
+    result = subprocess.run(["swaymsg", "-r", "-t", kind, *args], capture_output=True)
+    # swaymsg exits 2 with a structured error from the compositor.
+    if result.returncode and not (kind == "command" and result.returncode == 2 and result.stdout):
+        raise ValueError(result.stderr.decode(errors="replace").strip() or "Sway IPC failed")
+    return json.loads(result.stdout)
 
 
 def command(text: str) -> None:

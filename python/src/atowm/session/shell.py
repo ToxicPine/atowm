@@ -19,9 +19,10 @@ from atowm.notifications.center import Notifications
 from atowm.notifications.feed import Policy
 from atowm.notifications.inbox import Inbox
 from atowm.projects import directory
+from atowm.scopes import native
 from atowm.scopes.agent import AgentWindow
 from atowm.scopes.control import Control
-from atowm.scopes.desktop import WINDOW_OPERATIONS, Desktop
+from atowm.scopes.desktop import Desktop
 from atowm.scopes.protocol import Request
 from atowm.session import outputs, sway
 from atowm.session.closing import Closing
@@ -475,18 +476,12 @@ class Shell:
         op = req["op"]
         if op in ("tree", "windows"):
             return sway.subtree(task)
-        if op not in ("tab", "split", "wm"):
+        if op in ("wm", "capture", "type", "key", "click"):
+            return native.operate(task, req)
+        if op not in ("tab", "split"):
             raise ValueError("This operation requires an independent display")
-        if task != self.current:
-            raise ValueError("Focus this workspace before managing native windows")
-        if op == "wm":
-            target, action = int(req["window"]), req["action"]
-            if action not in WINDOW_OPERATIONS or target not in {
-                w["id"] for w in sway.windows(sway.subtree(task))
-            }:
-                raise ValueError("Invalid action or window outside this workspace")
-            sway.command(f"[con_id={target}] {action}")
-            return
+        if not sway.focus_path(sway.subtree(task)):
+            raise ValueError("Focus this workspace before opening native windows")
         if op == "split":
             sway.command({"horizontal": "split h", "vertical": "split v"}[req["axis"]])
         return self.spawn(task, req["command"], tab=op == "tab")

@@ -5,6 +5,9 @@ let
   settings = pkgs.writeText "atowm.json" (builtins.toJSON {
     inherit (cfg) controllers notifications statusItems;
   });
+  hostSway = config.programs.sway.package.override {
+    sway-unwrapped = pkgs.callPackage ../python/nix/sway { };
+  };
   swayConfig = pkgs.writeText "atowm-sway.conf" ''
     include /etc/sway/config.d/nixos.conf
     include ${cfg.package}/share/atowm/sway.conf
@@ -15,7 +18,7 @@ let
   '';
   start = pkgs.writeShellScriptBin "atowm-session" ''
     export XDG_CURRENT_DESKTOP=sway
-    exec ${config.programs.sway.package}/bin/sway --config ${swayConfig} "$@"
+    exec ${hostSway}/bin/sway --config ${swayConfig} "$@"
   '';
   session = pkgs.runCommand "atowm-session" { passthru.providedSessions = [ "atowm" ]; } ''
     mkdir -p $out/share/wayland-sessions

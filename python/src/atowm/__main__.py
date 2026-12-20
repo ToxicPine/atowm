@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -32,6 +33,21 @@ def main() -> None:
         if op == "wm":
             p.add_argument("window", type=int)
             p.add_argument("action", choices=WINDOW_OPERATIONS)
+    for op, help_text in (
+        ("capture", "write a native window as PNG to stdout"),
+        ("type", "type printable text into a background window"),
+        ("key", "send XKB keys to a background window"),
+        ("click", "click at window-local coordinates"),
+    ):
+        p = sub.add_parser(op, help=help_text)
+        p.add_argument("window", type=int)
+        if op == "type":
+            p.add_argument("value", metavar="TEXT")
+        elif op == "key":
+            p.add_argument("command", metavar="KEY", nargs="+")
+        elif op == "click":
+            p.add_argument("x", type=int)
+            p.add_argument("y", type=int)
     args = parser.parse_args()
     if args.op == "session":
         from atowm.session.shell import run
@@ -42,6 +58,10 @@ def main() -> None:
     if args.op == "remember":
         args.cwd = str(Path(args.cwd).expanduser().resolve())
     result = request(vars(args))
+    if args.op == "capture":
+        if not isinstance(result, str) or not result:
+            raise ValueError("Missing capture target")
+        os.execlp("grim", "grim", "-T", result, "-")
     if result is not None:
         print(json.dumps(result, indent=2) if isinstance(result, dict) else result)
 

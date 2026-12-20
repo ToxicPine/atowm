@@ -63,11 +63,33 @@ atowm remember --cwd "$PWD" --title "Review sidebar" -- foot -e my-agent resume 
 
 atowm passes arguments directly to the program. The controller is responsible for restoring its conversation or application state. Other windows and split layouts are not replayed. Commands are stored in plain text in the user-only catalogue, so keep credentials out of arguments. A terminal exit hook has a five-second grace period for one final history write after its grant ends. Programs that exit abruptly may miss their hook. Run `atowm remember` as soon as a session ID is available if losing it would be costly.
 
-## Independent displays
+## Background control
 
 **Use trusted applications and agents.** The broker limits its own commands to the granted subtree. All processes still run as the same Unix user with ordinary access to that user's filesystem, session bus and discoverable sockets. A malicious process could bypass the broker. Use a separate OS account or VM for untrusted code. Agents targeting the same display share its seat.
 
-Native tasks use the host Sway session. Run `atowm tree` or `atowm windows` to inspect the workspace. Use `wm`, `tab` and `split` while the native workspace has focus. For background input and screen capture, use an independent display.
+Leave **Independent display** off to control ordinary Wayland windows in the same workspace. Run these commands from an app launched by atowm. Choose a window’s numeric `id` from `atowm windows`, including windows in hidden tabs.
+
+```sh
+atowm windows
+window=42
+atowm capture "$window" > window.png
+atowm key "$window" Ctrl+l
+atowm type "$window" 'https://example.org'
+atowm key "$window" Return
+atowm click "$window" 180 96
+```
+
+A click uses logical coordinates from the top left of the application surface. Capture uses `grim -T` and writes PNG to stdout. Check the image scale on HiDPI displays. Hidden apps can throttle rendering or ignore input when inactive.
+
+Each input command targets one client. The atowm build of Sway rejects input while locked or when any window on that Wayland connection has keyboard or pointer focus. It never switches focus or moves the cursor. Use separate app instances when sharing a process would put the user and the agent on the same connection.
+
+Use up to 256 printable characters or XKB key names per call. The active keyboard layout must support the full sequence. Combine keys with `Ctrl+`, `Alt+` or `Shift+`. Avoid secrets in command arguments and compositor logs.
+
+In the background, `atowm wm "$window" ACTION` accepts `kill`, `split h`, `split v`, `layout tabbed` and `layout toggle split`. Quote multiword actions. Launching a native tab or split and actions that can change focus or move windows across outputs require the workspace to have focus.
+
+## Independent displays
+
+Use this mode for a private seat, continuous pointer gestures, per-tile grants or tools that need their own Wayland display.
 
 Enable **Independent display** when creating a task. The first app has workspace-wide window access. Each new tab can manage windows in its own tile or the whole workspace. Tile-scoped apps can still report status and save a resume command, but cannot close the entire workspace. A grant follows the original tile and covers its descendants, including hidden tabs and future splits. To separate two agents, first split a tile, then launch each agent within one of the child tiles.
 

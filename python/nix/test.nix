@@ -1,9 +1,9 @@
-{ runCommand, atowm, sway-unwrapped, makeFontsConf, dejavu_fonts, dbus
+{ runCommand, atowm, sway, makeFontsConf, dejavu_fonts, dbus
 , gdk-pixbuf, librsvg, orbitron, jetbrains-mono
 , gtk3, gtk-vnc, gtk-layer-shell, wmenu, gobject-introspection, wayvnc, grim, wtype, util-linux, foot, gitMinimal, libnotify }:
 runCommand "atowm-session-test" {
   nativeBuildInputs = [
-    atowm sway-unwrapped dbus libnotify wayvnc grim wtype util-linux foot wmenu gitMinimal gobject-introspection
+    atowm sway dbus libnotify wayvnc grim wtype util-linux foot wmenu gitMinimal gobject-introspection
     atowm.env
   ];
   buildInputs = [ gtk3 gtk-vnc gtk-layer-shell ];

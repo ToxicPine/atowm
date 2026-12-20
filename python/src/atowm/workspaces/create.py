@@ -95,8 +95,8 @@ class Create(Overlay):
         self.initial_app = picker((k, k) for k in ui.controllers)
         self.agent = Gtk.CheckButton(label="Independent display")
         self.agent.set_tooltip_text(
-            "Give an agent a separate Sway session so it can capture the screen and send input "
-            "while you work elsewhere."
+            "Give each tab a private Sway session for its own pointer, keyboard and Wayland tools. "
+            "Ordinary windows already support background commands."
         )
         if len(ui.controllers) > 1:
             launch = box(spacing=12)

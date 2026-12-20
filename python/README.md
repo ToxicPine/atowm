@@ -8,6 +8,8 @@ This directory is a standalone uv project and Nix flake. It builds the GTK shell
 
 From this directory on Linux, run `nix build` or `nix run . -- --help`. Inside an existing Sway session, `nix run . -- session` starts the shell. The shortcut configuration is in [config/sway.conf](config/sway.conf) and installed at `result/share/atowm/sway.conf`. The package alone does not register a display manager session.
 
+The NixOS module uses [a small Sway extension](nix/sway/input.c) for window-local keyboard and pointer events. Standalone users can build this compositor with `nix build .#sway`. Stock Sway lacks the `atowm_input` command. The client never falls back to global input.
+
 Another flake can use a copy of this directory as an input. This example assumes the copy is named `app` inside the consuming flake.
 
 ```nix

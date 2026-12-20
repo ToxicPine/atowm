@@ -14,7 +14,18 @@ class Request(TypedDict, total=False):
     axis: str
     command: list[str]
     window: int
+    x: int
+    y: int
     action: str
+
+
+_REQUIRED = {
+    "capture": ("window",),
+    "click": ("window", "x", "y"),
+    "key": ("window", "command"),
+    "type": ("window", "value"),
+    "wm": ("window", "action"),
+}
 
 
 def _text(value: object) -> bool:
@@ -41,7 +52,7 @@ def parse_request(data: object) -> Request:
     for name, value in fields.items():
         if name == "command":
             valid = isinstance(value, list) and all(_text(arg) for arg in value)
-        elif name == "window":
+        elif name in ("window", "x", "y"):
             valid = type(value) is int
         else:
             valid = _text(value)
@@ -49,6 +60,8 @@ def parse_request(data: object) -> Request:
             raise ValueError(f"Invalid {name} field")
 
     req = cast(Request, fields)
+    if any(name not in req for name in _REQUIRED.get(req["op"], ())):
+        raise ValueError("Incomplete window request")
     command = req.get("command", [])
     if (command and not command[0]) or (req["op"] in ("tab", "split") and not command):
         raise ValueError("Provide an application command")

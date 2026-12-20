@@ -28,9 +28,10 @@
       };
       packages = each linux (pkgs: {
         default = packageFor pkgs;
+        sway = pkgs.callPackage ./nix/sway { };
         tools = tools.lib.mkPackage pkgs;
       });
-      checks = nixpkgs.lib.mapAttrs (system: { default, ... }:
+      checks = nixpkgs.lib.mapAttrs (system: { default, sway, ... }:
         let pkgs = nixpkgs.legacyPackages.${system}; in {
           inherit default;
           tools = tools.checks.${system}.default;
@@ -42,7 +43,7 @@
             ruff check --no-cache src tests
             touch "$out"
           '';
-          session = pkgs.callPackage ./nix/test.nix { atowm = default; };
+          session = pkgs.callPackage ./nix/test.nix { atowm = default; inherit sway; };
         }) self.packages;
       devShells = each (linux ++ [ "aarch64-darwin" "x86_64-darwin" ]) (pkgs:
         let

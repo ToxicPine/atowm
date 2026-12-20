@@ -23,7 +23,7 @@ from atowm.session.targets import Pane, Tab, Workspace, panes, workspaces
 from atowm.status import network as links
 from atowm.status.capture import Source
 from atowm.status.item import Status, StatusItem
-from atowm.ui.bindings import Gdk, Gio, GLib, Gtk, Layer
+from atowm.ui.bindings import Gdk, Gio, GLib, Gtk, GtkVnc, Layer
 from atowm.workspaces import rail
 from atowm.workspaces.activity import StatusIcon, WorkspaceRow
 from atowm.workspaces.create import Create
@@ -307,6 +307,75 @@ def keys(*args: str) -> None:
         assert keyboard.wait() == 0
 
 
+def exercise_background(task: Task, visible: Task) -> None:
+    # Headless wlroots has no input devices. Attach a test keyboard and pointer.
+    path = shell.runtime / "input.rfb"
+    server = subprocess.Popen(["wayvnc", "-C", "/dev/null", f"unix:{path}"])
+    screen = GtkVnc.Display.new()
+    try:
+        pump(path.is_socket, "No virtual devices")
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.connect(str(path))
+            assert screen.open_fd(sock.detach())
+        pump(screen.get_connection().is_initialized, "No keyboard")
+        env = {**os.environ, **shell.control.grant_native(task)}
+        window, second = sway.windows(sway.subtree(task))
+        target = str(second["id"])
+
+        def run(*args: str, reject: bool = False) -> bytes:
+            future = shell.pool.submit(
+                lambda: subprocess.run(["atowm", *args], env=env, capture_output=True, timeout=6)
+            )
+            pump(future.done, "Native request hung")
+            result = future.result()
+            assert bool(result.returncode) == reject, (args, result.stderr)
+            return result.stdout
+
+        focused = next(w for w in (window, second) if w["focused"])
+        run("key", str(focused["id"]), "Return", reject=True)
+        shell.open(visible)
+        pump(lambda: not sway.focus_path(sway.subtree(task)), "Workspace still focused")
+        focus = sway.focus_path(sway.query("get_tree"))[-1]["id"]
+        run("key", str(focus), "Return", reject=True)
+        run("capture", str(focus), reject=True)
+        run("key", target, "bad;focus", reject=True)
+        run("key", target, "r", "NotAKeysym", reject=True)
+        run("wm", target, "focus", reject=True)
+        run("click", target, "99999", "0", reject=True)
+        first = run("capture", target)
+        assert first.startswith(b"\x89PNG")
+        run("type", target, "discard")
+        run("key", target, "Ctrl+u")
+        run("type", target, "echo Background > proof")
+        run("key", target, "Return")
+        proof = Path(task.cwd) / "proof"
+        pump(proof.exists, "No text from hidden terminal")
+        assert proof.read_text().strip() == "Background"
+        assert run("capture", target) != first
+        run(
+            "type", target,
+            r"stty raw -echo; printf '\033[?1000h\033[?1006h'; touch ready; "
+            r"read -r -t 4 -d m event; printf '\033[?1000l\033[?1006l'; stty sane; "
+            'echo "$event" > mouse',
+        )
+        run("key", target, "Return")
+        pump((Path(task.cwd) / "ready").exists, "Mouse reporting did not start")
+        run("click", target, "40", "40")
+        mouse = Path(task.cwd) / "mouse"
+        pump(lambda: mouse.exists() and mouse.stat().st_size > 0, "No pointer input")
+        assert mouse.read_bytes().startswith(b"\x1b[<0;")
+        run("wm", target, "layout tabbed")
+        run("wm", target, "layout toggle split")
+        assert sway.focus_path(sway.query("get_tree"))[-1]["id"] == focus
+        assert shell.current is visible
+        print("Native background keyboard, pointer, capture and workspace boundaries passed")
+    finally:
+        screen.close()
+        server.terminate()
+        server.wait()
+        shell.open(task)
+
+
 def exercise() -> None:
     shell.catalogue.projects.append(os.environ["HOME"])
     form = Create(shell)
@@ -530,8 +599,7 @@ def exercise() -> None:
         pass
     else:
         raise AssertionError("Native workspaces must not expose the host display")
-    shell.open(task)
-    shell.open(other)
+    exercise_background(other, task)
     assert len(native()) == 2
     subprocess.run(["wtype", "-s", "100", "-M", "logo", "-k", "n", "-m", "logo"], check=True)
     pump(lambda: shell.form and shell.form.transition.value > 0, "Modal did not open")

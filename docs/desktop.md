@@ -18,7 +18,7 @@ New worktrees live in `~/.atowm/worktrees/<task-id>`. Existing worktrees stay in
 
 Press **Enter** in the name field to create the workspace. Use **Tab** to move between fields and **↑ ↓** to change a selection. **Ctrl+Enter** launches from any field. Click the folder in the title bar or press **Esc** to return to your search. **×** closes the dialog.
 
-Leave **Independent display** off for ordinary windows. Toggle it with **Space** when an agent needs a separate Sway session for screen capture and input while you work elsewhere.
+Ordinary windows support [background capture, typing and clicks](controllers.md#background-control). Toggle **Independent display** with **Space** for a private seat and separate Wayland tools per tab.
 
 ## Sidebar and monitors
 
