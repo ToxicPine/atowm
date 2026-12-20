@@ -31,6 +31,7 @@ assert !(builtins.elem waterfall wm.environment.systemPackages);
 assert wm.programs.atowm.statusItems == [ ] && wm.programs.atowm.extraSwayConfig == "";
 assert sharing.programs.atowm.statusItems == [ "waterfall" ];
 assert builtins.elem waterfall sharing.environment.systemPackages;
+assert builtins.elem pkgs.adwaita-icon-theme sharing.environment.systemPackages;
 assert wm.programs.sway.enable && wm.users.defaultUserShell == pkgs.bashInteractive;
 assert builtins.elem pkgs.kitty wm.environment.systemPackages;
 assert !(builtins.elem pkgs.foot wm.programs.sway.extraPackages);

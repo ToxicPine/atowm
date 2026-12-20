@@ -1,7 +1,7 @@
 { lib, rustPlatform, pkg-config, nasm, gettext, wrapGAppsHook4
 , gtk4, libadwaita, libopus, pipewire, libxkbcommon, wayland
 , libx11, libxcb, libxcursor, libxi, libxrandr
-, grim, wtype, pulseaudio, makeFontsConf, adwaita-fonts, writeText }:
+, grim, wtype, pulseaudio, makeFontsConf, adwaita-fonts, adwaita-icon-theme, writeText }:
 let
   src = lib.fileset.toSource {
     root = ./.;
@@ -38,6 +38,7 @@ in rustPlatform.buildRustPackage {
   '';
   preFixup = ''
     gappsWrapperArgs+=(
+      --suffix XDG_DATA_DIRS : "${adwaita-icon-theme}/share"
       --prefix PATH : "${lib.makeBinPath [ grim wtype pulseaudio ]}"
       --suffix LD_LIBRARY_PATH : "${lib.makeLibraryPath libraries}"
     )

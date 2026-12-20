@@ -8,7 +8,7 @@ in {
 
   config = lib.mkIf (cfg.enable && cfg.waterfall.enable) {
     programs.atowm.statusItems = [ "waterfall" ];
-    environment.systemPackages = [ waterfall ];
+    environment.systemPackages = [ waterfall pkgs.adwaita-icon-theme ];
     programs.atowm.extraSwayConfig = lib.mkBefore ''
       for_window [app_id="^io\.github\.ToxicPine\.Waterfall$"] floating enable
       exec ${waterfall}/bin/waterfall serve
