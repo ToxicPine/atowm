@@ -137,6 +137,60 @@ def exercise_network() -> None:
     print("Network tooltip, offline, IPv6, Ethernet, Wi-Fi and modem strengths passed")
 
 
+def exercise_capture_controls() -> None:
+    bars = shell.bars
+    state: dict[Source, bool | None] = {Source.MIC: True, Source.CAMERA: True}
+    changes: list[tuple[Source, bool]] = []
+
+    def device_state(source: Source, target: bool | None) -> bool | None:
+        if target is not None:
+            changes.append((source, target))
+            state[source] = target
+        return state[source]
+
+    with patch("atowm.status.indicators.device_state", device_state):
+        for source, action, key in ((Source.MIC, "Unmute", "m"), (Source.CAMERA, "Enable", "v")):
+            control = bars.capture_controls[source]
+            pump(lambda: control.enabled is True, "Device did not become available")
+            first, second = [bar.lamps[source] for bar in bars.views.values()]
+            assert first.button and second.button
+            bars.changed(frozenset([source]))
+            # Queue a read without pumping GTK. Its late result must not
+            # overwrite the click or clear the busy state on either output.
+            control.refresh()
+            stale = control.pending
+            assert stale is not None
+            first.button.clicked()
+            control.finish(stale)
+            assert not second.button.get_sensitive()
+            assert "Super+" not in (second.button.get_tooltip_text() or "")
+            second.button.clicked()
+            pump(lambda: first.off and second.off, "Outputs disagree after click")
+            assert first.active and second.active
+            assert changes == [(source, False)]
+            tooltip = second.button.get_tooltip_text() or ""
+            assert tooltip.startswith(action) and f"Super+{key.upper()}" in tooltip
+            second.button.clicked()
+            pump(lambda: not first.off and not second.off, "Second output could not toggle back")
+            assert changes == [(source, False), (source, True)]
+            changes.clear()
+            keys("-M", "logo", "-k", key, "-m", "logo")
+            pump(lambda: first.off and second.off, "Shortcut did not disable the device")
+            keys("-M", "logo", "-k", key, "-m", "logo")
+            pump(lambda: not first.off and not second.off, "Shortcut did not restore the device")
+            assert changes == [(source, False), (source, True)]
+            changes.clear()
+            state[source] = False
+            pump(lambda: first.off and second.off, "External device change missed")
+            state[source] = None
+            pump(lambda: control.enabled is None, "Device removal missed")
+            assert not first.button.get_sensitive() and not second.button.get_sensitive()
+            assert "Super+" not in (first.button.get_tooltip_text() or "")
+            assert not first.off and not second.off
+    bars.changed(None)
+    print("Microphone and camera actions, external changes and cross-output state passed")
+
+
 def exercise_topbar() -> None:
     (bar,) = shell.bars.views.values()
     pump(lambda: bar.window.get_allocated_width() == 1440 - rail.EDGE, "Sidebar did not start collapsed")
@@ -1818,6 +1872,7 @@ def exercise_displays() -> None:
     bars.changed(None)
     assert primary.clock.get_text() == secondary.clock.get_text()
     assert primary.network.name.get_text() == secondary.network.name.get_text()
+    exercise_capture_controls()
     exercise_waterfall()
 
     def check_bars(first_width: int, second_width: int) -> None:

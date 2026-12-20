@@ -59,6 +59,10 @@ Hover a row and open **⋯** to pin, snooze, wake or close a workspace. Snoozing
 
 Each monitor has its own clock, network status and capture indicators. Red indicates screen capture, amber indicates microphone use and green indicates camera use. Detection uses PipeWire plus checks for `wf-recorder` and `wl-screenrec`. Apps that bypass these sources may go undetected.
 
+Click the microphone (**Super+M**) to mute the default input or the camera (**Super+V**) to disable WirePlumber cameras. Click again to restore them. A slash shows what’s off. The glow tracks activity independently, including other inputs.
+
+With per-user PipeWire, the NixOS module runs camera discovery separately for all sessions. Disabling it survives restarts and logins. Apps that open video devices directly can still use them.
+
 ## Skydive
 
 Enable the optional [Waterfall integration](../skydive/README.md) alongside `programs.atowm.enable`.

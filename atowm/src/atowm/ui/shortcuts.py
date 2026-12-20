@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from atowm.session import outputs
+from atowm.status.capture import Source
 from atowm.ui.bindings import Gdk, Gtk
 from atowm.ui.overlay import Overlay
 from atowm.ui.widgets import box, label
@@ -19,6 +20,10 @@ LAUNCH = (
 )
 HELP = ("Super+/", "Help")
 LEGEND = (*LAUNCH, HELP)
+DEVICES = {
+    Source.MIC: ("Super+M", "Mute / unmute default microphone"),
+    Source.CAMERA: ("Super+V", "Enable / disable cameras"),
+}
 
 LEFT = (
     (
@@ -44,6 +49,7 @@ LEFT = (
             ("Super+R", "Workspace history"),
         ),
     ),
+    ("Devices", tuple(DEVICES.values())),
 )
 
 RIGHT = (

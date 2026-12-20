@@ -2,6 +2,8 @@
 { config, lib, options, pkgs, ... }:
 let
   cfg = config.programs.atowm;
+  pw = config.services.pipewire;
+  userCameras = pw.enable && pw.wireplumber.enable && !pw.systemWide;
   settings = pkgs.writeText "atowm.json" (builtins.toJSON {
     inherit (cfg) controllers notifications statusItems;
   });
@@ -87,6 +89,30 @@ in {
     # Keep Sway's other utilities and respect explicit package selections.
     programs.sway.extraPackages = lib.mkDefault
       (lib.remove pkgs.foot options.programs.sway.extraPackages.default);
+    # Run just the camera monitors separately. Stopping this user service
+    # withdraws their PipeWire nodes without restarting audio or desktop capture.
+    services.pipewire.wireplumber.extraConfig = lib.mkIf userCameras {
+      "90-atowm-camera"."wireplumber.profiles".main."hardware.video-capture" = "disabled";
+    };
+    systemd.user.services.atowm-camera = lib.mkIf userCameras {
+      description = "WirePlumber hardware cameras";
+      wantedBy = [ "pipewire.service" ];
+      bindsTo = [ "pipewire.service" ];
+      after = [ "pipewire.service" "wireplumber.service" ];
+      unitConfig.ConditionPathExists = "!%S/atowm/camera-disabled";
+      environment = config.systemd.user.services.wireplumber.environment // { GIO_USE_VFS = "local"; };
+      serviceConfig = {
+        ExecStart = "${pw.wireplumber.package}/bin/wireplumber -p video-capture";
+        Restart = "on-failure";
+        RestartSec = 1;
+        LockPersonality = true;
+        MemoryDenyWriteExecute = true;
+        SystemCallArchitectures = "native";
+        SystemCallFilter = [ "@system-service" "mincore" ];
+        Slice = "session.slice";
+        NoNewPrivileges = true;
+      };
+    };
     services.displayManager.sessionPackages = [ session ];
     environment.systemPackages = [ cfg.package start pkgs.kitty ];
     fonts.packages = with pkgs; [
