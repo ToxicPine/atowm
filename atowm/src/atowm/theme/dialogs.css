@@ -82,7 +82,16 @@
 .workspace combobox:disabled button { opacity: 1; }
 .workspace combobox:disabled arrow { opacity: 0; }
 
-.workspace .binding { padding: 4px 0; border-bottom: 1px solid @divider; }
+.shortcutHeading { margin-bottom: 4px; }
+.workspace .shortcutHeading .field { letter-spacing: 0; color: @textStrong; }
+.shortcutHeading separator { background: @borderEmphasis; min-height: 1px; }
+.workspace .binding { padding: 2px 0; }
+.workspace .binding .combo {
+  padding: 0 5px;
+  background: @surfaceInset;
+  border: 1px solid @border;
+  border-radius: 3px;
+}
 .workspace .combo { color: @accentHighlight; font-size: 12px; font-family: "JetBrains Mono", monospace; }
 
 .workspace .results { background: @surfaceInset; border: 1px solid @border; }

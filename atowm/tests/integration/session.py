@@ -1556,17 +1556,52 @@ def exercise_launcher(task: Task) -> None:
     keys("-M", "logo", "-k", "d", "-m", "logo", "-s", "250", "kitty", "-k", "Return")
 
 
-def exercise_keyboard() -> None:
+def exercise_help() -> None:
+    def headings(widget: Gtk.Widget) -> Iterator[str]:
+        if isinstance(widget, Gtk.Label) and widget.get_style_context().has_class("field"):
+            yield widget.get_text()
+        elif isinstance(widget, Gtk.Container):
+            for child in widget.get_children():
+                yield from headings(child)
+
     keys("-M", "logo", "-k", "slash", "-m", "logo")
     pump(lambda: shell.help and shell.help.window.get_mapped(), "Help did not open")
     assert shell.help
     check_heading(shell.help.heading)
+    titles = set(headings(shell.help.scroll))
+    assert {"WORKSPACES", "GUIDE CONTROLS", "LAYOUTS", "SKYDIVE"} <= titles
+    wide = shell.help.body.get_allocated_width()
     hold("g")
     assert not shell.help, "Help retained keyboard focus over the guide"
-    keys("-M", "logo", "-k", "slash", "-m", "logo")
-    pump(lambda: shell.help is not None, "Help did not reopen")
-    keys("-M", "logo", "-k", "slash", "-m", "logo")
-    pump(lambda: shell.help is None, "Help shortcut did not toggle")
+
+    monitor = shell.window.get_display().get_monitor(0)
+    assert monitor
+    original = monitor.get_geometry()
+    try:
+        sway.command("output HEADLESS-1 mode 640x580")
+        pump(lambda: monitor.get_geometry().width == 640, "Output did not shrink")
+        keys("-M", "logo", "-k", "slash", "-m", "logo")
+        pump(lambda: shell.help and shell.help.window.get_mapped(), "Help did not reopen")
+        assert shell.help
+        assert 1 < shell.help.body.get_allocated_width() < 640 < wide
+        scroll = shell.help.scroll
+        assert set(headings(scroll)) == titles
+        vertical = scroll.get_vadjustment()
+        end = vertical.get_upper() - vertical.get_page_size()
+        keys("-k", "Page_Down")
+        assert 0 < vertical.get_value() < end
+        keys("-k", "End")
+        assert vertical.get_value() == end
+        keys("-k", "Home")
+        assert vertical.get_value() == 0
+        keys("-M", "logo", "-k", "slash", "-m", "logo")
+        pump(lambda: shell.help is None, "Help shortcut did not toggle")
+    finally:
+        sway.command(f"output HEADLESS-1 mode {original.width}x{original.height}")
+        pump(lambda: monitor.get_geometry().width == original.width, "Output did not recover")
+
+
+def exercise_keyboard() -> None:
     repo = Path.home() / "keyboard"
     subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
     subprocess.run(
@@ -2360,6 +2395,7 @@ try:
     exercise_status_icons()
     exercise_sections()
     exercise()
+    exercise_help()
     exercise_keyboard()
     exercise_displays()
     with patch.dict(shell.catalogue.appearance, motion=True):
