@@ -70,7 +70,7 @@
         ];
         kitty = import ./kitty-theme/module.nix { themeFor = kittyThemeFor; };
         nushell = import ./nushell-theme/module.nix { themeFor = nushellThemeFor; };
-        plymouth = ./plymouth;
+        plymouth = ./plymouth-theme;
         login = ./login;
         workstation = import ./nixos/workstation.nix { inherit inputs; };
         default.imports = with self.nixosModules; [ wm nushell plymouth login ];
@@ -96,7 +96,7 @@
       } // lib.optionalAttrs pkgs.stdenv.isLinux {
         default = packageFor pkgs;
         sway = pkgs.callPackage ./atowm/sway { };
-        plymouth = pkgs.callPackage ./plymouth/theme.nix { };
+        plymouth = pkgs.callPackage ./plymouth-theme/theme.nix { };
         greeter = pkgs.callPackage ./login/package.nix {
           sessions = [{ name = "atowm"; command = [ "/run/current-system/sw/bin/atowm-session" ]; }];
         };
