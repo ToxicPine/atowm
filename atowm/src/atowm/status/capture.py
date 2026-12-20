@@ -65,19 +65,30 @@ def sink(item: Change, generation: int) -> Sink | None:
     serial = props.get("object.serial")
     if props.get("media.class") != "Audio/Sink" or not isinstance(serial, int):
         return None
-    name = str(props.get("node.description") or props.get("node.nick") or props.get("node.name"))
+    name = str(
+        props.get("node.description")
+        or props.get("node.nick")
+        or props.get("node.name")
+        or f"Output {item['id']}"
+    )
     api = str(props.get("device.api", ""))
     nick = str(props.get("node.nick") or "")
     detail = nick if nick and nick != name else {"bluez5": "Bluetooth", "alsa": "ALSA"}.get(api, "")
     return Sink(item["id"], serial, name, detail, generation)
 
 
-def changes(lines: Iterable[str], monitor: PipeWire | None = None) -> Iterator[frozenset[Source]]:
+@dataclass(frozen=True)
+class Snapshot:
+    sources: frozenset[Source]
+    sinks: tuple[Sink, ...]
+
+
+def changes(lines: Iterable[str], generation: int) -> Iterator[Snapshot]:
     """pw-dump -m emits an initial array, then arrays of changed or removed objects."""
     active: dict[int, Source] = {}
     sinks: dict[int, Sink] = {}
     batch: list[str] = []
-    last: frozenset[Source] | None = None
+    last: Snapshot | None = None
     for line in lines:
         batch.append(line)
         if not line.startswith("]"):
@@ -91,7 +102,7 @@ def changes(lines: Iterable[str], monitor: PipeWire | None = None) -> Iterator[f
                 active.pop(ident, None)
                 sinks.pop(ident, None)
             elif item.get("type") == "PipeWire:Interface:Node":
-                if monitor and (output := sink(item, monitor.generation)):
+                if output := sink(item, generation):
                     sinks[ident] = output
                 else:
                     sinks.pop(ident, None)
@@ -99,9 +110,7 @@ def changes(lines: Iterable[str], monitor: PipeWire | None = None) -> Iterator[f
                     active[ident] = device
                 else:
                     active.pop(ident, None)
-        if monitor:
-            monitor.sinks = tuple(sinks.values())
-        state = frozenset(active.values())
+        state = Snapshot(frozenset(active.values()), tuple(sinks.values()))
         if state != last:
             yield state
             last = state
@@ -155,8 +164,12 @@ class PipeWire:
                     try:
                         if self.closed.is_set():
                             return
-                        for state in changes(process.stdout, self):
-                            self.notify(state)
+                        previous: frozenset[Source] | None = None
+                        for state in changes(process.stdout, self.generation):
+                            self.sinks = state.sinks
+                            if state.sources != previous:
+                                self.notify(state.sources)
+                                previous = state.sources
                     finally:
                         process.terminate()
                         self.process = None

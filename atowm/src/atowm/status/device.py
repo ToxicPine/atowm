@@ -13,6 +13,19 @@ if TYPE_CHECKING:
     from atowm.status.controls import Controls
 
 
+def error_detail(error: Exception) -> str:
+    if isinstance(error, (subprocess.TimeoutExpired, TimeoutError)):
+        return "The device took too long to respond."
+    if isinstance(error, GLib.Error):
+        return "The system service could not apply the change."
+    if isinstance(error, subprocess.CalledProcessError):
+        detail = (error.stderr or "").strip()
+        return detail if detail else "The device rejected the change."
+    if isinstance(error, OSError) and error.strerror:
+        return error.strerror
+    return str(error)
+
+
 class DeviceQueue[T]:
     """Keep the final value of a drag without dropping a separate mute request."""
 
@@ -62,10 +75,7 @@ class DeviceQueue[T]:
             elif key not in self.pending:
                 # The user may already have closed the panel. Only widget updates
                 # depend on visibility. A rejected write always needs feedback.
-                detail = str(error)
-                if isinstance(error, subprocess.CalledProcessError) and error.stderr:
-                    detail = error.stderr.strip()
-                self.panel.notify_error(f"Could not change {self.name}", detail)
+                self.panel.notify_error(f"Could not change {self.name}", error_detail(error))
                 if self.after_write:
                     callback, self.after_write = self.after_write, None
                     callback(False)

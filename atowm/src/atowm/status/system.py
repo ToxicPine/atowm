@@ -23,7 +23,7 @@ NM_PATH = "/org/freedesktop/NetworkManager"
 
 def set_flag(service: str, path: str, interface: str, name: str, value: bool) -> None:
     args = GLib.Variant("(ssv)", (interface, name, GLib.Variant("b", value)))
-    bus_call(service, path, PROPERTIES, "Set", args, "()")
+    bus_call(service, path, PROPERTIES, "Set", args, "()", timeout_ms=5000)
 
 
 def change_radio(
@@ -91,16 +91,30 @@ def run(*args: str) -> str:
 class Level:
     percent: int
     muted: bool = False
+    maximum: int = 100
 
 
-def default_sink(select: Sink | None = None) -> int:
-    if select:
-        run("wpctl", "set-default", str(select.ident))
+def default_sink() -> int:
     description = run("wpctl", "inspect", SINK)
     match = re.match(r"id (\d+),", description)
-    if not match or (select and int(match[1]) != select.ident):
-        raise ValueError("Could not confirm the default output")
+    if not match:
+        raise ValueError("Could not identify the default output.")
     return int(match[1])
+
+
+def select_sink(target: Sink) -> int:
+    run("wpctl", "set-default", str(target.ident))
+    # WirePlumber applies routing policy asynchronously. Retry only the read.
+    for attempt in range(6):
+        if attempt:
+            time.sleep(0.1)
+        try:
+            if default_sink() == target.ident:
+                return target.ident
+        except subprocess.CalledProcessError:
+            # There may briefly be no default while outputs switch.
+            continue
+    raise ValueError("Could not confirm the default output.")
 
 
 def volume(target: Sink, percent: int | None = None, *, muted: bool | None = None) -> Level:
@@ -124,8 +138,8 @@ def brightness(device: str, percent: int | None = None) -> Level:
     if percent is not None:
         run(*args, "set", f"{max(1, min(100, percent))}%")
     _, _, _, value, maximum = run(*args, "info").split(",")
-    level = Level(int(value.removesuffix("%")))
+    level = Level(int(value.removesuffix("%")), maximum=max(1, int(maximum)))
     # A panel may have far fewer than 100 backlight steps.
-    if percent is not None and abs(level.percent - percent) > max(1, 100 / max(1, int(maximum))):
+    if percent is not None and abs(level.percent - percent) > max(1, 100 / level.maximum):
         raise ValueError(f"The backlight reported {level.percent}% after requesting {percent}%.")
     return level

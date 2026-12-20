@@ -24,7 +24,7 @@ from atowm.session.targets import Pane, Tab, Workspace, panes, workspaces
 from atowm.status import displays, system
 from atowm.status import network as links
 from atowm.status.capture import Sink, Source
-from atowm.status.controls import Controls, tile_columns
+from atowm.status.controls import Controls, tile_row_sizes
 from atowm.theme import load_theme
 from atowm.ui.bindings import Gdk, Gio, GLib, Gtk, GtkVnc, Layer
 from atowm.ui.guide_surface import application_icon
@@ -194,7 +194,7 @@ def exercise_controls() -> None:
         assert panel.wifi.get_active() and not panel.bluetooth.get_sensitive()
         assert not panel.brightness.get_sensitive() and panel.volume.scale.get_value() == 42
         assert panel.brightness.scale.get_allocation().x == panel.volume.scale.get_allocation().x
-        assert panel.visible == (panel.wifi, panel.quiet)
+        assert panel.visible_tiles == (panel.wifi, panel.quiet)
         assert not panel.light.picker.get_visible() and not panel.audio.picker.get_visible()
         wifi.return_value = False
         panel.wifi.clicked()
@@ -226,6 +226,10 @@ def exercise_controls() -> None:
         keys("-k", "Right")
         audio.assert_any_call(speaker, 43, muted=None)
         assert panel.volume.scale.get_value() == 43
+        audio.return_value = system.Level(42)
+        keys("-k", "Left")
+        audio.assert_any_call(speaker, 42, muted=None)
+        assert panel.volume.scale.get_value() == 42
         mute = panel.volume.mute
         assert mute
         # The first write is in flight until GTK dispatches its callback. A
@@ -276,7 +280,7 @@ def exercise_controls() -> None:
 
 
 def exercise_targets() -> None:
-    assert [tile_columns(n) for n in range(1, 7)] == [(1,), (2,), (3,), (2, 2), (3, 2), (3, 3)]
+    assert [tile_row_sizes(n) for n in range(1, 7)] == [(1,), (2,), (3,), (2, 2), (3, 2), (3, 3)]
     sinks = tuple(Sink(i, i + 100, f"Output {i}", "USB") for i in range(7))
     monitor = SimpleNamespace(sinks=sinks)
     laptop = displays.Display("eDP-1", "Built-in", "Laptop panel", False)
@@ -299,7 +303,10 @@ def exercise_targets() -> None:
             raise OSError("Not supported")
         if percent == 36:
             raise PermissionError("Backlight rejected")
-        return system.Level(percent or (72 if target == laptop else 41))
+        if target == laptop:
+            native = round((percent or 75) * 16 / 100)
+            return system.Level(round(native * 100 / 16), maximum=16)
+        return system.Level(percent or 41)
 
     with (
         patch.object(system, "wireless", return_value=True),
@@ -307,6 +314,7 @@ def exercise_targets() -> None:
         patch.object(system, "bluetooth", return_value=False),
         patch.object(shell.bars, "monitor", monitor),
         patch.object(system, "default_sink", side_effect=select),
+        patch.object(system, "select_sink", side_effect=select),
         patch.object(system, "volume", return_value=system.Level(43)) as volume,
         patch.object(displays, "discover", return_value=(laptop, screen, projector)) as outputs,
         patch.object(displays, "brightness", side_effect=light) as brightness,
@@ -318,7 +326,7 @@ def exercise_targets() -> None:
         pump(
             lambda: (
                 panel.transition.value == 1
-                and len(panel.visible) == 4
+                and len(panel.visible_tiles) == 4
                 and panel.brightness.is_sensitive()
                 and panel.volume.is_sensitive()
                 and all(r.level for r in audio.rows.values())
@@ -327,7 +335,9 @@ def exercise_targets() -> None:
         )
         assert len(panel.tiles.get_children()) == 2
         assert light_group.selected == screen and panel.brightness.scale.get_value() == 41
-        panel.mobile.clicked()
+        with patch.dict(shell.catalogue.appearance, motion=False):
+            panel.mobile.clicked()
+            assert not panel.mobile.get_style_context().has_class("pulse")
         assert panel.mobile.pending is True
         pump(lambda: mobile.call_count >= 2, "Mobile data toggle was not submitted")
         assert panel.mobile.get_style_context().has_class("pending")
@@ -336,12 +346,16 @@ def exercise_targets() -> None:
         assert panel.mobile.get_active()
         mobile.return_value = None
         panel.refresh()
-        pump(lambda: len(panel.visible) == 3, "Absent modem did not disappear")
+        pump(lambda: len(panel.visible_tiles) == 3, "Absent modem did not disappear")
         assert len(panel.tiles.get_children()) == 1
         audio.picker.clicked()
         pump(lambda: audio.scroll.get_mapped(), "Sound chooser did not open")
         assert panel.window.get_focus() == audio.rows[sinks[0]].choose
         assert audio.rows[sinks[0]].widget.get_style_context().has_class("chosen")
+        keys("-M", "shift", "-k", "Tab", "-m", "shift")
+        assert panel.window.get_focus() == audio.back
+        keys("-k", "Down")
+        assert panel.window.get_focus() == audio.rows[sinks[0]].choose
         wheel = Gdk.EventScroll()
         wheel.direction, wheel.time = Gdk.ScrollDirection.DOWN, 81
         assert audio.on_scroll(audio.scroll, wheel)
@@ -409,13 +423,23 @@ def exercise_targets() -> None:
         light_group.picker.clicked()
         assert not light_group.rows[projector].choose.is_sensitive()
         assert light_group.rows[projector].reason.get_visible()
-        light_group.rows[laptop].slider.scale.set_value(60)
+        # A single keypress must cross an actual tick on a 16-step panel.
+        keys("-k", "Up", "-k", "Tab", "-k", "Right")
+        assert panel.window.get_focus() == light_group.rows[laptop].slider.scale
+        pump(lambda: not light_group.rows[laptop].device.running, "Coarse brightness did not settle")
+        assert light_group.rows[laptop].slider.scale.get_value() == 81
+        keys("-k", "Left")
         pump(lambda: not light_group.rows[laptop].device.running, "Brightness write did not settle")
-        brightness.assert_any_call(laptop, 60)
+        brightness.assert_any_call(laptop, 81)
+        brightness.assert_any_call(laptop, 75)
         assert light_group.selected == screen
         assert light_group.rows[screen].widget.get_style_context().has_class("chosen")
         light_group.rows[laptop].choose.clicked()
-        assert panel.brightness.scale.get_value() == 60
+        assert panel.brightness.scale.get_value() == 75
+        keys("-M", "shift", "-k", "Tab", "-m", "shift", "-k", "Left")
+        assert panel.brightness.scale.get_value() == 69
+        keys("-k", "Right")
+        assert panel.brightness.scale.get_value() == 75
         light_group.picker.clicked()
         keys("-k", "Escape")
         assert panel.page is None and panel.window.get_focus() == light_group.picker

@@ -68,7 +68,7 @@ class Tile(Gtk.ToggleButton):
         self.get_accessible().set_name(description)
 
 
-def tile_columns(count: int) -> tuple[int, ...]:
+def tile_row_sizes(count: int) -> tuple[int, ...]:
     if count <= 3:
         return (count,)
     return ((count + 1) // 2, count // 2)
@@ -77,6 +77,9 @@ def tile_columns(count: int) -> tuple[int, ...]:
 class Controls(Overlay):
     def __init__(self, ui: Shell, monitor: Gdk.Monitor | None) -> None:
         super().__init__(ui, "System controls", "atowm-controls", 588, ui.clear_prompt, monitor)
+        self.held_keys: set[int] = set()
+        self.window.connect("key-release-event", self.release_key)
+        self.window.connect("focus-out-event", lambda *_: self.held_keys.clear())
         self.stack = Gtk.Stack()
         self.body.add(self.stack)
         self.home = fields = box(True, 14, "fields")
@@ -84,7 +87,7 @@ class Controls(Overlay):
         self.page: Levels | None = None
         self.tiles = box(True, 10)
         fields.add(self.tiles)
-        self.visible: tuple[Tile, ...] = ()
+        self.visible_tiles: tuple[Tile, ...] = ()
         self.radios: dict[Tile, DeviceQueue[bool | None]] = {}
         self.wifi = self.radio("Wi-Fi", "wifi", system.wireless)
         self.bluetooth = self.radio("Bluetooth", "bluetooth", system.bluetooth)
@@ -144,12 +147,16 @@ class Controls(Overlay):
                 else "Selection lasts until the panel closes."
             )
             self.stack.set_visible_child(page.page)
-            page.focus_selected()
+            page.open_chooser()
         else:
             self.hint.set_text("Tab   Move     Space   Toggle     ← →   Adjust")
             self.stack.set_visible_child(self.home)
             if previous:
                 (previous.picker if previous.picker.get_visible() else self.quiet).grab_focus()
+
+    def release_key(self, _: Gtk.Window, event: Gdk.EventKey) -> bool:
+        self.held_keys.discard(event.keyval)
+        return False
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
         focus = win.get_focus()
@@ -177,11 +184,16 @@ class Controls(Overlay):
             Gdk.KEY_Return,
             Gdk.KEY_KP_Enter,
         ):
-            focus.clicked()
+            if event.keyval not in self.held_keys:
+                self.held_keys.add(event.keyval)
+                focus.clicked()
             return True
         if isinstance(focus, Gtk.Scale) and event.keyval in (Gdk.KEY_Left, Gdk.KEY_Right):
-            # Submit a single step for each press.
-            focus.set_value(focus.get_value() + (1 if event.keyval == Gdk.KEY_Right else -1))
+            # Step by a native tick on coarse backlights, even after rounding to percent.
+            step = focus.get_adjustment().get_step_increment()
+            tick = round(focus.get_value() / step)
+            direction = 1 if event.keyval == Gdk.KEY_Right else -1
+            focus.set_value(round((tick + direction) * step))
             return True
         return super().key(win, event)
 
@@ -217,17 +229,17 @@ class Controls(Overlay):
 
     def layout_tiles(self) -> None:
         tiles = (*(tile for tile in self.radios if tile.get_sensitive()), self.quiet)
-        if tiles == self.visible:
+        if tiles == self.visible_tiles:
             return
         focus = self.window.get_focus()
-        for tile in self.visible:
+        for tile in self.visible_tiles:
             if isinstance(parent := tile.get_parent(), Gtk.Box):
                 parent.remove(tile)
         for child in self.tiles.get_children():
             child.destroy()
-        self.visible = tiles
+        self.visible_tiles = tiles
         start = 0
-        for count in tile_columns(len(tiles)):
+        for count in tile_row_sizes(len(tiles)):
             row = box(spacing=10)
             row.set_homogeneous(True)
             for tile in tiles[start : start + count]:

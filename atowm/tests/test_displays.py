@@ -37,7 +37,14 @@ class Displays(unittest.TestCase):
         (self.light / "acpi_video0").unlink()
         self.assertEqual(displays.backlight(path), "intel_backlight")
         data = [
-            {"name": "eDP-1", "active": True, "rect": {"x": -1920, "y": 0}},
+            {
+                "name": "eDP-1",
+                "make": "Panel",
+                "model": "LCD",
+                "serial": "0x00000001",
+                "active": True,
+                "rect": {"x": -1920, "y": 0},
+            },
             {"name": "DP-1", "active": False},
         ]
         with patch.object(system, "run", return_value=json.dumps(data)):
@@ -49,11 +56,39 @@ class Displays(unittest.TestCase):
 
     def test_duplicate_connectors_require_identity(self) -> None:
         self.connector("card0-DP-1", 12)
-        path = self.connector("card1-DP-1", 34)
+        path = self.connector("card1-DP-1", 42180)
         self.assertIsNone(displays.match_output("DP-1", "Unknown"))
-        self.assertEqual(displays.match_output("DP-1", "34"), (path, (path / "edid").read_bytes()))
+        for serial in ("0x0000A4C4", "42180"):
+            self.assertEqual(displays.match_output("DP-1", serial), (path, (path / "edid").read_bytes()))
         self.assertIsNone(displays.match_output("DP-1", "99"))
         self.assertIsNone(displays.match_output("WL-1", "Unknown"))
+
+    def test_serial_descriptor_and_absent_numeric_serial(self) -> None:
+        edid = bytearray(128)
+        self.assertFalse(displays.serials(bytes(edid)))
+        edid[54:72] = b"\0\0\0\xff\0Studio-27\n   "
+        self.assertEqual(displays.serials(bytes(edid)), {"Studio-27"})
+
+    def test_gpu_and_platform_backlights_require_one_panel(self) -> None:
+        path = self.connector("card1-eDP-1", 1)
+        gpu = self.drm / "card1" / "device" / "native"
+        gpu.mkdir(parents=True)
+        (self.light / "native").symlink_to(gpu)
+        self.assertEqual(displays.backlight(path), "native")
+        (self.light / "native").unlink()
+        platform = self.root / "devices" / "platform" / "backlight"
+        platform.mkdir(parents=True)
+        (self.light / "panel").symlink_to(platform)
+        self.assertEqual(displays.backlight(path), "panel")
+        self.connector("card0-DSI-1", 2)
+        self.assertEqual(displays.backlight(path), "")
+
+    def test_ddc_requires_unique_adapter(self) -> None:
+        path = self.connector("card1-DP-1", 7)
+        (path / "i2c-4").mkdir()
+        self.assertEqual(displays.ddc_bus(path), "4")
+        (path / "i2c-8").mkdir()
+        self.assertEqual(displays.ddc_bus(path), "")
 
     def external(self) -> displays.Display:
         path = self.connector("card2-HDMI-A-1", 42)
@@ -75,8 +110,20 @@ class Displays(unittest.TestCase):
         args = ("ddcutil", "--bus", "97", "--terse")
         get = call(*args, "getvcp", "10")
         with patch.object(system, "run", side_effect=["VCP 10 C 30 200", "", "VCP 10 C 99 200"]) as run:
-            self.assertEqual(displays.brightness(display, 50), system.Level(50))
-            self.assertEqual(run.call_args_list, [get, call(*args, "setvcp", "10", "100"), get])
+            self.assertEqual(displays.brightness(display, 50), system.Level(50, maximum=200))
+            self.assertEqual(
+                run.call_args_list, [get, call(*args, "--noverify", "setvcp", "10", "100"), get]
+            )
+
+    def test_ddc_reuses_range_but_checks_the_result(self) -> None:
+        display = self.external()
+        with patch.object(system, "run", side_effect=["", "VCP 10 C 60 200"]) as run:
+            self.assertEqual(
+                displays.brightness(display, 30, maximum=200), system.Level(30, maximum=200)
+            )
+            self.assertEqual(run.call_count, 2)
+            self.assertEqual(run.call_args_list[0].args[-3:], ("setvcp", "10", "60"))
+            self.assertEqual(run.call_args_list[1].args[-2:], ("getvcp", "10"))
 
     def test_swap_during_probe_cancels_write(self) -> None:
         display = self.external()

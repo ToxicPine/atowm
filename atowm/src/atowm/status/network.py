@@ -57,7 +57,14 @@ def local_interface() -> tuple[str, str] | None:
 
 
 def read(
-    service: str, path: str, interface: str, method: str, args: GLib.Variant | None, reply: str
+    service: str,
+    path: str,
+    interface: str,
+    method: str,
+    args: GLib.Variant | None,
+    reply: str,
+    *,
+    timeout_ms: int = 600,
 ) -> GLib.Variant:
     bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
     return bus.call_sync(
@@ -68,7 +75,7 @@ def read(
         args,
         GLib.VariantType.new(reply),
         Gio.DBusCallFlags.NO_AUTO_START,
-        600,
+        timeout_ms,
     )
 
 

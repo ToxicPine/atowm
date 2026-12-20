@@ -127,6 +127,8 @@ class Network(Gtk.Box):
 
 class TopBar:
     def __init__(self, catalogue: Catalogue, monitor: Gdk.Monitor, items: dict[str, StatusItem]) -> None:
+        self.count = 0
+        self.quiet = False
         win = self.window = Gtk.Window(title="atowm status", decorated=False)
         Layer.init_for_window(win)
         Layer.set_namespace(win, "atowm-status")

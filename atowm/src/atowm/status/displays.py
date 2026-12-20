@@ -45,7 +45,13 @@ def backlight(connector: Path) -> str:
     gpu = (card / "device").resolve()
     panels = [p for p in DRM.glob(f"{card.name}-*") if internal(p) and connected(p)]
     matches = [p for p in providers if gpu in p.resolve().parents]
-    return matches[0].name if len(panels) == len(matches) == 1 else ""
+    if len(panels) == len(matches) == 1:
+        return matches[0].name
+    # Platform drivers can live outside the GPU tree. Never guess between panels.
+    if len(providers) == 1 and "platform" in providers[0].resolve().parts:
+        if sum(internal(p) and connected(p) for p in DRM.glob("card[0-9]*-*")) == 1:
+            return providers[0].name
+    return ""
 
 
 def ddc_bus(connector: Path) -> str:
@@ -58,7 +64,9 @@ def ddc_bus(connector: Path) -> str:
 
 def serials(edid: bytes) -> set[str]:
     # DRM may expose the descriptor string or the base block's numeric serial.
-    result = {str(int.from_bytes(edid[12:16], "little"))}
+    number = int.from_bytes(edid[12:16], "little")
+    # Sway uses libdisplay-info's padded hexadecimal form for numeric serials.
+    result = {str(number), f"0x{number:08X}"} if number else set()
     for offset in range(54, 126, 18):
         if edid[offset : offset + 5] == b"\0\0\0\xff\0":
             result.add(edid[offset + 5 : offset + 18].decode("ascii", "replace").strip())
@@ -120,7 +128,9 @@ def discover(origin: tuple[int, int] | None) -> tuple[Display, ...]:
     return tuple(result)
 
 
-def brightness(display: Display, percent: int | None = None) -> system.Level:
+def brightness(
+    display: Display, percent: int | None = None, *, maximum: int | None = None
+) -> system.Level:
     path = display.connector
     if not path or not connected(path) or (path / "edid").read_bytes() != display.edid:
         raise ValueError("Cannot identify display")
@@ -140,14 +150,18 @@ def brightness(display: Display, percent: int | None = None) -> system.Level:
             raise ValueError("No brightness control")
         return int(match[1]), int(match[2])
 
-    current, maximum = read()
-    if percent is not None:
+    if percent is None:
+        current, maximum = read()
+    else:
+        # Reuse the range already probed for this connector and EDID.
+        if maximum is None:
+            _, maximum = read()
         level = max(1, min(maximum, round(percent * maximum / 100)))
-        # A slow capability read can span a dock/monitor change.
         if ddc_bus(path) != display.bus or (path / "edid").read_bytes() != display.edid:
             raise ValueError("Display changed")
-        system.run(*args, "setvcp", "10", str(level))
+        # Our own read both verifies the change and refreshes the UI.
+        system.run(*args, "--noverify", "setvcp", "10", str(level))
         current, maximum = read()
         if abs(current - level) > 1:
             raise ValueError("The monitor did not confirm the brightness change.")
-    return system.Level(round(current * 100 / maximum))
+    return system.Level(round(current * 100 / maximum), maximum=maximum)

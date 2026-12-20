@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from atowm.status import displays, system
@@ -67,6 +67,8 @@ class Slider(Gtk.Box):
     def display(self, level: system.Level | None) -> None:
         self.set_sensitive(level is not None)
         with self.scale.handler_block(self.handler):
+            step = max(1, 100 / level.maximum) if level else 1
+            self.scale.set_increments(step, max(10, step))
             self.scale.set_value(level.percent if level else 0)
         state = f"{level.percent}%" if level else "Unavailable"
         self.scale.set_tooltip_text(f"{self.name} · {state}")
@@ -85,7 +87,7 @@ class Slider(Gtk.Box):
 
 
 type Target = Sink | displays.Display
-PAGE = 3
+ROWS_PER_PAGE = 3
 ROW_HEIGHT = 68
 
 
@@ -101,7 +103,7 @@ class LevelRow:
         self.level: system.Level | None = None
         self.removed = False
         self.device = DeviceQueue(
-            group.panel, f"{group.name.lower()} on {target.name}", self.read, self.settled
+            group.panel, f"{group.name.lower()} on {target.name}", self.sync_level, self.settled
         )
         self.widget = box(spacing=12, style="levelRow")
         self.widget.set_size_request(-1, ROW_HEIGHT)
@@ -164,14 +166,16 @@ class LevelRow:
         self.choose.set_tooltip_text(description)
         self.choose.get_accessible().set_name(description)
 
-    def read(self, percent: int | None = None, *, muted: bool | None = None) -> system.Level:
+    def sync_level(self, percent: int | None = None, *, muted: bool | None = None) -> system.Level:
         target = self.target
         if self.removed:
             raise ValueError("Device disconnected")
         if isinstance(target, Sink):
-            if target not in self.group.monitor.sinks:
+            if target not in self.group.pipewire.sinks:
                 raise ValueError("Output disconnected")
             return system.volume(target, percent, muted=muted)
+        if target.bus and percent is not None and (last := self.device.confirmed):
+            return displays.brightness(target, percent, maximum=last.maximum)
         return displays.brightness(target, percent)
 
     def settled(self, level: system.Level | None) -> None:
@@ -207,19 +211,19 @@ class LevelRow:
     def adjust(self, percent: int) -> None:
         if self.level is None:
             return
-        self.display(system.Level(percent, self.level.muted))
-        self.device.submit(lambda: self.read(percent))
+        self.display(replace(self.level, percent=percent))
+        self.device.submit(lambda: self.sync_level(percent))
 
     def mute(self) -> None:
         if self.level is None:
             return
         muted = not self.level.muted
-        self.display(system.Level(self.level.percent, muted))
+        self.display(replace(self.level, muted=muted))
         if enabled(self.group.panel.ui.catalogue):
             self.slider.get_style_context().add_class("pulse")
             if self.target == self.group.selected:
                 self.group.slider.get_style_context().add_class("pulse")
-        self.device.submit(lambda: self.read(muted=muted), key="mute")
+        self.device.submit(lambda: self.sync_level(muted=muted), key="mute")
 
 
 class Levels:
@@ -227,7 +231,7 @@ class Levels:
 
     def __init__(self, panel: Controls, *, audio: bool) -> None:
         self.panel, self.audio = panel, audio
-        self.monitor = panel.ui.bars.monitor
+        self.pipewire = panel.ui.bars.monitor
         self.name = "Volume" if audio else "Brightness"
         self.icon = "sound" if audio else "sun"
         self.rows: dict[Target, LevelRow] = {}
@@ -248,6 +252,7 @@ class Levels:
         self.picker.set_size_request(139, -1)
         self.picker.connect("clicked", lambda _: panel.show_page(self))
         self.caption = label("", "targetName", 10)
+        self.caption.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         title = box(spacing=8)
         title.pack_start(self.caption, True, True, 0)
         title.add(Icon("next", 15))
@@ -275,7 +280,7 @@ class Levels:
         self.page.add(header)
         self.scroll = Gtk.ScrolledWindow()
         self.scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.EXTERNAL)
-        self.scroll.set_min_content_height(PAGE * ROW_HEIGHT)
+        self.scroll.set_min_content_height(ROWS_PER_PAGE * ROW_HEIGHT)
         self.listing = box(True)
         self.scroll.add(self.listing)
         self.page.add(self.scroll)
@@ -286,22 +291,23 @@ class Levels:
         self.listing.connect("size-allocate", self.reveal)
         panel.window.connect_after("set-focus", self.reveal)
 
-    def discover(self, select: Sink | None = None) -> Inventory:
+    def discover(self) -> Inventory:
         if not self.audio:
             return Inventory(displays.discover(self.panel.origin))
-        sinks = self.monitor.sinks
-        if select and select not in sinks:
-            raise ValueError("Output disconnected")
+        sinks = self.pipewire.sinks
         if not sinks:
             return Inventory(())
         try:
-            ident = system.default_sink(select)
+            ident = system.default_sink()
         except (OSError, subprocess.SubprocessError, ValueError):
-            if select:
-                raise
             return Inventory(sinks)
-        default = next((s for s in sinks if s.ident == ident), None)
-        return Inventory(sinks, default)
+        return Inventory(sinks, next((s for s in sinks if s.ident == ident), None))
+
+    def route(self, target: Sink) -> Inventory:
+        if target not in self.pipewire.sinks:
+            raise ValueError("Output disconnected")
+        system.select_sink(target)
+        return Inventory(self.pipewire.sinks, target)
 
     def refresh(self) -> None:
         self.inventory.refresh()
@@ -338,7 +344,11 @@ class Levels:
                 self.panel.show_page(None)
             elif changed:
                 self.focus_selected()
-        for item in self.rows.values():
+        for target, item in self.rows.items():
+            # DDC transactions are slow. Probe once per monitor connection,
+            # then refresh on opening the chooser and after every write.
+            if isinstance(target, displays.Display) and target.bus and item.level is not None:
+                continue
             item.device.refresh()
 
     def sync(self) -> None:
@@ -368,7 +378,7 @@ class Levels:
                 self.deferred_sink = target
                 queue.after_write = self.route_after_level
             else:
-                self.inventory.submit(lambda: self.discover(target))
+                self.inventory.submit(lambda: self.route(target))
         self.selected = target
         self.sync()
         self.panel.show_page(None)
@@ -376,7 +386,7 @@ class Levels:
     def route_after_level(self, success: bool) -> None:
         target, self.deferred_sink = self.deferred_sink, None
         if target and success:
-            self.inventory.submit(lambda: self.discover(target))
+            self.inventory.submit(lambda: self.route(target))
         elif self.panel.ui.prompt is self.panel and not self.panel.closing:
             self.inventory.refresh()
 
@@ -408,6 +418,12 @@ class Levels:
             order.append(row.slider.scale)
         return [*order, self.panel.close]
 
+    def open_chooser(self) -> None:
+        for target, row in self.rows.items():
+            if isinstance(target, displays.Display) and target.bus:
+                row.device.refresh()
+        self.focus_selected()
+
     def focus_selected(self) -> None:
         row = self.rows.get(self.selected) if self.selected else None
         if not row or not row.choose.is_sensitive():
@@ -432,7 +448,7 @@ class Levels:
         rect = list(self.rows.values())[index].widget.get_allocation()
         self.scroll.get_vadjustment().clamp_page(rect.y, rect.y + rect.height)
         hint = "Choose default output" if self.audio else "Choose slider target"
-        text = f"{index + 1} / {len(self.rows)}" if len(self.rows) > PAGE else hint
+        text = f"{index + 1} / {len(self.rows)}" if len(self.rows) > ROWS_PER_PAGE else hint
         if self.position.get_text() != text:
             self.position.set_text(text)
 
@@ -448,7 +464,10 @@ class Levels:
         self.reveal()
 
     def navigate(self, key: int, focus: Gtk.Widget | None) -> bool:
-        index = selection_index(key, self.index(focus), len(self.rows), PAGE)
+        current = self.index(focus)
+        if focus in (self.back, self.panel.close) and key == Gdk.KEY_Down:
+            current = -1
+        index = selection_index(key, current, len(self.rows), ROWS_PER_PAGE)
         if index is None or not self.rows:
             return False
         self.move(index, focus)
