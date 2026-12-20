@@ -89,6 +89,8 @@ Scripts can use `waterfall start`, `waterfall stop` and `waterfall status`. A su
 
 ## Window controls
 
+Press **Super+/** for [keyboard shortcuts](images/shortcuts.png), including enabled integrations. Use **Home** or **End** to jump to either end and **Esc** to close.
+
 Hold **Super** for 300 ms to reveal numbered workspaces, even with the sidebar hidden. Press **↑/↓** to browse. You can start moving immediately with **Super+↑/↓**. Release **Super** to switch, or press **Esc** while holding it to cancel. A hold without movement leaves the current workspace alone.
 
 While the guide is open, windows dim and stop taking input. Each shows its app icon in the center. The top bar shows the highlighted workspace’s status, name, project and linked worktree branch on the left. Its number replaces the clock and indicators on the right.
