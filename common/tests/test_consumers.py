@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 class Consumers(unittest.TestCase):
     def test_stylesheet_and_greeter_roles(self) -> None:
         for pattern, reference in (
-            ("atowm/src/atowm/theme/*.css", r"@(?!import\b)(\w+)"),
+            ("atowm/src/atowm/theme/*.css", r"@(?!(?:import|keyframes)\b)(\w+)"),
             ("greeter/ui/*.qml", r"Theme\.colors\.(\w+)"),
         ):
             paths = list(ROOT.glob(pattern))
