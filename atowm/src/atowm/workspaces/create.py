@@ -41,7 +41,6 @@ class Create(Overlay):
         self.folder.set_transition_duration(self.pages.get_transition_duration())
         self.folder.set_valign(Gtk.Align.CENTER)
         self.path_label = optical_label("", "projectPath", 28)
-        self.path_label.set_single_line_mode(True)
         self.path_label.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         self.folder.add(self.path_label)
         self.caption.pack_start(self.folder, True, True, 0)
@@ -87,11 +86,13 @@ class Create(Overlay):
             column.add(combo)
             self.git.pack_start(column, True, True, 0)
         self.git.set_homogeneous(True)
-        for cell in self.choice.get_cells():
-            cell.set_property("ellipsize", Pango.EllipsizeMode.MIDDLE)
-            cell.set_property("max-width-chars", 20)
 
         self.initial_app = picker((k, k) for k in ui.controllers)
+        for combo, limit in ((self.choice, 20), (self.initial_app, 40)):
+            for cell in combo.get_cells():
+                cell.set_property("single-paragraph-mode", True)
+                cell.set_property("ellipsize", Pango.EllipsizeMode.MIDDLE)
+                cell.set_property("max-width-chars", limit)
         if len(ui.controllers) > 1:
             self.initial_app.get_accessible().set_name("Open with")
             field("Open with", self.initial_app)
@@ -304,6 +305,7 @@ class Create(Overlay):
         controller = self.initial_app.get_active_id()
         if not controller:
             return
+        self.initial_app.set_tooltip_text(controller)
         self.title.set_placeholder_text(self.ui.catalogue.default_title(str(target), controller))
         message = f"Open {controller}"
         if mode == "existing":

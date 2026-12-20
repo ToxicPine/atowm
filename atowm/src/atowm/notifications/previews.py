@@ -105,7 +105,6 @@ class Card:
         self.title = label("", "subject", 1)
         self.detail = label("", "message", 1)
         for line in (self.title, self.detail):
-            line.set_single_line_mode(True)
             line.set_has_tooltip(False)
             content.add(line)
         layout.pack_start(content, True, True, 0)

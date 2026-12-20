@@ -1652,7 +1652,8 @@ def exercise_displays() -> None:
 def exercise_pickers() -> None:
     original = shell.catalogue.history
     tasks = shell.catalogue.tasks
-    sample = Task(uid(), "A long workspace title " * 6, "/tmp/example", "/tmp/example", ["kitty"])
+    argv = ["kitty", "--title", "Build output\n" + "details " * 20]
+    sample = Task(uid(), "A long workspace title " * 6, "/tmp/example", "/tmp/example", argv)
     sample.update("working")
     tasks.append(sample)
     shell.sidebar()
@@ -1693,6 +1694,8 @@ def exercise_pickers() -> None:
             assert picker.scroll.get_vadjustment().get_value() > 0
             picker.entry.set_text("feature/row-12")
             assert picker.matches == [shell.catalogue.history[12]]
+            layout = picker.command.get_layout()
+            assert layout.get_line_count() == 1 and layout.is_ellipsized()
             command = picker.command.get_text()
             picker.accept()
             check_error(picker, "Could not resume workspace")

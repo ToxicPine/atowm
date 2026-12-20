@@ -76,3 +76,16 @@
 +	}
 +	pixman_region32_init_rect(&background, left, top,
 +		MAX(0, width - left - right), MAX(0, height - top - rule));
+--- a/sway/sway_text_node.c
++++ b/sway/sway_text_node.c
+@@ -127,2 +127,8 @@
+-	render_text(cairo, config->font_description, scale, buffer->props.pango_markup,
+-		"%s", buffer->text);
++	PangoLayout *layout = get_pango_layout(cairo, config->font_description,
++		buffer->text, scale, buffer->props.pango_markup);
++	if (get_text_width(&buffer->props) < buffer->props.width) {
++		pango_layout_set_width(layout, width * PANGO_SCALE);
++		pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
++	}
++	pango_cairo_show_layout(cairo, layout);
++	g_object_unref(layout);
