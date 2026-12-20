@@ -130,7 +130,8 @@ class Guide:
             if not docked and target.group not in ("Pinned", "Active"):
                 rail.pack_start(box(), True, True, 0)
                 docked = True
-            if group != target.group:
+            first_in_group = group != target.group
+            if first_in_group:
                 group = target.group
                 band = box(style="band")
                 band.pack_start(optical_label(group.upper(), "section"), True, True, 0)
@@ -142,6 +143,8 @@ class Guide:
             row = box(spacing=10, style="selected" if target.output else "row")
             row.get_style_context().add_class("target")
             if target.output:
+                if first_in_group:
+                    row.connect_after("draw", chrome.selection_corner)
                 self.ui.monitors.apply(row, target.output)
                 if not target.selected:
                     row.get_style_context().add_class("secondary-output")

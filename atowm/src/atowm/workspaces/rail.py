@@ -32,7 +32,8 @@ class Monitors:
         provider.load_from_data(
             (
                 f".stripe {{ background: {color}; box-shadow: 1px 0 6px alpha({color},.38); }}"
-                f".target {{ box-shadow: inset 3px 0 {color}; }}"
+                f".target {{ box-shadow: inset 3px 0 {color}, "
+                "inset 0 1px @glassLight, inset 0 -1px @glassEdge; }"
                 f".combo {{ color: {color}; }}"
             ).encode()
         )
@@ -237,6 +238,7 @@ class Section(Gtk.Box):
         # Keep on-screen workspaces outside both the fold and its scrolling viewport.
         self.onscreen = WorkspaceList()
         self.onscreen.set_margin_end(chrome.RIM)
+        self.onscreen.connect_after("draw", chrome.selection_corner)
         self.add(self.onscreen)
         self.rows = WorkspaceList()
         self.reveal = Gtk.Revealer()

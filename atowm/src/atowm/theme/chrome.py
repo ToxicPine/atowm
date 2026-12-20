@@ -127,6 +127,15 @@ def band(cr: cairo.Context, w: int, h: int, *, first: bool, hover: bool) -> None
     )
 
 
+def selection_corner(widget: Gtk.Widget, cr: cairo.Context) -> None:
+    """Continue the selected row's top glint parallel to the header mitre."""
+    cr.translate(widget.get_allocated_width(), 0)
+    path(cr, ((-4, 0), (0, 0), (0, 4)))
+    cr.set_source_rgb(*rgb("shadow"))
+    cr.fill()
+    line(cr, "glassLight", (-4, 0.5), (-3, 0.5), (0, 3.5))
+
+
 def fold(widget: Gtk.Widget, cr: cairo.Context, header: Gtk.ToggleButton) -> None:
     cr.translate(widget.get_allocated_width() / 2, widget.get_allocated_height() / 2)
     if header.get_active():
