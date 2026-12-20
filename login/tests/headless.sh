@@ -8,5 +8,6 @@ for _ in {1..100}; do
     if test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"; then break; fi
     sleep 0.05
 done
+timeout 30 python3 "$1" "$2" 1 --passwordless
 timeout 30 python3 "$1" "$2" 1
 timeout 30 python3 "$1" "$3" 0

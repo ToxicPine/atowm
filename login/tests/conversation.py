@@ -37,7 +37,6 @@ def corner(region: str = "920,58 300x42") -> bytes:
 
 
 def exercise(conn: socket.socket) -> None:
-    conn.settimeout(5)
     # Tab through Continue and the session selector to Restart. Cancelling
     # the confirmation must preserve the username and restore field focus.
     keys("-s", "600", "demo", "-k", "Tab", "-k", "Tab", "-k", "Tab", "-k", "space")
@@ -92,12 +91,15 @@ def exercise(conn: socket.socket) -> None:
     send(conn, "error", error_type="error", description="Session unavailable")
     keys("-k", "Return")
     assert receive(conn, "create_session")["username"] == "demo"
-    # Authentication can also complete without a keyboard prompt.
+    launch_session(conn, 1)
+
+
+def launch_session(conn: socket.socket, index: int) -> None:
     send(conn, "success")
     launch = receive(conn, "start_session")
     command = launch["cmd"]
     assert isinstance(command, list) and len(command) == 1
-    assert str(command[0]).endswith("/bin/atowm-session-1")
+    assert str(command[0]).endswith(f"/bin/atowm-session-{index}")
     environment = launch["env"]
     assert isinstance(environment, list) and "XDG_SESSION_TYPE=wayland" in environment
     assert f"ATOWM_LOGIN_ANIMATION={sys.argv[2]}" in environment
@@ -116,7 +118,13 @@ def main() -> None:
             try:
                 conn, _ = server.accept()
                 with conn:
-                    exercise(conn)
+                    conn.settimeout(5)
+                    if "--passwordless" in sys.argv:
+                        keys("-s", "600", "user", "-k", "Return")
+                        assert receive(conn, "create_session")["username"] == "user"
+                        launch_session(conn, 0)
+                    else:
+                        exercise(conn)
                 assert greeter.wait(timeout=5) == 0
             finally:
                 if greeter.poll() is None:

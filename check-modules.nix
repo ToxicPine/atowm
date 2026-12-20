@@ -25,6 +25,25 @@ let
   kittyConfig = "xdg/kitty/kitty.conf";
   both = evaluate modules.default { enable = true; nushell.enable = true; };
   sharing = evaluate modules.wm { enable = true; waterfall.enable = true; };
+  inactive = evaluate modules.workstation { };
+  workstation = evaluate {
+    imports = [ modules.workstation ];
+    networking.hostName = "laptop";
+    fileSystems."/" = { device = "/dev/test"; fsType = "btrfs"; };
+    services.upower.enable = false;
+    services.power-profiles-daemon.enable = false;
+    services.tailscale.interfaceName = "tailnet0";
+    services.xs.port = 3022;
+    services.tailscale.extraSetFlags = [ "--accept-dns=false" ];
+  } {
+    workstation = { enable = true; user = "example"; };
+    waterfall.enable = false;
+  };
+  firewall = workstation.networking.firewall;
+  localOnly = evaluate {
+    imports = [ modules.workstation ];
+    networking.firewall.enable = false;
+  } { workstation = { enable = true; user = "example"; }; };
   inherit (packages) kitty-theme nushell-theme waterfall;
 in
 assert !(builtins.elem waterfall wm.environment.systemPackages);
@@ -55,4 +74,23 @@ assert builtins.elem pkgs.nushell both.environment.shells;
 assert builtins.elem nushell-theme both.environment.systemPackages;
 assert builtins.hasAttr kittyConfig both.environment.etc;
 assert builtins.elem "/share/nushell" both.environment.pathsToLink;
+assert !inactive.programs.atowm.enable && !inactive.determinate.enable;
+assert !(builtins.elem "https://cache.numtide.com" inactive.nix.settings.substituters);
+assert inactive.programs.skills.users == { };
+assert workstation.programs.atowm.enable && !workstation.programs.atowm.waterfall.enable;
+assert workstation.services.xs.user == "example" && workstation.services.t3code.user == "example";
+assert builtins.attrNames workstation.programs.skills.users == [ "example" ];
+assert !(workstation.users.users ? user) && workstation.users.users.example.hashedPassword == null;
+assert !(builtins.elem "wheel" workstation.users.users.example.extraGroups);
+assert !(workstation.programs.direnv.settings ? whitelist);
+assert workstation.networking.hostName == "laptop" && workstation.fileSystems."/".fsType == "btrfs";
+assert !(workstation.fileSystems ? "/boot") && !workstation.boot.loader.systemd-boot.enable;
+assert !(workstation.systemd.services ? upower) && !(workstation.systemd.services ? power-profiles-daemon);
+assert workstation.services.tailscale.extraSetFlags == [ "--accept-dns=false" ];
+assert workstation.services.xs.host == "0.0.0.0" && workstation.services.t3code.host == "0.0.0.0";
+assert builtins.all (port:
+  builtins.elem port firewall.interfaces.tailnet0.allowedTCPPorts
+  && !(builtins.elem port firewall.allowedTCPPorts)
+) [ 3022 3773 ];
+assert localOnly.services.xs.host == "127.0.0.1" && localOnly.services.t3code.host == "127.0.0.1";
 pkgs.runCommand "atowm-module-check" { } "touch $out"
