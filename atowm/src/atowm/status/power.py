@@ -11,7 +11,7 @@ from atowm.status.icons import Icon
 from atowm.ui.bindings import Gdk, GLib, Gtk
 from atowm.ui.overlay import Overlay, Results
 from atowm.ui.picker import PickerRows
-from atowm.ui.widgets import PAGE_SIZE, box, clipped_label, selection_index
+from atowm.ui.widgets import box, clipped_label, selection_index
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -73,7 +73,7 @@ class PowerMode(Overlay):
         self.active = ""
         self.missed_read = False
         self.ticks: dict[str, Icon] = {}
-        self.page = PAGE_SIZE
+        self.page_size = 1
         self.device = DeviceQueue(self, "power mode", profiles, self.display)
         self.show(self.rows)
         self.window.set_focus_visible(monitor is None)
@@ -89,8 +89,7 @@ class PowerMode(Overlay):
         self.error_id = self.ui.notifications.error(title, detail, self.error_id, transient=True)
 
     def rebuild(self, modes: tuple[str, ...]) -> None:
-        for row in self.rows.get_children():
-            row.destroy()
+        contents = []
         self.ticks.clear()
         theme = Gtk.IconTheme.get_default()
         for mode in modes:
@@ -103,12 +102,9 @@ class PowerMode(Overlay):
             content.pack_start(clipped_label(title, "targetName", 22), True, True, 0)
             self.ticks[mode] = Icon("check", 18)
             content.add(self.ticks[mode])
-            row = Gtk.ListBoxRow()
-            row.set_can_focus(False)
-            row.add(content)
-            self.rows.add(row)
-        self.rows.show_all()
-        self.page = self.rows.fit(self.rows.height_limit(self.window, self.body), PAGE_SIZE)
+            contents.append(content)
+        self.rows.replace(contents)
+        self.page_size = self.rows.fit(self.scroll.height_limit(self.window, self.body))
 
     def display(self, state: Profiles | None) -> None:
         if state is None:
@@ -152,7 +148,7 @@ class PowerMode(Overlay):
             (self.rows if win.get_focus() == self.close else self.close).grab_focus()
             return True
         if row := self.rows.get_selected_row():
-            index = selection_index(key, row.get_index(), len(self.ticks), self.page)
+            index = selection_index(key, row.get_index(), len(self.ticks), self.page_size)
             if index is not None:
                 self.rows.grab_focus()
                 self.rows.select(index)

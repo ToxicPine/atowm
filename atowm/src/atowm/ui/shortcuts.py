@@ -104,6 +104,7 @@ class Help(Overlay):
         super().__init__(ui, "Keyboard shortcuts", "atowm-help", 480 if narrow else 820, ui.clear_help)
         self.scroll = Gtk.ScrolledWindow()
         self.scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.scroll.set_overlay_scrolling(False)
         self.scroll.set_propagate_natural_height(True)
         self.scroll.set_max_content_height(
             max(220, (monitor.get_geometry().height if monitor else 720) - 160)

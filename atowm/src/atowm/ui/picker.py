@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
-from atowm.ui.bindings import Gdk, Gtk, Layer
+from atowm.ui.bindings import Gdk, Gtk
 from atowm.ui.overlay import Results, SearchOverlay
 from atowm.ui.widgets import label, selection_index
 
@@ -18,23 +19,25 @@ class PickerRows(Gtk.ListBox):
     def __init__(self, scroll: Results) -> None:
         super().__init__()
         self.scroll = scroll
-        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.set_name("pickerRows")
         self.connect("size-allocate", self.reveal)
         scroll.add(self)
 
-    def height_limit(self, window: Gtk.Window, body: Gtk.Box) -> int:
-        monitor = Layer.get_monitor(window)
-        height = monitor.get_geometry().height if monitor else 720
-        frame = body.get_preferred_height()[1] - self.scroll.get_preferred_height()[1]
-        # The content limit excludes the two border pixels.
-        return max(80, min(624, height - 32) - frame) - 2
+    def replace(self, contents: Iterable[Gtk.Widget]) -> None:
+        for child in self.get_children():
+            child.destroy()
+        for content in contents:
+            row = Gtk.ListBoxRow()
+            row.set_can_focus(False)
+            row.add(content)
+            self.add(row)
+        self.show_all()
 
-    def fit(self, limit: int, max_rows: int | None = None) -> int:
+    def fit(self, limit: int) -> int:
         # Leave the last visible row intact when more results require scrolling.
         used = 0
         count = 0
-        for row in self.get_children()[:max_rows]:
+        for row in self.get_children():
             height = row.get_preferred_height()[1]
             if used + height > limit:
                 break
@@ -50,8 +53,7 @@ class PickerRows(Gtk.ListBox):
 
     def reveal(self, *_: object) -> None:
         if row := self.get_selected_row():
-            rect = row.get_allocation()
-            self.scroll.get_vadjustment().clamp_page(rect.y, rect.y + rect.height)
+            self.scroll.reveal(row)
 
 
 class Picker[T](SearchOverlay):
@@ -69,7 +71,7 @@ class Picker[T](SearchOverlay):
     def present(self, *actions: Gtk.Button) -> None:
         self.focus_order = (self.entry, *actions, self.close)
         self.outer.show_all()
-        self.limit = self.rows.height_limit(self.window, self.body)
+        self.limit = self.scroll.height_limit(self.window, self.body)
         self.filter()
         self.entry.connect("changed", self.filter)
         self.show(self.entry)
@@ -84,19 +86,12 @@ class Picker[T](SearchOverlay):
         raise NotImplementedError
 
     def replace(self, matches: list[T], empty: str, index: int = 0) -> None:
-        for child in self.rows.get_children():
-            child.destroy()
         self.matches = matches
-        for item in matches:
-            row = Gtk.ListBoxRow()
-            row.set_can_focus(False)
-            row.add(self.content(item))
-            self.rows.add(row)
+        self.rows.replace(self.content(item) for item in matches)
         self.empty.set_text(empty)
         self.empty.show()
-        self.rows.show_all()
         self.select(index)
-        self.rows.fit(self.limit)
+        self.page_size = self.rows.fit(self.limit)
 
     def select(self, index: int) -> None:
         if self.matches:
@@ -120,7 +115,7 @@ class Picker[T](SearchOverlay):
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
         key = event.keyval
         focus = win.get_focus()
-        if (index := selection_index(key, self.index, len(self.matches))) is not None:
+        if (index := selection_index(key, self.index, len(self.matches), self.page_size)) is not None:
             self.select(index)
             if focus != self.entry:
                 self.entry.grab_focus_without_selecting()

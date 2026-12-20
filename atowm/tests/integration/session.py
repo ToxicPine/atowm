@@ -224,14 +224,14 @@ def exercise_power_modes() -> None:
         assert state.active == "power-saver"
 
         # An external change also replaces the profile inventory. Keep vendor IDs intact.
-        modes = ("power-saver", "balanced", "performance", *(f"vendor-{i}" for i in range(7)))
+        modes = ("power-saver", "balanced", "performance", *(f"vendor-{i}" for i in range(20)))
         state = power.Profiles("balanced", modes)
         panel.refresh()
         pump(lambda: tuple(panel.ticks) == modes, "Available profiles did not refresh")
         assert panel.active == "balanced" and writes == ["power-saver"]
         keys("-k", "Page_Down")
         row = panel.rows.get_selected_row()
-        assert row and row.get_index() == 1 + panel.page
+        assert row and row.get_index() == 1 + panel.page_size
         assert panel.scroll.get_vadjustment().get_value() > 0
         assert panel.active == "balanced" and writes == ["power-saver"]
         keys("-k", "space")
@@ -1539,8 +1539,15 @@ def exercise_keyboard() -> None:
     check_centered(form)
     assert form.window.get_focus() is form.selector.entry
     assert form.selector.options[0] is None
+    form.selector.projects.extend(f"/project/{n}" for n in range(20))
+    form.selector.filter()
+    keys("-k", "Page_Down")
+    selector = form.selector
+    assert selector.index == selector.page_size and form.window.get_focus() == selector.entry
+    assert selector.scroll.get_vadjustment().get_value() > 0
     keys("kybd")
-    assert form.selector.scroll.resize_motion.tick is None
+    pump(lambda: selector.scroll.resize_motion.tick is None, "Filtered projects did not settle")
+    assert selector.index == 0 and selector.scroll.get_vadjustment().get_value() == 0
     check_centered(form)
     keys("-k", "Return")
     pump(lambda: form.project and form.project.path == repo, "Project keys failed")
@@ -1970,8 +1977,8 @@ def exercise_pickers() -> None:
             row.destroy()
             picker.entry.set_text("long workspace")
         else:
-            picker.select(15)
-            assert picker.index == 15
+            keys("-k", "Page_Down")
+            assert picker.index == picker.page_size
             assert picker.scroll.get_vadjustment().get_value() > 0
             picker.entry.set_text("feature/row-12")
             assert picker.matches == [shell.catalogue.history[12]]

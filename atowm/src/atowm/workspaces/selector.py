@@ -9,7 +9,8 @@ from atowm.model import Catalogue
 from atowm.projects import matches
 from atowm.ui.bindings import Gtk, Pango
 from atowm.ui.overlay import Results
-from atowm.ui.widgets import PAGE_SIZE, box, button, label, selection_index
+from atowm.ui.picker import PickerRows
+from atowm.ui.widgets import box, button, label, selection_index
 
 
 def short_path(path: str) -> str:
@@ -32,14 +33,14 @@ class Selector:
         search = box(spacing=8)
         self.entry = Gtk.Entry(placeholder_text="Project name or path…")
         self.entry.get_accessible().set_name("Project search or directory")
-        self.entry.connect("changed", self.filter)
         search.pack_start(self.entry, True, True, 0)
         self.browse_button = button("Browse…", self.browse, style="secondary")
         search.add(self.browse_button)
         self.body.add(search)
-        self.rows = box(True)
         self.scroll = Results(catalogue)
-        self.scroll.add(self.rows)
+        self.rows = PickerRows(self.scroll)
+        self.rows.connect("row-selected", self.selected)
+        self.rows.connect("row-activated", lambda *_: self.accept())
         self.body.add(self.scroll)
         footer = box(spacing=8, style="actions")
         self.hint = label("", "keys")
@@ -51,7 +52,11 @@ class Selector:
         self.page = box(True)
         self.page.add(self.body)
         self.page.add(footer)
+
+    def present(self, window: Gtk.Window, body: Gtk.Box) -> None:
+        self.limit = self.scroll.height_limit(window, body)
         self.filter()
+        self.entry.connect("changed", self.filter)
 
     def filter(self, *_: object) -> None:
         query = self.entry.get_text().strip()
@@ -64,46 +69,33 @@ class Selector:
         self.options.extend(p for p in matches(self.projects, query) if p not in excluded)
         if not self.options:
             self.options.append(query)
-        self.index = 0
-        self.render()
+        self.rows.replace(self.content(path) for path in self.options)
+        self.page_size = self.rows.fit(self.limit)
+        self.rows.select(0)
 
-    def render(self) -> None:
-        for row in self.rows.get_children():
-            row.destroy()
-        start = max(0, min(self.index - PAGE_SIZE // 2, len(self.options) - PAGE_SIZE))
-        for i, path in enumerate(self.options[start : start + PAGE_SIZE], start):
-            item = Gtk.Button()
-            item.get_style_context().add_class("result")
-            item.connect("clicked", lambda _, n=i: self.pick(n))
-            item.set_can_focus(False)
-            if i == self.index:
-                item.get_style_context().add_class("chosen")
-            inner = box(spacing=10)
-            name = "Home" if path is None else Path(path).name or path
-            detail = "Terminal in ~   ·   Super+Shift+N" if path is None else short_path(path)
-            if path is not None and path not in self.projects:
-                name = "Use directory"
-                if not path.startswith(("/", "~")):
-                    detail = str(Path("~") / path)
-            inner.add(label(name, "taskTitle", 20))
-            hint = label(detail, "path", 32)
-            hint.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
-            hint.set_xalign(1)
-            inner.pack_start(hint, True, True, 0)
-            item.add(inner)
-            self.rows.add(item)
-        self.rows.show_all()
-        self.scroll.fit()
-        self.position.set_text(
-            f"{self.index + 1} / {len(self.options)}" if len(self.options) > PAGE_SIZE else ""
-        )
+    def content(self, path: str | None) -> Gtk.Widget:
+        inner = box(spacing=10)
+        name = "Home" if path is None else Path(path).name or path
+        detail = "Terminal in ~   ·   Super+Shift+N" if path is None else short_path(path)
+        if path is not None and path not in self.projects:
+            name = "Use directory"
+            if not path.startswith(("/", "~")):
+                detail = str(Path("~") / path)
+        inner.add(label(name, "taskTitle", 20))
+        hint = label(detail, "path", 32)
+        hint.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        hint.set_xalign(1)
+        inner.pack_start(hint, True, True, 0)
+        return inner
+
+    def selected(self, _: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
+        if row is None:
+            return
+        self.index = row.get_index()
+        self.position.set_text(f"{self.index + 1} / {len(self.options)}")
         home = self.options[self.index] is None
         self.hint.set_text("↑ ↓  Select      " + ("Esc  Cancel" if home else "Ctrl+↵  Open defaults"))
         self.go.set_label("Open   ↵" if home else "Continue   ↵")
-
-    def pick(self, index: int) -> None:
-        self.index = index
-        self.accept()
 
     def selected_path(self) -> str | None:
         path = self.options[self.index]
@@ -115,11 +107,10 @@ class Selector:
         self.choose(self.selected_path())
 
     def move(self, key: int) -> bool:
-        index = selection_index(key, self.index, len(self.options))
+        index = selection_index(key, self.index, len(self.options), self.page_size)
         if index is None:
             return False
-        self.index = index
-        self.render()
+        self.rows.select(index)
         self.entry.grab_focus_without_selecting()
         return True
 

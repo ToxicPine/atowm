@@ -86,10 +86,8 @@
 .workspace .combo { color: @accentHighlight; font-size: 12px; font-family: "JetBrains Mono", monospace; }
 
 .workspace .results { background: @surfaceInset; border: 1px solid @border; }
-.workspace .result { padding: 10px 13px; border-bottom: 1px solid @divider; }
-.workspace .result:last-child { border-bottom-color: transparent; }
-.workspace .result .path { color: @textMuted; font-size: 12px; }
-.workspace .chosen .path { color: @textOnFill; }
+#pickerRows .path { color: @textMuted; font-size: 12px; }
+#pickerRows row:selected .path { color: @textOnFill; }
 .workspace .emptyState { padding: 18px 12px; color: @textMuted; }
 
 /* The project's top line and title align with the rail's 3px stripe + 10px inset. */
@@ -101,7 +99,7 @@
 }
 #pickerRows row:last-child { border-bottom-color: transparent; }
 #pickerRows row:hover { background: @surfaceHover; }
-.workspace .result.chosen, #pickerRows row:selected, .inboxRow.chosen {
+#pickerRows row:selected, .inboxRow.chosen {
   background: linear-gradient(to right, @selection, @selectionMuted);
   box-shadow: inset 3px 0 @focus;
 }
