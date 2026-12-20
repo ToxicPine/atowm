@@ -14,6 +14,7 @@ from atowm import integrations
 from atowm.model import Catalogue
 from atowm.session import outputs
 from atowm.status.capture import PipeWire, Source, direct_recorder
+from atowm.status.icons import draw_status_slash
 from atowm.status.item import StatusButton, StatusItem
 from atowm.status.network import Link, connection
 from atowm.theme import BAR_HEIGHT
@@ -215,10 +216,7 @@ class TopBar:
         cr.arc(0, 5.8, 1.6, 0.25, pi - 0.25)
         cr.stroke()
         if self.quiet:
-            cr.set_line_width(2)
-            cr.move_to(-7, -7)
-            cr.line_to(7, 7)
-            cr.stroke()
+            draw_status_slash(cr)
         if self.count:
             cr.set_source_rgb(*rgb("primaryShade"))
             cr.arc(5, -5, 4.2, 0, tau)

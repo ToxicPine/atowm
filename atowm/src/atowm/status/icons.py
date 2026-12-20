@@ -1,10 +1,26 @@
-"""Line icons for the control panel, in logical pixels around the origin."""
+"""Status and control icons, in logical pixels around the origin."""
 
 from math import cos, pi, sin, tau
 
 import cairo
+from atowm_common.colors import rgb
 
 from atowm.ui.bindings import Gtk
+
+
+def draw_status_slash(cr: cairo.Context) -> None:
+    """Separate the neutral slash from the underlying top-bar glyph."""
+    cr.save()
+    cr.set_line_cap(cairo.LineCap.ROUND)
+    cr.move_to(-8, -8)
+    cr.line_to(8, 8)
+    cr.set_line_width(4)
+    cr.set_source_rgb(*rgb("canvas"))
+    cr.stroke_preserve()
+    cr.set_line_width(1.8)
+    cr.set_source_rgb(*rgb("iconMuted"))
+    cr.stroke()
+    cr.restore()
 
 
 class Icon(Gtk.DrawingArea):
