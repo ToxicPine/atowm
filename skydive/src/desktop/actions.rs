@@ -1,5 +1,6 @@
 //! Window shortcuts and application actions, shared with the local CLI.
 use super::*;
+use local::{Mic, Request, Session};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Action {
@@ -127,6 +128,76 @@ impl Desktop {
         }
         actions
     }
+    pub(super) fn local(
+        &mut self,
+        request: Request,
+        sender: &ComponentSender<Self>,
+    ) -> Result<&'static str> {
+        let action = match request {
+            Request::Mic(op) => return self.microphone(op),
+            Request::Session(command) => match command {
+                Session::Status => return Ok(self.state.status(self.listening)),
+                Session::Start => Action::Start,
+                Session::Stop => Action::Disconnect,
+                Session::Toggle => Action::Toggle,
+                Session::ForceStop => Action::Stop,
+                Session::Command => Action::Command,
+                Session::RecheckAuth => Action::RecheckAuth,
+                Session::Preferences => Action::Settings,
+            },
+        };
+        ensure!(
+            self.state.allows(action),
+            "Command unavailable while Skydive is {}",
+            self.state.status(self.listening)
+        );
+        if action == Action::Command && self.remote.controlled() {
+            anyhow::bail!("End external control before opening the prompt");
+        }
+        self.handle(Msg::Action(action), sender)?;
+        Ok("")
+    }
+
+    fn microphone(&mut self, op: Mic) -> Result<&'static str> {
+        let run = self.state.live().context("No active Skydive session")?;
+        let target = match (op, run.mic) {
+            (Mic::Status, _) => return Ok(run.mic_status()),
+            (_, None) => anyhow::bail!(
+                "Microphone disabled for this session. Enable it in preferences and reconnect."
+            ),
+            (Mic::Mute, Some(_)) => false,
+            (Mic::Unmute, Some(_)) => true,
+            (Mic::Toggle, Some(enabled)) => !enabled,
+        };
+        // A controller may undo only its own mute. An explicit local mute
+        // claims that choice even when no audio command needs to be sent.
+        self.remote.local_mic();
+        self.set_mic(target)
+    }
+
+    pub(super) fn set_mic(&mut self, enabled: bool) -> Result<&'static str> {
+        let run = self.state.run_mut().context("No active Skydive session")?;
+        if run.mic == Some(enabled) {
+            return Ok(run.mic_status());
+        }
+        if let Err(error) = run.send(ControlCommand::Mic(enabled)) {
+            // If mute cannot reach the worker, stop sending media altogether.
+            if !enabled {
+                self.stop(true);
+            }
+            return Err(error);
+        }
+        // Report the session owner's accepted state. Delivery failures in the
+        // media task end the session and withdraw its microphone state.
+        run.mic = Some(enabled);
+        tracing::info!(
+            session = self.serial,
+            muted = !enabled,
+            "microphone changed"
+        );
+        Ok(run.mic_status())
+    }
+
     pub(super) fn action(&mut self, action: Action, sender: &ComponentSender<Self>) -> Result<()> {
         use Action::*;
         match action {
@@ -142,25 +213,7 @@ impl Desktop {
             Disconnect => {}
             Stop => self.interrupt(Reason::ForceStop)?,
             Mute => {
-                if let Some(run) = self.state.run_mut() {
-                    let on = run
-                        .mic
-                        .context(tr("Enable the microphone in Preferences and reconnect"))?;
-                    ensure!(
-                        run.phase == SessionPhase::Live,
-                        tr("Wait for a live connection")
-                    );
-                    if let Err(e) = run.send(ControlCommand::Mic(!on)) {
-                        if on {
-                            self.stop(true);
-                        }
-                        return Err(e);
-                    }
-                    run.mic = Some(!on);
-                    tracing::info!(session = self.serial, muted = on, "microphone changed");
-                } else {
-                    self.mic = !self.mic;
-                }
+                self.microphone(Mic::Toggle)?;
             }
             Command => self.composer.emit(Edit::Show(
                 self.serial,

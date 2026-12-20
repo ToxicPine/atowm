@@ -28,7 +28,7 @@ mod wake;
 use crate::control::{
     Phase, Reason,
     authority::{Permission, Permissions},
-    bus,
+    bus, local,
 };
 use i18n::tr;
 
@@ -62,6 +62,7 @@ use view::{
 
 enum Msg {
     Remote(bus::Input),
+    Local(local::Request, local::Answer),
     Snapshot(u64, Result<String>),
     Action(Action),
     Submit(u64, Result<Submission>),
@@ -92,7 +93,6 @@ struct Desktop {
     auto_connect: bool,
     serial: u64,
     account_epoch: u64,
-    mic: bool,
     context: Option<String>,
     clear_context: bool,
     escape: Option<Instant>,
@@ -151,7 +151,6 @@ impl Component for Desktop {
         let app = relm4::main_application();
         let input = sender.input_sender();
         let state = AppState::Checking;
-        let mic = opts.mic();
         let account = Account::builder()
             .launch(opts.accounts.clone())
             .forward(input, Msg::Account);
@@ -178,7 +177,6 @@ impl Component for Desktop {
             alert: None,
             state,
             auto_connect: opts.loaded_config.auto_connect.unwrap_or(false),
-            mic,
             context: opts.session_context().map(str::to_owned),
             opts,
             serial: 0,
@@ -221,7 +219,10 @@ impl Component for Desktop {
     fn update_view(&self, widgets: &mut Self::Widgets, _: ComponentSender<Self>) {
         widgets.sync(self);
     }
-    fn shutdown(&mut self, _: &mut Self::Widgets, _: relm4::Sender<()>) {
+    fn shutdown(&mut self, widgets: &mut Self::Widgets, _: relm4::Sender<()>) {
+        if let Some((conn, id)) = widgets.local.take() {
+            let _ = conn.unregister_object(id);
+        }
         if let Some(run) = self.state.run() {
             run.cancel.cancel();
         }
@@ -250,8 +251,7 @@ impl Desktop {
                     | Msg::Settings(SettingsEvent::EditProfile(_))
                     | Msg::Account(AccountEvent::SigningIn)
                     | Msg::Action(
-                        Action::Mute
-                            | Action::Toggle
+                        Action::Toggle
                             | Action::Start
                             | Action::Disconnect
                             | Action::SignOut
@@ -261,7 +261,9 @@ impl Desktop {
             )
         {
             let active = self.state.run().is_some();
-            self.take_over();
+            // Revoking a controller already stops its session. Propagate a
+            // persistence failure to the caller and never toggle it back on.
+            self.interrupt(Reason::LocalTakeover)?;
             if active
                 && matches!(
                     msg,
@@ -274,13 +276,16 @@ impl Desktop {
             if active
                 && matches!(
                     msg,
-                    Msg::Action(Action::Toggle | Action::Start | Action::Disconnect | Action::Mute)
+                    Msg::Action(Action::Toggle | Action::Start | Action::Disconnect)
                 )
             {
                 return Ok(());
             }
         }
         match msg {
+            Msg::Local(request, answer) => {
+                let _ = answer.send(self.local(request, sender));
+            }
             Msg::Remote(input) => self.remote_input(input, sender)?,
             Msg::Settings(event) => self.settings_event(event, sender)?,
             Msg::DesktopChecked(epoch, status, support)
@@ -623,9 +628,6 @@ impl Desktop {
         let old = self.opts.clone();
         self.opts.loaded_config.clone_from(&cfg);
         apply_appearance(&self.opts);
-        if old.mic() != self.opts.mic() || old.loaded_config.mic != cfg.mic {
-            self.mic = self.opts.mic();
-        }
         if old.wake_config() != self.opts.wake_config()
             || old.mic_device() != self.opts.mic_device()
         {

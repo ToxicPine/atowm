@@ -1,13 +1,21 @@
-//! One provider owns the session. Local controls use its exported GActions.
-use anyhow::{Context, Result, ensure};
+//! One provider owns the session. Local requests wait for its reply.
+use anyhow::Result;
 use clap::{Parser, Subcommand};
-use gtk::{gio, glib, prelude::*};
-use std::{collections::HashMap, path::PathBuf};
-use waterfall::{APP_ID, auth, options::Options};
+use std::{
+    io::{self, Write},
+    path::PathBuf,
+    process::ExitCode,
+};
+use waterfall::{
+    auth,
+    control::local::{Mic, Request},
+    options::Options,
+};
 
 #[derive(Parser)]
 #[command(
     version,
+    color = clap::ColorChoice::Never,
     about = "Skydive screen sharing",
     args_conflicts_with_subcommands = true
 )]
@@ -29,65 +37,36 @@ struct Cli {
 enum Tool {
     /// Run the background session provider (the default).
     Serve,
-    /// Print the current session state.
-    Status,
-    /// Start sharing the screen with control, or retry blocked access.
-    Start,
-    /// Cancel a connection or end sharing.
-    Stop,
-    /// Start or stop sharing.
-    Toggle,
-    /// Immediately cancel and revoke RPC control.
-    ForceStop,
-    /// Open the prompt while sharing.
-    Command,
-    /// Toggle the microphone.
+    #[command(flatten)]
+    Local(Request),
+    /// Alias for mic toggle.
     Mute,
-    /// Check local sign-in credentials without refreshing tokens or starting a session.
-    RecheckAuth,
-    /// Show Waterfall preferences.
-    Preferences,
     /// Bridge JSON-RPC over standard input and output.
     Rpc,
 }
 
-fn local(action: &str) -> Result<()> {
-    let bus = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)?;
-    let call = |method: &str, params: glib::Variant| {
-        bus.call_sync(
-            Some(APP_ID),
-            "/io/github/ToxicPine/Waterfall",
-            "org.gtk.Actions",
-            method,
-            Some(&params),
-            None,
-            gio::DBusCallFlags::NO_AUTO_START,
-            3000,
-            gio::Cancellable::NONE,
-        )
-        .context("Cannot reach Waterfall. Run waterfall serve in this session")
+fn main() -> ExitCode {
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(error) if !error.use_stderr() => error.exit(),
+        Err(error) => return fail(2, error.to_string().trim()),
     };
-    let description = call("Describe", (action,).to_variant())?.child_value(0);
-    if action == "status" {
-        let state = description.child_value(2).child_get::<glib::Variant>(0);
-        let (phase, _) = state
-            .get::<(String, bool)>()
-            .context("Unexpected Waterfall status")?;
-        println!("{phase}");
-    } else {
-        ensure!(
-            description.child_get::<bool>(0),
-            "{action} unavailable in the current state. Check waterfall status or waterfall-preferences"
-        );
-        let args = Vec::<glib::Variant>::new();
-        let platform = HashMap::<String, glib::Variant>::new();
-        call("Activate", (action, args, platform).to_variant())?;
+    match run(cli) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => fail(1, &format!("{error:#}")),
     }
-    Ok(())
 }
 
-fn main() -> Result<()> {
-    let cli = Cli::parse();
+fn fail(code: u8, message: &str) -> ExitCode {
+    let _ = writeln!(
+        io::stderr().lock(),
+        "{}",
+        serde_json::json!({"error": message})
+    );
+    ExitCode::from(code)
+}
+
+fn run(cli: Cli) -> Result<()> {
     waterfall::environment::initialize()?;
     if let Some(path) = cli.check_config {
         return waterfall::config::ConfigFile::load_from_path(&path).map(drop);
@@ -105,17 +84,15 @@ fn main() -> Result<()> {
                 }
             });
     }
-    match cli.tool.unwrap_or(Tool::Serve) {
-        Tool::Serve => waterfall::desktop::run(Options::default(), Ok(())),
-        Tool::Rpc => waterfall::control::bridge(),
-        Tool::Status => local("status"),
-        Tool::Start => local("start"),
-        Tool::Stop => local("disconnect"),
-        Tool::Toggle => local("toggle"),
-        Tool::ForceStop => local("stop"),
-        Tool::Command => local("command"),
-        Tool::Mute => local("mute"),
-        Tool::RecheckAuth => local("recheck-auth"),
-        Tool::Preferences => local("settings"),
+    let request = match cli.tool.unwrap_or(Tool::Serve) {
+        Tool::Serve => return waterfall::desktop::run(Options::default(), Ok(())),
+        Tool::Rpc => return waterfall::control::bridge(),
+        Tool::Local(request) => request,
+        Tool::Mute => Request::Mic(Mic::Toggle),
+    };
+    let result = request.call()?;
+    if !result.is_empty() {
+        writeln!(io::stdout().lock(), "{result}")?;
     }
+    Ok(())
 }

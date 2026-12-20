@@ -109,6 +109,9 @@ impl Remote {
         self.snapshots = None;
         self.access.viewers.clear();
     }
+    pub fn local_mic(&mut self) {
+        self.muted_by_controller = false;
+    }
     pub fn reset(&mut self) {
         self.stop_capture();
         self.session_id = None;
@@ -361,7 +364,7 @@ impl Desktop {
                     if !mute.muted && !self.remote.muted_by_controller {
                         return Err(Failure::PermissionDenied);
                     }
-                    self.action(Action::Mute, sender).map_err(command_failure)?;
+                    self.set_mic(!mute.muted).map_err(command_failure)?;
                     self.remote.muted_by_controller = mute.muted;
                 }
             }
