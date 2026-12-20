@@ -8,7 +8,7 @@
     ]); in {
       inherit (workspace) lib overlays;
       packages = linux (_: packages: { inherit (packages) default sway tools; });
-      checks = linux (system: _: { inherit (workspace.checks.${system}) default types session tools; });
+      checks = linux (system: _: { inherit (workspace.checks.${system}) default types session sway-focus tools; });
       devShells = builtins.mapAttrs (_: shells: { inherit (shells) default; }) workspace.devShells;
     };
 }
