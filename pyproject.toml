@@ -1,12 +1,12 @@
 [tool.uv.workspace]
-members = ["atowm", "common", "tools", "nushell-theme"]
+members = ["atowm", "common", "tools", "kitty-theme", "nushell-theme"]
 
 [tool.uv.sources]
 atowm-common = { workspace = true }
 atowm-tools = { workspace = true }
 
 [tool.ty.environment]
-extra-paths = ["atowm/typings", "atowm/src", "common/src", "tools/src", "nushell-theme"]
+extra-paths = ["atowm/typings", "atowm/src", "common/src", "tools/src", "kitty-theme", "nushell-theme"]
 python-version = "3.13"
 
 [tool.ty.rules]

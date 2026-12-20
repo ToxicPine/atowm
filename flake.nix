@@ -29,7 +29,8 @@
       build = path: pkgs: pkgs.callPackage path { pythonSet = workspaceFor pkgs; };
       packageFor = build ./atowm/package.nix;
       toolsFor = build ./tools/package.nix;
-      themeFor = build ./nushell-theme/package.nix;
+      kittyThemeFor = build ./kitty-theme/package.nix;
+      nushellThemeFor = build ./nushell-theme/package.nix;
     in {
       lib = { mkPackage = packageFor; mkTools = toolsFor; };
       overlays.default = final: _: {
@@ -37,8 +38,17 @@
         atowm-tools = toolsFor final;
       };
       nixosModules = {
-        wm.imports = [ (import ./atowm/module.nix { inherit packageFor; }) ./skydive/module.nix ];
-        nushell = import ./nushell-theme/module.nix { inherit themeFor; };
+        wm.imports = [
+          (import ./atowm/module.nix { inherit packageFor; })
+          self.nixosModules.kitty
+          ./skydive/module.nix
+        ];
+        kitty = import ./kitty-theme/module.nix { themeFor = kittyThemeFor; };
+        nushell.imports = [
+          (import ./nushell-theme/module.nix { themeFor = nushellThemeFor; })
+          # Resolve legacy nushell.kittyTheme settings without enabling Kitty.
+          self.nixosModules.kitty
+        ];
         plymouth = ./plymouth;
         login = ./login;
         default.imports = with self.nixosModules; [ wm nushell plymouth login ];
@@ -46,7 +56,12 @@
 
       packages = each (system: let pkgs = nixpkgs.legacyPackages.${system}; in {
         tools = toolsFor pkgs;
-        theme = themeFor pkgs;
+        kitty-theme = kittyThemeFor pkgs;
+        nushell-theme = nushellThemeFor pkgs;
+        theme = pkgs.symlinkJoin {
+          name = "atowm-theme";
+          paths = with self.packages.${system}; [ kitty-theme nushell-theme ];
+        };
       } // lib.optionalAttrs pkgs.stdenv.isLinux {
         default = packageFor pkgs;
         sway = pkgs.callPackage ./atowm/sway { };
@@ -66,7 +81,8 @@
           modules = self.nixosModules;
         };
       in {
-        inherit (packages) theme;
+        kitty = import ./kitty-theme/check.nix { inherit pkgs; theme = packages.kitty-theme; };
+        nushell = import ./nushell-theme/check.nix { inherit pkgs; theme = packages.nushell-theme; };
         tools = pkgs.runCommand "atowm-tools-check" {
           nativeBuildInputs = [ packages.tools packages.tools.env ];
         } ''
@@ -75,11 +91,11 @@
           touch "$out"
         '';
         common = pkgs.runCommand "atowm-common-check" {
-          nativeBuildInputs = [ packages.theme.env ];
+          nativeBuildInputs = [
+            ((workspaceFor pkgs).mkVirtualEnv "atowm-common-env" { atowm-common = [ ]; })
+          ];
         } ''
           python -I -m unittest discover -s ${./common/tests} -v
-          cd ${./nushell-theme}
-          python -B -m unittest discover -s tests -v
           touch "$out"
         '';
       } // lib.optionalAttrs pkgs.stdenv.isLinux {
@@ -90,7 +106,7 @@
           inherit (packages) sway;
         };
         login = import ./login/check.nix moduleArgs;
-        nushell = import ./nushell-theme/check.nix (moduleArgs // { inherit (packages) theme; });
+        modules = import ./check-modules.nix (moduleArgs // { inherit packages; });
       });
 
       devShells = each (system: let

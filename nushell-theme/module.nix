@@ -2,32 +2,23 @@
 { config, lib, pkgs, ... }:
 let
   cfg = config.programs.atowm.nushell;
-  theme = themeFor pkgs;
 in {
-  imports = [
-    (lib.mkRenamedOptionModule
-      [ "programs" "atowm" "nushell" "footTheme" ]
-      [ "programs" "atowm" "nushell" "kittyTheme" ])
-  ];
-
   options.programs.atowm.nushell = {
-    enable = lib.mkEnableOption "Nushell as the default login shell with the atowm theme";
-    kittyTheme = lib.mkOption {
+    enable = lib.mkEnableOption "Nushell with the atowm theme";
+    setDefaultShell = lib.mkOption {
       type = lib.types.bool;
       default = true;
-      description = "Provide matching Kitty colors, font and padding under /etc/xdg.";
+      description = "Make Nushell the default login shell for accounts without an explicit shell.";
     };
   };
 
   config = lib.mkIf cfg.enable {
-    users.defaultUserShell = pkgs.nushell;
-    users.users.root.shell = lib.mkOverride 990 pkgs.bashInteractive;
-    environment.shells = [ pkgs.nushell ];
-    environment.systemPackages = [ pkgs.nushell theme ];
-    environment.pathsToLink = [ "/share/nushell" ];
-    fonts.packages = lib.mkIf cfg.kittyTheme [ pkgs.jetbrains-mono ];
-    environment.etc."xdg/kitty/kitty.conf" = lib.mkIf cfg.kittyTheme {
-      source = "${theme}/share/atowm/kitty.conf";
+    users = lib.mkIf cfg.setDefaultShell {
+      defaultUserShell = pkgs.nushell;
+      users.root.shell = lib.mkOverride 990 pkgs.bashInteractive;
     };
+    environment.shells = [ pkgs.nushell ];
+    environment.systemPackages = [ pkgs.nushell (themeFor pkgs) ];
+    environment.pathsToLink = [ "/share/nushell" ];
   };
 }

@@ -1,8 +1,5 @@
-"""Generate one dark palette for Nushell and Kitty at Nix build time."""
+"""Generate Kitty's font, spacing and ANSI colors from the shared palette."""
 
-from __future__ import annotations
-
-import json
 import sys
 from pathlib import Path
 
@@ -29,13 +26,9 @@ def kitty_config(colors: dict[str, str]) -> str:
 
 
 def generate(output: Path) -> None:
-    template = Path(__file__).with_name("theme.nu.in")
-    colors = palette()
-    script = output / "share/nushell/vendor/autoload/50-atowm.nu"
-    script.parent.mkdir(parents=True, exist_ok=True)
-    script.write_text(template.read_text().replace("@palette@", json.dumps(colors, indent=4)))
-    (output / "share/atowm").mkdir(exist_ok=True)
-    (output / "share/atowm/kitty.conf").write_text(kitty_config(colors))
+    config = output / "share/atowm/kitty.conf"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(kitty_config(palette()))
 
 
 if __name__ == "__main__":

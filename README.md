@@ -45,17 +45,19 @@ The [desktop guide](docs/desktop.md) covers panes, tabs, monitors and notificati
 
 ## Optional features
 
+The WM installs Kitty with the [atowm theme](docs/desktop.md#kitty-and-nushell). Set `programs.atowm.kitty.enable = false;` to keep your own terminal styling.
+
 | NixOS option (off by default) | Effect |
 | --- | --- |
 | `programs.atowm.plymouth.enable` | [Boot splash and disk unlock theme](docs/login.md) |
 | `programs.atowm.login.enable` | [Graphical login with greetd and PAM](docs/login.md) |
-| `programs.atowm.nushell.enable` | [Nushell as the default shell and a matching Kitty theme](docs/desktop.md#nushell-and-kitty) |
+| `programs.atowm.nushell.enable` | [Nushell as the default shell with its own theme](docs/desktop.md#kitty-and-nushell) |
 | `programs.atowm.waterfall.enable` | [Skydive screen sharing and remote control](docs/desktop.md#skydive) |
 
 Disable any other display manager before enabling the login module.
 
 ## Development
 
-The [uv workspace](pyproject.toml) shares one lockfile across the [desktop](atowm/README.md), [CLI](tools/README.md), [common library](common/src/atowm_common) and [Nushell theme generator](nushell-theme/generate.py). Run `nix develop` from the repository root and `nix flake check` on Linux.
+The [uv workspace](pyproject.toml) shares one lockfile across the [desktop](atowm/README.md), [CLI](tools/README.md), [common library](common/src/atowm_common) and the [Kitty](kitty-theme) and [Nushell](nushell-theme) theme generators. Run `nix develop` from the repository root and `nix flake check` on Linux.
 
-Build individual components with `nix build .#tools`, `nix build .#theme` or `nix build .#waterfall`. [Waterfall](skydive/README.md) lives in `skydive/`.
+Build components separately with `nix build .#tools`, `nix build .#kitty-theme`, `nix build .#nushell-theme` or `nix build .#waterfall`. [Waterfall](skydive/README.md) lives in `skydive/`.

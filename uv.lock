@@ -6,6 +6,7 @@ requires-python = ">=3.13"
 members = [
     "atowm",
     "atowm-common",
+    "atowm-kitty-theme",
     "atowm-nushell-theme",
     "atowm-tools",
 ]
@@ -54,6 +55,17 @@ dev = [{ name = "pygobject-stubs", specifier = "==2.20.0" }]
 name = "atowm-common"
 version = "0.1.0"
 source = { editable = "common" }
+
+[[package]]
+name = "atowm-kitty-theme"
+version = "0.1.0"
+source = { virtual = "kitty-theme" }
+dependencies = [
+    { name = "atowm-common" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "atowm-common", editable = "common" }]
 
 [[package]]
 name = "atowm-nushell-theme"

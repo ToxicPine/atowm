@@ -82,6 +82,7 @@ in {
       assertion = cfg.controllers != {} && lib.all (v: v != [] && builtins.head v != "") (lib.attrValues cfg.controllers);
       message = "programs.atowm.controllers needs at least one initial app and a command for each.";
     }];
+    programs.atowm.kitty.enable = lib.mkDefault true;
     programs.sway.enable = true;
     # Keep Sway's other utilities and respect explicit package selections.
     programs.sway.extraPackages = lib.mkDefault

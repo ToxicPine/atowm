@@ -99,12 +99,27 @@ programs.atowm.notifications = {
 };
 ```
 
-## Nushell and Kitty
+## Kitty and Nushell
 
-Set `programs.atowm.nushell.enable = true;` with the default module, rebuild and log in again. You can also import `atowm.nixosModules.nushell` or `atowm.nixosModules.wm` separately.
+The two themes share an [OKLCH palette](../common/src/atowm_common/colors.py). Build them separately with `nix build .#kitty-theme` or `nix build .#nushell-theme`. The combined `nix build .#theme` puts both configurations under `result/share/`.
 
-Nushell becomes the default for accounts using the system shell, including remote commands. Root keeps Bash by default. Set an explicit shell for accounts that require POSIX syntax over SSH.
+### Kitty
 
-The [shared palette](../common/src/atowm_common/colors.py) adjusts OKLCH chroma to fit sRGB while preserving hue and lightness. The [generator](../nushell-theme/generate.py) writes both files during the Nix build. Run `nix build .#theme` to inspect the generated files in `result/share/`.
+The WM enables the Kitty theme by default. Set `programs.atowm.kitty.enable = false;` to keep Kitty and skip the system theme. For an existing Kitty installation without the WM, import `atowm.nixosModules.kitty` and set `programs.atowm.kitty.enable = true;`.
 
-Put Nushell overrides in `~/.config/nushell/autoload/`. Kitty loads `/etc/xdg/kitty/kitty.conf` before your own `~/.config/kitty/kitty.conf`. Override individual settings there. Set `programs.atowm.nushell.kittyTheme = false;` to disable the Kitty theme.
+Kitty reads `/etc/xdg/kitty/kitty.conf` before `~/.config/kitty/kitty.conf`. Put personal overrides in the latter.
+
+### Nushell
+
+Set `programs.atowm.nushell.enable = true;` to install the themed shell and make it the default at your next login. Accounts with explicit shells keep them. Root keeps Bash by default. The default shell also applies to remote commands.
+
+To use the theme without changing login shells or installing the WM, import `atowm.nixosModules.nushell` and set these options.
+
+```nix
+programs.atowm.nushell = {
+  enable = true;
+  setDefaultShell = false;
+};
+```
+
+Put personal overrides in `~/.config/nushell/autoload/`.

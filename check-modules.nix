@@ -1,0 +1,55 @@
+{ pkgs, nixosSystem, modules, packages }:
+let
+  evaluate = module: settings: (nixosSystem {
+    system = pkgs.stdenv.hostPlatform.system;
+    modules = [
+      module
+      {
+        system.stateVersion = "26.05";
+        programs.atowm = settings;
+        users.users.example.isNormalUser = true;
+        users.users.custom = {
+          isNormalUser = true;
+          shell = pkgs.bashInteractive;
+        };
+      }
+    ];
+  }).config;
+  wm = evaluate modules.wm { enable = true; };
+  kitty = evaluate modules.kitty { kitty.enable = true; };
+  shell = evaluate modules.nushell { nushell.enable = true; };
+  themed = evaluate modules.nushell {
+    nushell = { enable = true; setDefaultShell = false; kittyTheme = false; };
+  };
+  custom = evaluate modules.default { enable = true; kitty.enable = false; };
+  kittyConfig = "xdg/kitty/kitty.conf";
+  both = evaluate modules.default { enable = true; nushell.enable = true; };
+  sharing = evaluate modules.wm { enable = true; waterfall.enable = true; };
+  inherit (packages) kitty-theme nushell-theme waterfall;
+in
+assert !(builtins.elem waterfall wm.environment.systemPackages);
+assert wm.programs.atowm.statusItems == [ ] && wm.programs.atowm.extraSwayConfig == "";
+assert sharing.programs.atowm.statusItems == [ "waterfall" ];
+assert builtins.elem waterfall sharing.environment.systemPackages;
+assert wm.programs.sway.enable && wm.users.defaultUserShell == pkgs.bashInteractive;
+assert builtins.elem pkgs.kitty wm.environment.systemPackages;
+assert !(builtins.elem pkgs.foot wm.programs.sway.extraPackages);
+assert !shell.programs.sway.enable && shell.users.users.example.shell == pkgs.nushell;
+assert !builtins.hasAttr kittyConfig shell.environment.etc;
+assert !kitty.programs.sway.enable && kitty.users.defaultUserShell == pkgs.bashInteractive;
+assert kitty.environment.etc.${kittyConfig}.source == "${kitty-theme}/share/atowm/kitty.conf";
+assert wm.environment.etc.${kittyConfig}.source == kitty.environment.etc.${kittyConfig}.source;
+assert !(builtins.elem nushell-theme wm.environment.systemPackages);
+assert !builtins.hasAttr kittyConfig custom.environment.etc;
+assert builtins.elem pkgs.kitty custom.environment.systemPackages;
+assert builtins.elem nushell-theme themed.environment.systemPackages;
+assert themed.users.defaultUserShell == pkgs.bashInteractive;
+assert !builtins.hasAttr kittyConfig themed.environment.etc;
+assert both.programs.sway.enable && both.users.defaultUserShell == pkgs.nushell;
+assert both.users.users.root.shell == pkgs.bashInteractive;
+assert both.users.users.custom.shell == pkgs.bashInteractive;
+assert builtins.elem pkgs.nushell both.environment.shells;
+assert builtins.elem nushell-theme both.environment.systemPackages;
+assert builtins.hasAttr kittyConfig both.environment.etc;
+assert builtins.elem "/share/nushell" both.environment.pathsToLink;
+pkgs.runCommand "atowm-module-check" { } "touch $out"
