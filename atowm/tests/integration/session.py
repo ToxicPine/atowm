@@ -2508,8 +2508,8 @@ def exercise_notifications() -> None:
     assert inbox.selected == b and not feed.queue
     chosen = inbox.by_id[b]
     assert chosen.reveal.get_child_revealed()
-    assert chosen.dismiss.get_allocated_width() == chosen.header.get_allocated_width()
-    assert chosen.dismiss.get_allocated_width() < chosen.get_allocated_width()
+    assert chosen.dismiss.get_allocated_width() == chosen.dismiss.get_allocated_height() == 40
+    assert chosen.dismiss.get_accessible().get_name() == "Dismiss notification"
     assert not chosen.actions.get_children()
     for n in range(12):
         center.push(Notice("Builds", f"Job {n}", "Details"))
@@ -2525,6 +2525,12 @@ def exercise_notifications() -> None:
     center.push(Notice("Builds", "Another job", "Details"))
     pump(lambda: adjustment.get_value() > before, "New arrival did not preserve the viewport")
     assert adjustment.get_value() < adjustment.get_page_size()
+    assert chosen.get_allocation().y >= adjustment.get_value() + adjustment.get_page_size()
+    keys("-k", "Tab")
+    assert inbox.window.get_focus() == chosen.dismiss
+    rect = chosen.get_allocation()
+    assert rect.y >= adjustment.get_value() - 1
+    assert rect.y + rect.height <= adjustment.get_value() + adjustment.get_page_size() + 1
     previous = inbox.index
     step = inbox.page_size
     keys("-k", "Page_Up")
@@ -2555,33 +2561,30 @@ def exercise_notifications() -> None:
         assert source_x == row.header.source.get_allocation().x
         assert not dialog.by_id[plain].reveal.get_reveal_child()
         buttons = row.actions.get_children()
-        widths = [b.get_allocated_width() for b in buttons]
-        assert len(widths) == 3 and max(widths) - min(widths) <= 1
-        gap = row.actions.get_spacing()
-        inset = (row.get_allocated_width() - row.header.get_allocated_width()) // 2
-        assert inset > gap > 0
-        assert (
-            sum(widths) + row.dismiss.get_allocated_width() + len(buttons) * gap
-            == row.header.get_allocated_width()
-        )
+        assert [b.get_accessible().get_name() for b in buttons] == [name for _, name in actions]
+        assert buttons[0].get_accessible().get_description() == "Default action"
+        assert buttons[0].get_allocated_width() < buttons[1].get_allocated_width()
         first = buttons[0].translate_coordinates(row, 0, 0)
         last = row.dismiss.translate_coordinates(row, 0, 0)
-        assert first and last and first[0] == inset and first[1] == last[1]
-        assert last[0] + row.dismiss.get_allocated_width() == row.get_allocated_width() - inset
-        assert row.get_allocated_height() - last[1] - row.dismiss.get_allocated_height() == inset
-        assert abs(row.dismiss.get_allocated_height() - row.dismiss.get_allocated_width()) <= 1
+        assert first and last and first[0] == 9 and first[1] == last[1]
+        assert last[0] + row.dismiss.get_allocated_width() == row.get_allocated_width()
+        assert row.dismiss.get_allocated_width() == row.dismiss.get_allocated_height() == 40
+        square = row.dismiss.get_child()
+        assert square and square.translate_coordinates(row.dismiss, 0, 0) == (5, 5)
+        assert square.get_allocated_width() == square.get_allocated_height() == 30
         for text in row.header.get_children():
             assert isinstance(text, Gtk.Label)
             check_heading(text)
         baselines = set()
-        for control in [*buttons, row.dismiss]:
+        for control in buttons:
             assert isinstance(control, Gtk.Button)
-            caption = control.get_child()
+            assert control.get_allocated_height() == row.dismiss.get_allocated_height()
+            content = control.get_child()
+            assert isinstance(content, Gtk.Box)
+            caption = content.get_children()[-1]
             assert isinstance(caption, Gtk.Label)
-            check_heading(caption)
-            if control is not row.dismiss:
-                _, y = caption.get_layout_offsets()
-                baselines.add(y + caption.get_layout().get_baseline() / 1024)
+            _, y = caption.get_layout_offsets()
+            baselines.add(y + caption.get_layout().get_baseline() / 1024)
         assert len(baselines) == 1
         keys("-k", "Tab")
         assert dialog.window.get_focus() == buttons[0]
@@ -2599,6 +2602,69 @@ def exercise_notifications() -> None:
         assert ident not in feed.history and shell.prompt is dialog
         dialog.dismiss()
         pump(lambda: shell.prompt is None, "Inbox did not close after dismissals")
+    # Long labels should truncate within the existing frame.
+    long_names = tuple((str(i), f"Remind me at another time today ({i})") for i in range(3))
+    ident = center.push(Notice("Calendar", "Meeting", "", actions=long_names))
+    center.open(ident)
+    dialog = shell.prompt
+    assert isinstance(dialog, Inbox)
+    keys("-k", "Tab")
+    row = dialog.by_id[ident]
+    assert dialog.body.get_allocated_width() == 588
+    last = row.dismiss.translate_coordinates(row, 0, 0)
+    assert last and last[0] + row.dismiss.get_allocated_width() == row.get_allocated_width()
+    focused = row.actions.get_children()[0]
+    assert isinstance(focused, Gtk.Button)
+    content = focused.get_child()
+    assert isinstance(content, Gtk.Box)
+    caption = content.get_children()[-1]
+    assert isinstance(caption, Gtk.Label) and caption.get_layout().is_ellipsized()
+    assert focused.get_has_tooltip() and focused.get_accessible().get_name() == long_names[0][1]
+    assert dialog.window.get_focus() == focused
+    other = center.push(Notice("Chat", "Update", ""))
+    assert dialog.window.get_focus() == focused
+    center.remove(other)
+
+    # Only replacing the focused notification should reset focus to search.
+    short = tuple((str(i), f"{i} min") for i in range(1, 6))
+    center.push(Notice("Calendar", "Reminders", "", actions=short), replace=ident)
+    assert dialog.window.get_focus() == dialog.entry
+    row = dialog.by_id[ident]
+    pump(lambda: row.actions.get_allocated_width() > 1, "Missing short actions")
+    assert row.actions.get_allocated_height() == row.dismiss.get_allocated_height() == 40
+
+    many = tuple((str(i), f"Remind me in {i} minutes") for i in range(1, 7))
+    center.push(Notice("Calendar", "Reminders", "", actions=many), replace=ident)
+    row = dialog.by_id[ident]
+    pump(lambda: row.actions.get_allocated_width() > 1, "Missing action strip")
+    buttons = row.actions.get_children()
+    assert row.actions.get_allocated_width() > row.get_allocated_width()
+    dismiss_at = row.dismiss.translate_coordinates(row, 0, 0)
+    assert dismiss_at
+    # Cross the entire strip in both directions without moving ×.
+    back = ("-M", "shift", "-k", "Tab", "-m", "shift")
+    keys(*back)
+    assert dialog.window.get_focus() == row.dismiss
+
+    def check_action_focus(button: Gtk.Widget) -> None:
+        assert dialog.window.get_focus() == button
+        pos = button.translate_coordinates(row, 0, 0)
+        assert pos and 9 <= pos[0] <= dismiss_at[0] - button.get_allocated_width()
+        assert row.dismiss.translate_coordinates(row, 0, 0) == dismiss_at
+
+    for button in reversed(buttons):
+        keys(*back)
+        check_action_focus(button)
+    keys(*back)
+    assert dialog.window.get_focus() == dialog.entry
+    for button in buttons:
+        keys("-k", "Tab")
+        check_action_focus(button)
+    with patch.object(center, "invoke") as invoke:
+        keys("-k", "Return")
+        pump(lambda: shell.prompt is None, "Action did not close the inbox")
+        invoke.assert_called_once_with(ident, many[-1][0])
+    center.remove(ident)
     with subprocess.Popen(
         ["notify-send", "-A", "default=Open", "-t", "0", "Action"], stdout=subprocess.PIPE
     ) as client:

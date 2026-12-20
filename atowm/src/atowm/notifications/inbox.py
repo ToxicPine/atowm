@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+import cairo
+
 from atowm.notifications.feed import Notice
 from atowm.notifications.widgets import NoticeHeader, one_line
 from atowm.ui.bindings import Gdk, Gtk, Pango
@@ -14,6 +16,18 @@ from atowm.ui.widgets import box, clipped_label, label, optical_label, selection
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
+
+
+def draw_cross(mark: Gtk.DrawingArea, cr: cairo.Context) -> None:
+    """Center the strokes on the square independently of font metrics."""
+    cr.translate(mark.get_allocated_width() / 2, mark.get_allocated_height() / 2)
+    Gdk.cairo_set_source_rgba(cr, mark.get_style_context().get_color(mark.get_state_flags()))
+    cr.set_line_width(1.8)
+    cr.move_to(-4.5, -4.5)
+    cr.line_to(4.5, 4.5)
+    cr.move_to(-4.5, 4.5)
+    cr.line_to(4.5, -4.5)
+    cr.stroke()
 
 
 class InboxRow(Gtk.Box):
@@ -43,12 +57,15 @@ class InboxRow(Gtk.Box):
         self.add(self.reveal)
 
     def build_detail(self) -> None:
-        inbox, item = self.inbox, self.item
+        item = self.item
         self.detail = box(True, 8, "noticeDetail")
         self.reveal.add(self.detail)
         if item.body:
             pane = VerticalScroll()
+            pane.get_style_context().add_class("noticeBody")
             pane.set_propagate_natural_height(True)
+            # Reserve one line above the divider, with room for up to four.
+            pane.set_min_content_height(22)
             pane.set_max_content_height(88)
             pane.set_can_focus(False)
             message = label(item.body, "message")
@@ -60,47 +77,70 @@ class InboxRow(Gtk.Box):
             message.set_can_focus(False)
             pane.add(message)
             self.detail.add(pane)
-        strip = box(spacing=6, style="noticeActions")
-        self.actions = box(spacing=strip.get_spacing())
-        self.actions.set_homogeneous(True)
+        self.detail.add(self.action_strip())
+        self.detail.show_all()
+
+    def action_strip(self) -> Gtk.Box:
+        inbox, item = self.inbox, self.item
+        strip = box(style="noticeActions")
+        self.actions = box(spacing=1, style="noticeChoices")
         choices = inbox.center.actions(item)
         for key, name in choices:
-            action = Gtk.Button()
-            action.get_style_context().add_class("primary" if key == "default" else "secondary")
-            action.connect("clicked", lambda _, k=key: inbox.invoke(item.id, k))
             caption = one_line(name) or "Open"
-            # A common line box keeps mixed-case actions on one baseline.
-            text = clipped_label(caption, "actionLabel", 1)
-            text.set_xalign(0.5)
-            action.add(text)
-            action.set_size_request(104, -1)
-            self.actions.pack_start(action, True, True, 0)
-        # Four 104px buttons fit beside Dismiss. Only longer strips need a
-        # scroller, which GTK reserves height for even when its bar is hidden.
+            action = Gtk.Button()
+            action.get_accessible().set_name(caption)
+            action.connect("clicked", lambda _, k=key: inbox.invoke(item.id, k))
+            content = box(spacing=6)
+            if key == "default":
+                action.get_style_context().add_class("defaultAction")
+                action.get_accessible().set_description("Default action")
+                content.add(optical_label("»", "actionCue"))
+            content.add(clipped_label(caption, "actionLabel", 32, tooltip_target=action))
+            action.add(content)
+            self.actions.add(action)
+
+        # Let up to four labels ellipsize in place. With more choices, keep
+        # them legible by scrolling at natural width, independently of ×.
         if len(choices) > 4:
             scroll = Gtk.ScrolledWindow()
-            scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
+            scroll.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.NEVER)
             scroll.set_overlay_scrolling(False)
             scroll.set_propagate_natural_height(True)
             scroll.set_can_focus(False)
-            scroll.add(self.actions)
+            viewport = Gtk.Viewport()
+            viewport.set_shadow_type(Gtk.ShadowType.NONE)
+            viewport.set_hscroll_policy(Gtk.ScrollablePolicy.NATURAL)
+            viewport.add(self.actions)
+            scroll.add(viewport)
+            adjustment = scroll.get_hadjustment()
+            self.actions.set_focus_hadjustment(adjustment)
+
+            def update_scrollbar(view: Gtk.Adjustment) -> None:
+                # AUTOMATIC reserves height even when all the buttons fit.
+                overflow = view.get_upper() > view.get_page_size()
+                scroll.set_policy(
+                    Gtk.PolicyType.ALWAYS if overflow else Gtk.PolicyType.EXTERNAL,
+                    Gtk.PolicyType.NEVER,
+                )
+
+            adjustment.connect("changed", update_scrollbar)
             strip.pack_start(scroll, True, True, 0)
         elif choices:
             strip.pack_start(self.actions, True, True, 0)
+
         self.dismiss = Gtk.Button()
-        self.dismiss.get_style_context().add_class("secondary")
-        if choices:
-            self.dismiss.set_valign(Gtk.Align.START)
-            self.dismiss.get_style_context().add_class("cross")
+        self.dismiss.set_valign(Gtk.Align.START)
+        self.dismiss.get_style_context().add_class("noticeDismiss")
         self.dismiss.set_tooltip_text("Dismiss  ·  Delete")
         self.dismiss.get_accessible().set_name("Dismiss notification")
         self.dismiss.connect("clicked", lambda _: inbox.remove(item.id))
-        caption = optical_label("×", "actionLabel") if choices else label("Dismiss", "actionLabel")
-        caption.set_xalign(0.5)
-        self.dismiss.add(caption)
-        strip.pack_end(self.dismiss, not choices, True, 0)
-        self.detail.add(strip)
-        self.detail.show_all()
+        square = box(style="dismissSquare")
+        mark = Gtk.DrawingArea()
+        mark.connect("draw", draw_cross)
+        square.pack_start(mark, True, True, 0)
+        self.dismiss.add(square)
+        strip.pack_end(self.dismiss, False, False, 0)
+        return strip
 
     def choose(self, selected: bool, animate: bool) -> None:
         style = self.get_style_context()
@@ -171,8 +211,7 @@ class Inbox(SearchOverlay):
     def select(self, index: int, *, refresh: bool = False) -> None:
         if self.closing or (not refresh and self.index == index):
             return
-        if self.window.get_focus() != self.entry and (not refresh or self.selected not in self.ids):
-            self.entry.grab_focus_without_selecting()
+        previous = self.by_id.get(self.selected)
         size = len(self.ids)
         self.set_position(index, size)
         self.selected = self.ids[index] if size else 0
@@ -180,6 +219,9 @@ class Inbox(SearchOverlay):
             self.populate()
         else:
             self.offset = None
+        # An app can replace a focused row while reusing its notification ID.
+        if self.by_id.get(self.selected) is not previous and self.window.get_focus() != self.entry:
+            self.entry.grab_focus_without_selecting()
         resize = refresh or self.scroll.resize_motion.tick is not None
         if size:
             item = self.center.feed.history[self.selected]
@@ -262,7 +304,12 @@ class Inbox(SearchOverlay):
         targets: list[Gtk.Widget] = [self.entry, *row.actions.get_children(), row.dismiss]
         focus = self.window.get_focus()
         index = targets.index(focus) if focus in targets else 0
-        targets[(index + (-1 if backward else 1)) % len(targets)].grab_focus()
+        target = targets[(index + (-1 if backward else 1)) % len(targets)]
+        if target != self.entry:
+            # Wheel scrolling can leave the selected notification off screen.
+            self.offset = None
+            self.scroll.reveal(row)
+        target.grab_focus()
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
         key = event.keyval
