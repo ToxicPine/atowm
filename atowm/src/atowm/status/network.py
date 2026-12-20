@@ -13,11 +13,12 @@ from typing import TypedDict
 
 import netifaces
 
-from atowm.ui.bindings import Gio, GLib
+from atowm.status.dbus import PROPERTIES
+from atowm.status.dbus import call as read
+from atowm.ui.bindings import GLib
 
 NM = "org.freedesktop.NetworkManager"
 MM = "org.freedesktop.ModemManager1"
-PROPERTIES = "org.freedesktop.DBus.Properties"
 
 
 @dataclass(frozen=True)
@@ -54,29 +55,6 @@ def local_interface() -> tuple[str, str] | None:
                 primary = gateway is not None and gateway[1] == name
                 candidates.append((not primary, address.version, str(address), name))
     return min(candidates)[2:] if candidates else None
-
-
-def read(
-    service: str,
-    path: str,
-    interface: str,
-    method: str,
-    args: GLib.Variant | None,
-    reply: str,
-    *,
-    timeout_ms: int = 600,
-) -> GLib.Variant:
-    bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
-    return bus.call_sync(
-        service,
-        path,
-        interface,
-        method,
-        args,
-        GLib.VariantType.new(reply),
-        Gio.DBusCallFlags.NO_AUTO_START,
-        timeout_ms,
-    )
 
 
 def ssid_name(raw: bytes) -> str:
