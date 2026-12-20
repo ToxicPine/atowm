@@ -62,8 +62,9 @@ def _join(cr: cairo.Context, x: int, y: int, *, upper: bool) -> None:
     cr.translate(x, y)
     if not upper:
         cr.scale(1, -1)
-    # Meet the first rib on its diagonal. The outer rail stays unbroken.
-    path(cr, ((-x, 0), (0, 0), (0, -4), (6, -10), (6, 6), (-x, 6)))
+    # Mirror the bevel, but keep the cut parallel to the ribs on both sides.
+    left, right = (-4, -10) if upper else (-10, -4)
+    path(cr, ((-x, 0), (0, 0), (0, left), (6, right), (6, 6), (-x, 6)))
     cr.clip()
     fill(cr, "enamelDeep", 1, -10, RIM - 3, 10)
     light = cairo.LinearGradient(0, 1, 0, -6)
@@ -97,14 +98,16 @@ def band(cr: cairo.Context, w: int, h: int, *, first: bool, hover: bool) -> None
         cr.set_source_rgba(*rgb("primaryHighlight"), 0.12)
         cr.fill()
     if first:
-        bevel(cr, "enamelLight", (0, 1.5), (turn, 1.5), (w - 1.5, 17))
+        # One continuous mitre avoids overlapping stroke caps at the corner.
+        rim = cairo.LinearGradient(w - 6, 0, w - 1.5, 0)
+        rim.add_color_stop_rgb(0, *rgb("enamelLight"))
+        rim.add_color_stop_rgb(1, *rgb("enamelEdge"))
+        bevel(cr, rim, (0, 1.5), (turn, 1.5), (w - 1.5, 17), (w - 1.5, h))
         cr.save()
         cr.rectangle(0, 0, w - 2, h)
         cr.clip()
         bevel(cr, "glassLight", (0, 4), (turn - 1, 4), (w, 22), width=2)
         cr.restore()
-        line(cr, "enamelEdge", (w - 1.5, 16.5), (w - 1.5, h))
-        line(cr, "shadow", (w - 0.5, 16.5), (w - 0.5, h))
     else:
         _join(cr, inner, 0, upper=True)
     _join(cr, inner, h, upper=False)
