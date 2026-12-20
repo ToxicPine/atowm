@@ -7,10 +7,12 @@ from atowm_common.colors import ANSI, palette
 
 
 def kitty_config(colors: dict[str, str]) -> str:
+    font_size = 11
     lines = [
         "font_family JetBrains Mono",
-        "font_size 11",
-        "window_padding_width 7.5 9",
+        f"font_size {font_size}",
+        f"window_padding_width {font_size / 4:g} {font_size / 2:g}",
+        "placement_strategy top-left",
         f"background {colors['background']}",
         f"foreground {colors['white']}",
         f"selection_background {colors['selection']}",
