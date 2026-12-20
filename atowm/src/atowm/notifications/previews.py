@@ -62,7 +62,7 @@ class Layers(Gtk.Button):
             cr.translate(0, DEPTH)
             cr.scale(1, -1)
         hovered = self.get_state_flags() & Gtk.StateFlags.PRELIGHT
-        base, rim = rgb("noticeBase"), rgb("inactive")
+        base, rim = rgb("surface"), rgb("surfaceTinted")
         for index in reversed(range(ceil(self.animation.value))):
             # Each successive sheet recedes a little further into the shadow.
             fraction = min(1.0, self.animation.value - index)
@@ -80,7 +80,7 @@ class Layers(Gtk.Button):
                 cr.set_source_rgb(*(a + (b - a) * k for a, b in zip(base, rim, strict=True)))
                 cr.rectangle(inset, edge - dy - 1, width, 1)
                 cr.fill()
-            cr.set_source_rgb(*(channel * light for channel in rgb("frameBright")))
+            cr.set_source_rgb(*(channel * light for channel in rgb("borderEmphasis")))
             cr.rectangle(inset, edge - 1, width, 1)
             cr.fill()
 

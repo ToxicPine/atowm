@@ -97,13 +97,13 @@ class Overlay:
         # One pass along the title bar, on the same clock as the modal.
         width = widget.get_allocated_width()
         end = width * self.transition.value
-        cr.set_source_rgb(*rgb("bandShadow"))
+        cr.set_source_rgb(*rgb("primaryShadow"))
         cr.paint()
-        cr.set_source_rgb(*rgb("accent"))
+        cr.set_source_rgb(*rgb("accentBright"))
         cr.rectangle(0, 0, end, 1)
         cr.fill()
         if end < width:
-            cr.set_source_rgb(*rgb("glint"))
+            cr.set_source_rgb(*rgb("accentHighlight"))
             cr.rectangle(end - 24, 0, 24, 2)
             cr.fill()
 

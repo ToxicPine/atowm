@@ -38,17 +38,60 @@ class SharedPalette(unittest.TestCase):
         self.assertEqual(oklch(0, 0, 0), "#000000")
         self.assertEqual(oklch(1, 0, 0), "#ffffff")
 
-    def test_desktop_contrast_and_frame_hierarchy(self) -> None:
-        light = {key: self.luminance(color) + 0.05 for key, color in ui_colors().items()}
-        for surface in ("panel", "selection", "primaryLight", "barTop"):
-            self.assertGreaterEqual(light["text"] / light[surface], 4.5, surface)
-        for lower, upper in (
-            ("divider", "desktopEdge"),
-            ("desktopEdge", "activeFrame"),
-            ("idleFrame", "inactiveFrame"),
-            ("inactiveFrame", "activeFrame"),
+    def test_tone_order_survives_gamut_mapping(self) -> None:
+        for name, scale in colors._scales().items():
+            light = [self.luminance(scale[tone]) for tone in colors.TONES]
+            self.assertTrue(all(a < b for a, b in zip(light, light[1:])), name)
+
+    def test_semantic_hierarchy(self) -> None:
+        ui = ui_colors()
+        for roles in (
+            ("canvasInset", "canvas", "canvasRaised", "canvasHigh"),
+            ("surfaceInset", "surface", "surfaceRaised", "surfaceHigh", "surfaceTinted"),
+            ("surface", "surfaceHover", "surfacePressed", "selection"),
+            (
+                "divider",
+                "borderSubtle",
+                "border",
+                "borderStrong",
+                "borderActive",
+                "borderEmphasis",
+                "borderHover",
+            ),
+            ("textSubtle", "textMuted", "textSecondary", "text", "textStrong"),
         ):
-            self.assertLess(light[lower], light[upper])
+            for lower, upper in zip(roles, roles[1:]):
+                self.assertLess(self.luminance(ui[lower]), self.luminance(ui[upper]), (lower, upper))
+
+    def test_ui_contrast(self) -> None:
+        light = {key: self.luminance(color) + 0.05 for key, color in ui_colors().items()}
+        for background, foregrounds in (
+            ("surface", ("text", "textSubtle", "textMuted")),
+            ("surfaceHover", ("textSubtle", "textMuted")),
+            ("surfaceTinted", ("textStrong", "textSecondary", "textMuted")),
+            (
+                "selection",
+                ("textOnFill", "textOnFillMuted", "textMuted", "info", "success", "warning", "danger"),
+            ),
+            ("primaryStrong", ("text", "warning", "accentHighlight")),
+            ("primaryBright", ("text", "textOnFill")),
+            ("canvasHigh", ("text", "textSecondary", "info", "warning", "danger")),
+        ):
+            for foreground in foregrounds:
+                self.assertGreaterEqual(
+                    light[foreground] / light[background], 4.5, (foreground, background)
+                )
+        for role in ("iconMuted", "signalInfo", "signalSuccess", "signalWarning", "signalDanger"):
+            self.assertGreaterEqual(light[role] / light["canvasHigh"], 3, role)
+        for background in ("surfaceInset", "selection", "primaryBright"):
+            self.assertGreaterEqual(light["focus"] / light[background], 3, background)
+
+    def test_terminal_uses_shared_roles(self) -> None:
+        terminal, ui = palette(), ui_colors()
+        self.assertEqual(terminal["background"], ui["surfaceInset"])
+        self.assertEqual(terminal["selection"], ui["selection"])
+        self.assertEqual(terminal["separator"], ui["borderEmphasis"])
+        self.assertEqual(terminal["bright_white"], ui["textStrong"])
 
 
 class MonitorAccents(unittest.TestCase):

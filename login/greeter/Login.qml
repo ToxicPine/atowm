@@ -80,8 +80,8 @@ Rectangle {
         }
     }
 
-    color: Theme.colors.panel
-    border.color: Theme.colors.frame
+    color: Theme.colors.surface
+    border.color: Theme.colors.borderStrong
     implicitHeight: fields.y + fields.implicitHeight + 21
     Image {
         anchors.fill: parent
@@ -96,23 +96,23 @@ Rectangle {
         width: parent.width - 2
         height: 36
         gradient: Gradient {
-            GradientStop { position: 0; color: Theme.colors.frameBright }
-            GradientStop { position: .48; color: Theme.colors.primaryDark }
-            GradientStop { position: .5; color: Theme.colors.primaryBase }
-            GradientStop { position: 1; color: Theme.colors.bandShadow }
+            GradientStop { position: 0; color: Theme.colors.primaryBright }
+            GradientStop { position: .48; color: Theme.colors.primary }
+            GradientStop { position: .5; color: Theme.colors.primaryShade }
+            GradientStop { position: 1; color: Theme.colors.primaryShadow }
         }
-        Rectangle { width: parent.width; height: 1; color: Theme.colors.hover }
+        Rectangle { width: parent.width; height: 1; color: Theme.colors.primaryHighlight }
         CenteredText {
             x: 17
             opticalOffset: 1
             text: "»"
-            color: Theme.colors.focus
+            color: Theme.colors.accentHighlight
             font { family: "DejaVu Sans"; bold: true; pixelSize: 21 }
         }
         CenteredText {
             x: 42
             text: "SIGN IN"
-            color: Theme.colors.heading
+            color: Theme.colors.textStrong
             font { family: "Orbitron"; bold: true; letterSpacing: 1; pixelSize: 15 }
         }
         CenteredText {
@@ -127,7 +127,7 @@ Rectangle {
             color: Theme.colors.text
             font { family: "JetBrains Mono"; pixelSize: 14; bold: true }
         }
-        Rectangle { y: parent.height; width: parent.width; height: 1; color: Theme.colors.accentDark }
+        Rectangle { y: parent.height; width: parent.width; height: 1; color: Theme.colors.accent }
     }
     Column {
         id: fields
@@ -138,7 +138,7 @@ Rectangle {
         Text {
             text: form.choosing ? "Username" : form.answering ? form.prompt : "Signing in…"
             textFormat: Text.PlainText
-            color: form.choosing ? Theme.colors.label : Theme.colors.hint
+            color: form.choosing ? Theme.colors.text : Theme.colors.info
             width: parent.width
             wrapMode: Text.Wrap
             font { family: "DejaVu Sans"; bold: true; pixelSize: 14 }
@@ -150,7 +150,7 @@ Rectangle {
             visible: text !== ""
             font { family: "DejaVu Sans"; pixelSize: 14 }
             text: Greetd.available ? form.message : "Login service unavailable."
-            color: form.warning || !Greetd.available ? Theme.colors.warning : Theme.colors.hint
+            color: form.warning || !Greetd.available ? Theme.colors.warning : Theme.colors.info
         }
         Item {
             width: parent.width
@@ -162,10 +162,10 @@ Rectangle {
                 font { family: "DejaVu Sans"; pixelSize: 16 }
                 color: Theme.colors.text
                 selectionColor: Theme.colors.selection
-                selectedTextColor: Theme.colors.text
+                selectedTextColor: Theme.colors.textOnFill
                 background: Rectangle {
-                    color: Theme.colors.field
-                    border.color: parent.activeFocus ? Theme.colors.focus : Theme.colors.frame
+                    color: Theme.colors.surfaceInset
+                    border.color: parent.activeFocus ? Theme.colors.focus : Theme.colors.borderStrong
                 }
                 onAccepted: form.submit()
             }

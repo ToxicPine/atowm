@@ -22,9 +22,9 @@ from atowm.ui.motion import Transition, enabled
 from atowm.ui.widgets import box, label
 
 INDICATORS = {
-    Source.SCREEN: rgb("recording"),
-    Source.MIC: rgb("microphone"),
-    Source.CAMERA: rgb("camera"),
+    Source.SCREEN: rgb("signalDanger"),
+    Source.MIC: rgb("signalWarning"),
+    Source.CAMERA: rgb("signalSuccess"),
 }
 
 
@@ -81,7 +81,7 @@ class Lamp(Gtk.DrawingArea):
                 cr.set_source_rgba(*color, opacity * level)
                 cr.stroke_preserve()
         cr.set_line_width(1.45)
-        cr.set_source_rgb(*(a + (b - a) * level for a, b in zip(rgb("icon"), color, strict=True)))
+        cr.set_source_rgb(*(a + (b - a) * level for a, b in zip(rgb("iconMuted"), color, strict=True)))
         cr.stroke()
         if self.source == Source.SCREEN:
             cr.arc(0, -0.5, 2.2, 0, tau)
@@ -103,7 +103,7 @@ class Network(Gtk.Box):
 
     def draw_signal(self, _: Gtk.DrawingArea, cr: cairo.Context) -> None:
         for i, height in enumerate((3, 6, 9, 12)):
-            cr.set_source_rgba(*rgb("hint"), 1 if i < self.bars else 0.21)
+            cr.set_source_rgba(*rgb("signalInfo"), 1 if i < self.bars else 0.21)
             cr.rectangle(i * 5, 12 - height, 2, height)
             cr.fill()
 
@@ -176,7 +176,7 @@ class TopBar:
 
     def draw_bell(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
         cr.translate(widget.get_allocated_width() // 2, widget.get_allocated_height() // 2)
-        cr.set_source_rgb(*rgb("detail" if self.count else "icon"))
+        cr.set_source_rgb(*rgb("textSecondary" if self.count else "iconMuted"))
         cr.set_line_width(1.4)
         cr.set_line_cap(cairo.LineCap.ROUND)
         cr.set_line_join(cairo.LineJoin.ROUND)
@@ -190,10 +190,10 @@ class TopBar:
         cr.arc(0, 5.8, 1.6, 0.25, pi - 0.25)
         cr.stroke()
         if self.count:
-            cr.set_source_rgb(*rgb("selection"))
+            cr.set_source_rgb(*rgb("primaryShade"))
             cr.arc(5, -5, 4.2, 0, tau)
             cr.fill()
-            cr.set_source_rgb(*rgb("recording"))
+            cr.set_source_rgb(*rgb("primaryHighlight"))
             cr.arc(5, -5, 2.8, 0, tau)
             cr.fill()
 

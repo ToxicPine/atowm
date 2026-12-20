@@ -97,7 +97,7 @@
           ];
         } ''
           cmp ${packages.palette} "$(python -I -c 'from atowm_common.colors import PALETTE_PATH; print(PALETTE_PATH)')"
-          python -I -m unittest discover -s ${./common/tests} -v
+          python -I -m unittest discover -s ${self}/common/tests -v
           touch "$out"
         '';
       } // lib.optionalAttrs pkgs.stdenv.isLinux {

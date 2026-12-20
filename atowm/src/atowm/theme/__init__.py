@@ -6,7 +6,7 @@ from importlib.resources import files
 from pathlib import Path
 
 import cairo
-from atowm_common.colors import ui_colors
+from atowm_common.colors import rgb, ui_colors
 
 from atowm.ui.bindings import Gdk, Gtk
 
@@ -39,7 +39,7 @@ def corner_shade(cr: cairo.Context, *, bottom: bool = False, strength: float = 1
     y = float(bottom)
     shade = cairo.RadialGradient(1, y, 0, 1, y, 1)
     for radius, opacity in _VIGNETTE:
-        shade.add_color_stop_rgba(radius, 0, 0, 0, strength * opacity)
+        shade.add_color_stop_rgba(radius, *rgb("scrim"), strength * opacity)
     cr.set_source(shade)
     cr.paint()
 

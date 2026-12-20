@@ -1,4 +1,4 @@
-"""OKLCH colors for the desktop and its terminal palette."""
+"""Shared tonal scales, UI roles and ANSI slots for the atowm themes."""
 
 from __future__ import annotations
 
@@ -45,134 +45,129 @@ def oklch(lightness: float, chroma: float, hue: float) -> str:
     return "#" + "".join(f"{_srgb(c):02x}" for c in rgb)
 
 
-# ANSI order. The red and cyan anchors echo the sidebar and active stripe.
+# OKLCH lightness percentages. Use finer steps for dark layers and near-white text.
+TONES = (0, *range(12, 30, 2), *range(32, 89, 4), *range(90, 101, 2))
 HUES = {"red": 16, "green": 155, "yellow": 77, "blue": 248, "magenta": 339, "cyan": 195}
 ANSI = ("black", *HUES, "white")
-WINE = 355
-ROSE = HUES["red"] - 8
 PALETTE_PATH = Path(__file__).with_name("palette.json")
 
 
 @cache
 def accent(index: int) -> str:
-    # Rotate by the golden angle, starting at the rail's usual cyan.
+    # Output identities are open-ended. Start at cyan and rotate by the golden angle.
     return oklch(0.84, 0.072, HUES["cyan"] - 137.508 * index)
 
 
-def _terminal() -> dict[str, str]:
-    colors = {
-        "background": oklch(0.165, 0.018, WINE),
-        "selection": oklch(0.38, 0.135, 14),
-        "separator": oklch(0.54, 0.080, 10),
-        "black": oklch(0.26, 0.025, WINE),
-        "bright_black": oklch(0.66, 0.038, WINE),
-        "white": oklch(0.91, 0.019, 12),
-        "bright_white": oklch(0.98, 0.009, 15),
+def _scale(hue: float, chroma: float, *, shadows: float = 0.35, lights: float = 0.69) -> dict[int, str]:
+    """Taper saturation towards black and white before gamut mapping."""
+
+    def swatch(lightness: float) -> str:
+        c = min(chroma, shadows * lightness, lights * (1 - lightness))
+        return oklch(lightness, c, hue)
+
+    return {tone: swatch(tone / 100) for tone in TONES}
+
+
+def _scales() -> dict[str, dict[int, str]]:
+    # Every family has the same steps, regardless of where it is used.
+    return {
+        "graphite": _scale(325, 0.02, shadows=0.06),
+        "wine": _scale(355, 0.08, shadows=0.18),
+        "rose": _scale(8, 0.12, shadows=0.26, lights=0.26),
+        "pearl": _scale(15, 0.03, shadows=0.10, lights=0.50),
+        "ice": _scale(200, 0.095, shadows=0.16, lights=1.2),
+        "amber": _scale(65, 0.12),
+        **{name: _scale(hue, 0.15) for name, hue in HUES.items()},
     }
-    for name, hue in HUES.items():
-        colors[name] = oklch(0.76, 0.15, hue)
-        colors[f"bright_{name}"] = oklch(0.87, 0.09, hue)
+
+
+def _ui(scales: dict[str, dict[int, str]]) -> dict[str, str]:
+    """Assign reusable roles. Widgets own their gradients, opacity and state transitions."""
+    neutral, surface, tint = scales["graphite"], scales["wine"], scales["rose"]
+    ink, primary, accent = scales["pearl"], scales["red"], scales["ice"]
+    return {
+        # Layers, ordered from recessed to elevated within each surface family.
+        "canvasInset": neutral[18],
+        "canvas": neutral[20],
+        "canvasRaised": neutral[22],
+        "canvasHigh": neutral[24],
+        "surfaceInset": surface[16],
+        "surface": surface[18],
+        "surfaceRaised": surface[20],
+        "surfaceHigh": surface[24],
+        "surfaceTinted": tint[28],
+        "surfaceHover": tint[28],
+        "surfacePressed": tint[36],
+        "selection": primary[40],
+        "selectionMuted": tint[32],
+        # Foregrounds. Use the on-fill pair over saturated backgrounds.
+        "textStrong": ink[98],
+        "text": ink[96],
+        "textSecondary": ink[88],
+        "textMuted": tint[80],
+        "textSubtle": tint[72],
+        "textOnFill": tint[94],
+        "textOnFillMuted": tint[88],
+        "iconMuted": ink[56],
+        # Separators, outlines and interaction feedback.
+        "divider": surface[28],
+        "borderSubtle": tint[32],
+        "border": tint[36],
+        "borderStrong": tint[40],
+        "borderActive": primary[44],
+        "borderEmphasis": primary[52],
+        "borderHover": primary[72],
+        "focus": accent[92],
+        # Saturated surfaces and decoration, from shadow to reflected light.
+        "primaryShadow": primary[20],
+        "primaryDeep": primary[26],
+        "primaryShade": primary[32],
+        "primary": primary[40],
+        "primaryStrong": primary[44],
+        "primaryBright": primary[52],
+        "primaryHighlight": primary[80],
+        "accentSurface": accent[24],
+        "accentMuted": accent[40],
+        "accent": accent[56],
+        "accentBright": accent[76],
+        "accentHighlight": accent[96],
+        # Feedback pairs give indicators and text independent contrast.
+        "info": accent[90],
+        "success": scales["green"][88],
+        "warning": scales["amber"][88],
+        "danger": scales["red"][84],
+        "signalInfo": scales["cyan"][76],
+        "signalSuccess": scales["green"][84],
+        "signalWarning": scales["yellow"][76],
+        "signalDanger": scales["red"][68],
+        "shadow": surface[12],
+        "scrim": neutral[0],
+        "reflection": neutral[100],
+    }
+
+
+def _terminal(scales: dict[str, dict[int, str]], ui: dict[str, str]) -> dict[str, str]:
+    # ANSI slot names are part of the terminal protocol. Shell syntax and
+    # cursor choices belong to the individual theme writers.
+    colors = {
+        "background": ui["surfaceInset"],
+        "selection": ui["selection"],
+        "separator": ui["borderEmphasis"],
+        "black": scales["pearl"][26],
+        "bright_black": scales["pearl"][68],
+        "white": scales["pearl"][92],
+        "bright_white": ui["textStrong"],
+    }
+    for name in HUES:
+        colors[name] = scales[name][76]
+        colors[f"bright_{name}"] = scales[name][88]
     return colors
 
 
-def _red(lightness: float) -> str:
-    # Ease chroma down at either end of the ramp to avoid clipped highlights.
-    chroma = min(0.35 * lightness, 0.17, 0.55 * (1 - lightness))
-    return oklch(lightness, chroma, HUES["red"])
-
-
-def _wine(lightness: float) -> str:
-    # The dark surfaces are cooler and less saturated than the controls.
-    hue = WINE + 65 * (lightness - 0.2)
-    return oklch(lightness, 0.2 * lightness, hue)
-
-
-def _trim(lightness: float) -> str:
-    # Between the saturated red controls and the quieter panel surfaces.
-    return oklch(lightness, 0.26 * lightness, ROSE)
-
-
-def _graphite(lightness: float) -> str:
-    return oklch(lightness, 0.06 * lightness, WINE - 30)
-
-
-def _ui() -> dict[str, str]:
-    cyan = HUES["cyan"]
-    mint = HUES["green"] + 10
-    amber = HUES["yellow"] - 8
-    return {
-        # Type, focus and shared surfaces.
-        "text": oklch(0.974, 0.014, 46),
-        "heading": oklch(0.983, 0.010, 46),
-        "label": oklch(0.94, 0.030, ROSE),
-        "detail": oklch(0.86, 0.030, ROSE),
-        "muted": oklch(0.76, 0.058, ROSE),
-        "subtle": oklch(0.71, 0.060, ROSE),
-        "selectedText": oklch(0.86, 0.055, ROSE),
-        "focus": oklch(0.917, 0.093, cyan + 5),
-        "hint": oklch(0.90, 0.073, cyan),
-        "glint": oklch(0.96, 0.05, cyan),
-        "accent": oklch(0.77, 0.095, cyan),
-        "accentDark": oklch(0.55, 0.08, cyan),
-        "warning": oklch(0.84, 0.115, amber - 9),
-        "complete": oklch(0.85, 0.075, mint),
-        "failed": oklch(0.79, 0.13, HUES["red"] + 10),
-        "glassDark": oklch(0.25, 0.04, cyan + 20),
-        "glassMid": oklch(0.40, 0.06, cyan + 15),
-        "canvas": _graphite(0.195),
-        "field": _graphite(0.16),
-        "inset": oklch(0.17, 0.020, 350),
-        "panel": oklch(0.183, 0.031, WINE),
-        "surface": oklch(0.20, 0.032, WINE),
-        "raised": _wine(0.22),
-        "texture": _wine(0.24),
-        "shadow": _wine(0.13),
-        "selection": _red(0.42),
-        "frame": _trim(0.435),
-        "desktopEdge": _wine(0.358),
-        "divider": _wine(0.28),
-        "control": _trim(0.45),
-        "hover": _red(0.75),
-        # Buttons, section headings and window chrome share one red scale.
-        "primaryTop": _red(0.585),
-        "primaryLight": _red(0.455),
-        "primaryDark": _red(0.395),
-        "primaryBase": _red(0.325),
-        "secondaryTop": _wine(0.35),
-        "secondaryLight": _wine(0.265),
-        "secondaryBase": _wine(0.20),
-        "bandShadow": _red(0.21),
-        "bandLight": _red(0.36),
-        "bandBase": _red(0.265),
-        "selectedBase": _trim(0.245),
-        "inactive": _trim(0.285),
-        "inactiveFrame": _trim(0.375),
-        "idleFrame": _trim(0.323),
-        "activeFrame": oklch(0.456, 0.136, HUES["red"]),
-        # Status strip, indicators and notifications.
-        "barTop": _graphite(0.245),
-        "barLight": _graphite(0.225),
-        "barDark": _graphite(0.205),
-        "barBase": _graphite(0.193),
-        "icon": oklch(0.59, 0.025, WINE),
-        "recording": _red(0.68),
-        "microphone": oklch(0.83, 0.155, HUES["yellow"]),
-        "camera": oklch(0.86, 0.16, mint),
-        "frameBright": _red(0.53),
-        "noticeHover": _red(0.71),
-        "rim": _red(0.64),
-        "highlight": _red(0.79),
-        "noticeTop": oklch(0.295, 0.088, ROSE),
-        "noticeBase": oklch(0.176, 0.025, 351),
-        "track": _trim(0.32),
-        "urgent": oklch(0.875, 0.095, amber),
-        "urgentStart": oklch(0.53, 0.14, HUES["red"] + 15),
-        "urgentEnd": oklch(0.86, 0.105, amber),
-    }
-
-
 def _build() -> dict[str, dict[str, str]]:
-    return {"terminal": _terminal(), "ui": _ui()}
+    scales = _scales()
+    ui = _ui(scales)
+    return {"terminal": _terminal(scales, ui), "ui": ui}
 
 
 @cache
@@ -188,6 +183,7 @@ def palette() -> dict[str, str]:
 
 
 def ui_colors() -> Mapping[str, str]:
+    """Read-only semantic roles, shared with GTK, QML and native templates."""
     return MappingProxyType(_load()["ui"])
 
 
