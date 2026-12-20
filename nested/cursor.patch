@@ -1,54 +1,3 @@
---- a/include/backend/wayland.h
-+++ b/include/backend/wayland.h
-@@ -130,4 +130,5 @@
- 		struct wlr_wl_pointer *pointer;
- 		struct wl_surface *surface;
-+		struct wp_viewport *viewport;
- 		int32_t hotspot_x, hotspot_y;
- 	} cursor;
---- a/backend/wayland/output.c
-+++ b/backend/wayland/output.c
-@@ -1,3 +1,4 @@
- #include <assert.h>
-+#include <math.h>
- #include <stdint.h>
- #include <stdio.h>
-@@ -909,10 +910,16 @@
- 	struct wlr_wl_backend *backend = output->backend;
- 
--	output->cursor.hotspot_x = hotspot_x;
--	output->cursor.hotspot_y = hotspot_y;
-+	// Wayland positions the cursor in surface units, not output pixels.
-+	float scale = backend->viewporter ? wlr_output->scale : 1;
-+	output->cursor.hotspot_x = lroundf(hotspot_x / scale);
-+	output->cursor.hotspot_y = lroundf(hotspot_y / scale);
- 
- 	if (output->cursor.surface == NULL) {
- 		output->cursor.surface =
- 			wl_compositor_create_surface(backend->compositor);
-+		if (backend->viewporter) {
-+			output->cursor.viewport = wp_viewporter_get_viewport(
-+				backend->viewporter, output->cursor.surface);
-+		}
- 	}
- 	struct wl_surface *surface = output->cursor.surface;
-@@ -925,4 +932,8 @@
- 		}
- 
-+		if (output->cursor.viewport) {
-+			wp_viewport_set_destination(output->cursor.viewport,
-+				lroundf(wlr_buffer->width / scale), lroundf(wlr_buffer->height / scale));
-+		}
- 		wl_surface_attach(surface, buffer->wl_buffer, 0, 0);
- 		wl_surface_damage_buffer(surface, 0, 0, INT32_MAX, INT32_MAX);
-@@ -959,4 +970,7 @@
- 	wl_list_remove(&output->link);
- 
-+	if (output->cursor.viewport) {
-+		wp_viewport_destroy(output->cursor.viewport);
-+	}
- 	if (output->cursor.surface) {
- 		wl_surface_destroy(output->cursor.surface);
 --- a/backend/wayland/pointer.c
 +++ b/backend/wayland/pointer.c
 @@ -6,4 +6,5 @@
@@ -65,20 +14,31 @@
 +
  static void pointer_handle_enter(void *data, struct wl_pointer *wl_pointer,
  		uint32_t serial, struct wl_surface *surface, wl_fixed_t sx,
-@@ -56,4 +60,6 @@
- 	output->cursor.pointer = pointer;
- 	update_wl_output_cursor(output);
-+	// The host may move the window under a stationary pointer.
+@@ -42,18 +46,8 @@
+ 	}
+ 
+-	struct wlr_wl_pointer *pointer = output_get_pointer(output, wl_pointer);
+-	seat->active_pointer = pointer;
+-
+-	// Manage cursor icon/rendering on output
+-	struct wlr_wl_pointer *current = output->cursor.pointer;
+-	if (current && current != pointer) {
+-		wlr_log(WLR_INFO, "Ignoring seat '%s' pointer in favor of seat '%s'",
+-			seat->name, current->seat->name);
+-		return;
+-	}
+-
+-	output->enter_serial = serial;
+-	output->cursor.pointer = pointer;
+-	update_wl_output_cursor(output);
++	// The window owns the host cursor. Only update Sway's input position,
++	// including when the window moves under a stationary pointer.
++	seat->active_pointer = output_get_pointer(output, wl_pointer);
 +	pointer_handle_motion(data, wl_pointer, get_current_time_msec(), sx, sy);
  }
  
-@@ -72,10 +78,9 @@
- 	if (seat->active_pointer != NULL &&
+@@ -73,9 +67,4 @@
  			seat->active_pointer->output == output) {
-+		if (output->cursor.pointer == seat->active_pointer) {
-+			output->enter_serial = 0;
-+			output->cursor.pointer = NULL;
-+		}
  		seat->active_pointer = NULL;
 -	}
 -
@@ -89,46 +49,19 @@
  }
 --- a/types/wlr_cursor.c
 +++ b/types/wlr_cursor.c
-@@ -606,5 +606,5 @@
- 		const char *name = cur->state->xcursor_name;
- 
--		float scale = output->scale;
-+		float scale = ceilf(output->scale);
- 		wlr_xcursor_manager_load(manager, scale);
- 		struct wlr_xcursor *xcursor = wlr_xcursor_manager_get_xcursor(manager, name, scale);
---- a/types/output/cursor.c
-+++ b/types/output/cursor.c
-@@ -2,4 +2,5 @@
- #include <drm_fourcc.h>
+@@ -5,4 +5,5 @@
  #include <stdlib.h>
+ #include <wayland-server-core.h>
 +#include <wlr/backend/wayland.h>
- #include <wlr/interfaces/wlr_output.h>
- #include <wlr/render/allocator.h>
-@@ -42,5 +43,8 @@
- 		return false;
- 	}
--	wlr_output_update_needs_frame(output);
-+	// Wayland already positions the cursor. No output commit is pending.
-+	if (!wlr_output_is_wl(output)) {
-+		wlr_output_update_needs_frame(output);
+ #include <wlr/types/wlr_cursor.h>
+ #include <wlr/types/wlr_fractional_scale_v1.h>
+@@ -1138,4 +1139,9 @@
+ static void layout_add(struct wlr_cursor_state *state,
+ 		struct wlr_output_layout_output *l_output) {
++	// Keep the input layout, but never allocate a hardware or software
++	// cursor for the host window.
++	if (wlr_output_is_wl(l_output->output)) {
++		return;
 +	}
- 	return true;
- }
-@@ -347,10 +351,11 @@
- 		};
- 
--		dst_width = texture->width / cursor->output->scale;
--		dst_height = texture->height / cursor->output->scale;
--	}
--
--	hotspot_x /= cursor->output->scale;
--	hotspot_y /= cursor->output->scale;
-+		// Xcursor themes supply integer-density images. Match wl_cursor_theme_load.
-+		dst_width = texture->width / ceilf(cursor->output->scale);
-+		dst_height = texture->height / ceilf(cursor->output->scale);
-+	}
-+
-+	hotspot_x /= ceilf(cursor->output->scale);
-+	hotspot_y /= ceilf(cursor->output->scale);
- 
- 	return output_cursor_set_texture(cursor, texture, true, &src_box,
+ 	struct wlr_cursor_output_cursor *output_cursor;
+ 	wl_list_for_each(output_cursor, &state->output_cursors, link) {

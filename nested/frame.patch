@@ -7,9 +7,39 @@
 +				ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
  	zxdg_toplevel_decoration_v1_add_listener(
  				frame_priv->toplevel_decoration,
+--- a/src/plugins/cairo/meson.build
++++ b/src/plugins/cairo/meson.build
+@@ -1,8 +1,21 @@
+ pangocairo_dep = dependency('pangocairo')
+ wayland_cursor_dep = dependency('wayland-cursor')
++
++# The cursor-shape protocol also references zwp_tablet_tool_v2.
++cursor_protocols = []
++foreach xml : ['staging/cursor-shape/cursor-shape-v1.xml', 'stable/tablet/tablet-v2.xml']
++  foreach mode : ['client-header', 'private-code']
++    cursor_protocols += custom_target(xml.underscorify() + mode,
++      input: protocols_dir / xml,
++      output: '@BASENAME@' + (mode == 'client-header' ? '-client-protocol.h' : '-protocol.c'),
++      command: [wayland_scanner, mode, '@INPUT@', '@OUTPUT@'],
++    )
++  endforeach
++endforeach
+ 
+ shared_module('decor-cairo',
+   sources: [
+     'libdecor-cairo.c',
++    cursor_protocols,
+   ],
+   include_directories: [
 --- a/src/plugins/cairo/libdecor-cairo.c
 +++ b/src/plugins/cairo/libdecor-cairo.c
-@@ -49,17 +49,16 @@
+@@ -37,4 +37,5 @@
+ #include <limits.h>
+ #include <wayland-cursor.h>
++#include "cursor-shape-v1-client-protocol.h"
+ 
+ #include "libdecor-plugin.h"
+@@ -49,17 +50,16 @@
  
  static const size_t SHADOW_MARGIN = 24;	/* graspable part of the border */
 -static const size_t TITLE_HEIGHT = 24;
@@ -39,19 +69,39 @@
 +static const uint32_t COL_SYM_INACT = 0xFFD2ACB6;
  
  static const uint32_t DOUBLE_CLICK_TIME_MS = 400;
-@@ -280,4 +279,5 @@
+@@ -139,6 +139,6 @@
+ 	struct wl_pointer *wl_pointer;
+ 
++	enum libdecor_resize_edge cursor_edge;
+ 	struct wl_surface *cursor_surface;
+-	struct wl_cursor *current_cursor;
+ 	int cursor_scale;
+ 	struct wl_list cursor_outputs;
+@@ -276,8 +276,10 @@
+ 	struct wl_list output_list;
+ 
++	struct wp_cursor_shape_manager_v1 *shapes;
+ 	char *cursor_theme_name;
+ 	int cursor_size;
  
  	PangoFontDescription *font;
 +	cairo_surface_t *art;
  };
  
-@@ -409,4 +409,5 @@
+@@ -404,4 +406,6 @@
+ 	}
+ 
++	if (plugin_cairo->shapes)
++		wp_cursor_shape_manager_v1_destroy(plugin_cairo->shapes);
+ 	free(plugin_cairo->cursor_theme_name);
+ 
+@@ -409,4 +413,5 @@
  		wl_shm_destroy(plugin_cairo->wl_shm);
  
 +	cairo_surface_destroy(plugin_cairo->art);
  	pango_font_description_free(plugin_cairo->font);
  
-@@ -1112,72 +1113,5 @@
+@@ -1112,72 +1117,5 @@
  }
  
 -static void
@@ -125,21 +175,21 @@
 +#include "header.h"
  
  static void
-@@ -1202,6 +1136,4 @@
+@@ -1202,6 +1140,4 @@
  	bool active;
  
 -	uint32_t col_title;
 -
  	bool cap_min, cap_max, cap_close;
  
-@@ -1216,6 +1148,4 @@
+@@ -1216,6 +1152,4 @@
  
  	active = state & LIBDECOR_WINDOW_STATE_ACTIVE;
 -
 -	col_title = active ? COL_TITLE : COL_TITLE_INACT;
  
  	/* clear buffer */
-@@ -1265,27 +1195,15 @@
+@@ -1265,27 +1199,15 @@
  		break;
  	case TITLE:
 -		cairo_set_rgba32(cr, &col_title);
@@ -174,7 +224,7 @@
 +		}
  		break;
  	}
-@@ -1293,10 +1211,7 @@
+@@ -1293,10 +1215,7 @@
  	/* button symbols */
  	/* https://www.cairographics.org/FAQ/#sharp_lines */
 -	cairo_set_line_width(cr, 1);
@@ -186,14 +236,14 @@
 -		break;
  	case BUTTON_MIN:
  		if (!active) {
-@@ -1333,5 +1248,5 @@
+@@ -1333,5 +1252,5 @@
  
  		if (state & LIBDECOR_WINDOW_STATE_MAXIMIZED) {
 -			const size_t small = 12;
 +			const size_t small = 8;
  			cairo_rectangle(cr,
  					x,
-@@ -1603,8 +1518,8 @@
+@@ -1603,8 +1522,8 @@
  					    buffer->scale);
  		buffer->in_use = true;
 -		wl_surface_commit(border_component->server.wl_surface);
@@ -203,7 +253,109 @@
 +		wl_surface_commit(border_component->server.wl_surface);
  		wl_subsurface_set_position(border_component->server.wl_subsurface,
  					   component_x, component_y);
-@@ -2180,6 +2095,7 @@
+@@ -2064,6 +1983,4 @@
+ 	seat->cursor_left_ptr = wl_cursor_theme_get_cursor(seat->cursor_theme,
+ 							   "left_ptr");
+-	seat->current_cursor = seat->cursor_left_ptr;
+-
+ 	return true;
+ }
+@@ -2105,43 +2022,22 @@
+ update_local_cursor(struct seat *seat)
+ {
+-	if (!seat->pointer_focus) {
+-		seat->current_cursor = seat->cursor_left_ptr;
+-		return false;
+-	}
+-
+-	if (!own_surface(seat->pointer_focus))
++	if (!seat->pointer_focus || !own_surface(seat->pointer_focus))
+ 		return false;
+ 
+ 	struct libdecor_frame_cairo *frame_cairo =
+ 			wl_surface_get_user_data(seat->pointer_focus);
+-	struct wl_cursor *wl_cursor = NULL;
+-
+-	if (!frame_cairo || !frame_cairo->active) {
+-		seat->current_cursor = seat->cursor_left_ptr;
+-		return false;
+-	}
+-
+-	bool theme_updated = ensure_cursor_theme(seat);
+-
+-	if (frame_cairo->active->type == SHADOW &&
+-	    is_border_surfaces_showing(frame_cairo) &&
+-	    resizable(frame_cairo)) {
+-		enum libdecor_resize_edge edge;
+-		edge = component_edge(frame_cairo->active,
+-				      seat->pointer_x,
++	enum libdecor_resize_edge edge = LIBDECOR_RESIZE_EDGE_NONE;
++	if (frame_cairo && frame_cairo->active && frame_cairo->active->type == SHADOW &&
++	    is_border_surfaces_showing(frame_cairo) && resizable(frame_cairo)) {
++		edge = component_edge(frame_cairo->active, seat->pointer_x,
+ 				      seat->pointer_y, SHADOW_MARGIN);
+-
+-		if (edge != LIBDECOR_RESIZE_EDGE_NONE)
+-			wl_cursor = seat->cursors[edge - 1];
+-	} else {
+-		wl_cursor = seat->cursor_left_ptr;
+-	}
+-
+-	if (seat->current_cursor != wl_cursor) {
+-		seat->current_cursor = wl_cursor;
+-		return true;
+-	}
+-
+-	return theme_updated;
++	}
++
++	bool changed = seat->cursor_edge != edge;
++	seat->cursor_edge = edge;
++	if (seat->plugin_cairo->shapes)
++		return changed;
++
++	return ensure_cursor_theme(seat) || changed;
+ }
+ 
+@@ -2149,11 +2045,32 @@
+ send_cursor(struct seat *seat)
+ {
++	static const enum wp_cursor_shape_device_v1_shape shapes[] = {
++		[LIBDECOR_RESIZE_EDGE_NONE] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT,
++		[LIBDECOR_RESIZE_EDGE_TOP] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_N_RESIZE,
++		[LIBDECOR_RESIZE_EDGE_BOTTOM] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_S_RESIZE,
++		[LIBDECOR_RESIZE_EDGE_LEFT] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_W_RESIZE,
++		[LIBDECOR_RESIZE_EDGE_RIGHT] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_E_RESIZE,
++		[LIBDECOR_RESIZE_EDGE_TOP_LEFT] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NW_RESIZE,
++		[LIBDECOR_RESIZE_EDGE_TOP_RIGHT] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NE_RESIZE,
++		[LIBDECOR_RESIZE_EDGE_BOTTOM_LEFT] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_SW_RESIZE,
++		[LIBDECOR_RESIZE_EDGE_BOTTOM_RIGHT] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_SE_RESIZE,
++	};
++	if (seat->plugin_cairo->shapes) {
++		struct wp_cursor_shape_device_v1 *device = wp_cursor_shape_manager_v1_get_pointer(
++			seat->plugin_cairo->shapes, seat->wl_pointer);
++		wp_cursor_shape_device_v1_set_shape(device, seat->serial, shapes[seat->cursor_edge]);
++		wp_cursor_shape_device_v1_destroy(device);
++		return;
++	}
++
++	/* Older hosts need a cursor surface. Reuse the frame's theme. */
+ 	struct wl_cursor_image *image;
+ 	struct wl_buffer *buffer;
+-
+-	if (seat->pointer_focus == NULL || seat->current_cursor == NULL)
+-		return;
+-
+-	image = seat->current_cursor->images[0];
++	struct wl_cursor *cursor = seat->cursor_edge == LIBDECOR_RESIZE_EDGE_NONE ?
++		seat->cursor_left_ptr : seat->cursors[seat->cursor_edge - 1];
++	if (!cursor)
++		return;
++
++	image = cursor->images[0];
+ 	buffer = wl_cursor_image_get_buffer(image);
+ 	wl_surface_attach(seat->cursor_surface, buffer, 0, 0);
+@@ -2180,6 +2097,7 @@
  	old_active = frame_cairo->active;
  	update_component_focus(frame_cairo, seat->pointer_focus, seat);
 -	if (old_active != frame_cairo->active) {
@@ -213,7 +365,7 @@
 +		draw_title_bar(frame_cairo);
  		libdecor_frame_toplevel_commit(&frame_cairo->frame);
  	}
-@@ -2207,6 +2123,6 @@
+@@ -2207,6 +2125,6 @@
  
  	/* update decorations */
 -	if (frame_cairo->active) {
@@ -222,7 +374,7 @@
 +		draw_title_bar(frame_cairo);
  		libdecor_frame_toplevel_commit(&frame_cairo->frame);
  	}
-@@ -2233,7 +2149,10 @@
+@@ -2233,7 +2151,10 @@
  		return;
  
 +	bool hovered = is_button(frame_cairo->active);
@@ -235,7 +387,33 @@
 +	}
  	update_local_cursor(seat);
  }
-@@ -2448,4 +2367,7 @@
+@@ -2252,12 +2173,20 @@
+ 		return;
+ 
+-	if (!own_surface(surface))
+-		return;
+-
+-	ensure_cursor_surface(seat);
++	seat->serial = serial;
++	if (!seat->plugin_cairo->shapes)
++		ensure_cursor_surface(seat);
++
++	/* The content belongs to wlroots. Set its cursor without treating
++	 * it as a decoration or taking over any input handling. */
++	if (!own_surface(surface)) {
++		seat->cursor_edge = LIBDECOR_RESIZE_EDGE_NONE;
++		if (!seat->plugin_cairo->shapes)
++			ensure_cursor_theme(seat);
++		send_cursor(seat);
++		return;
++	}
+ 
+ 	seat->pointer_x = wl_fixed_to_int(surface_x);
+ 	seat->pointer_y = wl_fixed_to_int(surface_y);
+-	seat->serial = serial;
+ 	seat->pointer_focus = surface;
+ 
+@@ -2448,4 +2377,7 @@
  	} else if (!(capabilities & WL_SEAT_CAPABILITY_POINTER) &&
  		   seat->wl_pointer) {
 +		/* Device removal need not be preceded by a pointer leave. */
@@ -243,7 +421,15 @@
 +		seat->pointer_focus = NULL;
  		wl_pointer_release(seat->wl_pointer);
  		seat->wl_pointer = NULL;
-@@ -2720,9 +2642,6 @@
+@@ -2604,4 +2536,7 @@
+ 	else if (strcmp(interface, "wl_output") == 0)
+ 		init_wl_output(plugin_cairo, id, version);
++	else if (strcmp(interface, wp_cursor_shape_manager_v1_interface.name) == 0)
++		plugin_cairo->shapes = wl_registry_bind(wl_registry, id,
++				&wp_cursor_shape_manager_v1_interface, 1);
+ }
+ 
+@@ -2720,9 +2655,6 @@
  	}
  
 -	/* define a sens-serif bold font at symbol size */

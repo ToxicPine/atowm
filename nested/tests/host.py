@@ -81,14 +81,29 @@ def expect(pattern: str, start: int = 0) -> re.Match[str]:
     raise AssertionError(f"Missing Wayland event {pattern}")
 
 
-def check_input(session: Session) -> None:
-    # Start at the monitor centre and derive the decoration origin from the
-    # actual pointer enter. Mutter chooses the vertical placement.
-    move(session, -2000, -2000)
+def enter_content(session: Session, surface: str, scale: float) -> tuple[float, float]:
+    # Cross the window boundary so the host issues a fresh enter serial.
+    # Use the left edge to avoid GNOME's overview hot corner.
+    move(session, -2000, 0)
     mark = trace.stat().st_size
-    move(session, 960, 600)
-    surface = expect(r"get_viewport\(new id wp_viewport#\d+, (wl_surface#\d+)\)")[1]
-    point = expect(rf"wl_pointer#\d+\.enter\(\d+, {surface}, ([\d.]+), ([\d.]+)", mark)
+    move(session, 960 / scale, 0)
+    point = expect(rf"wl_pointer#\d+\.enter\((\d+), {surface}, ([\d.]+), ([\d.]+)", mark)
+    serial, x, y = point.groups()
+    expect(rf"wp_cursor_shape_device_v1#\d+\.set_shape\({serial}, 1\)", mark)
+    print(f"Host default cursor at {scale:g}x")
+    return float(x), float(y)
+
+
+def check_input(session: Session, surface: str) -> None:
+    # Mutter chooses the vertical placement. Derive it from the actual enter.
+    move(session, -2000, -2000)
+    move(session, 0, 600)
+    x, y = enter_content(session, surface, 1.0)
+    # The host supplies the west resize cursor at the left frame edge.
+    mark = trace.stat().st_size
+    move(session, -x - 4, 0)
+    expect(r"wp_cursor_shape_device_v1#\d+\.set_shape\(\d+, 25\)", mark)
+    move(session, x + 4, 0)
     # Cross an empty area. Cursor movement should not require a new desktop
     # buffer on every event, even if the clock happens to tick during the test.
     mark = trace.stat().st_size
@@ -99,7 +114,7 @@ def check_input(session: Session) -> None:
         redraws = log.read().count(f"{surface}.attach(")
     assert redraws < 4, redraws
     print(f"Six pointer moves, {redraws} content buffer submissions")
-    move(session, 910 - float(point[1]), 15 - float(point[2]))
+    move(session, 910 - x, 15 - y)
     button(session, True)
     button(session, False)
     expect('"atowm-inbox"', mark)
@@ -137,18 +152,6 @@ def check_input(session: Session) -> None:
             shortcut(session, ESCAPE)
         time.sleep(0.3)
     print("Host drag, bell, workspace, inbox, help, terminal, apps, switcher and history passed")
-
-
-def check_cursor(scale: float, start: int = 0) -> None:
-    # Follow the actual cursor buffer through attach, excluding app buffers.
-    size = round(24 * scale)
-    expect(
-        rf"(?s)create_buffer\(new id (wl_buffer#\d+), 0, {size}, {size}, .*?\n"
-        r"[^\n]*wp_viewport#\d+\.set_destination\(24, 24\)\n"
-        r"[^\n]*wl_surface#\d+\.attach\(\1,",
-        start,
-    )
-    print(f"Cursor at {scale:g}x: {size}px buffer, 24 logical pixels")
 
 
 def set_scale(scale: float) -> None:
@@ -204,6 +207,7 @@ def exercise() -> None:
     with trace.open("wb") as log, subprocess.Popen(["atowm-nested"], stderr=log, env=env) as app:
         try:
             check_output(1.0)
+            surface = expect(r"get_viewport\(new id wp_viewport#\d+, (wl_surface#\d+)\)")[1]
             if kde:
                 for scale in (1.25, 1.5):
                     set_scale(scale)
@@ -213,13 +217,11 @@ def exercise() -> None:
                 kwin("win.closeWindow();", "close")
             else:
                 with gnome_input() as session:
-                    check_input(session)
-                    check_cursor(1.0)
+                    check_input(session, surface)
                     for scale in (1.25, 1.5):
-                        mark = trace.stat().st_size
                         set_scale(scale)
                         check_output(scale)
-                        check_cursor(scale, mark)
+                        enter_content(session, surface, scale)
                     shortcut(session, SUPER, 0xFF52)  # Super+Up
                     check_output(1.5, 1280)
                     # Remove the pointing device over the header, then change
@@ -233,8 +235,13 @@ def exercise() -> None:
             assert app.wait(timeout=5) == 0
             assert not list(runtime.glob("atowm-nested.*"))
             events = trace.read_text(errors="replace")
-            assert 'set_title("atowm")' in events
+            # Check the host connection before any nested clients start.
+            startup, title, _ = events.partition('set_title("atowm")')
+            assert title and re.search(r'\.bind\(\d+, "wp_cursor_shape_manager_v1", 1,', startup)
             assert re.search(r"xdg_toplevel#\d+\.close\(", events)
+            # Inner clients also log set_cursor. Match only host enter serials.
+            for pointer, serial in re.findall(rf"(wl_pointer#\d+)\.enter\((\d+), {surface},", events):
+                assert f"{pointer}.set_cursor({serial}," not in events
             if kde:
                 assert re.search(r"zxdg_toplevel_decoration_v1#\d+\.configure\(1\)", events)
             assert "set_window_geometry(0, -30," in events

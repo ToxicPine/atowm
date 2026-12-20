@@ -1,4 +1,4 @@
-{ lib, atowm, sway, libdecor, adwaita-icon-theme, runCommand, writeText, writeShellApplication, dbus, kitty, makeFontsConf
+{ lib, atowm, sway, libdecor, runCommand, writeText, writeShellApplication, dbus, kitty, makeFontsConf
 , dejavu_fonts, orbitron, jetbrains-mono, swaybg }:
 let
   # The Cairo plugin shares the host connection. The GTK plugin would open
@@ -12,7 +12,7 @@ let
     '';
     mesonFlags = old.mesonFlags ++ [ "-Dgtk=disabled" "-Ddbus=disabled" ];
   });
-  # Keep cursor transport changes local to the nested Wayland backend.
+  # The host window owns the cursor. Only the nested build skips output cursors.
   hostCursor = input: if lib.getName input == "wlroots" then
     input.overrideAttrs (old: { patches = (old.patches or [ ]) ++ [ ./cursor.patch ]; })
     else input;
@@ -44,7 +44,7 @@ let
     include ${atowm}/share/atowm/sway.conf
     include ${alternateKeys}
     output * bg ${atowm}/share/atowm/mesh.png tile
-    seat * xcursor_theme Adwaita 24
+    mouse_warping none
     bindsym Mod4+Shift+e exit
     bindsym Mod4+Mod1+Shift+e exit
     exec ${atowm}/bin/atowm session
@@ -53,9 +53,6 @@ in writeShellApplication {
   name = "atowm-nested";
   runtimeInputs = [ compositor atowm dbus kitty swaybg ];
   runtimeEnv = {
-    XCURSOR_THEME = "Adwaita";
-    XCURSOR_SIZE = "24";
-    XCURSOR_PATH = "${adwaita-icon-theme}/share/icons";
     ATOWM_CONFIG = config;
     ATOWM_DBUS_CONFIG = "${dbus}/share/dbus-1/session.conf";
     FONTCONFIG_FILE = fonts;

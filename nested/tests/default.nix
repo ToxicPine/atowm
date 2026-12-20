@@ -8,6 +8,8 @@ in runCommand "atowm-nested-${host}" {
   nativeBuildInputs = [ app sway-unwrapped dbus glib
     (python3.withPackages (p: [ p.pygobject3 ])) ] ++ desktop;
   XDG_DATA_DIRS = lib.makeSearchPath "share" desktop;
+  XCURSOR_PATH = lib.makeSearchPath "share/icons" desktop;
+  XCURSOR_THEME = if kde then "breeze_cursors" else "Adwaita";
   FONTCONFIG_FILE = app.fonts;
   __EGL_VENDOR_LIBRARY_FILENAMES = "${mesa}/share/glvnd/egl_vendor.d/50_mesa.json";
 } ''
