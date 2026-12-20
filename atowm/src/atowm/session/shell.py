@@ -30,7 +30,7 @@ from atowm.session.placement import Placement
 from atowm.session.targets import select_tab, tabs, workspaces
 from atowm.status.capture import Source
 from atowm.status.controls import Controls
-from atowm.status.topbar import TopBars
+from atowm.status.topbar import BarOptions, TopBars
 from atowm.theme import load_theme
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.guide import Guide
@@ -53,6 +53,7 @@ class Shell:
         policy: Policy | None = None,
         *,
         status_items: list[str] | None = None,
+        bar_options: BarOptions = BarOptions(),
     ) -> None:
         self.catalogue = Catalogue()
         self.runtime, self.controllers = runtime, controllers
@@ -101,7 +102,9 @@ class Shell:
         self.rail.show_all()
         self.rail.collapse(self.catalogue.appearance.get("collapsed", True))
         win.show()
-        self.bars = TopBars(self.catalogue, self.pool, self.action, status_items or [])
+        self.bars = TopBars(
+            self.catalogue, self.pool, self.action, status_items or [], options=bar_options
+        )
         self.bars.sync(outputs.monitors(win.get_display()))
         if os.environ.pop("ATOWM_LOGIN_ANIMATION", "") == "1" and enabled(self.catalogue):
             # Reserve the final geometry immediately, then reveal the chrome.
@@ -596,7 +599,13 @@ def run(config: Path | None) -> None:
         tempfile.TemporaryDirectory(dir=base, prefix="at-") as tmp,
     ):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        shell = Shell(Path(tmp), controllers, policy, status_items=settings.get("statusItems"))
+        shell = Shell(
+            Path(tmp),
+            controllers,
+            policy,
+            status_items=settings.get("statusItems"),
+            bar_options=BarOptions.from_settings(settings.get("topBar", {})),
+        )
 
         def quit_session() -> bool:
             Gtk.main_quit()

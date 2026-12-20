@@ -21,7 +21,11 @@ let
   themed = evaluate modules.nushell {
     nushell = { enable = true; setDefaultShell = false; };
   };
-  custom = evaluate modules.default { enable = true; kitty.enable = false; };
+  custom = evaluate modules.default {
+    enable = true;
+    kitty.enable = false;
+    topBar.clock.enable = false;
+  };
   kittyConfig = "xdg/kitty/kitty.conf";
   both = evaluate modules.default { enable = true; nushell.enable = true; };
   cameras = evaluate {
@@ -67,6 +71,10 @@ assert sharing.programs.atowm.statusItems == [ "waterfall" ];
 assert builtins.elem waterfall sharing.environment.systemPackages;
 assert builtins.elem pkgs.adwaita-icon-theme sharing.environment.systemPackages;
 assert wm.programs.sway.enable && wm.users.defaultUserShell == pkgs.bashInteractive;
+assert wm.programs.atowm.topBar == {
+  clock = { enable = true; };
+};
+assert !custom.programs.atowm.topBar.clock.enable;
 assert builtins.elem pkgs.kitty wm.environment.systemPackages;
 assert !(builtins.elem pkgs.foot wm.programs.sway.extraPackages);
 assert !shell.programs.sway.enable && shell.users.users.example.shell == pkgs.nushell;

@@ -26,7 +26,7 @@ from atowm.status import displays, system
 from atowm.status import network as links
 from atowm.status.capture import Sink, Source
 from atowm.status.controls import Controls, tile_row_sizes
-from atowm.status.topbar import TopBar
+from atowm.status.topbar import BarOptions, TopBar
 from atowm.theme import load_theme
 from atowm.ui.bindings import Gdk, Gio, GLib, Gtk, GtkVnc, Layer
 from atowm.ui.guide_surface import application_icon
@@ -198,7 +198,11 @@ def check_dividers(bar: TopBar) -> None:
     network, *right = row.get_children()
     assert network == bar.network
     indicators = bar.lamps[Source.SCREEN].get_parent()
-    assert right[::2] == [*bar.items.values(), bar.inbox, bar.controls, indicators, bar.clock]
+    expected = [*bar.items.values(), bar.inbox, bar.controls, indicators]
+    if bar.clock is not None:
+        expected.append(bar.clock)
+    assert right[::2] == expected
+    assert len(right) == 2 * len(expected) - 1
     for divider in right[1::2]:
         assert isinstance(divider, Gtk.Separator)
         assert divider.get_orientation() == Gtk.Orientation.VERTICAL
@@ -211,10 +215,26 @@ def exercise_topbar() -> None:
     check_dividers(bar)
     # Unmapped bars exercise both extremes without reserving extra screen space.
     provider = shell.bars.items["waterfall"]
-    for items in ({}, {"first": provider, "second": provider}):
-        other = TopBar(shell.catalogue, monitor, items, shell.bars.capture_controls)
-        check_dividers(other)
-        other.window.destroy()
+    compact = TopBar(
+        shell.catalogue,
+        monitor,
+        {},
+        shell.bars.capture_controls,
+        options=BarOptions.from_settings({"clock": {"enable": False}}),
+    )
+    assert compact.clock is None
+    check_dividers(compact)
+    compact.window.destroy()
+
+    other = TopBar(
+        shell.catalogue,
+        monitor,
+        {"first": provider, "second": provider},
+        shell.bars.capture_controls,
+        options=BarOptions(),
+    )
+    check_dividers(other)
+    other.window.destroy()
     pump(lambda: bar.window.get_allocated_width() == 1440 - rail.EDGE, "Sidebar did not start collapsed")
     assert shell.window.get_allocated_width() == rail.EDGE
     keys("-M", "logo", "-k", "b", "-m", "logo")
@@ -231,7 +251,7 @@ def exercise_topbar() -> None:
         and inset[0] * 2 + bar.bell.get_allocated_width() == bar.inbox.get_allocated_width()
     )
     assert bar.inbox.get_allocated_width() == bar.lamps[Source.SCREEN].get_allocated_width()
-    assert time.strptime(bar.clock.get_text(), "%H:%M")
+    assert bar.clock is not None and time.strptime(bar.clock.get_text(), "%H:%M")
     rect = sway.query("get_workspaces")[0]["rect"]
     assert rect["x"] == rail.WIDTH + 5 and rect["y"] == height + 5
     keys("-M", "logo", "-k", "b", "-m", "logo")
@@ -1927,6 +1947,7 @@ def exercise_displays() -> None:
     bars.changed(frozenset([Source.MIC]))
     assert primary.lamps[Source.MIC].active and secondary.lamps[Source.MIC].active
     bars.changed(None)
+    assert primary.clock is not None and secondary.clock is not None
     assert primary.clock.get_text() == secondary.clock.get_text()
     assert primary.network.name.get_text() == secondary.network.name.get_text()
     exercise_capture_controls()
