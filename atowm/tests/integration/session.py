@@ -1165,13 +1165,31 @@ def exercise_waterfall() -> None:
         bars.changed(frozenset([Source.SCREEN]))
         mic = Gio.SimpleAction.new_stateful("mic", None, GLib.Variant("s", "unmuted"))
         actions.add_action(mic)
-        for value in ("unmuted", "muted", "disabled"):
+        for value in ("unmuted", "muted", "unmuted", "disabled", "muted"):
             mic.set_state(GLib.Variant("s", value))
             hint = f"Skydive microphone  ·  {value.capitalize()}"
             pump(lambda: hint in provider.status.tooltip, "Stale Skydive microphone state")
             assert provider.status.sources == {Source.SCREEN}
+            for bar in bars.views.values():
+                button = bar.items["waterfall"]
+                assert button.get_label() == "Skydiving"
+                image = button.get_image()
+                if value == "muted":
+                    assert image and image.get_visible()
+                    assert image.get_style_context().get_color(image.get_state_flags()) == (
+                        button.get_style_context().get_color(button.get_state_flags())
+                    )
+                else:
+                    assert image is None
+        status.set_state(GLib.Variant("(sb)", ("stopping", False)))
+        pump(lambda: provider.status.label == "Stopping", "Missing stop while muted")
+        assert all(bar.items["waterfall"].get_image() is None for bar in bars.views.values())
+        status.set_state(GLib.Variant("(sb)", ("sharing", False)))
+        pump(lambda: provider.status.label == "Skydiving", "Missing muted session")
+        assert all(bar.items["waterfall"].get_image() is not None for bar in bars.views.values())
         actions.remove_action("mic")
         pump(lambda: "Skydive microphone" not in provider.status.tooltip, "Stale microphone hint")
+        assert all(bar.items["waterfall"].get_image() is None for bar in bars.views.values())
     finally:
         Gio.bus_unown_name(owner)
         bus.unexport_action_group(registration)

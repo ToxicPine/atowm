@@ -6,6 +6,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
+import cairo
+
 from atowm.status.capture import Source
 from atowm.ui.bindings import Gtk
 
@@ -20,6 +22,7 @@ class Status:
     tone: Tone = "muted"
     sources: frozenset[Source] = frozenset()
     enabled: bool = False
+    draw_icon: Callable[[Gtk.DrawingArea, cairo.Context], None] | None = None
 
 
 class StatusItem:
@@ -53,6 +56,8 @@ class StatusButton(Gtk.Button):
         self.previous: Status | None = None
         self.get_style_context().add_class("statusItem")
         self.set_can_focus(False)
+        self.set_always_show_image(True)
+        self.set_image_position(Gtk.PositionType.RIGHT)
         self.connect("clicked", lambda _: item.activate())
         self.refresh()
 
@@ -66,6 +71,15 @@ class StatusButton(Gtk.Button):
         context.add_class(status.tone)
         self.set_sensitive(status.enabled)
         self.set_label(status.label)
+        if not self.previous or self.previous.draw_icon != status.draw_icon:
+            icon = None
+            if status.draw_icon:
+                icon = Gtk.DrawingArea()
+                icon.set_size_request(16, 16)
+                icon.set_valign(Gtk.Align.CENTER)
+                icon.set_margin_start(4)
+                icon.connect("draw", status.draw_icon)
+            self.set_image(icon)
         self.set_tooltip_text(status.tooltip)
         self.get_accessible().set_name(status.tooltip)
         self.previous = status
