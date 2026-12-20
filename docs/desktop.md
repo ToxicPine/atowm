@@ -22,7 +22,7 @@ The controller can [capture, type and click in background windows](controllers.m
 
 ## Sidebar and monitors
 
-The sidebar stays on the leftmost monitor. **Super+B** collapses it to a narrow strip. **Super+J** opens the workspace switcher on the focused monitor. Search by title, project, branch or status. Selecting a visible workspace moves focus to its monitor.
+The sidebar starts hidden on the leftmost monitor. **Super+B** toggles it and saves your choice. **Super+Space** opens the workspace switcher on the focused monitor. Search by title, project, branch or status. Selecting a visible workspace moves focus to its monitor.
 
 **Active** starts open. Pinned tasks appear above it. Working and snoozed tasks appear near the bottom. Folding a section keeps every on-screen workspace visible, with a colored stripe for each monitor. The spinner shows elapsed work time. An amber mark means an app needs input.
 
@@ -56,18 +56,22 @@ Scripts can use `waterfall start`, `waterfall stop` and `waterfall status`. A su
 
 ## Window controls
 
-Hold **Super+G**, **Super+P** or **Super+Backtick** to number workspaces, visible panes or tabs. **1–9** selects a target and **0** moves to the next page. The arrows move the highlight. **Enter** confirms and releasing **Super** cancels. **Super+1–9** goes straight to a workspace on the first page.
+Hold **Super** for 300 ms to reveal numbered workspaces, even with the sidebar hidden. Press **↑/↓** to browse. You can start moving immediately with **Super+↑/↓**. Release **Super** to switch, or press **Esc** while holding it to cancel. A hold without movement leaves the current workspace alone.
+
+While the guide is open, windows dim and stop taking input. Each shows its app icon in the center. The top bar shows the highlighted workspace’s status, name, project and linked worktree branch on the left. Its number replaces the clock and indicators on the right.
+
+**Super+G**, **Super+P** and **Super+Backtick** open the workspace, pane and tab guides immediately. Keep **Super** down to browse. **1–9** selects a target and **0** moves to the next page. Outside the guide, **Super+1–9** goes straight to a workspace on the first page.
 
 | Shortcut | Action |
 | --- | --- |
 | Super+Return / Super+D | Open a terminal or the app launcher |
-| Super+H / Super+V / Super+T | Add a terminal beside, below or in a tab |
-| Super+[ / Super+] | Previous or next tab |
+| `Super+\` / Super+− / Super+T | Add a terminal beside, below or in a tab |
+| Super+← / → or Super+[ / ] | Previous or next tab |
 | Super+W / Super+S / Super+E | Tabbed, stacked or split layout |
-| Super+Arrow | Focus a window |
+| Super+H / J / K / L | Focus left, down, up or right |
 | Super+Shift+Arrow / Super+Ctrl+Arrow | Move or resize a window |
 | Super+A / Super+Z | Focus the parent or child container |
-| Super+Space / Super+F | Toggle floating or fullscreen |
+| Super+Shift+Space / Super+F | Toggle floating or fullscreen |
 | Super+Q | Close the focused window |
 | Super+Tab | Return to the previous Sway workspace |
 | Super+/ | Show keyboard help |

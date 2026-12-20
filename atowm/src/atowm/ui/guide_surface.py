@@ -1,0 +1,151 @@
+"""One input-blocking layer per monitor during keyboard navigation."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from atowm.session import outputs, sway
+from atowm.session.targets import Pane, Workspace, window_panes
+from atowm.theme import BAR_HEIGHT
+from atowm.ui.bindings import Gdk, Gio, GioUnix, Gtk, Layer
+from atowm.ui.motion import Transition, enabled
+from atowm.ui.widgets import box, optical_label
+from atowm.workspaces.rail import WIDTH
+
+if TYPE_CHECKING:
+    from atowm.model import Task
+    from atowm.session.shell import Shell
+
+
+def application_icon(app_id: str) -> Gio.Icon:
+    # Wayland app IDs normally identify desktop files. Only look up installed
+    # entries, never interpret a client-provided ID as an icon file path.
+    names = []
+    if app_id and "/" not in app_id:
+        name = app_id.removesuffix(".desktop")
+        for candidate in dict.fromkeys((name, name.lower())):
+            names.append(candidate)
+            try:
+                entry = GioUnix.DesktopAppInfo.new(candidate + ".desktop")
+            except TypeError:  # PyGObject raises when no desktop file is installed.
+                continue
+            if entry and (icon := entry.get_icon()):
+                return icon
+    return Gio.ThemedIcon.new_from_names([*names, "application-x-executable-symbolic"])
+
+
+class GuideSurface(Gtk.Window):
+    def __init__(
+        self,
+        ui: Shell,
+        monitor: Gdk.Monitor,
+        tree: sway.Node,
+        focused: sway.Node,
+        workspaces: list[Workspace],
+        *,
+        rail: bool,
+    ) -> None:
+        super().__init__(decorated=False)
+        self.ui = ui
+        self.set_name("guide")
+        self.set_visual(self.get_screen().get_rgba_visual())
+        Layer.init_for_window(self)
+        Layer.set_namespace(self, "atowm-guide")
+        outputs.place(self, monitor)
+        Layer.set_layer(self, Layer.Layer.OVERLAY)
+        Layer.set_keyboard_mode(self, Layer.KeyboardMode.NONE)
+        Layer.set_exclusive_zone(self, -1)
+        for edge in (Layer.Edge.LEFT, Layer.Edge.TOP, Layer.Edge.BOTTOM, Layer.Edge.RIGHT):
+            Layer.set_anchor(self, edge, True)
+
+        geometry = monitor.get_geometry()
+        bar = ui.bars.views[monitor]
+        origin = geometry.width - bar.window.get_allocated_width()
+        left = WIDTH if rail else origin
+        self.overlay = Gtk.Overlay()
+        self.add(self.overlay)
+        shade = box(style="shade")
+        shade.set_margin_start(left)
+        shade.set_margin_top(BAR_HEIGHT)
+        self.icons = Gtk.Fixed()
+        shade.pack_start(self.icons, True, True, 0)
+        self.overlay.add(shade)
+
+        # Paint our own opaque strip above the normal bar, including when
+        # a fullscreen client has covered it. Never change the reserved area.
+        self.heading = box(spacing=7, style="topbar")
+        self.heading.get_style_context().add_class("guideTitle")
+        self.heading.set_size_request(-1, BAR_HEIGHT)
+        self.heading.set_valign(Gtk.Align.START)
+        self.heading.set_margin_start(left)
+        self.available = geometry.width - left
+        self.overlay.add_overlay(self.heading)
+
+        self.panes: list[Pane] = []
+        for desktop in sway.nodes(tree):
+            if desktop["type"] != "workspace" or desktop["name"] not in ui.visible:
+                continue
+            rect = desktop["rect"]
+            if not (
+                geometry.x <= rect["x"] < geometry.x + geometry.width
+                and geometry.y <= rect["y"] < geometry.y + geometry.height
+            ):
+                continue
+            if not rail:
+                output = ui.visible[desktop["name"]]
+                for index, workspace in enumerate(workspaces):
+                    if workspace.output == output:
+                        self.identify(workspace.task, workspace.title, index)
+                        break
+                else:
+                    self.identify(None, desktop["name"])
+            self.panes = window_panes(ui, desktop, {"x": geometry.x, "y": geometry.y}, focused)
+            for pane in self.panes:
+                self.add_icon(pane, left, geometry.width, geometry.height)
+            break
+
+        if enabled(ui.catalogue):
+            for widget in (shade, self.heading):
+                widget.set_opacity(0)
+                Transition(widget, widget.set_opacity).play(1, 110)
+
+    def identify(self, task: Task | None, title: str, index: int | None = None) -> None:
+        for child in self.heading.get_children():
+            child.destroy()
+        state = self.ui.activity.status(task, show_time=False) if task else box()
+        state.set_size_request(14, -1)
+        self.heading.add(state)
+        name = optical_label(title, "taskTitle", 48)
+        name.set_single_line_mode(True)
+        self.heading.add(name)
+        if task and task.project and self.available >= 220:
+            folder = Gtk.Image.new_from_icon_name("folder-symbolic", Gtk.IconSize.MENU)
+            folder.set_pixel_size(14)
+            folder.get_style_context().add_class("project")
+            folder.set_margin_start(9)
+            self.heading.add(folder)
+            project = optical_label(Path(task.project).name or "/", "project", 24)
+            project.set_single_line_mode(True)
+            self.heading.add(project)
+            if self.available >= 340:
+                branch = self.ui.activity.worktrees.attach(task.cwd)
+                branch.set_margin_start(9)
+                self.heading.add(branch)
+        if index is not None:
+            number = optical_label(str(index % 9 + 1), "workspaceNumber")
+            self.heading.pack_end(number, False, False, 0)
+        self.heading.show_all()
+
+    def add_icon(self, pane: Pane, left: int, width: int, height: int) -> None:
+        # Clip floating windows and windows behind the temporary workspace list.
+        x, y = max(left, pane.left), max(BAR_HEIGHT, pane.top)
+        w, h = min(width, pane.right) - x, min(height, pane.bottom) - y
+        size = min(72, w // 2, h // 2)
+        if size < 12:
+            return
+        image = Gtk.Image.new_from_gicon(application_icon(pane.app_id), Gtk.IconSize.DIALOG)
+        image.set_pixel_size(size)
+        image.set_size_request(size, size)
+        image.get_accessible().set_name(pane.app_id or "Application")
+        self.icons.put(image, x - left + (w - size) // 2, y - BAR_HEIGHT + (h - size) // 2)

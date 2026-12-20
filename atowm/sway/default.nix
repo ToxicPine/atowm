@@ -1,6 +1,6 @@
 { sway-unwrapped }:
 sway-unwrapped.overrideAttrs (old: {
-  patches = (old.patches or [ ]) ++ [ ./titlebar.patch ];
+  patches = (old.patches or [ ]) ++ [ ./titlebar.patch ./hold.patch ];
   postPatch = (old.postPatch or "") + ''
     cp ${./input.c} sway/commands/atowm_input.c
     substituteInPlace sway/meson.build --replace-fail \

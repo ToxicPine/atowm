@@ -148,7 +148,7 @@ def check_input(session: Session, surface: str) -> None:
         ((SUPER, SHIFT, ord("n")), terminal),
         ((SUPER, 0xFF0D), terminal),
         ((SUPER, ALT, ord("d")), '"menu"'),
-        ((SUPER, ord("j")), '"atowm-switch"'),
+        ((SUPER, ALT, ord(" ")), '"atowm-switch"'),
         ((SUPER, ord("r")), '"atowm-history"'),
     ]:
         mark = trace.stat().st_size

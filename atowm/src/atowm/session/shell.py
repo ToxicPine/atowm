@@ -95,7 +95,7 @@ class Shell:
         rail_body.add(legend)
         self.events = sway.Events(GLib.idle_add, self.event)
         self.rail.show_all()
-        self.rail.collapse(self.catalogue.appearance.get("collapsed", False))
+        self.rail.collapse(self.catalogue.appearance.get("collapsed", True))
         win.show()
         self.bars = TopBars(
             self.catalogue, self.pool, lambda monitor: self.action("inbox", monitor), status_items or []
@@ -216,19 +216,31 @@ class Shell:
         self.sidebar(changed=changed)
 
     def action(self, action: str, monitor: Gdk.Monitor | None = None) -> None:
+        if action == "super-release":
+            if self.guide:
+                self.guide.release()
+            return
+        if action == "super-hold":
+            if self.prompt or self.help or self.form or self.guide:
+                return
+            action = "workspaces"
+        if action in ("workspace-previous", "workspace-next"):
+            if not self.guide:
+                self.action("workspaces")
+            action = "guide-previous" if action == "workspace-previous" else "guide-next"
         if guide := self.guide:
             if action.isdigit():
                 return guide.select(int(action))
-            if action in ("guide-previous", "previous-tab"):
+            if action == "guide-previous":
                 return guide.browse(guide.index - 1)
-            if action in ("guide-next", "next-tab"):
+            if action == "guide-next":
                 return guide.browse(guide.index + 1)
             if action == "guide-accept":
                 return guide.confirm()
             guide.close()
             if action == "hide-notifications":
                 return
-        if action == "hide" or action.startswith("guide-"):
+        if action.startswith("guide-"):
             return
         if action == "hide-notifications":
             if isinstance(self.prompt, Inbox):

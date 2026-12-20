@@ -23,9 +23,10 @@ from atowm.status import network as links
 from atowm.status.capture import Source
 from atowm.theme import load_theme
 from atowm.ui.bindings import Gdk, Gio, GLib, Gtk, GtkVnc, Layer
+from atowm.ui.guide_surface import application_icon
 from atowm.ui.overlay import Overlay
 from atowm.workspaces import rail
-from atowm.workspaces.activity import StatusIcon, WorkspaceRow
+from atowm.workspaces.activity import Branch, StatusIcon, WorkspaceRow
 from atowm.workspaces.create import Create
 from atowm.workspaces.history import ConfirmClose, History
 from atowm.workspaces.switcher import Switcher
@@ -132,7 +133,11 @@ def exercise_network() -> None:
 
 def exercise_topbar() -> None:
     (bar,) = shell.bars.views.values()
+    pump(lambda: bar.window.get_allocated_width() == 1440 - rail.EDGE, "Sidebar did not start collapsed")
+    assert shell.window.get_allocated_width() == rail.EDGE
+    keys("-M", "logo", "-k", "b", "-m", "logo")
     pump(lambda: bar.window.get_allocated_width() == 1440 - rail.WIDTH, "Bar did not clear the rail")
+    assert not Catalogue().appearance["collapsed"]
     assert shell.window.get_allocated_height() == 900
     height = bar.window.get_allocated_height()
     assert height == 30
@@ -229,6 +234,26 @@ def exercise_sections() -> None:
     for i in range(40):
         shell.catalogue.tasks.append(Task(uid(), str(i), saved.project, saved.cwd, ["kitty"]))
     shell.sidebar()
+    shell.catalogue.tasks[1].update("complete")
+    shell.action("workspaces")
+    guide = shell.guide
+    assert guide
+    heading = guide.window.heading
+    pump(lambda: heading.get_allocated_width() == 1440 - rail.WIDTH, "Guide did not cover the bar")
+    assert heading.get_allocated_height() == bar.window.get_allocated_height()
+    state, name, *_, number = heading.get_children()
+    assert isinstance(state, Gtk.Box) and not state.get_children() and state.get_size_request()[0] == 14
+    assert isinstance(name, Gtk.Label) and name.get_text() == saved.title
+    assert isinstance(number, Gtk.Label) and number.get_text() == "1"
+    position = number.translate_coordinates(guide.window, 0, 0)
+    assert position and 1440 - 40 < position[0] < 1440
+    guide.browse(1)
+    state, name, *_, number = heading.get_children()
+    assert isinstance(state, Gtk.Box) and isinstance(state.get_children()[0], StatusIcon)
+    assert isinstance(name, Gtk.Label) and name.get_text() == "0"
+    assert isinstance(number, Gtk.Label) and number.get_text() == "2"
+    guide.close()
+    assert not heading.get_mapped()
     adjustment = active.scroll.get_vadjustment()
     pump(
         lambda: adjustment.get_upper() > adjustment.get_page_size() > 100,
@@ -240,8 +265,7 @@ def exercise_sections() -> None:
     active.header.clicked()
     pump(lambda: not active.reveal.get_child_revealed(), "Active did not fold")
     assert active.scroll.get_allocated_height() <= 1
-    keys("-M", "logo", "-P", "g", "-s", "160", "-k", "0", "-s", "220", "-p", "g", "-m", "logo")
-    pump(lambda: shell.guide is None, "Paging lost the Super release")
+    hold("g", "0", "Escape")
     with patch.object(shell, "open") as opened:
         keys(
             "-M",
@@ -266,10 +290,21 @@ def exercise_sections() -> None:
         pump(lambda: opened.called, "Could not select a workspace on page two")
         opened.assert_called_once_with(shell.catalogue.tasks[10])
     with patch.object(shell, "open") as opened:
-        hold("g", "Up", "Return")
+        hold("")
+        opened.assert_not_called()
+        hold("", "Up")
         opened.assert_called_once_with(shell.catalogue.tasks[-1])
         opened.reset_mock()
-        hold("g", "Down", "Escape")
+        hold("", "Down", "Escape")
+        opened.assert_not_called()
+        keys("-M", "logo", "-k", "Down", "-m", "logo")
+        opened.assert_called_once_with(shell.catalogue.tasks[1])
+        opened.reset_mock()
+        with patch.object(shell, "action", wraps=shell.action) as actions:
+            keys("-M", "logo", "-m", "logo", "-s", "400")
+            keys("-M", "logo", "-k", "x", "-s", "450", "-m", "logo")
+            assert all(call.args[0] != "super-hold" for call in actions.call_args_list)
+        assert shell.guide is None
         opened.assert_not_called()
     del shell.catalogue.tasks[1:]
     shell.sidebar()
@@ -279,16 +314,34 @@ def exercise_sections() -> None:
 
 
 def hold(key: str, *sequence: str) -> None:
-    args = ["-M", "logo", "-P", key, "-s", "300"]
+    args = ["-M", "logo"]
+    if key:
+        args.extend(["-P", key])
+    args.extend(["-s", "300" if key else "600"])
     for stroke in sequence:
         args.extend(["-k", stroke, "-s", "110"])
-    args.extend(["-p", key, "-m", "logo", "-s", "120"])
+    if key:
+        args.extend(["-p", key])
+    args.extend(["-m", "logo", "-s", "120"])
     with subprocess.Popen(["wtype", "-s", "100", *args]) as device:
         pump(lambda: shell.guide or device.poll() is not None, "Hold timed out")
         guide = shell.guide
         assert guide is not None
         if not sequence:
+            pump(guide.window.has_toplevel_focus, "Held keys still go to the client")
             pump(lambda: all(b.get_allocated_width() > 1 for b in guide.badges), "Numbers never mapped")
+            if key == "p":
+                icons = guide.window.icons.get_children()
+                assert len(icons) == len(guide.targets)
+                for image, pane in zip(icons, guide.targets, strict=True):
+                    assert isinstance(image, Gtk.Image) and isinstance(pane, Pane)
+                    rect = image.get_allocation()
+                    assert image.translate_coordinates(
+                        guide.window, rect.width // 2, rect.height // 2
+                    ) == (
+                        (pane.left + pane.right) // 2,
+                        (pane.top + pane.bottom) // 2,
+                    )
             for target, badge in zip(guide.targets, guide.badges):
                 rect = badge.get_allocation()
                 corner = (rect.x + rect.width, rect.y + rect.height)
@@ -550,12 +603,16 @@ def exercise() -> None:
     pump(lambda: (project / "native-cwd").exists(), "Terminal started outside project")
     assert (project / "native-cwd").read_text().strip() == other.cwd == str(project)
     shell.open(other)
-    shortcut("h")
+    shortcut("backslash")
     pump(lambda: len(native()) == 2, "Missing native split")
     pump(lambda: all(w["deco_rect"]["height"] > 0 for w in native()), "Title bars did not map")
     assert all(w["border"] == "normal" and w["current_border_width"] == 1 for w in native())
     assert native()[0]["rect"]["x"] != native()[1]["rect"]["x"]
     left, right = native()
+    shortcut("h")
+    pump(lambda: native()[0]["focused"], "Super+H did not focus left")
+    shortcut("l")
+    pump(lambda: native()[1]["focused"], "Super+L did not focus right")
 
     def tabs() -> list[sway.Node]:
         return [n for n in sway.nodes(sway.subtree(other)) if n["layout"] == "tabbed"]
@@ -567,9 +624,14 @@ def exercise() -> None:
     assert tabs()[0]["nodes"][0]["id"] == right["id"]
     group_id = tabs()[0]["id"]
     assert len(panes(shell, sway.query("get_tree"))) == 2
+    fallback = application_icon("missing.example.application")
+    assert (
+        isinstance(fallback, Gio.ThemedIcon)
+        and "application-x-executable-symbolic" in fallback.get_names()
+    )
     hold("p")
     assert shell.guide is None
-    hold("p", "Left")
+    hold("p", "Left", "Escape")
     assert native()[2]["focused"], "Browsing alone moved the real focus"
     hold("p", "Left", "Return")
     assert native()[0]["focused"], "Enter did not confirm the pane"
@@ -581,15 +643,15 @@ def exercise() -> None:
     pump(lambda: native()[2]["focused"], "Number did not focus the visible tab")
     hold("grave")
     assert tabs()[0]["nodes"][1]["focused"]
-    hold("grave", "Right", "Return")
+    hold("grave", "Right")
     assert tabs()[0]["nodes"][0]["focused"]
     hold("grave", "1")
     assert tabs()[0]["nodes"][0]["focused"]
     hold("grave", "2")
     assert tabs()[0]["nodes"][1]["focused"]
-    shortcut("bracketright")
+    shortcut("Right")
     pump(lambda: tabs()[0]["nodes"][0]["focused"], "Tab wraparound failed")
-    shortcut("bracketleft")
+    shortcut("Left")
     pump(lambda: tabs()[0]["nodes"][1]["focused"], "Previous tab failed")
     shell.native_request(
         other,
@@ -829,6 +891,16 @@ def exercise_keyboard() -> None:
     pump(lambda: branches.get(str(target)) == f"atowm/{form.task_id}", "Linked branch missing")
     subprocess.run(["git", "-C", str(target), "switch", "-qc", "topic/renamed"], check=True)
     pump(lambda: branches.get(str(target)) == "topic/renamed", "Stale worktree branch")
+    shell.action("workspaces")
+    guide = shell.guide
+    assert guide
+    _, name, folder, project, branch, number = guide.window.heading.get_children()
+    assert isinstance(number, Gtk.Label) and number.get_text() == str(guide.index % 9 + 1)
+    assert isinstance(name, Gtk.Label) and name.get_text() == "Terminal"
+    assert isinstance(folder, Gtk.Image)
+    assert isinstance(project, Gtk.Label) and project.get_text() == repo.name
+    assert isinstance(branch, Branch) and branch.name.get_text() == "topic/renamed"
+    guide.close()
     keys("-M", "logo", "-k", "n", "-m", "logo")
     pump(lambda: shell.form is not None, "Workspace did not reopen for quick launch")
     direct = shell.form
@@ -919,7 +991,7 @@ def exercise_keyboard() -> None:
     assert not shell.sections["Pinned"].header.get_active()
     hold("g")
     assert not shell.sections["Pinned"].header.get_active()
-    hold("g", "1")
+    hold("", "1")
     pump(lambda: shell.current == saved, "Folded workspace was not reachable")
     assert not shell.sections["Pinned"].header.get_active()
     assert len(shell.sections["Pinned"].onscreen.get_children()) == 1
@@ -930,6 +1002,12 @@ def exercise_keyboard() -> None:
     pump(lambda: shell.current is scratch, "Direct number skipped the Home desktop")
     keys("-M", "logo", "-k", "1", "-m", "logo")
     pump(lambda: shell.current == saved, "Direct number disagreed with the guide")
+    hold("", "Down", "Escape")
+    assert shell.current == saved
+    hold("", "Down")
+    pump(lambda: shell.current == targets[1].task, "Super release did not apply the preview")
+    hold("", "Up")
+    pump(lambda: shell.current == saved, "Could not switch back with Super+Up")
     print("Held workspace, pane and Home shortcuts passed")
     print("Keyboard navigation, worktree preview, creation and errors passed")
 
@@ -1027,7 +1105,7 @@ def exercise_displays() -> None:
     pump(lambda: shell.prompt is None, "Second monitor's inbox did not dismiss")
     shell.toggle()
     pump(lambda: shell.window.get_allocated_width() == rail.EDGE, "Rail stayed open")
-    keys("-M", "logo", "-k", "j", "-m", "logo")
+    keys("-M", "logo", "-k", "space", "-m", "logo")
     picker = shell.prompt
     assert isinstance(picker, Switcher)
     assert Layer.get_monitor(picker.window) == first
@@ -1049,15 +1127,22 @@ def exercise_displays() -> None:
     shell.action("workspaces")
     guide = shell.guide
     assert guide and Layer.get_monitor(guide.window) == second
+    assert set(guide.surfaces) == {first, second}
+    assert guide.window.heading.get_margin_start() == rail.WIDTH
+    pump(
+        lambda: all(s.heading.get_mapped() for s in guide.surfaces.values()),
+        "A monitor retained its normal status bar",
+    )
     assert len(guide.badges) == min(9, len(guide.targets))
     guide.close()
+    assert all(not s.heading.get_mapped() for s in guide.surfaces.values())
     assert shell.window.get_allocated_width() == rail.EDGE
     task = Task(uid(), "Cold start", str(Path.home()), str(Path.home()), ["kitty"])
     shell.catalogue.tasks.append(task)
     shell.change(task, "snooze")
     sway.command("focus output HEADLESS-2")
     pump(lambda: shell.current is None, "Output focus did not follow Sway")
-    keys("-M", "logo", "-k", "j", "-m", "logo", "-s", "250", "cold")
+    keys("-M", "logo", "-k", "space", "-m", "logo", "-s", "250", "cold")
     picker = shell.prompt
     assert isinstance(picker, Switcher) and Layer.get_monitor(picker.window) == second
     check_centered(picker)
@@ -1066,7 +1151,7 @@ def exercise_displays() -> None:
     pump(lambda: shell.current == task and sway.windows(sway.subtree(task)), "Dormant task not launched")
     assert task.section == "Active" and shell.window.get_allocated_width() == rail.EDGE
     assert sway.subtree(task)["rect"]["x"] == -1280 + rail.EDGE + 5
-    keys("-M", "logo", "-k", "j", "-m", "logo", "-s", "250", original.title, "-k", "Return")
+    keys("-M", "logo", "-k", "space", "-m", "logo", "-s", "250", original.title, "-k", "Return")
     pump(lambda: shell.current == original, "Switcher did not focus existing task")
     assert sway.subtree(original)["rect"]["x"] == 5
     # Two outputs can be selected simultaneously in a folded three-task section.
@@ -1115,7 +1200,7 @@ def exercise_displays() -> None:
     sway.command("output HEADLESS-2 position -1280 0")
     pump(lambda: Layer.get_monitor(shell.window) == second, "Rail did not return to left")
     sway.command("focus output HEADLESS-2")
-    keys("-M", "logo", "-k", "j", "-m", "logo")
+    keys("-M", "logo", "-k", "space", "-m", "logo")
     assert isinstance(shell.prompt, Switcher)
     assert {target.output for target in shell.prompt.targets if target.output} == {
         "HEADLESS-1",

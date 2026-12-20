@@ -2,7 +2,7 @@
 
 Run `nix run ./nested` from the repository root on a Linux Wayland desktop. Focus the window and press **Super+Shift+N** for a terminal, **Super+N** for a project or **Super+/** for help. Close the window or press **Super+Shift+E** to exit.
 
-If the host reserves a shortcut, add **Alt**. For example, **Super+Alt+N** opens the project picker on GNOME.
+If the host reserves a shortcut, add **Alt**. For example, **Super+Alt+N** opens the project picker on GNOME. If the host captures a bare **Super** hold, use **Super+Alt+G** to show workspace numbers.
 
 The host shows its default arrow over the desktop and resize cursors on the outer frame. Nested apps and inner window borders cannot change, hide, lock or confine the pointer. Captures of the nested output omit it. On hosts without `wp_cursor_shape_manager_v1`, the window uses the frame's cursor theme.
 

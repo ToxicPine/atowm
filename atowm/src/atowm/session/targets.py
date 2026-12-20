@@ -43,6 +43,9 @@ class Workspace:
 @dataclass(frozen=True)
 class Pane:
     window: int
+    app_id: str
+    left: int
+    top: int
     right: int
     bottom: int
     tile: str | None = None
@@ -159,13 +162,20 @@ def panes(ui: Shell, tree: sway.Node) -> list[Pane]:
     desktop = next((n for n in ancestry if n["type"] == "workspace"), None)
     if not output or not desktop:
         return []
+    return window_panes(ui, desktop, output["rect"], ancestry[-1])
+
+
+def window_panes(
+    ui: Shell, desktop: sway.Node, bounds: dict[str, int], focused: sway.Node
+) -> list[Pane]:
+    """Visible application rectangles relative to their output, including nested tiles."""
     result = []
-    panel = ui.agents.get(ui.current.id) if ui.current else None
+    panel = ui.agents.get(desktop["name"].removeprefix("atowm-"))
     for node in sway.windows(desktop):
         if not node.get("visible"):
             continue
         rect = node["rect"]
-        x, y = (rect[k] - output["rect"][k] for k in ("x", "y"))
+        x, y = (rect[k] - bounds[k] for k in ("x", "y"))
         if panel and node.get("pid") == os.getpid():
             content = node.get("window_rect", {})
             children = []
@@ -175,28 +185,35 @@ def panes(ui: Shell, tree: sway.Node) -> list[Pane]:
                     continue
                 if not screen.get_mapped():
                     continue
-                corner = screen.translate_coordinates(
-                    panel.window, screen.get_allocated_width(), screen.get_allocated_height()
-                )
-                if corner:
+                origin = screen.translate_coordinates(panel.window, 0, 0)
+                if origin:
+                    left = x + content.get("x", 0) + origin[0]
+                    top = y + content.get("y", 0) + origin[1]
                     children.append(
                         Pane(
                             node["id"],
-                            x + content.get("x", 0) + corner[0],
-                            y + content.get("y", 0) + corner[1],
+                            app.label,
+                            left,
+                            top,
+                            left + screen.get_allocated_width(),
+                            top + screen.get_allocated_height(),
                             tile.id,
-                            node is ancestry[-1] and tile is ui.views[panel.current.id].focus,
+                            node is focused and tile is ui.views[panel.current.id].focus,
                         )
                     )
             if children:
                 result.extend(children)
                 continue
+        border = node.get("current_border_width", 0)
         result.append(
             Pane(
                 node["id"],
-                x + rect["width"] - node.get("current_border_width", 0),
-                y + rect["height"] - node.get("current_border_width", 0),
-                selected=node is ancestry[-1],
+                node.get("app_id") or "",
+                x + border,
+                y + border,
+                x + rect["width"] - border,
+                y + rect["height"] - border,
+                selected=node is focused,
             )
         )
     return result

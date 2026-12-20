@@ -4,12 +4,13 @@ from typing import TYPE_CHECKING
 
 import gi
 
+gi.require_version("GioUnix", "2.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("GtkVnc", "2.0")
 gi.require_version("GtkLayerShell", "0.1")
 
-from gi.repository import Gdk, Gio, GLib, Gtk, Pango
+from gi.repository import Gdk, Gio, GioUnix, GLib, Gtk, Pango
 
 if TYPE_CHECKING:
     # These typelibs are absent from the upstream GTK 3 stubs.
@@ -20,4 +21,4 @@ else:
     from gi.repository import GtkLayerShell as Layer
     from gi.repository import GtkVnc, GVnc
 
-__all__ = ["GLib", "GVnc", "Gdk", "Gio", "Gtk", "GtkVnc", "Layer", "Pango"]
+__all__ = ["GLib", "GVnc", "Gdk", "Gio", "GioUnix", "Gtk", "GtkVnc", "Layer", "Pango"]

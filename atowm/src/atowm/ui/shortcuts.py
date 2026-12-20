@@ -12,40 +12,36 @@ from atowm.ui.widgets import box, label
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
 
-LEGEND = (
+LAUNCH = (
     ("Super+N", "Workspace"),
     ("Super+Enter", "Terminal"),
     ("Super+D", "Apps"),
-    ("Super+/", "Help"),
 )
+HELP = ("Super+/", "Help")
+LEGEND = (*LAUNCH, HELP)
 
 LEFT = (
     (
         "Navigate",
         (
-            ("Super+J", "Switch workspace"),
-            ("Hold Super+G", "Show workspace numbers"),
-            ("Hold Super+P", "Show pane numbers"),
-            ("Hold Super+Backtick", "Show tab numbers"),
-            ("1–9  /  0", "Focus target  /  next page"),
-            ("Arrows  /  Enter", "Browse numbers  /  confirm"),
+            ("Hold Super", "Show workspace numbers"),
+            ("Super+↑ / ↓", "Browse workspaces"),
+            ("Super+Space", "Search workspaces"),
             ("Super+1–9", "Jump to a workspace"),
             ("Super+Tab", "Previous workspace"),
-            ("Super+Arrows", "Focus a window"),
-            ("Super+[  /  ]", "Previous  /  next tab"),
+            ("Super+← / →", "Previous  /  next tab"),
+            ("Super+H J K L", "Focus left, down, up, right"),
+            ("Super+G / P / Backtick", "Workspaces / panes / tabs"),
+            ("1–9  /  0", "Select number  /  next page"),
             ("Super+A  /  Z", "Parent  /  child container"),
         ),
     ),
     (
-        "Session",
-        LEGEND
-        + (
+        "Launch",
+        (
+            *LAUNCH,
             ("Super+Shift+N", "Home workspace"),
             ("Super+R", "Workspace history"),
-            ("Super+I", "Notifications"),
-            ("Super+Esc", "Hide previews"),
-            ("Super+B", "Collapse / expand sidebar"),
-            ("Super+Shift+E", "End session…"),
         ),
     ),
 )
@@ -54,16 +50,26 @@ RIGHT = (
     (
         "Arrange windows",
         (
-            ("Super+H", "Terminal beside"),
-            ("Super+V", "Terminal below"),
+            ("Super+\\", "Terminal beside"),
+            ("Super+−", "Terminal below"),
             ("Super+T", "Terminal in a tab"),
             ("Super+Shift+Arrows", "Move window"),
             ("Super+Ctrl+Arrows", "Resize window"),
             ("Super+W / S / E", "Tabs  /  stack  /  split"),
-            ("Super+Space", "Toggle floating"),
+            ("Super+Shift+Space", "Toggle floating"),
             ("Super+F", "Toggle fullscreen"),
             ("Super+Q", "Close window"),
             ("Super+Shift+Q", "Close workspace…"),
+        ),
+    ),
+    (
+        "Session",
+        (
+            HELP,
+            ("Super+I", "Notifications"),
+            ("Super+Esc", "Hide previews"),
+            ("Super+B", "Toggle sidebar"),
+            ("Super+Shift+E", "End session…"),
         ),
     ),
 )
@@ -122,7 +128,7 @@ class Help(Overlay):
         footer = box(style="actions")
         footer.pack_start(
             label(
-                "Hold to reveal numbers. Use a digit or arrows and Enter. Release Super to cancel.",
+                "Browse with ↑ ↓. Release Super to switch or press Esc to cancel.",
                 "keys",
             ),
             True,

@@ -41,7 +41,7 @@ let
     ];
   };
   # Super+N, Super+P and others can belong to the outer desktop. Derive
-  # alternate chords from the same bindings, including hold/release pairs.
+  # alternate chords while keeping the bare Super hold and release shared.
   alternateKeys = runCommand "nested-shortcuts.conf" { } ''
     sed -n '/^bindsym /s/Mod4+/Mod4+Mod1+/p' ${atowm}/share/atowm/sway.conf > "$out"
   '';

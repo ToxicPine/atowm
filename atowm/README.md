@@ -1,6 +1,6 @@
 # Desktop shell
 
-From the repository root on Linux, run `nix build ./atowm` or start the shell in an existing Sway session with `nix run ./atowm -- session`. Background input requires [atowm’s Sway build](sway/input.c) (`nix build .#sway`). Stock Sway cannot target input this way.
+From the repository root on Linux, run `nix build ./atowm` or start the shell in an existing Sway session with `nix run ./atowm -- session`. Use [atowm’s Sway build](sway/default.nix) (`nix build .#sway`) for [Super hold and release](sway/hold.patch) and [background input](sway/input.c).
 
 ## Development
 
