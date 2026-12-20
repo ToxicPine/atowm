@@ -20,9 +20,5 @@
     "nvme" "ahci" "xhci_pci" "usb_storage" "sd_mod"
     "virtio_pci" "virtio_mmio" "virtio_blk" "virtio_scsi" "virtio_gpu"
   ];
-
-  # The theme already requests quiet and splash. Keep failures visible.
   boot.initrd.systemd.enable = true;
-  boot.consoleLogLevel = 3;
-  boot.kernelParams = [ "systemd.show_status=error" "rd.systemd.show_status=error" ];
 }

@@ -25,6 +25,18 @@ let
   kittyConfig = "xdg/kitty/kitty.conf";
   both = evaluate modules.default { enable = true; nushell.enable = true; };
   sharing = evaluate modules.wm { enable = true; waterfall.enable = true; };
+  inactive = evaluate modules.workstation { };
+  workstation = evaluate {
+    imports = [ modules.workstation ];
+    networking.hostName = "laptop";
+    fileSystems."/" = { device = "/dev/test"; fsType = "btrfs"; };
+    services.upower.enable = false;
+    services.power-profiles-daemon.enable = false;
+    services.tailscale.extraSetFlags = [ "--accept-dns=false" ];
+  } {
+    workstation = { enable = true; user = "example"; };
+    waterfall.enable = false;
+  };
   inherit (packages) kitty-theme nushell-theme waterfall;
 in
 assert !(builtins.elem waterfall wm.environment.systemPackages);
@@ -54,4 +66,17 @@ assert builtins.elem pkgs.nushell both.environment.shells;
 assert builtins.elem nushell-theme both.environment.systemPackages;
 assert builtins.hasAttr kittyConfig both.environment.etc;
 assert builtins.elem "/share/nushell" both.environment.pathsToLink;
+assert !inactive.programs.atowm.enable && !inactive.determinate.enable;
+assert !(builtins.elem "https://cache.numtide.com" inactive.nix.settings.substituters);
+assert inactive.programs.skills.users == { };
+assert workstation.programs.atowm.enable && !workstation.programs.atowm.waterfall.enable;
+assert workstation.services.xs.user == "example" && workstation.services.t3code.user == "example";
+assert builtins.attrNames workstation.programs.skills.users == [ "example" ];
+assert !(workstation.users.users ? user) && workstation.users.users.example.hashedPassword == null;
+assert !(builtins.elem "wheel" workstation.users.users.example.extraGroups);
+assert !(workstation.programs.direnv.settings ? whitelist);
+assert workstation.networking.hostName == "laptop" && workstation.fileSystems."/".fsType == "btrfs";
+assert !(workstation.fileSystems ? "/boot") && !workstation.boot.loader.systemd-boot.enable;
+assert !(workstation.systemd.services ? upower) && !(workstation.systemd.services ? power-profiles-daemon);
+assert workstation.services.tailscale.extraSetFlags == [ "--accept-dns=false" ];
 pkgs.runCommand "atowm-module-check" { } "touch $out"

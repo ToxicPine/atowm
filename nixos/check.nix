@@ -3,8 +3,10 @@ let
   profile = config.system.path;
   skills = config.programs.skills.users.${user}.package;
   browser = config.xdg.mime.defaultApplications."x-scheme-handler/https";
-in pkgs.runCommand "atowm-workstation-check" { } ''
-  for tool in codex direnv-instant nmtui lp qutebrowser waterfall; do
+in
+assert config.users.users.${user}.hashedPassword == "" -> config.security.pam.services.greetd.allowNullPassword;
+pkgs.runCommand "atowm-workstation-check" { } ''
+  for tool in codex direnv-instant nmtui lp qutebrowser waterfall upower powerprofilesctl; do
     test -x "${profile}/bin/$tool"
   done
   test -f "${profile}/share/applications/${browser}"

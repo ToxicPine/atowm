@@ -71,13 +71,15 @@
         nushell = import ./nushell-theme/module.nix { themeFor = nushellThemeFor; };
         plymouth = ./plymouth;
         login = ./login;
+        workstation = import ./nixos/workstation.nix { inherit inputs; };
         default.imports = with self.nixosModules; [ wm nushell plymouth login ];
       };
 
       nixosConfigurations = lib.genAttrs linux (system: lib.nixosSystem {
         modules = [
           { nixpkgs.hostPlatform = system; }
-          (import ./nixos { inherit inputs; })
+          self.nixosModules.workstation
+          ./nixos/reference.nix
         ];
       });
 
