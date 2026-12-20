@@ -46,6 +46,17 @@ class SharedPalette(unittest.TestCase):
     def test_semantic_hierarchy(self) -> None:
         ui = ui_colors()
         for roles in (
+            ("steelDeep", "steelShade", "steel", "steelLight", "steelEdge"),
+            ("enamelDeep", "enamelShade", "enamel", "enamelRaised", "enamelEdge", "enamelLight"),
+            (
+                "glassDeep",
+                "glass",
+                "glassRaised",
+                "glassEdge",
+                "glassLight",
+                "glassText",
+                "glassHighlight",
+            ),
             ("canvasInset", "canvas", "canvasRaised", "canvasHigh"),
             ("surfaceInset", "surface", "surfaceRaised", "surfaceHigh", "surfaceTinted"),
             ("surface", "surfaceHover", "surfacePressed", "selection"),
@@ -66,6 +77,11 @@ class SharedPalette(unittest.TestCase):
     def test_ui_contrast(self) -> None:
         light = {key: self.luminance(color) + 0.05 for key, color in ui_colors().items()}
         for background, foregrounds in (
+            ("steelLight", ("textSecondary", "accentHighlight")),
+            ("enamelRaised", ("text", "glassText", "warning")),
+            ("enamelShade", ("textMuted", "text", "danger")),
+            ("glass", ("glassText", "glassHighlight", "warning", "success", "danger")),
+            ("glassRaised", ("glassText", "glassHighlight", "warning", "success")),
             ("surface", ("text", "textSubtle", "textMuted")),
             ("surfaceHover", ("textSubtle", "textMuted")),
             ("surfaceTinted", ("textStrong", "textSecondary", "textMuted")),
@@ -83,6 +99,7 @@ class SharedPalette(unittest.TestCase):
                 )
         for role in ("iconMuted", "signalInfo", "signalSuccess", "signalWarning", "signalDanger"):
             self.assertGreaterEqual(light[role] / light["canvasHigh"], 3, role)
+            self.assertGreaterEqual(light[role] / light["steelLight"], 3, role)
         for background in ("surfaceInset", "selection", "primaryBright"):
             self.assertGreaterEqual(light["focus"] / light[background], 3, background)
 

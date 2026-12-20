@@ -7,11 +7,10 @@ from math import tau
 from pathlib import Path
 
 import cairo
-from atowm_common.colors import rgb
 
 from atowm.model import Catalogue, Launch, Task
 from atowm.projects import linked_head
-from atowm.ui.bindings import Gio, GLib, Gtk, Pango
+from atowm.ui.bindings import Gdk, Gio, GLib, Gtk, Pango
 from atowm.ui.motion import enabled
 from atowm.ui.widgets import box, label
 
@@ -27,18 +26,26 @@ STATUS_NAMES = {
 class StatusIcon(Gtk.DrawingArea):
     """Small stroke icons that do not depend on the installed icon theme."""
 
-    def __init__(self, kind: str) -> None:
+    def __init__(self, kind: str, *, animate: bool = False) -> None:
         super().__init__()
         self.kind = kind
+        self.angle = 0.0 if animate else None
+        if animate:
+            self.add_tick_callback(self.rotate)
         self.set_size_request(14, 14)
         self.get_style_context().add_class(kind)
         self.connect("draw", self.paint)
+
+    def rotate(self, _: Gtk.Widget, clock: Gdk.FrameClock) -> bool:
+        self.angle = (clock.get_frame_time() % 1_000_000) * tau / 1_000_000
+        self.queue_draw()
+        return True
 
     def paint(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
         color = widget.get_style_context().get_color(widget.get_state_flags())
         cr.set_source_rgba(color.red, color.green, color.blue, color.alpha)
         cr.translate(widget.get_allocated_width() / 2, widget.get_allocated_height() / 2)
-        cr.set_line_width(1.6)
+        cr.set_line_width(2.25 if self.kind == "complete" else 2)
         cr.set_line_cap(cairo.LineCap.ROUND)
         cr.set_line_join(cairo.LineJoin.ROUND)
         if self.kind == "complete":
@@ -60,13 +67,17 @@ class StatusIcon(Gtk.DrawingArea):
             cr.line_to(0, 2.6)
         else:
             # A stationary, open ring keeps the running cue with reduced motion.
-            cr.arc(0, 0, 4.5, -tau / 4, tau / 2)
+            cr.set_line_cap(cairo.LineCap.BUTT)
+            if self.angle is not None:
+                cr.rotate(self.angle)
+            cr.arc(0, 0, 5, -tau * 3 / 8, tau / 4)
         cr.stroke()
 
 
 def fork(widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
     cr.translate(0, (widget.get_allocated_height() - 14) / 2)
-    cr.set_source_rgb(*rgb("textMuted"))
+    color = widget.get_style_context().get_color(widget.get_state_flags())
+    cr.set_source_rgba(color.red, color.green, color.blue, color.alpha)
     cr.set_line_width(1.25)
     cr.move_to(2.5, 4)
     cr.rel_line_to(0, 6)
@@ -85,6 +96,7 @@ class Branch(Gtk.Box):
         self.cwd = cwd
         self.set_no_show_all(True)
         icon = Gtk.DrawingArea()
+        icon.get_style_context().add_class("branch")
         icon.set_size_request(12, 14)
         icon.connect("draw", fork)
         self.add(icon)
@@ -229,16 +241,7 @@ class Activity:
             kind = task.outcome
         else:
             return state
-        icon: Gtk.Widget
-        if kind == "running" and enabled(self.catalogue):
-            spinner = Gtk.Spinner()
-            spinner.get_style_context().add_class("running")
-            spinner.set_size_request(12, 12)
-            spinner.set_valign(Gtk.Align.CENTER)
-            spinner.start()
-            icon = spinner
-        else:
-            icon = StatusIcon(kind)
+        icon = StatusIcon(kind, animate=kind == "running" and enabled(self.catalogue))
         icon.get_accessible().set_name(STATUS_NAMES[kind])
         state.set_tooltip_text(task.attention or STATUS_NAMES[kind])
         state.add(icon)

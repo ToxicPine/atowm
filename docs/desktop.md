@@ -53,7 +53,9 @@ Wi-Fi and Mobile Data use NetworkManager. Bluetooth uses the first BlueZ adapter
 
 ## Sidebar and monitors
 
-The sidebar starts hidden on the leftmost monitor. **Super+B** toggles it and saves your choice. **Super+Space** opens the workspace switcher on the focused monitor. Search by title, project, branch or status. Selecting a visible workspace moves focus to its monitor.
+The sidebar starts [collapsed](images/sidebar-collapsed.png) on the leftmost monitor. Click the ribbed tab near the bottom left or press **Super+B** to [expand it](images/sidebar.png). Click the tab beside the shortcuts to collapse it again. Both controls save your choice. When collapsed, the tab floats over the desktop and windows can use the full width.
+
+**Super+Space** opens the workspace switcher on the focused monitor. Search by title, project, branch or status. Selecting a visible workspace moves focus to its monitor.
 
 **Active** starts open. Pinned tasks appear above it. Working and snoozed tasks appear near the bottom. Folding a section keeps every on-screen workspace visible, with a colored stripe for each monitor. The spinner shows elapsed work time. An amber mark means an app needs input.
 

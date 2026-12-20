@@ -71,6 +71,9 @@ def _scale(hue: float, chroma: float, *, shadows: float = 0.35, lights: float = 
 def _scales() -> dict[str, dict[int, str]]:
     # Every family has the same steps, regardless of where it is used.
     return {
+        "steel": _scale(275, 0.012),
+        "oxide": _scale(10, 0.112, shadows=0.24),
+        "glacier": _scale(208, 0.068, shadows=0.15, lights=0.55),
         "graphite": _scale(325, 0.02, shadows=0.06),
         "wine": _scale(355, 0.08, shadows=0.18),
         "rose": _scale(8, 0.12, shadows=0.26, lights=0.26),
@@ -85,7 +88,27 @@ def _ui(scales: dict[str, dict[int, str]]) -> dict[str, str]:
     """Assign reusable roles. Widgets own their gradients, opacity and state transitions."""
     neutral, surface, tint = scales["graphite"], scales["wine"], scales["rose"]
     ink, primary, accent = scales["pearl"], scales["red"], scales["ice"]
+    steel, enamel, glass = scales["steel"], scales["oxide"], scales["glacier"]
     return {
+        # Material roles shared by GTK, Cairo and the native window frames.
+        "steelDeep": steel[22],
+        "steelShade": steel[28],
+        "steel": steel[36],
+        "steelLight": steel[40],
+        "steelEdge": steel[48],
+        "enamelDeep": enamel[20],
+        "enamelShade": enamel[26],
+        "enamel": enamel[32],
+        "enamelRaised": enamel[40],
+        "enamelEdge": enamel[52],
+        "enamelLight": enamel[60],
+        "glassDeep": glass[26],
+        "glass": glass[40],
+        "glassRaised": glass[44],
+        "glassEdge": glass[56],
+        "glassLight": glass[72],
+        "glassText": glass[88],
+        "glassHighlight": glass[98],
         # Layers, ordered from recessed to elevated within each surface family.
         "canvasInset": neutral[18],
         "canvas": neutral[20],
@@ -108,7 +131,7 @@ def _ui(scales: dict[str, dict[int, str]]) -> dict[str, str]:
         "textSubtle": tint[72],
         "textOnFill": tint[94],
         "textOnFillMuted": tint[88],
-        "iconMuted": ink[56],
+        "iconMuted": steel[72],
         # Separators, outlines and interaction feedback.
         "divider": surface[28],
         "borderSubtle": tint[32],
@@ -139,7 +162,7 @@ def _ui(scales: dict[str, dict[int, str]]) -> dict[str, str]:
         "signalInfo": scales["cyan"][76],
         "signalSuccess": scales["green"][84],
         "signalWarning": scales["yellow"][76],
-        "signalDanger": scales["red"][68],
+        "signalDanger": scales["red"][72],
         "shadow": surface[12],
         "scrim": neutral[0],
         "reflection": neutral[100],

@@ -13,7 +13,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from atowm.model import DEFAULT_TERMINAL, RUN_ACTIONS, SECTIONS, Catalogue, Task, Tile, View, uid
+from atowm.model import DEFAULT_TERMINAL, RUN_ACTIONS, Catalogue, Task, Tile, View, uid
 from atowm.notifications.center import Notifications
 from atowm.notifications.feed import Policy
 from atowm.notifications.inbox import Inbox
@@ -37,8 +37,8 @@ from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.guide import Guide
 from atowm.ui.motion import Transition, enabled
 from atowm.ui.overlay import Overlay
-from atowm.ui.shortcuts import LEGEND, Help
-from atowm.ui.widgets import box, button, label, menu
+from atowm.ui.shortcuts import Help
+from atowm.ui.widgets import box, button, menu
 from atowm.workspaces import rail
 from atowm.workspaces.activity import Activity
 from atowm.workspaces.create import Create
@@ -81,24 +81,14 @@ class Shell:
         Layer.set_namespace(win, "atowm")
         Layer.set_layer(win, Layer.Layer.TOP)
         Layer.set_keyboard_mode(win, Layer.KeyboardMode.NONE)
-        for edge in (Layer.Edge.LEFT, Layer.Edge.TOP, Layer.Edge.BOTTOM):
+        for edge in (Layer.Edge.LEFT, Layer.Edge.BOTTOM):
             Layer.set_anchor(win, edge, True)
-        Layer.auto_exclusive_zone_enable(win)
+        win.set_name("sidebar")
+        win.set_visual(win.get_screen().get_rgba_visual())
         outputs.place(win, outputs.leftmost(win.get_display()))
-        self.rail = rail.Rail(self.toggle)
+        self.rail = rail.Rail(win, self.catalogue, self.toggle)
+        self.sections = self.rail.sections
         win.add(self.rail)
-        rail_body = self.rail.body
-        self.sections = {name: rail.Section(name, self.catalogue) for name in SECTIONS}
-        for name, group in self.sections.items():
-            # Only Active takes the spare height, even when its rows are folded.
-            rail_body.pack_start(group, name == "Active", True, 0)
-        legend = box(True, 3, "legend")
-        for shortcut, title in LEGEND:
-            row = box()
-            row.pack_start(label(title), True, True, 0)
-            row.add(label(shortcut, "shortcut"))
-            legend.add(row)
-        rail_body.add(legend)
         self.events = sway.Events(GLib.idle_add, self.event)
         self.rail.show_all()
         self.rail.collapse(self.catalogue.appearance.get("collapsed", True))

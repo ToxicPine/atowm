@@ -1,46 +1,56 @@
-/* A five-pixel tile keeps the diagonal grooves aligned to the pixel grid.
-   Draw the grain once across the rail so it stays put as sections fold. */
-.rail {
-  background-color: @surfaceRaised;
-  background-image:
-    linear-gradient(to bottom, alpha(@shadow, .24), transparent 38%, alpha(@shadow, .27) 90%),
-    repeating-linear-gradient(135deg, transparent, transparent 10%, alpha(@shadow, .22) 20%,
-      alpha(@primaryBright, .045) 30%, transparent 40%, transparent 50%),
-    linear-gradient(to right, @surface, @surfaceHigh 32%, @surfaceRaised 76%, @surface);
-  background-size: 100% 100%, 5px 5px, 100% 100%;
-  background-repeat: no-repeat, repeat, no-repeat;
-  padding: 0;
-  border-right: 1px solid @border;
+/* Cairo paints the continuous backing and folded metal under the GTK controls. */
+#sidebar, .rail scrolledwindow, .rail viewport { background: transparent; }
+.rail .band {
+  min-height: 26px;
+  padding: 4px 17px 0 8px;
+  margin: 0;
+  border: 0;
+  background: transparent;
 }
-.rail scrolledwindow, .rail viewport { background: transparent; }
 .section {
-  font-size: 11px; font-weight: 700; letter-spacing: 1px; color: @text;
+  font-family: Orbitron, "DejaVu Sans", sans-serif;
+  font-size: 12px; font-weight: 700; letter-spacing: 1px; color: @text;
   text-shadow: 0 1px @primaryShadow;
 }
-.rail .band {
-  min-height: 28px; /* 30px with the section borders */
-  border: 0;
-  background: linear-gradient(to bottom, @primaryStrong, @primary 47%, @primaryShade 50%, @primaryDeep);
-  border-top: 1px solid @borderEmphasis;
-  border-bottom: 1px solid @primaryDeep;
-  margin: 0;
-  padding: 0 9px;
-}
-.rail .band:hover { background: linear-gradient(@primaryStrong, @primary); }
 .band #alert { color: @warning; font-size: 11px; }
 .chevron { color: @accentHighlight; font-weight: 700; font-size: 15px; }
-.count { color: @accentHighlight; font-family: "JetBrains Mono", monospace; font-size: 11px; }
-.row, .selected { border-bottom: 1px solid @divider; }
-.rail .row { background-color: alpha(@surface, .48); }
-.selected {
-  background: linear-gradient(to bottom right, @selection, @selectionMuted 48%, @surfaceHigh);
+.band .fold {
+  background: linear-gradient(@shadow, @enamel);
+  border: 1px solid @shadow;
+  box-shadow: 0 1px @enamelLight;
 }
+.count {
+  min-width: 35px; font: bold 11px "JetBrains Mono", monospace;
+  color: @glassText; letter-spacing: 1px;
+}
+
+/* An opaque five-pixel tile carries through from the tasks to the shortcut surround. */
+.rail .grain, .rail .row {
+  background-color: @enamelShade;
+  background-image: repeating-linear-gradient(135deg, alpha(@shadow, .24) 0%,
+    alpha(@shadow, .24) 12%, alpha(@primaryHighlight, .08) 12%,
+    alpha(@primaryHighlight, .08) 22%, transparent 22%, transparent 50%);
+  background-size: 5px 5px;
+}
+.rail .row, .rail .selected {
+  border-bottom: 1px solid @shadow;
+  box-shadow: inset 0 1px @border, inset 0 -1px @enamelDeep;
+}
+.rail .docked .row {
+  border-bottom: 0;
+  box-shadow: inset 0 1px @border;
+}
+.rail .selected {
+  background-color: @glass;
+  background-image: repeating-linear-gradient(to bottom, alpha(@shadow, .16) 0,
+    alpha(@shadow, .16) 1px, transparent 1px, transparent 3px);
+  box-shadow: inset 0 1px @glassLight, inset 0 -1px @glassEdge;
+}
+.rail .selected.secondary-output { background-color: @glassDeep; }
 .rail .row:hover { background-color: @surfaceHover; }
-.stripe { margin: 4px 0; }
+.rail .selected:hover { background-color: @glassRaised; }
+.stripe { margin: 6px 0; }
 .stripe.secondary-output { margin: 12px 0; }
-.selected.secondary-output {
-  background: linear-gradient(to bottom right, @selectionMuted, @surfaceTinted 48%, @surfaceHigh);
-}
 .rail .row button, .rail .selected button { padding: 8px 13px 9px 10px; border: 0; }
 .rail .row button:hover, .rail .selected button:hover { background: transparent; }
 .rail .row button.actions, .rail .selected button.actions {
@@ -55,43 +65,33 @@
 .rail button .taskTitle { margin-right: 24px; }
 .workspaceRow .project { min-height: 16px; }
 .muted, .project, .branch { font-size: 11px; color: @textMuted; }
-.selected .project, .selected .branch { color: @textOnFillMuted; }
+.rail .selected .project, .rail .selected .branch { color: @glassText; }
+.rail .selected .taskTitle { color: @glassHighlight; }
 .elapsed, .attention, .request { font-size: 11px; }
 .running, .elapsed { color: @info; }
-spinner.running { min-width: 12px; min-height: 12px; }
 .elapsed { font-family: "JetBrains Mono", monospace; }
 .complete { color: @success; }
 .stopped { color: @textSecondary; }
 .failed { color: @danger; }
 .attention, .request { color: @warning; }
-.legend { padding: 9px 13px; background: @surfaceRaised; border-top: 1px solid @borderSubtle; }
-.legend label { font-size: 11px; color: @textSubtle; }
-.legend .shortcut { font-family: "JetBrains Mono", monospace; color: @textSecondary; }
-
-/* One continuous rail on the outside edge. The entire strip is a hit target. */
-button#railEdge {
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: linear-gradient(to right, @primaryStrong, @primaryShade 35%, @primaryDeep 70%, @primary);
-  box-shadow: inset -1px 0 @border;
+.rail .elapsed {
+  padding: 0 4px; background: @canvasInset;
+  box-shadow: 0 1px @enamelEdge;
 }
-button#railEdge:hover {
-  background: linear-gradient(to right, @primaryBright, @primary 65%, @primaryBright);
-  box-shadow: inset -1px 0 @borderHover;
+.rail .selected .elapsed { box-shadow: 0 1px @glassEdge; }
+.rail .legend { padding: 10px 22px 10px 8px; }
+.legend label {
+  font: 11px "JetBrains Mono", monospace;
+  color: @glassText; text-shadow: 0 1px @glassDeep;
 }
-#railEdge .grip {
-  margin: 0 2px;
-  background: linear-gradient(@primaryStrong, @primaryHighlight 30%, @primaryHighlight 70%, @primaryStrong);
+.legend .shortcut { color: @glassHighlight; }
+.legend separator { min-height: 1px; background: @glassEdge; }
+button.grip, button.grip:hover, button.grip:active {
+  padding: 0; border: 0; background: transparent;
 }
-#railEdge:hover .grip { background: @accentHighlight; }
 
 /* Status strip above the native window frames. */
-.topbar {
-  padding: 0 13px;
-  background: linear-gradient(to bottom, @canvasHigh, @canvasRaised 48%, @canvas 52%, @canvasInset);
-  box-shadow: inset 0 1px @border, inset 0 -1px @border;
-}
+.topbar { padding: 0 13px; }
 .topbar .linkName { font-size: 11px; font-weight: 600; color: @textSecondary; }
 .topbar button {
   border: none;
@@ -125,7 +125,7 @@ button#railEdge:hover {
   font-family: "JetBrains Mono", monospace;
   margin: 3px 0;
   padding-left: 5px;
-  color: @text;
+  color: @accentHighlight;
   font-size: 15px;
   font-weight: bold;
   letter-spacing: 1px;
@@ -136,7 +136,7 @@ button#railEdge:hover {
 
 /* Temporary keyboard labels never reserve space in the normal layout. */
 #guide { background: transparent; }
-#guide .band { padding: 0 9px 0 29px; }
+#guide .band { padding-left: 29px; }
 #guide .target { padding: 8px 13px 9px; }
 #guide .compact .target { padding: 4px 13px; }
 #guide .page {

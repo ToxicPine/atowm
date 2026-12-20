@@ -20,7 +20,7 @@ from atowm.status.icons import draw_status_slash
 from atowm.status.indicators import CaptureControl, Lamp
 from atowm.status.item import StatusButton, StatusItem
 from atowm.status.network import Link, connection
-from atowm.theme import BAR_HEIGHT
+from atowm.theme import BAR_HEIGHT, chrome
 from atowm.ui.bindings import Gdk, GLib, GObject, Gtk, Layer
 from atowm.ui.widgets import box, label
 
@@ -105,6 +105,7 @@ class TopBar:
         Layer.auto_exclusive_zone_enable(win)
         bar = box(style="topbar")
         bar.set_size_request(-1, BAR_HEIGHT)
+        bar.connect("draw", chrome.topbar)
         win.add(bar)
         self.network = Network()
         bar.pack_start(self.network, True, True, 0)

@@ -27,7 +27,7 @@ from atowm.status import network as links
 from atowm.status.capture import Sink, Source
 from atowm.status.controls import Controls, tile_row_sizes
 from atowm.status.topbar import BarOptions, TopBar
-from atowm.theme import load_theme
+from atowm.theme import chrome, load_theme
 from atowm.ui.bindings import Gdk, Gio, GLib, Gtk, GtkVnc, Layer
 from atowm.ui.guide_surface import application_icon
 from atowm.ui.overlay import Overlay
@@ -414,8 +414,9 @@ def exercise_topbar() -> None:
     assert other.battery.percent.get_visible() and other.battery.percent.get_text() == "73%"
     check_dividers(other)
     other.window.destroy()
-    pump(lambda: bar.window.get_allocated_width() == 1440 - rail.EDGE, "Sidebar did not start collapsed")
-    assert shell.window.get_allocated_width() == rail.EDGE
+    pump(lambda: bar.window.get_allocated_width() == 1440, "Sidebar did not start collapsed")
+    assert shell.window.get_allocated_width() == chrome.GRIP_WIDTH
+    assert shell.window.get_allocated_height() == chrome.GRIP_HEIGHT
     keys("-M", "logo", "-k", "b", "-m", "logo")
     pump(lambda: bar.window.get_allocated_width() == 1440 - rail.WIDTH, "Bar did not clear the rail")
     assert not Catalogue().appearance["collapsed"]
@@ -433,9 +434,12 @@ def exercise_topbar() -> None:
     assert bar.clock is not None and time.strptime(bar.clock.get_text(), "%H:%M")
     rect = sway.query("get_workspaces")[0]["rect"]
     assert rect["x"] == rail.WIDTH + 5 and rect["y"] == height + 5
-    keys("-M", "logo", "-k", "b", "-m", "logo")
-    pump(lambda: bar.window.get_allocated_width() == 1440 - rail.EDGE, "Edge did not release space")
-    assert shell.window.get_allocated_width() == rail.EDGE
+    assert shell.rail.handle.get_accessible().get_name() == "Collapse sidebar"
+    shell.rail.handle.clicked()
+    pump(lambda: bar.window.get_allocated_width() == 1440, "Edge did not release space")
+    assert sway.query("get_workspaces")[0]["rect"]["x"] == 5
+    assert shell.window.get_allocated_height() == chrome.GRIP_HEIGHT
+    assert shell.window.get_allocated_width() == chrome.GRIP_WIDTH
     assert Catalogue().appearance["collapsed"]
     shell.rail.edge.clicked()
     pump(lambda: bar.window.get_allocated_width() == 1440 - rail.WIDTH, "Top bar covered the rail")
@@ -794,7 +798,8 @@ def exercise_status_icons() -> None:
         with patch.dict(shell.catalogue.appearance, motion=motion):
             state = shell.activity.status(task)
             indicator, elapsed = state.get_children()
-            assert isinstance(indicator, Gtk.Spinner if motion else StatusIcon)
+            assert isinstance(indicator, StatusIcon) and indicator.kind == "running"
+            assert (indicator.angle is not None) == motion
             assert indicator.get_accessible().get_name() == "Working"
             assert isinstance(elapsed, Gtk.Label) and elapsed.get_text() == task.elapsed
     task.update("attention", "Choose a branch")
@@ -813,7 +818,7 @@ def exercise_sections() -> None:
     assert [name for name, group in sections.items() if group.header.get_active()] == ["Active"]
     assert len(active.rows.get_children()) == 1
     top = active.get_allocation().y
-    assert top == 0, "Active must start at the top edge"
+    assert top == chrome.LIP, "The top bar should wrap over the first section"
     shell.change(saved, "snooze")
     assert active.get_visible() and not active.rows.get_children()
     assert snoozed.get_visible() and not snoozed.header.get_active()
@@ -2192,7 +2197,7 @@ def exercise_displays() -> None:
     keys("-k", "Tab", "-k", "Return")
     pump(lambda: shell.prompt is None, "Could not close the launcher from the keyboard")
     shell.toggle()
-    pump(lambda: shell.window.get_allocated_width() == rail.EDGE, "Rail stayed open")
+    pump(lambda: shell.window.get_allocated_width() == chrome.GRIP_WIDTH, "Rail stayed open")
     keys("-M", "logo", "-k", "space", "-m", "logo")
     picker = shell.prompt
     assert isinstance(picker, Switcher)
@@ -2224,7 +2229,7 @@ def exercise_displays() -> None:
     assert len(guide.badges) == min(9, len(guide.targets))
     guide.close()
     assert all(not s.heading.get_mapped() for s in guide.surfaces.values())
-    assert shell.window.get_allocated_width() == rail.EDGE
+    assert shell.window.get_allocated_width() == chrome.GRIP_WIDTH
     task = Task(uid(), "Cold start", str(Path.home()), str(Path.home()), ["kitty"])
     shell.catalogue.tasks.append(task)
     shell.change(task, "snooze")
@@ -2237,8 +2242,8 @@ def exercise_displays() -> None:
     assert [w.task for w in picker.matches] == [task]
     keys("-k", "Return")
     pump(lambda: shell.current == task and sway.windows(sway.subtree(task)), "Dormant task not launched")
-    assert task.section == "Active" and shell.window.get_allocated_width() == rail.EDGE
-    assert sway.subtree(task)["rect"]["x"] == -1280 + rail.EDGE + 5
+    assert task.section == "Active" and shell.window.get_allocated_width() == chrome.GRIP_WIDTH
+    assert sway.subtree(task)["rect"]["x"] == -1280 + 5
     keys("-M", "logo", "-k", "space", "-m", "logo", "-s", "250", original.title, "-k", "Return")
     pump(lambda: shell.current == original, "Switcher did not focus existing task")
     assert sway.subtree(original)["rect"]["x"] == 5
@@ -2282,10 +2287,10 @@ def exercise_displays() -> None:
     assert len(working.rows.get_children()) == 1
     working.header.clicked()
     shell.toggle()
-    pump(lambda: shell.window.get_allocated_width() == rail.EDGE, "Sidebar did not collapse")
+    pump(lambda: shell.window.get_allocated_width() == chrome.GRIP_WIDTH, "Sidebar did not collapse")
     sway.command("output HEADLESS-2 position 1440 0")
     pump(lambda: Layer.get_monitor(shell.window) == first, "Rail did not follow rearrangement")
-    check_bars(1440 - rail.EDGE, 1280)
+    check_bars(1440, 1280)
     sway.command("output HEADLESS-2 position -1280 0")
     pump(lambda: Layer.get_monitor(shell.window) == second, "Rail did not return to left")
     sway.command("focus output HEADLESS-2")
@@ -2312,7 +2317,7 @@ def exercise_displays() -> None:
     pump(lambda: Layer.get_monitor(shell.window) == first, "Rail did not survive unplug")
     pump(lambda: shell.prompt is None, "Disconnected output kept keyboard focus")
     assert bars.views == {first: primary}
-    pump(lambda: primary.window.get_allocated_width() == 1440 - rail.EDGE, "Bar did not survive unplug")
+    pump(lambda: primary.window.get_allocated_width() == 1440, "Bar did not survive unplug")
     print("Per-monitor status bars, shared indicators, local inbox and hotplug passed")
     shell.toggle()
     pump(lambda: shell.window.get_allocated_width() == rail.WIDTH, "Rail did not expand")

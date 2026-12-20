@@ -6,12 +6,12 @@ from typing import TYPE_CHECKING
 
 from atowm.session import outputs, sway
 from atowm.session.targets import Pane, Tab, Workspace, panes, select_tab, tabs, workspaces
-from atowm.theme import BAR_HEIGHT
+from atowm.theme import BAR_HEIGHT, chrome
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.guide_surface import GuideSurface
 from atowm.ui.numbers import CornerNumber
 from atowm.ui.widgets import box, label, optical_label
-from atowm.workspaces.rail import WIDTH
+from atowm.workspaces.rail import RailBody
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -116,13 +116,12 @@ class Guide:
         self.page.show_all()
 
     def workspace_list(self, page: list[Workspace]) -> Gtk.Box:
-        rail = box(True, style="rail")
-        rail.set_size_request(WIDTH, -1)
+        rail = RailBody()
         rail.set_halign(Gtk.Align.START)
         monitor = Layer.get_monitor(self.window)
         height = monitor.get_geometry().height if monitor else 720
         # Leave enough room for the branch and attention lines on tall displays.
-        compact = BAR_HEIGHT * len({t.group for t in page}) + 90 * len(page) > height
+        compact = chrome.LIP + BAR_HEIGHT * len({t.group for t in page}) + 90 * len(page) > height
         if compact:
             rail.get_style_context().add_class("compact")
         docked = False
@@ -136,8 +135,10 @@ class Guide:
                 band = box(style="band")
                 band.pack_start(optical_label(group.upper(), "section"), True, True, 0)
                 total = sum(t.group == group for t in self.targets if isinstance(t, Workspace))
-                band.add(optical_label(f"{total:02}", "count"))
-                rail.add(band)
+                count = optical_label(f"{total:02}", "count")
+                count.set_xalign(0.5)
+                band.add(count)
+                rail.add_section(band, band)
             row = box(spacing=10, style="selected" if target.output else "row")
             row.get_style_context().add_class("target")
             if target.output:
@@ -150,7 +151,9 @@ class Guide:
             for line in content.get_children()[1:]:
                 line.set_margin_end(18)
             row.pack_start(content, True, True, 0)
-            rail.add(self.badge(number).over(row))
+            target_row = self.badge(number).over(row)
+            target_row.set_margin_end(chrome.RIM)
+            rail.add(target_row)
         return rail
 
     def draw_tabs(self, canvas: Gtk.Fixed, page: list[Tab]) -> None:
