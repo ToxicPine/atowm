@@ -130,8 +130,6 @@ in {
       };
 
       services.fwupd.enable = mkDefault true;
-      services.upower.enable = mkDefault true;
-      services.power-profiles-daemon.enable = mkDefault true;
       # Start monitoring even if no desktop app has queried D-Bus yet.
       systemd.services.upower = mkIf config.services.upower.enable {
         wantedBy = [ "multi-user.target" ];

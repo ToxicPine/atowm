@@ -42,9 +42,9 @@ let
     services.tlp.enable = lib.mkDefault (!config.services.power-profiles-daemon.enable);
   }) { enable = true; };
   tlp = evaluate {
-    imports = [ modules.wm ];
+    imports = [ modules.workstation ];
     services.tlp.enable = true;
-  } { enable = true; };
+  } { workstation = { enable = true; user = "example"; }; };
   cameraService = cameras.systemd.user.services.atowm-camera;
   sharing = evaluate modules.wm { enable = true; waterfall.enable = true; };
   inactive = evaluate modules.workstation { };
@@ -87,6 +87,8 @@ assert wm.programs.atowm.topBar == {
 assert !custom.programs.atowm.topBar.clock.enable;
 assert wm.services.upower.enable && !custom.services.upower.enable;
 assert wm.services.power-profiles-daemon.enable && !tlp.services.power-profiles-daemon.enable;
+assert tlp.services.upower.enable;
+assert localOnly.services.upower.enable && localOnly.services.power-profiles-daemon.enable;
 assert laptop.services.power-profiles-daemon.enable && !laptop.services.tlp.enable;
 assert builtins.elem pkgs.kitty wm.environment.systemPackages;
 assert !(builtins.elem pkgs.foot wm.programs.sway.extraPackages);
