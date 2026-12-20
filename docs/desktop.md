@@ -52,11 +52,13 @@ The session starts one background provider. Press **Super+Shift+,** or run `wate
 
 Click **Login** for browser or device-code sign-in, **Idle** or **Listening** to start sharing, and **Skydiving** to stop. The button is disabled while connecting or stopping.
 
+Change or disable the global prompt shortcut in **General → Command Editor**. **Ctrl+L** still works inside Waterfall.
+
 | Shortcut | Command | Action |
 | --- | --- | --- |
 | Super+Shift+G | `waterfall toggle` | Start or stop sharing |
 | Super+Shift+X | `waterfall force-stop` | Stop immediately and revoke RPC control |
-| Super+Shift+K | `waterfall command` | Open the prompt while sharing |
+| Super+Shift+K (default) | `waterfall command` | Open the prompt while sharing |
 | Super+Shift+M | `waterfall mute` | Toggle the microphone |
 | Super+Shift+, | `waterfall-preferences` | Open preferences |
 

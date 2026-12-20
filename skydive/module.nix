@@ -14,7 +14,6 @@ in {
       exec ${waterfall}/bin/waterfall serve
       bindsym --no-repeat Mod4+Shift+g exec ${waterfall}/bin/waterfall toggle
       bindsym --locked --no-repeat Mod4+Shift+x exec ${waterfall}/bin/waterfall force-stop
-      bindsym --no-repeat Mod4+Shift+k exec ${waterfall}/bin/waterfall command
       bindsym --no-repeat Mod4+Shift+m exec ${waterfall}/bin/waterfall mute
       bindsym --no-repeat Mod4+Shift+comma exec ${waterfall}/bin/waterfall-preferences
     '';
