@@ -355,7 +355,7 @@ class Shell:
                 if task.section == section:
                     name = sway.workspace(task)
                     (shown if name in self.visible else hidden)[name] = task
-            group.refresh(hidden.values(), len(shown))
+            group.refresh(len(hidden), len(shown))
             group.onscreen.sync(shown, self.visible, self.focused, build)
             group.rows.sync(hidden, self.visible, self.focused, build)
 

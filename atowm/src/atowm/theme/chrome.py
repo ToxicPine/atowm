@@ -56,18 +56,27 @@ def rail(widget: Gtk.Widget, cr: cairo.Context) -> None:
     fill(cr, "enamelEdge", w - 2, BAR_HEIGHT, 1, h)
 
 
-def _join(cr: cairo.Context, w: int, h: int, first: bool) -> None:
-    # Fade the ribs to the same dark enamel as the ends of the band before
-    # the two angled bevels arrive. Keep the outer keyline continuous.
-    shoulder = cairo.LinearGradient(0, -28, 0, h + 20)
-    for t, opacity in ((0, 0), (0.12, 0.18), (0.26, 1), (0.76, 1), (0.92, 0.2), (1, 0)):
-        shoulder.add_color_stop_rgba(t, *rgb("enamelDeep"), opacity)
-    start = h if first else -28
-    fill(cr, shoulder, w - RIM + 1, start, RIM - 3, h + 20 - start)
+def _join(cr: cairo.Context, x: int, y: int, *, upper: bool) -> None:
+    """Turn both ends of the band into the same inner rail bevel."""
+    cr.save()
+    cr.translate(x, y)
+    if not upper:
+        cr.scale(1, -1)
+    # Meet the first rib on its diagonal. The outer rail stays unbroken.
+    path(cr, ((-x, 0), (0, 0), (0, -4), (6, -10), (6, 6), (-x, 6)))
+    cr.clip()
+    fill(cr, "enamelDeep", 1, -10, RIM - 3, 10)
+    light = cairo.LinearGradient(0, 1, 0, -6)
+    light.add_color_stop_rgb(0, *rgb("enamelLight" if upper else "enamelEdge"))
+    light.add_color_stop_rgb(1, *rgb("enamelEdge"))
+    bevel(cr, light, (-x, 1.5), (-1.5, 1.5), (1.5, -1.5), (1.5, -10))
+    if upper:
+        bevel(cr, "glassLight", (-x, 4), (-0.5, 4), (4, -0.5), (4, -10), width=2)
+    cr.restore()
 
 
 def band(cr: cairo.Context, w: int, h: int, *, first: bool, hover: bool) -> None:
-    """A single folded edge runs through the count plate and into the divider."""
+    """The paired strokes follow the shoulder to the inner edge of the divider."""
     metal = ramp(
         h,
         (0, "enamelDeep"),
@@ -76,40 +85,29 @@ def band(cr: cairo.Context, w: int, h: int, *, first: bool, hover: bool) -> None
         (0.78, "enamel"),
         (1, "enamelDeep"),
     )
+    inner = w - RIM
     turn = w - 17
-    # The return follows the slope of the ribs. Both outlines terminate on the
-    # same outer edge, so there is no vertical splice alongside the count.
-    tip = 15 if first else -15
-    shoulder = w - RIM
-    outline = (
-        (0, 0.5),
-        (turn, 0.5),
-        (w - 1.5, tip + 0.5),
-        (w - 1.5, h + 6),
-        (shoulder, h - 0.5),
-        (0, h - 0.5),
-    )
-    _join(cr, w, h, first)
-    plate(cr, metal, "shadow", *outline)
+    top = ((turn, 0), (w - 2, 15)) if first else ((w - 2, 0),)
+    outline = ((0, 0), *top, (w - 2, h), (0, h))
+    path(cr, outline)
+    cr.set_source(metal)
+    cr.fill()
     if hover:
         path(cr, outline)
         cr.set_source_rgba(*rgb("primaryHighlight"), 0.12)
         cr.fill()
-    shoulder_light = cairo.LinearGradient(shoulder - 1, 0, w - 1.5, 0)
-    shoulder_light.add_color_stop_rgb(0, *rgb("enamelLight"))
-    shoulder_light.add_color_stop_rgb(1, *rgb("enamelEdge"))
-    bevel(cr, shoulder_light, (0, 1.5), (turn, 1.5), (w - 1.5, tip + 1.5))
-    bevel(cr, "enamelEdge", (0, h - 1.5), (shoulder, h - 1.5), (w - 1.5, h + 5))
-    # A pixel of shadow separates the two strokes, including at the mitre.
-    # End the cyan in the shoulder without wrapping it back around the count.
-    direction = 1 if first else -1
-    bend = turn - direction
-    end = w - 3
-    glint = cairo.LinearGradient(end - 7, 0, end, 0)
-    glint.add_color_stop_rgb(0, *rgb("glassLight"))
-    glint.add_color_stop_rgb(1, *rgb("glassDeep"))
-    bevel(cr, glint, (0, 4), (bend, 4), (end, 4 + direction * (end - bend)), width=2)
-    line(cr, "enamelEdge", (w - 1.5, tip + 1), (w - 1.5, h + 6))
+    if first:
+        bevel(cr, "enamelLight", (0, 1.5), (turn, 1.5), (w - 1.5, 17))
+        cr.save()
+        cr.rectangle(0, 0, w - 2, h)
+        cr.clip()
+        bevel(cr, "glassLight", (0, 4), (turn - 1, 4), (w, 22), width=2)
+        cr.restore()
+        line(cr, "enamelEdge", (w - 1.5, 16.5), (w - 1.5, h))
+        line(cr, "shadow", (w - 0.5, 16.5), (w - 0.5, h))
+    else:
+        _join(cr, inner, 0, upper=True)
+    _join(cr, inner, h, upper=False)
     plate(
         cr,
         "canvasInset",
@@ -117,7 +115,8 @@ def band(cr: cairo.Context, w: int, h: int, *, first: bool, hover: bool) -> None
         (w - 49, 9.5),
         (w - 20, 9.5),
         (w - 16.5, 13),
-        (w - 16.5, h - 4.5),
+        (w - 16.5, h - 8),
+        (w - 20, h - 4.5),
         (w - 49, h - 4.5),
         (w - 52.5, h - 8),
         (w - 52.5, 13),

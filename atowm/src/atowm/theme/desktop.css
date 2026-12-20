@@ -12,7 +12,6 @@
   font-size: 12px; font-weight: 700; letter-spacing: 1px; color: @text;
   text-shadow: 0 1px @primaryShadow;
 }
-.band #alert { color: @warning; font-size: 11px; }
 .chevron { color: @accentHighlight; font-weight: 700; font-size: 15px; }
 .band .fold {
   background: linear-gradient(@shadow, @enamel);

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 
 import cairo
@@ -228,9 +228,6 @@ class Section(Gtk.Box):
         fold.add(self.arrow)
         strip.add(fold)
         strip.pack_start(optical_label(name.upper(), "section"), True, True, 0)
-        self.signal = label("")
-        self.signal.set_name("alert")
-        strip.add(self.signal)
         self.count = optical_label("", "count")
         self.count.set_xalign(0.5)
         strip.add(self.count)
@@ -274,13 +271,11 @@ class Section(Gtk.Box):
         self.arrow.queue_draw()
         self.reveal.set_transition_duration(150 if enabled(self.catalogue) else 0)
         self.reveal.set_reveal_child(opened)
-        self.signal.set_visible(not opened)
         self.update_scrollbar()
 
-    def refresh(self, hidden: Collection[Task], visible_count: int) -> None:
-        total = len(hidden) + visible_count
-        self.has_scroll_rows = bool(hidden)
+    def refresh(self, hidden_count: int, visible_count: int) -> None:
+        total = hidden_count + visible_count
+        self.has_scroll_rows = hidden_count > 0
         self.set_visible(bool(total) or self.name == "Active")
         self.count.set_text(f"{total:02}")
-        self.signal.set_text("●" if any(task.attention for task in hidden) else "")
         self.update_scrollbar()
