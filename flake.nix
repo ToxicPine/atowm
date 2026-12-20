@@ -71,7 +71,7 @@
         kitty = import ./kitty-theme/module.nix { themeFor = kittyThemeFor; };
         nushell = import ./nushell-theme/module.nix { themeFor = nushellThemeFor; };
         plymouth = ./plymouth-theme;
-        login = ./login;
+        login = ./greeter;
         workstation = import ./nixos/workstation.nix { inherit inputs; };
         default.imports = with self.nixosModules; [ wm nushell plymouth login ];
       };
@@ -97,7 +97,7 @@
         default = packageFor pkgs;
         sway = pkgs.callPackage ./atowm/sway { };
         plymouth = pkgs.callPackage ./plymouth-theme/theme.nix { };
-        greeter = pkgs.callPackage ./login/package.nix {
+        greeter = pkgs.callPackage ./greeter/package.nix {
           sessions = [{ name = "atowm"; command = [ "/run/current-system/sw/bin/atowm-session" ]; }];
         };
         waterfall = pkgs.callPackage ./skydive/package.nix { };
@@ -137,7 +137,7 @@
           atowm = packages.default;
           inherit (packages) sway;
         };
-        login = import ./login/check.nix moduleArgs;
+        login = import ./greeter/check.nix moduleArgs;
         modules = import ./check-modules.nix (moduleArgs // { inherit packages; });
       });
 

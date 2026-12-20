@@ -19,7 +19,7 @@ let
   artwork = callPackage ../art/boot-login.nix { };
   theme = runCommand "atowm-login-theme" { } ''
     mkdir -p "$out"
-    cp ${./greeter}/*.qml "$out/"
+    cp ${./ui}/*.qml "$out/"
     ${palette.render} > "$out/Theme.js" <<'EOF'
     .pragma library
     const colors = $colors
@@ -27,7 +27,7 @@ let
     const vignette = ${builtins.toJSON ui.vignette.stops}
     EOF
     mkdir "$out/icons"
-    for icon in ${./greeter}/icons/*.svg; do
+    for icon in ${./ui}/icons/*.svg; do
       ${palette.render} < "$icon" > "$out/icons/$(basename "$icon")"
     done
     cp ${../atowm/src/atowm/theme/art}/mesh.png "$out/"
