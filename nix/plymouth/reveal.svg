@@ -10,8 +10,6 @@
       <path d="M0 16H636V157H0L14 143V30Z" fill="#581320"/>
       <path d="M0 16H636V157H0L14 143V30Z" fill="url(#wire)"/>
       <path d="M0 16L14 30V143L0 157M19 68V104" fill="none" stroke="#ffd3c8"/>
-      <path d="M20 86H70L90 66H163M165 66H175" stroke="#ca858c" fill="none"/>
-      <path d="M110 80V57H145V80ZM156 53H199V75H156Z" fill="none" stroke="#ce9095"/>
     </g>
     <g visibility="@draft@">
       <path d="M25 60H265V117H25Z" fill="#450915"/>

@@ -11,16 +11,15 @@ Button {
     Keys.onReturnPressed: click()
     Keys.onEnterPressed: click()
 
-    contentItem: Text {
-        id: label
-        text: button.text
-        textFormat: Text.PlainText
-        color: button.enabled ? "#fff4f2" : "#b4949b"
-        font.family: "DejaVu Sans"
-        font.pixelSize: 13
-        font.bold: button.primary
-        verticalAlignment: Text.AlignVCenter
-        horizontalAlignment: Text.AlignHCenter
+    padding: 0
+    contentItem: Item {
+        CenteredText {
+            id: label
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: button.text
+            color: button.enabled ? "#fff4f2" : "#b4949b"
+            font { family: "DejaVu Sans"; pixelSize: 13; bold: button.primary }
+        }
     }
     background: Rectangle {
         border.color: button.visualFocus ? "#94f7fc" : button.hovered ? "#ee8898" : "#893444"

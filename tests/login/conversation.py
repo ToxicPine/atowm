@@ -31,9 +31,9 @@ def prompt(conn: socket.socket, kind: str, message: str) -> None:
     send(conn, "auth_message", auth_message_type=kind, auth_message=message)
 
 
-def corner() -> bytes:
+def corner(region: str = "920,58 300x42") -> bytes:
     """Sample the toast area only, outside the credential form."""
-    return subprocess.check_output(["grim", "-t", "ppm", "-g", "920,58 300x42", "-"])
+    return subprocess.check_output(["grim", "-t", "ppm", "-g", region, "-"])
 
 
 def exercise(conn: socket.socket) -> None:
@@ -49,6 +49,10 @@ def exercise(conn: socket.socket) -> None:
     send(conn, "success")
     time.sleep(0.4)
     assert corner() != background, "expected an error preview"
+    meter = "900,116 358x3"
+    before = corner(meter)
+    time.sleep(0.32)
+    assert (corner(meter) != before) == (sys.argv[2] == "1"), "unexpected timer motion"
     keys("-k", "Return")
     receive(conn, "create_session")
     time.sleep(0.3)

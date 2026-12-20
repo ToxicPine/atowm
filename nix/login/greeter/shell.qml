@@ -20,7 +20,7 @@ ShellRoot {
             command: [Config.settings.systemctl, screen.power]
             onExited: (code, status) => {
                 screen.power = ""
-                if (code !== 0) notice.showError("Power action unavailable", "Check the system power policy.")
+                if (code !== 0) notice.showError("Power action unavailable", "Check the system power policy.", "POWER")
             }
         }
         Shortcut {

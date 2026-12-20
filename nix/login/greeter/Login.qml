@@ -100,28 +100,28 @@ Rectangle {
             GradientStop { position: 1; color: "#3b0712" }
         }
         Rectangle { width: parent.width; height: 1; color: "#e88993" }
-        Text {
-            x: 17; anchors.verticalCenter: parent.verticalCenter
+        CenteredText {
+            x: 17
+            opticalOffset: 1
             text: "»"
             color: "#94f7fc"
             font { family: "DejaVu Sans"; bold: true; pixelSize: 21 }
         }
-        Text {
-            x: 42; anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: -1
+        CenteredText {
+            x: 42
             text: "SIGN IN"
             color: "#fff8f3"
             font { family: "Orbitron"; bold: true; letterSpacing: 1; pixelSize: 15 }
         }
-        Text {
+        CenteredText {
             anchors.right: parent.right
             anchors.rightMargin: 18
-            anchors.verticalCenter: parent.verticalCenter
+            sample: "00:00"
+            opticalOffset: 1
             width: parent.width / 2
             horizontalAlignment: Text.AlignRight
             elide: Text.ElideRight
             text: (form.choosing ? "" : user.text + "    ") + form.time
-            textFormat: Text.PlainText
             color: "#fff4ef"
             font { family: "JetBrains Mono"; pixelSize: 14; bold: true }
         }

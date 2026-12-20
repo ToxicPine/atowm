@@ -1,5 +1,5 @@
 set -euo pipefail
-echo 'output * mode 1280x720' > "$HOME/sway.conf"
+printf '%s\n' 'default_border none' 'output * mode 1280x720' > "$HOME/sway.conf"
 sway -c "$HOME/sway.conf" &
 host=$!
 trap 'kill "$host" || true' EXIT
