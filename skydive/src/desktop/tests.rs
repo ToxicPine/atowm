@@ -150,6 +150,15 @@ fn command_settings_round_trip_and_default_to_bottom_right() -> Result<()> {
         cfg.command_shortcut.unwrap_or_default().accelerator(),
         "<Super><Shift>k"
     );
+    assert_eq!(
+        crate::config::CommandShortcut::ALL.map(|key| key.accelerator()),
+        [
+            "<Super><Shift>k",
+            "<Super><Shift>Return",
+            "<Control><Alt>k",
+            ""
+        ]
+    );
     for shortcut in crate::config::CommandShortcut::ALL {
         let cfg = ConfigFile {
             command_corner: Some(CommandCorner::TopLeft),

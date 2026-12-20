@@ -42,6 +42,14 @@ impl CommandShortcut {
         Self::CtrlAltK,
         Self::Disabled,
     ];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::SuperShiftK => "Super+Shift+K",
+            Self::SuperShiftReturn => "Super+Shift+Return",
+            Self::CtrlAltK => "Ctrl+Alt+K",
+            Self::Disabled => "",
+        }
+    }
     pub fn accelerator(self) -> &'static str {
         match self {
             Self::SuperShiftK => "<Super><Shift>k",

@@ -537,6 +537,9 @@ msgstr "Oben rechts"
 msgid "Top Left"
 msgstr "Oben links"
 
+msgid "Global Shortcut"
+msgstr "Globales Tastenkürzel"
+
 msgid "Global Command Shortcut"
 msgstr "Globales Tastenkürzel für Befehle"
 
