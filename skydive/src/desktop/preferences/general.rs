@@ -109,6 +109,26 @@ impl Preferences {
             tr("Command Editor"),
             tr("Available while sharing. Enter sends your prompt. Shift+Enter adds a new line."),
         );
+        use crate::backend::display::Compositor;
+        if matches!(compositor, Compositor::X11 | Compositor::Sway) {
+            use CommandCorner::*;
+            let corners = [
+                (BottomRight, tr("Bottom Right")),
+                (BottomLeft, tr("Bottom Left")),
+                (TopRight, tr("Top Right")),
+                (TopLeft, tr("Top Left")),
+            ];
+            self.choice(
+                &g,
+                tr("Editor Position"),
+                &corners.map(|(_, label)| label),
+                corners
+                    .iter()
+                    .position(|(corner, _)| *corner == cfg.command_corner.unwrap_or_default())
+                    .unwrap_or_default(),
+                move |cfg, i| cfg.command_corner = Some(corners[i].0),
+            );
+        }
         action(&g, tr("Open Command Editor"), "command");
         let shortcuts = CommandShortcut::ALL;
         self.choice(

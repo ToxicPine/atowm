@@ -1,6 +1,6 @@
 /* The undecorated windows are the surfaces. No nested cards or frames. */
 window.command {
-  border-radius: 14px;
+  border-radius: 10px;
   background: @view_bg_color;
 }
 /* The surrounding surface owns the background in both color schemes. */

@@ -26,6 +26,7 @@ gainforge = "0.5.3"
 gdk4-x11 = "0.10"
 gettext = "0.4"
 gtk = { package = "gtk4", version = "0.10", features = ["v4_10"] }
+gtk4-layer-shell = "0.7"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "pnm"] }
 moxcms = "0.9.3"
 openh264 = "0.9"

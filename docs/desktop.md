@@ -68,6 +68,8 @@ An external login never starts sharing. Logout or an account switch stops sharin
 
 Scripts can use `waterfall start`, `waterfall stop` and `waterfall status`. A successful start request can still fail to connect. Wait for `sharing` before sending work. If you quit the provider, run `waterfall serve` to restart it.
 
+Set **Editor Position** in **General → Command Editor**. The prompt defaults to the bottom right of the focused monitor, clears the sidebar and bar, and stays above fullscreen apps.
+
 `waterfall rpc` speaks JSON-RPC over standard input and output. Observation, screenshots and control each require an explicit grant in **Preferences → Agent**. See the [RPC contract](../skydive/schemas/control-v1.json).
 
 ## Window controls
