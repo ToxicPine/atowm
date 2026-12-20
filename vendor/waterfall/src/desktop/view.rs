@@ -1,0 +1,118 @@
+//! Publish a small read-only GAction state for all bars and the CLI.
+// Credentials, commands and task data stay behind the permissioned RPC API.
+use super::*;
+
+pub(super) struct DesktopWidgets {
+    actions: Vec<(Action, gio::SimpleAction)>,
+    status: gio::SimpleAction,
+    last: Option<Presentation>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Presentation {
+    phase: &'static str,
+    attached: bool,
+    busy: bool,
+    ink: Option<bool>,
+}
+
+impl DesktopWidgets {
+    pub fn new(model: &Desktop, sender: &ComponentSender<Desktop>) -> Self {
+        relm4::set_global_css(include_str!("style.css"));
+        let status =
+            gio::SimpleAction::new_stateful("status", None, &("checking", false).to_variant());
+        status.connect_change_state(|_, _| {});
+        model.app.add_action(&status);
+        Self {
+            status,
+            actions: model.bind(sender),
+            last: None,
+        }
+    }
+
+    pub fn sync(&mut self, model: &Desktop) {
+        let next = Presentation {
+            phase: model.state.status(model.listening),
+            attached: model.remote.attached(),
+            busy: model.state.idle_access().is_none(),
+            ink: model.state.live_ink(),
+        };
+        let previous = self.last.replace(next);
+        if previous.is_none_or(|old| old.phase != next.phase || old.attached != next.attached) {
+            self.status
+                .set_state(&(next.phase, next.attached).to_variant());
+        }
+        if previous.is_none_or(|old| old.busy != next.busy) {
+            model.settings.emit(Settings::Busy(next.busy));
+        }
+        if previous.is_none_or(|old| old.ink != next.ink) {
+            model.settings.emit(Settings::Ink(next.ink.unwrap_or(true)));
+        }
+        for (action, handle) in &self.actions {
+            handle.set_enabled(model.state.allows(*action));
+        }
+    }
+}
+
+pub(super) fn apply_appearance(opts: &Options) {
+    use crate::options::BarTheme;
+    let scheme = match opts.loaded_config.bar_theme {
+        None => adw::ColorScheme::Default,
+        Some(BarTheme::Light) => adw::ColorScheme::ForceLight,
+        Some(BarTheme::Dark) => adw::ColorScheme::ForceDark,
+    };
+    adw::StyleManager::default().set_color_scheme(scheme);
+}
+pub(super) fn text_view() -> gtk::TextView {
+    gtk::TextView::builder()
+        .wrap_mode(gtk::WrapMode::WordChar)
+        .accepts_tab(false)
+        .top_margin(10)
+        .bottom_margin(10)
+        .left_margin(12)
+        .right_margin(12)
+        .build()
+}
+pub(super) fn contents(view: &gtk::TextView) -> String {
+    let b = view.buffer();
+    b.text(&b.start_iter(), &b.end_iter(), false).to_string()
+}
+pub(super) fn scroll(view: &gtk::TextView, height: i32) -> gtk::ScrolledWindow {
+    gtk::ScrolledWindow::builder()
+        .min_content_height(height)
+        .max_content_height(240)
+        .propagate_natural_height(true)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .child(view)
+        .build()
+}
+pub(super) fn window(title: &str) -> gtk::ApplicationWindow {
+    gtk::ApplicationWindow::builder()
+        .application(&relm4::main_application())
+        .default_width(1)
+        .default_height(1)
+        .title(title)
+        .hide_on_close(true)
+        .resizable(false)
+        .decorated(false)
+        .build()
+}
+pub(super) fn padded(spacing: i32, pad: i32) -> gtk::Box {
+    gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(spacing)
+        .margin_top(pad)
+        .margin_bottom(pad)
+        .margin_start(pad)
+        .margin_end(pad)
+        .build()
+}
+
+pub(super) fn output_label() -> gtk::Label {
+    gtk::Label::builder()
+        .wrap(true)
+        .wrap_mode(gtk::pango::WrapMode::WordChar)
+        .selectable(true)
+        .xalign(0.)
+        .build()
+}

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Waterfall Preferences
+Comment=Configure Skydive screen sharing
+Exec=waterfall-preferences
+Icon=io.github.ToxicPine.Waterfall
+Type=Application
+Categories=Settings;

@@ -1,0 +1,10 @@
+/* The undecorated windows are the surfaces. No nested cards or frames. */
+window.command {
+  border-radius: 14px;
+  background: @view_bg_color;
+}
+/* The surrounding surface owns the background in both color schemes. */
+.command textview, .command textview text,
+.activity-log textview, .activity-log textview text {
+  background: transparent;
+}
