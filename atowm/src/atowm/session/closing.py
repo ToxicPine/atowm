@@ -36,6 +36,7 @@ class Closing:
                 panel.window.destroy()
             # Cancel launches that have not yet mapped a window. A late mapping
             # must never be routed back into a removed workspace.
+            self.ui.cancel_placements(task)
             for owner, _, process in list(self.ui.pending.values()):
                 if owner is task:
                     process.terminate()
@@ -65,7 +66,7 @@ class Closing:
                     except ValueError:
                         # A client can exit between get_tree and the close request.
                         continue
-            pending = task and any(owner is task for owner, _, _ in self.ui.pending.values())
+            pending = task and self.ui.launching(task)
             if windows or pending or not all(f.done() for f in self.stopping):
                 if time.monotonic() < self.deadline:
                     return GLib.SOURCE_CONTINUE

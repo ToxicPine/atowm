@@ -14,6 +14,9 @@ class Request(TypedDict, total=False):
     axis: str
     command: list[str]
     window: int
+    anchor: int
+    fork: bool
+    wait_for_tiled: bool
     x: int
     y: int
     action: str
@@ -26,6 +29,9 @@ _REQUIRED = {
     "type": ("window", "value"),
     "wm": ("window", "action"),
 }
+
+
+_LAUNCH_OPTIONS = {"fork", "wait_for_tiled"}
 
 
 def _text(value: object) -> bool:
@@ -52,7 +58,11 @@ def parse_request(data: object) -> Request:
     for name, value in fields.items():
         if name == "command":
             valid = isinstance(value, list) and all(_text(arg) for arg in value)
-        elif name in ("window", "x", "y"):
+        elif name in ("anchor", "window"):
+            valid = type(value) is int and 0 < value < 2**32
+        elif name in _LAUNCH_OPTIONS:
+            valid = type(value) is bool
+        elif name in ("x", "y"):
             valid = type(value) is int
         else:
             valid = _text(value)
@@ -62,6 +72,17 @@ def parse_request(data: object) -> Request:
     req = cast(Request, fields)
     if any(name not in req for name in _REQUIRED.get(req["op"], ())):
         raise ValueError("Incomplete window request")
+    op = req["op"]
+    if "anchor" in req:
+        if op not in ("tab", "split"):
+            raise ValueError("Invalid native placement request")
+        allowed = {"op", "token", "anchor", "command"} | _LAUNCH_OPTIONS
+        if op == "split":
+            allowed.add("axis")
+        if fields.keys() - allowed:
+            raise ValueError("Invalid native placement request")
+    elif fields.keys() & _LAUNCH_OPTIONS:
+        raise ValueError("Unexpected native placement option")
     command = req.get("command", [])
     if (command and not command[0]) or (req["op"] in ("tab", "split") and not command):
         raise ValueError("Provide an application command")

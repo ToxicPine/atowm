@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 import atowm_tools as tools
+from atowm_common.protocol import OutcomeUnknown
 from atowm_tools.cli import main
 
 
@@ -67,6 +68,13 @@ class Reports(unittest.TestCase):
                         )
                         conn.sendall(b'{"result":"Pinned"}\n')
                     self.assertEqual(sent.result(), "Pinned")
+                    # An accepted command may have run before a disconnect.
+                    lost = worker.submit(tools.title, "Next")
+                    conn, _ = server.accept()
+                    with conn, conn.makefile("rb") as reader:
+                        self.assertTrue(reader.readline())
+                    with self.assertRaises(OutcomeUnknown):
+                        lost.result()
 
     def test_errors(self) -> None:
         with self.assertRaisesRegex(ValueError, "title"):

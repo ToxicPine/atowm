@@ -5,7 +5,7 @@ import os
 import socket
 from collections.abc import Mapping
 
-from atowm_common.protocol import MAX_REQUEST_BYTES
+from atowm_common.protocol import MAX_REQUEST_BYTES, NotPlaced, OutcomeUnknown
 
 
 def request(data: Mapping[str, object], *, timeout: float = 50) -> object:
@@ -18,16 +18,21 @@ def request(data: Mapping[str, object], *, timeout: float = 50) -> object:
     with socket.socket(socket.AF_UNIX) as sock:
         sock.settimeout(timeout)
         sock.connect(path)
-        sock.sendall(message)
-        with sock.makefile("rb") as stream:
-            line = stream.readline()
-    if not line:
-        raise ValueError("atowm closed the connection without replying")
-    reply: object = json.loads(line)
+        try:
+            sock.sendall(message)
+            with sock.makefile("rb") as stream:
+                line = stream.readline()
+            reply: object = json.loads(line)
+        except (OSError, ValueError) as error:
+            raise OutcomeUnknown("Lost broker reply. Inspect state before retrying.") from error
     match reply:
-        case {"error": str(error)}:
+        case {"error": str(error), "outcome": "unknown"}:
+            raise OutcomeUnknown(error)
+        case {"error": str(error), "outcome": "not_placed"}:
+            raise NotPlaced(error)
+        case {"error": str(error)} if len(reply) == 1:
             raise ValueError(error)
-        case {"result": result}:
+        case {"result": result} if len(reply) == 1:
             return result
         case _:
-            raise ValueError("Invalid reply from atowm")
+            raise OutcomeUnknown("Invalid broker reply. Inspect state before retrying.")

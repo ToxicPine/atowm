@@ -101,7 +101,24 @@ Each input command targets one client. The atowm build of Sway rejects input whi
 
 Use up to 256 printable characters or XKB key names per call. The active keyboard layout must support the full sequence. Combine keys with `Ctrl+`, `Alt+` or `Shift+`. Avoid secrets in command arguments and compositor logs.
 
-In the background, `atowm wm "$window" ACTION` accepts `kill`, `split h`, `split v`, `layout tabbed` and `layout toggle split`. Quote multiword actions. Launching a native tab or split and actions that can change focus or move windows across outputs require the workspace to have focus.
+In the background, `atowm wm "$window" ACTION` accepts `kill`, `split h`, `split v`, `layout tabbed` and `layout toggle split`. Quote multiword actions. Focus, directional moves, floating and fullscreen still require a focused workspace.
+
+### Native window control
+
+With atowm’s Sway build, a controller can work in a hidden workspace or on another monitor without taking focus. Use tiled Wayland IDs from `atowm windows`. Sway checks the workspace and targets before editing, and refuses locked sessions, active drags and fullscreen layouts.
+
+```sh
+atowm tab --anchor 42 -- kitty
+atowm split --anchor 42 vertical -- kitty
+```
+
+**Launch.** A tab joins the anchor’s strip. A split opens right (`horizontal`) or below (`vertical`). The reply identifies the mapped window and its Wayland client, e.g. `{"window":57,"pid":1234}`. Without an anchor, launches require focus and return a PID.
+
+One launch can reserve an anchor for up to 12 seconds. Before the split direction or command, add `--fork` to allow early launcher exit or `--wait-for-tiled` to allow startup dialogs. Only a tiled window completes placement. Cancellation disconnects pending clients.
+
+Use a separate Wayland instance. Later windows on the private display stay in the workspace. X11 fallback is disabled. D-Bus activation and existing instances can open windows elsewhere even if placement fails.
+
+**Retry.** `not_placed` confirms no tiled window took the reservation. With `unknown`, inspect `atowm tree` before retrying. The operation may already have succeeded.
 
 ## Previously saved independent displays
 

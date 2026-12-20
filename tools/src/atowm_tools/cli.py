@@ -6,13 +6,18 @@ import sys
 from collections.abc import Callable
 from typing import Literal, Never
 
+from atowm_common.protocol import OutcomeUnknown
+
 from . import RUN_ACTIONS, Report, ack, attention, lock, status, title, unlock
 
 TEXT_HELP = "use -- before text that starts with a dash"
 
 
-def fail(message: str, code: int = 1) -> Never:
-    print(json.dumps({"error": message}), file=sys.stderr)
+def fail(message: str, code: int = 1, *, outcome: str | None = None) -> Never:
+    reply = {"error": message}
+    if outcome:
+        reply["outcome"] = outcome
+    print(json.dumps(reply), file=sys.stderr)
     raise SystemExit(code)
 
 
@@ -54,5 +59,7 @@ def main() -> None:
                 ack()
             case state:
                 status(state)
+    except OutcomeUnknown as exc:
+        fail(str(exc), outcome="unknown")
     except (OSError, ValueError) as exc:
         fail(str(exc))

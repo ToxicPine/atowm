@@ -26,6 +26,7 @@ from atowm.scopes.protocol import Request
 from atowm.session import outputs, sway
 from atowm.session.closing import Closing
 from atowm.session.launcher import Launcher
+from atowm.session.placement import Placement
 from atowm.session.targets import select_tab, tabs, workspaces
 from atowm.status.topbar import TopBars
 from atowm.theme import load_theme
@@ -57,6 +58,7 @@ class Shell:
         self.desktops: dict[str, Desktop] = {}
         self.agents: dict[str, AgentWindow] = {}
         self.pending: dict[int, tuple[Task | None, int | None, subprocess.Popen[bytes]]] = {}
+        self.placements: set[Placement] = set()
         self.closing: dict[str, Closing] = {}
         self.prompt: Overlay | None = None
         self.guide: Guide | None = None
@@ -191,7 +193,7 @@ class Shell:
         tree = sway.query("get_tree")
         occupied = {n["name"] for n in sway.nodes(tree) if n["type"] == "workspace" and sway.windows(n)}
         for task in homes:
-            if sway.workspace(task) in occupied or any(t is task for t, _, _ in self.pending.values()):
+            if sway.workspace(task) in occupied or self.launching(task):
                 continue
             self.control.forget(task)
             self.catalogue.close(task)
@@ -446,10 +448,18 @@ class Shell:
                 self.agents[task.id] = AgentWindow(self, task)
             else:
                 self.agents[task.id].window.present()
-        elif not any(t == task for t, _, _ in self.pending.values()) and not sway.windows(
-            sway.subtree(task)
-        ):
+        elif not self.launching(task) and not sway.windows(sway.subtree(task)):
             self.spawn(task, task.command, controller=True)
+
+    def launching(self, task: Task) -> bool:
+        return any(t is task for t, _, _ in self.pending.values()) or any(
+            p.task is task for p in self.placements
+        )
+
+    def cancel_placements(self, task: Task) -> None:
+        for placement in self.placements:
+            if placement.task is task:
+                placement.cancel()
 
     def spawn(
         self,
@@ -459,6 +469,7 @@ class Shell:
         tab: bool = False,
         controller: bool = False,
         cwd: str | None = None,
+        placement: Placement | None = None,
     ) -> int | None:
         if task and task.id in self.closing:
             return None
@@ -468,26 +479,45 @@ class Shell:
         try:
             if task:
                 variables = self.control.grant_native(task, controller=controller)
-            process = subprocess.Popen(
-                argv, cwd=cwd, start_new_session=True, env={**os.environ, **variables, "PWD": cwd}
+            env = {**os.environ, **variables, "PWD": cwd}
+            process = (
+                placement.spawn(argv, env)
+                if placement
+                else subprocess.Popen(argv, cwd=cwd, start_new_session=True, env=env)
             )
         except (OSError, ValueError) as e:
             if task and variables:
                 self.control.ended(task, variables["ATOWM_TOKEN"], launched=False)
+            if placement:
+                placement.channel.close()
+                raise
             self.notifications.error("Could not launch application", str(e))
             return
-        if task or anchor:
+        if placement:
+            self.placements.add(placement)
+        elif task or anchor:
             self.pending[process.pid] = (task, anchor, process)
 
         def finished() -> None:
-            pending = self.pending.pop(process.pid, None)
+            pending = None if placement else self.pending.pop(process.pid, None)
             if pending and task and not task.project:
                 self.remove_empty_homes()
             if task:
                 self.control.ended(task, variables["ATOWM_TOKEN"])
 
+        def placed() -> None:
+            if placement:
+                self.placements.discard(placement)
+                if task and not task.project:
+                    self.remove_empty_homes()
+
         def reap() -> None:
-            process.wait()
+            if placement:
+                placement.wait(process)
+                GLib.idle_add(placed)
+                placement.reap(process)
+            else:
+                process.wait()
             GLib.idle_add(finished)
 
         threading.Thread(target=reap, daemon=True).start()
@@ -497,10 +527,16 @@ class Shell:
         op = req["op"]
         if op in ("tree", "windows"):
             return sway.subtree(task)
+        if op in ("tab", "split") and task.id in self.closing:
+            raise ValueError("Workspace is closing")
         if op in ("wm", "capture", "type", "key", "click"):
             return native.operate(task, req)
         if op not in ("tab", "split"):
             raise ValueError("This operation requires an independent display")
+        if "anchor" in req:
+            placement = Placement(task, req)
+            self.spawn(task, req["command"], placement=placement)
+            return placement.result
         if not sway.focus_path(sway.subtree(task)):
             raise ValueError("Focus this workspace before opening native windows")
         if op == "split":
@@ -513,6 +549,8 @@ class Shell:
         return self.agents[task.id].launch(task, tile, argv, axis, background=background)
 
     def shutdown(self) -> None:
+        for placement in self.placements:
+            placement.cancel()
         if self.guide:
             self.guide.close()
         for job in self.closing.values():

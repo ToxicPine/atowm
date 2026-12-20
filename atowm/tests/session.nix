@@ -1,10 +1,25 @@
 { runCommand, atowm, sway, makeFontsConf, dejavu_fonts, dbus, mesa
+, stdenv, wayland, wayland-scanner, wayland-protocols
 , gdk-pixbuf, librsvg, orbitron, jetbrains-mono
-, gtk3, gtk-vnc, gtk-layer-shell, gobject-introspection, wayvnc, grim, wtype, util-linux, kitty, gitMinimal, libnotify }:
-runCommand "atowm-session-test" {
+, gtk3, gtk-vnc, gtk-layer-shell, gobject-introspection, wayvnc, grim, wtype, util-linux, kitty, xmessage, gitMinimal, libnotify }:
+let
+  probe = runCommand "atowm-placement-probe" {
+    nativeBuildInputs = [ stdenv.cc wayland-scanner ];
+    buildInputs = [ wayland ];
+  } ''
+    xml=${wayland-protocols}/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml
+    wayland-scanner client-header "$xml" xdg-shell.h
+    wayland-scanner private-code "$xml" xdg-shell.c
+    activation=${wayland-protocols}/share/wayland-protocols/staging/xdg-activation/xdg-activation-v1.xml
+    wayland-scanner client-header "$activation" xdg-activation.h
+    wayland-scanner private-code "$activation" xdg-activation.c
+    mkdir -p "$out/bin"
+    cc -I. ${./integration/probe.c} xdg-shell.c xdg-activation.c -lwayland-client -o "$out/bin/placement-probe"
+  '';
+in runCommand "atowm-session-test" {
   nativeBuildInputs = [
-    atowm sway dbus libnotify wayvnc grim wtype util-linux kitty gitMinimal gobject-introspection
-    atowm.env
+    atowm sway dbus libnotify wayvnc grim wtype util-linux kitty xmessage gitMinimal gobject-introspection
+    atowm.env probe
   ];
   buildInputs = [ gtk3 gtk-vnc gtk-layer-shell ];
   __EGL_VENDOR_LIBRARY_FILENAMES = "${mesa}/share/glvnd/egl_vendor.d/50_mesa.json";

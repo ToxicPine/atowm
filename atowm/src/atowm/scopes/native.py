@@ -32,14 +32,18 @@ def gesture(req: Request) -> str:
     return "key " + " ".join(keys)
 
 
+def selector(task: Task, target: int) -> str:
+    if type(target) is not int or not 0 < target < 2**32:
+        raise ValueError("Invalid window ID")
+    return f'[con_id={target} workspace="^{sway.workspace(task)}$"]'
+
+
 def operate(task: Task, req: Request) -> str | None:
     target = req["window"]
-    if not 0 < target < 2**32:
-        raise ValueError("Invalid window ID")
     # Sway checks both criteria in the same dispatch that delivers the gesture.
-    selector = f'[con_id={target} workspace="^{sway.workspace(task)}$"]'
+    scope = selector(task, target)
     if req["op"] in ("key", "type", "click"):
-        sway.command(f"{selector} atowm_input {gesture(req)}")
+        sway.command(f"{scope} atowm_input {gesture(req)}")
         return None
 
     tree = sway.subtree(task)
@@ -56,5 +60,5 @@ def operate(task: Task, req: Request) -> str | None:
         raise ValueError("Invalid window action")
     if action not in BACKGROUND and not sway.focus_path(tree):
         raise ValueError("Focus this workspace before using this action")
-    sway.command(f"{selector} {action}")
+    sway.command(f"{scope} {action}")
     return None
