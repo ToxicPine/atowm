@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from dataclasses import dataclass
 
+from atowm.status.capture import Sink
 from atowm.status.network import NM, PROPERTIES
 from atowm.status.network import read as bus_call
 from atowm.ui.bindings import GLib
@@ -21,15 +23,28 @@ def set_flag(service: str, path: str, interface: str, name: str, value: bool) ->
     bus_call(service, path, PROPERTIES, "Set", args, "()")
 
 
-def wireless(enabled: bool | None = None) -> bool | None:
+def radio(kind: str, device_type: int, enabled: bool | None) -> bool | None:
+    # RadioFlags alone also reports rfkill switches on machines with no modem.
+    key = kind + "Enabled"
     if enabled is not None:
-        set_flag(NM, NM_PATH, NM, "WirelessEnabled", enabled)
+        set_flag(NM, NM_PATH, NM, key, enabled)
     args = GLib.Variant("(s)", (NM,))
     (props,) = bus_call(NM, NM_PATH, PROPERTIES, "GetAll", args, "(a{sv})").unpack()
-    # NM_RADIO_FLAG_WLAN_AVAILABLE. A hardware kill switch takes precedence.
-    if not (props["RadioFlags"] & 1 and props["WirelessHardwareEnabled"] and props["NetworkingEnabled"]):
+    if not props[kind + "HardwareEnabled"] or not props["NetworkingEnabled"]:
         return None
-    return props["WirelessEnabled"]
+    args = GLib.Variant("(ss)", (NM + ".Device", "DeviceType"))
+    for path in props["Devices"]:
+        if bus_call(NM, path, PROPERTIES, "Get", args, "(v)").unpack()[0] == device_type:
+            return props[key]
+    return None
+
+
+def wireless(enabled: bool | None = None) -> bool | None:
+    return radio("Wireless", 2, enabled)  # NM_DEVICE_TYPE_WIFI
+
+
+def mobile(enabled: bool | None = None) -> bool | None:
+    return radio("Wwan", 8, enabled)  # NM_DEVICE_TYPE_MODEM
 
 
 def bluetooth(enabled: bool | None = None) -> bool | None:
@@ -58,19 +73,29 @@ class Level:
     muted: bool = False
 
 
-def volume(percent: int | None = None, *, muted: bool | None = None) -> Level:
+def default_sink(select: Sink | None = None) -> int:
+    if select:
+        run("wpctl", "set-default", str(select.ident))
+    description = run("wpctl", "inspect", SINK)
+    match = re.match(r"id (\d+),", description)
+    if not match or (select and int(match[1]) != select.ident):
+        raise ValueError("Could not confirm the default output")
+    return int(match[1])
+
+
+def volume(target: Sink, percent: int | None = None, *, muted: bool | None = None) -> Level:
+    ident = str(target.ident)
     if percent is not None:
-        run("wpctl", "set-volume", SINK, f"{max(0, min(100, percent))}%")
+        run("wpctl", "set-volume", ident, f"{max(0, min(100, percent))}%")
     if muted is not None:
-        run("wpctl", "set-mute", SINK, str(int(muted)))
-    result = run("wpctl", "get-volume", SINK)
+        run("wpctl", "set-mute", ident, str(int(muted)))
+    result = run("wpctl", "get-volume", ident)
     _, number, *flags = result.split()
     return Level(round(float(number) * 100), "[MUTED]" in flags)
 
 
-def brightness(percent: int | None = None) -> Level:
-    # Restrict discovery to displays. Never select a keyboard or status LED.
-    args = ("brightnessctl", "--class=backlight", "--machine-readable")
+def brightness(device: str, percent: int | None = None) -> Level:
+    args = ("brightnessctl", "--class=backlight", f"--device={device}", "--machine-readable")
     if percent is not None:
         run(*args, "set", f"{max(1, min(100, percent))}%")
     _, _, _, value, _ = run(*args, "info").split(",")

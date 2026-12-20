@@ -1,0 +1,94 @@
+"""Synthetic sysfs trees cover multi-GPU and hotplug cases without touching hardware."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import call, patch
+
+from atowm.status import displays, system
+
+
+class Displays(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.drm = self.root / "drm"
+        self.light = self.root / "backlight"
+        self.drm.mkdir()
+        self.light.mkdir()
+        self.enterContext(patch.object(displays, "DRM", self.drm))
+        self.enterContext(patch.object(displays, "BACKLIGHT", self.light))
+
+    def connector(self, name: str, serial: int) -> Path:
+        path = self.drm / name
+        path.mkdir()
+        (path / "status").write_text("connected\n")
+        (path / "edid").write_bytes(bytes(12) + serial.to_bytes(4, "little") + bytes(112))
+        return path
+
+    def test_panel_on_second_gpu_with_two_providers(self) -> None:
+        path = self.connector("card2-eDP-1", 1)
+        for name in ("intel_backlight", "acpi_video0"):
+            (path / name).mkdir()
+            (self.light / name).symlink_to(path / name)
+        self.assertEqual(displays.backlight(path), "")
+        (self.light / "acpi_video0").unlink()
+        self.assertEqual(displays.backlight(path), "intel_backlight")
+        data = [
+            {"name": "eDP-1", "active": True, "rect": {"x": -1920, "y": 0}},
+            {"name": "DP-1", "active": False},
+        ]
+        with patch.object(system, "run", return_value=json.dumps(data)):
+            (panel,) = displays.discover((-1920, 0))
+        self.assertTrue(panel.here)
+        with patch.object(system, "brightness", return_value=system.Level(50)) as adjust:
+            self.assertEqual(displays.brightness(panel, 50), system.Level(50))
+            adjust.assert_called_once_with("intel_backlight", 50)
+
+    def test_duplicate_connectors_require_identity(self) -> None:
+        self.connector("card0-DP-1", 12)
+        path = self.connector("card1-DP-1", 34)
+        self.assertIsNone(displays.match_output("DP-1", "Unknown"))
+        self.assertEqual(displays.match_output("DP-1", "34"), (path, (path / "edid").read_bytes()))
+        self.assertIsNone(displays.match_output("DP-1", "99"))
+        self.assertIsNone(displays.match_output("WL-1", "Unknown"))
+
+    def external(self) -> displays.Display:
+        path = self.connector("card2-HDMI-A-1", 42)
+        bus = self.root / "i2c-97"
+        bus.mkdir()
+        (path / "ddc").symlink_to(bus)
+        return displays.Display(
+            "HDMI-A-1",
+            "Panel",
+            "This display",
+            True,
+            path,
+            (path / "edid").read_bytes(),
+            bus=displays.ddc_bus(path),
+        )
+
+    def test_ddc_uses_connector_bus_and_monitor_range(self) -> None:
+        display = self.external()
+        args = ("ddcutil", "--bus", "97", "--terse")
+        get = call(*args, "getvcp", "10")
+        with patch.object(system, "run", side_effect=["VCP 10 C 30 200", "", "VCP 10 C 99 200"]) as run:
+            self.assertEqual(displays.brightness(display, 50), system.Level(50))
+            self.assertEqual(run.call_args_list, [get, call(*args, "setvcp", "10", "100"), get])
+
+    def test_swap_during_probe_cancels_write(self) -> None:
+        display = self.external()
+
+        def swap(*args: str) -> str:
+            (self.drm / "card2-HDMI-A-1" / "edid").write_bytes(b"another display")
+            return "VCP 10 C 100 255"
+
+        with patch.object(system, "run", side_effect=swap) as run:
+            with self.assertRaises(ValueError):
+                displays.brightness(display, 35)
+            self.assertEqual(run.call_count, 1)
+            with self.assertRaises(ValueError):
+                displays.brightness(display, 40)
+            self.assertEqual(run.call_count, 1)

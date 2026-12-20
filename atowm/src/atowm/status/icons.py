@@ -8,10 +8,12 @@ from atowm.ui.bindings import Gtk
 
 
 class Icon(Gtk.DrawingArea):
-    def __init__(self, name: str) -> None:
+    def __init__(self, name: str, size: int = 32) -> None:
         super().__init__()
+        self.get_style_context().add_class("controlIcon")
         self.icon = name
-        self.set_size_request(32, 32)
+        self.set_size_request(size, size)
+        self.size = size
         self.set_valign(Gtk.Align.CENTER)
         self.connect("draw", self.draw_icon)
 
@@ -21,10 +23,26 @@ class Icon(Gtk.DrawingArea):
         cr.set_source_rgba(color.red, color.green, color.blue, color.alpha)
         cr.set_line_join(cairo.LineJoin.ROUND)
         cr.set_line_cap(cairo.LineCap.ROUND)
+        cr.scale(self.size / 32, self.size / 32)
         cr.set_line_width(2.2)
         if self.icon in ("wifi", "bluetooth", "moon"):
             cr.scale(1.25, 1.25)
         match self.icon:
+            case "check":
+                cr.set_line_width(2.8)
+                cr.move_to(-11, 0)
+                cr.line_to(-4, 7)
+                cr.line_to(11, -8)
+            case "back" | "next":
+                cr.set_line_width(3)
+                sign = 1 if self.icon == "next" else -1
+                cr.move_to(-5 * sign, -10)
+                cr.line_to(5 * sign, 0)
+                cr.line_to(-5 * sign, 10)
+            case "mobile":
+                for i in range(4):
+                    cr.rectangle(i * 7 - 12, 6 - i * 5, 3, 5 + i * 5)
+                cr.fill()
             case "wifi":
                 cr.arc(0, 8, 1.8, 0, tau)
                 cr.fill()

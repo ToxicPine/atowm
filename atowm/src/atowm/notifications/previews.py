@@ -11,12 +11,12 @@ from atowm_common.colors import rgb
 
 from atowm.model import Catalogue
 from atowm.notifications.feed import Feed, Notice
-from atowm.notifications.widgets import NoticeHeader, NoticeScroll, one_line
+from atowm.notifications.widgets import NoticeHeader, one_line
 from atowm.session import outputs
 from atowm.theme import BAR_HEIGHT, NOTICE, corner_shade
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.motion import Transition, ease_in, enabled, phase
-from atowm.ui.widgets import box, label
+from atowm.ui.widgets import Wheel, box, label
 
 WIDTH, HEIGHT = NOTICE.width, NOTICE.height
 LEFT, TOP = NOTICE.shadow_left, NOTICE.top
@@ -199,7 +199,7 @@ class Previews:
         self.cards: dict[int, Card] = {}
         self.retiring: dict[int, Card] = {}
         self.hovered = False
-        self.wheel = NoticeScroll()
+        self.wheel = Wheel()
         self.timer = 0
         self.last = 0.0
         win = self.window = Gtk.Window(decorated=False)
@@ -291,7 +291,7 @@ class Previews:
             available = self.max_height - TOP - DEPTH
             feed.capacity = max(1, min(feed.policy.visible, (available + NOTICE.gap) // STEP))
             self.hovered = False
-            self.wheel = NoticeScroll()
+            self.wheel = Wheel()
             self.last = time.monotonic()
             self.timer = GLib.timeout_add(40, self.tick)
             self.window.show()

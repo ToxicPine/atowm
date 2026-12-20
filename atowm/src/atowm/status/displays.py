@@ -1,0 +1,151 @@
+"""Match Sway outputs to physical backlights without assuming a primary GPU."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from atowm.status import system
+
+DRM = Path("/sys/class/drm")
+BACKLIGHT = Path("/sys/class/backlight")
+
+
+@dataclass(frozen=True)
+class Display:
+    output: str
+    name: str
+    detail: str
+    here: bool
+    connector: Path | None = None
+    edid: bytes = b""
+    backlight: str = ""
+    bus: str = ""
+
+
+def connected(path: Path) -> bool:
+    return (path / "status").read_text().strip() == "connected"
+
+
+def internal(path: Path) -> bool:
+    return path.name.partition("-")[2].startswith(("eDP-", "LVDS-", "DSI-"))
+
+
+def backlight(connector: Path) -> str:
+    # A native panel driver normally registers the backlight under its connector.
+    # Some register under the GPU instead. Require exactly one panel in that case.
+    providers = list(BACKLIGHT.glob("*"))
+    direct = [p for p in providers if connector.resolve() in p.resolve().parents]
+    if direct:
+        return direct[0].name if len(direct) == 1 else ""
+    card = DRM / connector.name.partition("-")[0]
+    gpu = (card / "device").resolve()
+    panels = [p for p in DRM.glob(f"{card.name}-*") if internal(p) and connected(p)]
+    matches = [p for p in providers if gpu in p.resolve().parents]
+    return matches[0].name if len(panels) == len(matches) == 1 else ""
+
+
+def ddc_bus(connector: Path) -> str:
+    link = connector / "ddc"
+    adapters = [link.resolve()] if link.exists() else list(connector.glob("i2c-*"))
+    if len(adapters) == 1 and (match := re.fullmatch(r"i2c-(\d+)", adapters[0].name)):
+        return match[1]
+    return ""
+
+
+def serials(edid: bytes) -> set[str]:
+    # DRM may expose the descriptor string or the base block's numeric serial.
+    result = {str(int.from_bytes(edid[12:16], "little"))}
+    for offset in range(54, 126, 18):
+        if edid[offset : offset + 5] == b"\0\0\0\xff\0":
+            result.add(edid[offset + 5 : offset + 18].decode("ascii", "replace").strip())
+    return result - {"0", ""}
+
+
+def match_output(output: str, serial: str) -> tuple[Path, bytes] | None:
+    candidates = {}
+    for path in DRM.glob("card[0-9]*-*"):
+        if path.name.partition("-")[2] != output or not connected(path):
+            continue
+        edid = (path / "edid").read_bytes()
+        identifiers = serials(edid)
+        if serial and serial != "Unknown" and identifiers and serial not in identifiers:
+            continue
+        candidates[path] = edid
+    if len(candidates) == 1:
+        return next(iter(candidates.items()))
+    return None
+
+
+def discover(origin: tuple[int, int] | None) -> tuple[Display, ...]:
+    outputs = json.loads(system.run("swaymsg", "-r", "-t", "get_outputs"))
+    result: list[Display] = []
+    for item in outputs:
+        if not item.get("active"):
+            continue
+        output = item["name"]
+        rect = item["rect"]
+        here = origin == (rect["x"], rect["y"])
+        name = item.get("model")
+        if not name or name == "Unknown":
+            name = output
+        detail = "This display" if here else output
+        fallback = Display(output, name, detail, here)
+        try:
+            match = match_output(output, item.get("serial") or "")
+            if not match:
+                result.append(fallback)
+                continue
+            path, edid = match
+            if internal(path):
+                display = Display(
+                    output,
+                    "Built-in",
+                    "This display" if here else "Laptop panel",
+                    here,
+                    path,
+                    edid,
+                    backlight=backlight(path),
+                )
+            else:
+                display = Display(
+                    output, name, detail, here, path, edid, bus=ddc_bus(path) if edid else ""
+                )
+            result.append(display)
+        except OSError:
+            result.append(fallback)
+    return tuple(result)
+
+
+def brightness(display: Display, percent: int | None = None) -> system.Level:
+    path = display.connector
+    if not path or not connected(path) or (path / "edid").read_bytes() != display.edid:
+        raise ValueError("Cannot identify display")
+    if display.backlight and backlight(path) == display.backlight:
+        return system.brightness(display.backlight, percent)
+    if not display.bus or ddc_bus(path) != display.bus:
+        raise ValueError("No brightness control")
+    device = Path(f"/dev/i2c-{display.bus}")
+    if device.exists() and not os.access(device, os.R_OK | os.W_OK):
+        raise PermissionError("Permission needed")
+    args = ("ddcutil", "--bus", display.bus, "--terse")
+
+    def read() -> tuple[int, int]:
+        result = system.run(*args, "getvcp", "10")
+        match = re.search(r"^VCP 10 C (\d+) ([1-9]\d*)$", result, re.MULTILINE)
+        if not match:
+            raise ValueError("No brightness control")
+        return int(match[1]), int(match[2])
+
+    current, maximum = read()
+    if percent is not None:
+        level = max(1, min(maximum, round(percent * maximum / 100)))
+        # A slow capability read can span a dock/monitor change.
+        if ddc_bus(path) != display.bus or (path / "edid").read_bytes() != display.edid:
+            raise ValueError("Display changed")
+        system.run(*args, "setvcp", "10", str(level))
+        current, maximum = read()
+    return system.Level(round(current * 100 / maximum))

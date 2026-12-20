@@ -32,13 +32,18 @@ atowm runs the entry’s `Exec` command in the workspace directory unless the en
 
 ## System controls
 
-Press **Super+C** on the focused monitor or click the sliders beside the bell on any monitor. Use **Tab** to move, **Space** to toggle and **← →** to adjust a slider. Click the speaker to mute or unmute. **Esc**, another **Super+C** or a click outside closes the panel.
+Press **Super+C** on the focused monitor or click the sliders beside the bell on any monitor. **Tab** and **Shift+Tab** move between available controls. Press **Space** to toggle or **← →** to adjust a slider. **Super+C**, the close button or an outside click closes the panel.
 
-Cyan circles mark enabled controls. **Do Not Disturb** pauses notification previews for this session. The inbox still collects messages and atowm still shows errors.
+Wi-Fi, Bluetooth and Mobile Data appear when their adapters are available. A cyan circle means on. The icon pulses while a change is pending, with a steady highlight when motion is reduced. **Do Not Disturb** pauses previews for this session. Messages still reach the inbox and errors remain visible.
 
-Dimmed controls are unavailable. Wi-Fi uses NetworkManager and Bluetooth uses the first BlueZ adapter. Brightness adjusts the system backlight, and volume controls the default WirePlumber output. These hardware settings also affect the host when running atowm in a nested window.
+When there’s a choice, click the name beside a slider to see the devices. The checkmark and highlighted row show the current target. Scroll or use **↑ ↓** and **Page Up** or **Page Down** to move through longer lists. Press **Esc** to go back, then **Esc** again to close.
 
-[System controls](images/system-controls.png) · [Muted volume and Do Not Disturb](images/system-controls-muted.png)
+- **Sound output** — Click a speaker icon to mute or unmute. Adjust any output independently, even before switching to it. Select its name to make it the WirePlumber default. Apps with their own output setting may keep using it.
+- **Brightness** — The main slider starts on the display where you opened the panel. Adjust another display directly in the list, or select its name to use it on the main slider until you close the panel. An unavailable display stays dimmed.
+
+Wi-Fi and Mobile Data use NetworkManager. Bluetooth uses the first BlueZ adapter. The built-in display needs a matching kernel backlight. External displays require DDC/CI enabled on the monitor and permission to access its I²C device. atowm includes `ddcutil` and leaves system permissions unchanged. A nested desktop can affect host audio and radios. Its virtual display does not control the host backlight.
+
+[System controls](images/system-controls.png) · [Mobile Data and mute](images/system-controls-muted.png) · [Sound output](images/system-controls-audio.png) · [Brightness](images/system-controls-brightness.png)
 
 ## Sidebar and monitors
 

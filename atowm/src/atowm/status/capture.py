@@ -1,4 +1,4 @@
-"""Observe capture sources without opening devices or requesting their contents."""
+"""Share one PipeWire event stream for capture indicators and audio outputs."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import os
 import subprocess
 import threading
 from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import TypedDict
@@ -47,9 +48,34 @@ def source(info: Info) -> Source | None:
     return Source.CAMERA
 
 
-def changes(lines: Iterable[str]) -> Iterator[frozenset[Source]]:
+@dataclass(frozen=True)
+class Sink:
+    ident: int
+    serial: int
+    name: str
+    detail: str
+    generation: int = 0
+
+
+def sink(item: Change, generation: int) -> Sink | None:
+    info = item.get("info")
+    if not info or info.get("state") == "error":
+        return None
+    props = info.get("props", {})
+    serial = props.get("object.serial")
+    if props.get("media.class") != "Audio/Sink" or not isinstance(serial, int):
+        return None
+    name = str(props.get("node.description") or props.get("node.nick") or props.get("node.name"))
+    api = str(props.get("device.api", ""))
+    nick = str(props.get("node.nick") or "")
+    detail = nick if nick and nick != name else {"bluez5": "Bluetooth", "alsa": "ALSA"}.get(api, "")
+    return Sink(item["id"], serial, name, detail, generation)
+
+
+def changes(lines: Iterable[str], monitor: PipeWire | None = None) -> Iterator[frozenset[Source]]:
     """pw-dump -m emits an initial array, then arrays of changed or removed objects."""
     active: dict[int, Source] = {}
+    sinks: dict[int, Sink] = {}
     batch: list[str] = []
     last: frozenset[Source] | None = None
     for line in lines:
@@ -63,11 +89,18 @@ def changes(lines: Iterable[str]) -> Iterator[frozenset[Source]]:
             info = item.get("info")
             if info is None:
                 active.pop(ident, None)
+                sinks.pop(ident, None)
             elif item.get("type") == "PipeWire:Interface:Node":
+                if monitor and (output := sink(item, monitor.generation)):
+                    sinks[ident] = output
+                else:
+                    sinks.pop(ident, None)
                 if device := source(info):
                     active[ident] = device
                 else:
                     active.pop(ident, None)
+        if monitor:
+            monitor.sinks = tuple(sinks.values())
         state = frozenset(active.values())
         if state != last:
             yield state
@@ -99,6 +132,8 @@ class PipeWire:
     """Keep a single subscription and reconnect after a media service restart."""
 
     def __init__(self, notify: Callable[[frozenset[Source] | None], object]) -> None:
+        self.sinks: tuple[Sink, ...] = ()
+        self.generation = 0
         self.notify = notify
         self.closed = threading.Event()
         self.process: subprocess.Popen[str] | None = None
@@ -120,7 +155,7 @@ class PipeWire:
                     try:
                         if self.closed.is_set():
                             return
-                        for state in changes(process.stdout):
+                        for state in changes(process.stdout, self):
                             self.notify(state)
                     finally:
                         process.terminate()
@@ -128,6 +163,8 @@ class PipeWire:
             except (OSError, ValueError):
                 pass
             if not self.closed.is_set():
+                self.sinks = ()
+                self.generation += 1
                 self.notify(None)
             self.closed.wait(5)
 
