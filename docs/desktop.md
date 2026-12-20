@@ -57,7 +57,9 @@ The sidebar starts hidden on the leftmost monitor. **Super+B** toggles it and sa
 
 Hover a row and open **⋯** to pin, snooze, wake or close a workspace. Snoozing leaves processes running. An attention request wakes the workspace.
 
-Each monitor has its own clock, network status and capture indicators. Red indicates screen capture, amber indicates microphone use and green indicates camera use. Detection uses PipeWire plus checks for `wf-recorder` and `wl-screenrec`. Apps that bypass these sources may go undetected.
+Each monitor shows network status and capture indicators. Red indicates screen capture, amber indicates microphone use and green indicates camera use. Detection uses PipeWire plus checks for `wf-recorder` and `wl-screenrec`. Apps that bypass these sources may go undetected.
+
+The [24-hour clock](images/topbar-clock.png) shows the full date and time zone on hover. To [hide the clock](images/topbar-no-clock.png), set `programs.atowm.topBar.clock.enable = false;`.
 
 Click the microphone (**Super+M**) to mute the default input or the camera (**Super+V**) to disable WirePlumber cameras. Click again to restore them. A slash shows what’s off. The glow tracks activity independently, including other inputs.
 
