@@ -6,7 +6,7 @@ import cairo
 from atowm_common.colors import rgb
 
 from atowm.theme import BAR_HEIGHT
-from atowm.theme.paint import Point, bevel, fill, line, path, plate, ramp
+from atowm.theme.paint import bevel, fill, line, path, plate, ramp
 from atowm.ui.bindings import Gtk
 
 RIM = 8
@@ -100,31 +100,16 @@ def band(cr: cairo.Context, w: int, h: int, *, first: bool, hover: bool) -> None
     shoulder_light.add_color_stop_rgb(1, *rgb("enamelEdge"))
     bevel(cr, shoulder_light, (0, 1.5), (turn, 1.5), (w - 1.5, tip + 1.5))
     bevel(cr, "enamelEdge", (0, h - 1.5), (shoulder, h - 1.5), (w - 1.5, h + 5))
-    # Parallel mitres keep the cyan fillet a constant width through the turn.
-    bend = turn - 2 if first else turn + 2
-    end = 19 if first else -9
-    inset: tuple[Point, ...] = ((0, 4.5), (bend, 4.5), (w - 4.5 if first else w - 1.5, end))
-    if first:
-        inset += ((w - 4.5, h - 5), (w - 9, h - 0.5))
-        bevel(cr, "glassLight", *inset)
-    else:
-        glint = cairo.LinearGradient(w - 13, 0, w - 1.5, 0)
-        glint.add_color_stop_rgb(0, *rgb("glassLight"))
-        glint.add_color_stop_rgb(0.8, *rgb("enamelEdge"))
-        glint.add_color_stop_rgb(1, *rgb("enamelDeep"))
-        bevel(cr, glint, *inset)
+    # A pixel of shadow separates the two strokes, including at the mitre.
+    # End the cyan in the shoulder without wrapping it back around the count.
+    direction = 1 if first else -1
+    bend = turn - direction
+    end = w - 3
+    glint = cairo.LinearGradient(end - 7, 0, end, 0)
+    glint.add_color_stop_rgb(0, *rgb("glassLight"))
+    glint.add_color_stop_rgb(1, *rgb("glassDeep"))
+    bevel(cr, glint, (0, 4), (bend, 4), (end, 4 + direction * (end - bend)), width=2)
     line(cr, "enamelEdge", (w - 1.5, tip + 1), (w - 1.5, h + 6))
-    # Turn both the highlight and its dark backing around the count pocket.
-    bevel(
-        cr,
-        "enamelEdge",
-        (0, 7.5),
-        (w - 60, 7.5),
-        (w - 56.5, 11),
-        (w - 56.5, h - 7),
-        (w - 51, h - 1.5),
-        (shoulder, h - 1.5),
-    )
     plate(
         cr,
         "canvasInset",

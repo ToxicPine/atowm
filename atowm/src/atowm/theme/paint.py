@@ -36,10 +36,10 @@ def line(cr: cairo.Context, paint: Paint, *points: Point, width: float = 1) -> N
     cr.stroke()
 
 
-def bevel(cr: cairo.Context, highlight: Paint, *points: Point) -> None:
-    """Face a continuous dark cut with one pixel of reflected light."""
-    line(cr, "shadow", *points, width=3)
-    line(cr, highlight, *points)
+def bevel(cr: cairo.Context, highlight: Paint, *points: Point, width: float = 1) -> None:
+    """Keep one pixel of shadow along each side of the highlight."""
+    line(cr, "shadow", *points, width=width + 2)
+    line(cr, highlight, *points, width=width)
 
 
 def plate(cr: cairo.Context, face: Paint, edge: Paint, *points: Point, outline: bool = False) -> None:
