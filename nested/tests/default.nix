@@ -1,4 +1,4 @@
-{ lib, runCommand, app, host, dbus, glib, gnome-shell, mutter, gsettings-desktop-schemas
+{ lib, runCommand, app, host, dbus, glib, grim, gnome-shell, mutter, gsettings-desktop-schemas
 , adwaita-icon-theme, kdePackages, mesa, python3, sway-unwrapped, symlinkJoin, makeWrapper }:
 let
   kde = host == "kde";
@@ -18,7 +18,7 @@ let
     };
   });
 in runCommand "atowm-nested-${host}" {
-  nativeBuildInputs = [ traced sway-unwrapped dbus glib
+  nativeBuildInputs = [ traced sway-unwrapped dbus glib grim
     (python3.withPackages (p: [ p.pygobject3 ])) ] ++ desktop;
   XDG_DATA_DIRS = lib.makeSearchPath "share" desktop;
   XCURSOR_PATH = lib.makeSearchPath "share/icons" desktop;
