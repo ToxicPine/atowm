@@ -500,6 +500,9 @@ impl Desktop {
             AccountEvent::SigningIn => {
                 let switching = self.state.signed_in();
                 if self.state.begin_sign_in() {
+                    // The chooser can be launched directly from the bar. Keep
+                    // the device code and browser retry action within reach.
+                    self.settings.emit(Settings::ShowPage("account"));
                     if switching {
                         self.clear_account(sender);
                     } else {

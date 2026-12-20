@@ -414,7 +414,7 @@ impl Account {
         let dialog = adw::AlertDialog::new(
             Some(tr("Sign In with ChatGPT")),
             Some(tr(
-                "Sign in on this computer or use a code on another device.",
+                "Sign in on this computer or use a code to sign in via another device.",
             )),
         );
         dialog.set_prefer_wide_layout(true);
@@ -434,7 +434,10 @@ impl Account {
             };
             sender.input(Login::Chosen(epoch, method));
         });
-        dialog.present(relm4::main_application().active_window().as_ref());
+        let parent = relm4::main_application()
+            .active_window()
+            .filter(|window| window.is_visible());
+        dialog.present(parent.as_ref());
         self.chooser = Some(dialog);
     }
 

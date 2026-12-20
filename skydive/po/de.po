@@ -68,8 +68,8 @@ msgstr "Abmeldung fehlgeschlagen"
 msgid "Code {user_code}"
 msgstr "Code {user_code}"
 
-msgid "Sign in on this computer or use a code on another device."
-msgstr "Auf diesem Rechner anmelden oder einen Code auf einem anderen Gerät verwenden."
+msgid "Sign in on this computer or use a code to sign in via another device."
+msgstr "Auf diesem Rechner anmelden oder einen Code zur Anmeldung über ein anderes Gerät verwenden."
 
 msgid "Cancel"
 msgstr "Abbrechen"
