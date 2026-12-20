@@ -147,7 +147,7 @@ def check_input(session: Session, surface: str) -> None:
         ((SUPER, ord("/")), '"atowm-help"'),
         ((SUPER, SHIFT, ord("n")), terminal),
         ((SUPER, 0xFF0D), terminal),
-        ((SUPER, ALT, ord("d")), '"menu"'),
+        ((SUPER, ALT, ord("d")), '"atowm-apps"'),
         ((SUPER, ALT, ord(" ")), '"atowm-switch"'),
         ((SUPER, ord("r")), '"atowm-history"'),
     ]:

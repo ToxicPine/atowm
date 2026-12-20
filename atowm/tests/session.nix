@@ -1,9 +1,9 @@
 { runCommand, atowm, sway, makeFontsConf, dejavu_fonts, dbus, mesa
-, gdk-pixbuf, librsvg, adwaita-icon-theme, orbitron, jetbrains-mono
-, gtk3, gtk-vnc, gtk-layer-shell, wmenu, gobject-introspection, wayvnc, grim, wtype, util-linux, kitty, gitMinimal, libnotify }:
+, gdk-pixbuf, librsvg, orbitron, jetbrains-mono
+, gtk3, gtk-vnc, gtk-layer-shell, gobject-introspection, wayvnc, grim, wtype, util-linux, kitty, gitMinimal, libnotify }:
 runCommand "atowm-session-test" {
   nativeBuildInputs = [
-    atowm sway dbus libnotify wayvnc grim wtype util-linux kitty wmenu gitMinimal gobject-introspection
+    atowm sway dbus libnotify wayvnc grim wtype util-linux kitty gitMinimal gobject-introspection
     atowm.env
   ];
   buildInputs = [ gtk3 gtk-vnc gtk-layer-shell ];
@@ -19,7 +19,7 @@ runCommand "atowm-session-test" {
   export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1
   export GSETTINGS_BACKEND=memory LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe LP_NUM_THREADS=2
   # This test imports the shell directly, outside the GTK application wrapper.
-  export XDG_DATA_DIRS="${kitty}/share:${adwaita-icon-theme}/share:$XDG_DATA_DIRS"
+  export XDG_DATA_DIRS="${atowm.desktopData}''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
   export GDK_PIXBUF_MODULE_FILE="$TMPDIR/loaders.cache"
   ${gdk-pixbuf.dev}/bin/gdk-pixbuf-query-loaders \
     ${librsvg}/lib/gdk-pixbuf-2.0/*/loaders/*.so > "$GDK_PIXBUF_MODULE_FILE"

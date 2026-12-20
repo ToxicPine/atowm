@@ -93,28 +93,28 @@
 .workspace .emptyState { padding: 18px 12px; color: @textMuted; }
 
 /* The project's top line and title align with the rail's 3px stripe + 10px inset. */
-#workspaceRows, .workspace .results viewport { background: @surfaceInset; }
-#workspaceRows row {
+#pickerRows, .workspace .results viewport { background: @surfaceInset; }
+#pickerRows row {
   padding: 8px 13px 9px;
   border-bottom: 1px solid @divider;
   background: transparent;
 }
-#workspaceRows row:last-child { border-bottom-color: transparent; }
-#workspaceRows row:hover { background: @surfaceHover; }
-.workspace .result.chosen, #workspaceRows row:selected, .inboxRow.chosen {
+#pickerRows row:last-child { border-bottom-color: transparent; }
+#pickerRows row:hover { background: @surfaceHover; }
+.workspace .result.chosen, #pickerRows row:selected, .inboxRow.chosen {
   background: linear-gradient(to right, @selection, @selectionMuted);
   box-shadow: inset 3px 0 @focus;
 }
-#workspaceRows .group {
+#pickerRows .group {
   font-size: 10px;
   font-weight: bold;
   color: @textMuted;
   letter-spacing: 1px;
 }
-#workspaceRows .savedTime, #workspaceRows .combo {
+#pickerRows .savedTime, #pickerRows .combo {
   font-family: "JetBrains Mono", monospace;
   font-size: 11px;
 }
-#workspaceRows .savedTime { color: @textMuted; }
-#workspaceRows row:selected .group, #workspaceRows row:selected .project,
-#workspaceRows row:selected .savedTime, #workspaceRows row:selected .branch { color: @textOnFillMuted; }
+#pickerRows .savedTime { color: @textMuted; }
+#pickerRows row:selected .group, #pickerRows row:selected .project,
+#pickerRows row:selected .savedTime, #pickerRows row:selected .branch { color: @textOnFillMuted; }

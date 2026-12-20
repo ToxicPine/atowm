@@ -1,4 +1,4 @@
-"""Shared workspace picker geometry, selection and keyboard interaction."""
+"""Shared search picker geometry, selection and keyboard interaction."""
 
 from __future__ import annotations
 
@@ -7,20 +7,19 @@ from typing import TYPE_CHECKING
 from atowm.ui.bindings import Gdk, Gtk, Layer
 from atowm.ui.overlay import SearchOverlay
 from atowm.ui.widgets import label, selection_index
-from atowm.workspaces.activity import WorkspaceRow
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
 
 
-class WorkspacePicker[T](SearchOverlay):
+class Picker[T](SearchOverlay):
     def __init__(self, ui: Shell, title: str, namespace: str, placeholder: str, verb: str) -> None:
         hint = f"↑ ↓   Select      Enter   {verb}      Esc   Cancel"
         super().__init__(ui, title, namespace, placeholder, hint)
         self.matches: list[T] = []
         self.scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.rows = Gtk.ListBox()
-        self.rows.set_name("workspaceRows")
+        self.rows.set_name("pickerRows")
         self.rows.connect("row-selected", self.selected)
         self.rows.connect("row-activated", lambda *_: self.accept())
         self.rows.connect("size-allocate", self.reveal)
@@ -29,7 +28,8 @@ class WorkspacePicker[T](SearchOverlay):
         self.rows.set_placeholder(self.empty)
         self.scroll.add(self.rows)
 
-    def present(self) -> None:
+    def present(self, *actions: Gtk.Button) -> None:
+        self.focus_order = (self.entry, *actions, self.close)
         self.outer.show_all()
         monitor = Layer.get_monitor(self.window)
         height = monitor.get_geometry().height if monitor else 720
@@ -54,7 +54,7 @@ class WorkspacePicker[T](SearchOverlay):
     def filter(self, *_: object) -> None:
         raise NotImplementedError
 
-    def content(self, item: T, /) -> WorkspaceRow:
+    def content(self, item: T, /) -> Gtk.Widget:
         raise NotImplementedError
 
     def accept(self) -> None:
@@ -90,12 +90,43 @@ class WorkspacePicker[T](SearchOverlay):
             rect = row.get_allocation()
             self.scroll.get_vadjustment().clamp_page(rect.y, rect.y + rect.height)
 
+    def cycle_focus(self, backward: bool) -> None:
+        order: list[Gtk.Widget] = [w for w in self.focus_order if w.is_sensitive()]
+        focus = self.window.get_focus()
+        index = order.index(focus) if focus in order else 0
+        target = order[(index + (-1 if backward else 1)) % len(order)]
+        if target == self.entry:
+            self.entry.grab_focus_without_selecting()
+        else:
+            target.grab_focus()
+
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
         key = event.keyval
+        focus = win.get_focus()
         if (index := selection_index(key, self.index, len(self.matches))) is not None:
             self.select(index)
+            if focus != self.entry:
+                self.entry.grab_focus_without_selecting()
             return True
-        if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and win.get_focus() != self.close:
-            self.accept()
+        if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            if isinstance(focus, Gtk.Button):
+                focus.clicked()
+            else:
+                self.accept()
             return True
+        shortcuts = (
+            Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK | Gdk.ModifierType.SUPER_MASK
+        )
+        if not event.state & shortcuts:
+            if key in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
+                self.cycle_focus(
+                    bool(event.state & Gdk.ModifierType.SHIFT_MASK) or key == Gdk.KEY_ISO_Left_Tab
+                )
+                return True
+            if isinstance(focus, Gtk.Button) and key in (Gdk.KEY_space, Gdk.KEY_KP_Space):
+                focus.clicked()
+                return True
+            if focus != self.entry and chr(Gdk.keyval_to_unicode(key)).isprintable():
+                # Let GTK deliver the first typed character without replacing the query.
+                self.entry.grab_focus_without_selecting()
         return super().key(win, event)

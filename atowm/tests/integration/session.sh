@@ -1,4 +1,15 @@
 set -euo pipefail
+mkdir -p "$HOME/.local/share/applications"
+cat > "$HOME/.local/share/applications/fixture.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Console tools
+Keywords=kitTY;fixture;
+Exec=echo "two words" %c %i %k %% %U
+Terminal=true
+Icon=missing-test-icon
+Path=$HOME/.config
+EOF
 cat "$2" > "$HOME/sway.conf"
 echo "output * mode 1440x900" >> "$HOME/sway.conf"
 sway -c "$HOME/sway.conf" &

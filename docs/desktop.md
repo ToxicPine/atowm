@@ -20,6 +20,16 @@ Press **Enter** in the name field to create the workspace. Use **Tab** to move b
 
 The controller can [capture, type and click in background windows](controllers.md#background-control) directly. To change controllers, close the owning terminal or run `atowmctl unlock` there, then run `atowmctl lock` in another terminal in the workspace.
 
+## Launch applications
+
+Press **Super+D** to browse installed applications on the focused monitor. Search by name, keyword, description or executable. If you move focus with **Tab**, typing returns you to the search box and continues your query. Use **↑ ↓** to select and **Enter** to launch, or click a result. **Esc** or a second **Super+D** closes the launcher.
+
+The list comes from visible `.desktop` entries. To add a personal launcher, put its file in `~/.local/share/applications/`. Use **Super+Return** for commands without a desktop entry.
+
+atowm runs the entry’s `Exec` command in the workspace directory unless the entry specifies a different `Path`. Entries with `Terminal=true` open in Kitty. Apps activated only through D-Bus or an existing process may use their own working directory.
+
+[Browse applications](images/launcher.png) · [Filter by name](images/launcher-search.png)
+
 ## Sidebar and monitors
 
 The sidebar starts hidden on the leftmost monitor. **Super+B** toggles it and saves your choice. **Super+Space** opens the workspace switcher on the focused monitor. Search by title, project, branch or status. Selecting a visible workspace moves focus to its monitor.

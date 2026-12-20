@@ -17,6 +17,7 @@ from atowm.notifications.inbox import Inbox
 from atowm.notifications.widgets import NoticeScroll
 from atowm.scopes.desktop import Desktop
 from atowm.session import sway
+from atowm.session.launcher import Launcher
 from atowm.session.shell import Shell
 from atowm.session.targets import Pane, Tab, Workspace, panes, workspaces
 from atowm.status import network as links
@@ -803,6 +804,89 @@ def check_heading(heading: Gtk.Label) -> None:
     assert abs(center - bar.get_allocation().y - bar.get_allocated_height() / 2) <= 1
 
 
+def exercise_launcher(task: Task) -> None:
+    keys("-M", "logo", "-k", "d", "-m", "logo", "-s", "100", "fix")
+    picker = shell.prompt
+    assert isinstance(picker, Launcher)
+    pump(lambda: picker.transition.value == 1, "Launcher did not open")
+    assert picker.window.get_focus() is picker.entry and picker.entry.get_text() == "fix"
+    keys("-k", "Tab")
+    assert picker.window.get_focus() is picker.close
+    keys("-M", "shift", "-k", "Tab", "-m", "shift")
+    assert picker.window.get_focus() is picker.entry
+    keys("-k", "Tab")
+    assert picker.window.get_focus() is picker.close
+    keys("ture")
+    assert picker.window.get_focus() is picker.entry and picker.entry.get_text() == "fixture"
+    assert [app.get_id() for app in picker.matches] == ["fixture.desktop"]
+    check_heading(picker.heading)
+    check_centered(picker)
+    filtered = picker.body.get_allocated_height()
+    picker.entry.set_text("")
+    pump(
+        lambda: (
+            picker.scroll.resize_motion.tick is None and picker.body.get_allocated_height() > filtered
+        ),
+        "Launcher did not restore the list",
+    )
+    check_centered(picker)
+    full = picker.body.get_allocated_height()
+    assert "kitty-open.desktop" not in {app.get_id() for app in picker.matches}
+    with patch.dict(shell.catalogue.appearance, motion=True):
+        picker.entry.set_text("fixture")
+        pump(
+            lambda: filtered < picker.body.get_allocated_height() < full,
+            "Launcher did not shrink gradually",
+        )
+        check_centered(picker)
+        picker.entry.set_text("no matching applications")
+        pump(lambda: picker.scroll.resize_motion.tick is None, "Empty launcher did not settle")
+        check_centered(picker)
+    keys("-k", "Return")
+    assert shell.prompt is picker and not picker.matches
+    picker.entry.set_text("KITTY")
+    assert [app.get_id() for app in picker.matches] == ["kitty.desktop", "fixture.desktop"]
+    for index, name in enumerate(["kitty", "application-x-executable"]):
+        row = picker.rows.get_row_at_index(index)
+        assert row is not None
+        content = row.get_child()
+        assert isinstance(content, Gtk.Box)
+        image = content.get_children()[0]
+        assert isinstance(image, Gtk.Image)
+        icon, _ = image.get_gicon()
+        assert isinstance(icon, Gio.ThemedIcon) and name in icon.get_names()
+    keys("-k", "Tab", "-k", "Down")
+    assert picker.index == 1 and picker.window.get_focus() is picker.entry
+    with patch.object(shell, "spawn") as spawn:
+        keys("-k", "Return")
+        pump(lambda: shell.prompt is None, "Launcher did not close")
+        entry = Path.home() / ".local/share/applications/fixture.desktop"
+        spawn.assert_called_once_with(
+            task,
+            [
+                "kitty",
+                "--",
+                "echo",
+                "two words",
+                "Console tools",
+                "--icon",
+                "missing-test-icon",
+                str(entry),
+                "%",
+            ],
+            cwd=str(Path.home() / ".config"),
+        )
+    shell.action("apps")
+    picker = shell.prompt
+    assert isinstance(picker, Launcher)
+    picker.entry.set_text("fixture")
+    with patch("atowm.session.launcher.command", side_effect=ValueError("Missing application command")):
+        picker.accept()
+        check_error(picker, "Could not launch Console tools")
+    assert shell.prompt is None
+    keys("-M", "logo", "-k", "d", "-m", "logo", "-s", "250", "kitty", "-k", "Return")
+
+
 def exercise_keyboard() -> None:
     keys("-M", "logo", "-k", "slash", "-m", "logo")
     pump(lambda: shell.help and shell.help.window.get_mapped(), "Help did not open")
@@ -953,7 +1037,7 @@ def exercise_keyboard() -> None:
     quick = shell.current
     assert quick and not shell.form
     pump(lambda: sway.windows(sway.subtree(quick)), "Quick Home terminal missing")
-    keys("-M", "logo", "-k", "d", "-m", "logo", "-s", "650", "kitty", "-k", "Return")
+    exercise_launcher(quick)
     pump(lambda: len(sway.windows(sway.subtree(quick))) == 2, "App launcher failed")
     first, second = sway.windows(sway.subtree(quick))
     keys("atowmctl lock >out 2>err; echo $? >rc", "-k", "Return")
@@ -1103,6 +1187,13 @@ def exercise_displays() -> None:
     assert isinstance(inbox, Inbox) and Layer.get_monitor(inbox.window) == second
     inbox.dismiss()
     pump(lambda: shell.prompt is None, "Second monitor's inbox did not dismiss")
+    shell.action("apps")
+    assert isinstance(shell.prompt, Launcher) and Layer.get_monitor(shell.prompt.window) == first
+    shell.action("apps")
+    pump(lambda: shell.prompt is None, "Second Super+D did not dismiss the launcher")
+    shell.action("apps")
+    keys("-k", "Tab", "-k", "Return")
+    pump(lambda: shell.prompt is None, "Could not close the launcher from the keyboard")
     shell.toggle()
     pump(lambda: shell.window.get_allocated_width() == rail.EDGE, "Rail stayed open")
     keys("-M", "logo", "-k", "space", "-m", "logo")
@@ -1243,6 +1334,12 @@ def exercise_pickers() -> None:
             "Picker not ready",
         )
         check_centered(picker)
+        keys("-k", "Tab")
+        assert picker.window.get_focus() is (
+            picker.submit if isinstance(picker, History) else picker.close
+        )
+        keys("-M", "shift", "-k", "Tab", "-m", "shift")
+        assert picker.window.get_focus() is picker.entry
         full = picker.body.get_allocated_height()
         if isinstance(picker, Switcher):
             active = Task(uid(), "Done", "/tmp/example", "/tmp/example", ["kitty"])
