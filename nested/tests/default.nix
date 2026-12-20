@@ -1,0 +1,22 @@
+{ lib, runCommand, app, host, dbus, glib, gnome-shell, mutter, gsettings-desktop-schemas
+, adwaita-icon-theme, kdePackages, mesa, python3, sway-unwrapped }:
+let
+  kde = host == "kde";
+  desktop = if kde then [ kdePackages.kwin kdePackages.libkscreen kdePackages.breeze ]
+    else [ gnome-shell mutter gsettings-desktop-schemas adwaita-icon-theme ];
+in runCommand "atowm-nested-${host}" {
+  nativeBuildInputs = [ app sway-unwrapped dbus glib
+    (python3.withPackages (p: [ p.pygobject3 ])) ] ++ desktop;
+  XDG_DATA_DIRS = lib.makeSearchPath "share" desktop;
+  FONTCONFIG_FILE = app.fonts;
+  __EGL_VENDOR_LIBRARY_FILENAMES = "${mesa}/share/glvnd/egl_vendor.d/50_mesa.json";
+} ''
+  export HOME=$TMPDIR/home XDG_RUNTIME_DIR=$TMPDIR/run XDG_SESSION_TYPE=wayland
+  mkdir -m700 "$HOME" "$XDG_RUNTIME_DIR"
+  export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe GSETTINGS_BACKEND=memory
+  export QT_QUICK_BACKEND=software KWIN_COMPOSE=Q
+  export XDG_CURRENT_DESKTOP=${if kde then "KDE" else "GNOME"}
+  dbus-run-session --config-file=${dbus}/share/dbus-1/session.conf -- \
+    timeout 45 python3 -u ${./host.py} ${host}
+  touch "$out"
+''

@@ -4,6 +4,8 @@ atowm is a task-oriented Sway session for NixOS. Each workspace opens apps in it
 
 Reopen a project from history to run its saved command in the same directory. A [resume hook](docs/controllers.md#resume-a-session) can restore an editor or agent session.
 
+To try atowm [in a window](nested/README.md) on a Linux Wayland desktop, run `nix run ./nested` from this checkout.
+
 ## Install
 
 Add the private repository to your system flake using SSH.
@@ -36,6 +38,8 @@ Press **Super+N** and type a project name or directory. Press **Enter** to choos
 | Super+Shift+Q | Close the workspace |
 | Super+R | Reopen from history |
 | Super+/ | Show all shortcuts |
+
+Agents can [capture and control background windows](docs/controllers.md#background-control) in a normal workspace.
 
 The [desktop guide](docs/desktop.md) covers panes, tabs, monitors and notifications. See the [OpenCode example](docs/controllers.md#opencode-example) for automatic titles, timers and attention requests using [atowmctl](python/tools/README.md).
 
