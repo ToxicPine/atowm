@@ -100,7 +100,7 @@
 .workspace .binding .combo { color: @glassText; }
 .workspace .combo { color: @accentHighlight; font-size: 12px; font-family: "JetBrains Mono", monospace; }
 
-/* Reserve the frame in the size request, but paint it around the viewport only. */
+/* Reserve a pixel for separate dark seams around the list and its scrollbar. */
 .workspace .helpScroll { margin: 14px 20px 14px 14px; }
 .workspace .helpScroll, .workspace .fields > scrolledwindow {
   background: transparent;
@@ -108,7 +108,7 @@
 }
 .workspace .helpScroll > viewport, .workspace .fields > scrolledwindow > viewport {
   background: @surfaceInset;
-  box-shadow: 0 0 0 1px @enamelEdge;
+  box-shadow: 0 0 0 1px @shadow;
 }
 .workspace .helpScroll > scrollbar.vertical, .workspace .fields > scrolledwindow > scrollbar.vertical {
   margin-left: 6px;
