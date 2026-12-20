@@ -42,10 +42,10 @@ class Task:
         if self.started is None:
             return ""
         minutes, seconds = divmod(int(time.monotonic() - self.started), 60)
-        if minutes < 60:
-            return f"{minutes}:{seconds:02}"
+        if not minutes:
+            return f"{seconds}s"
         hours, minutes = divmod(minutes, 60)
-        return f"{hours}:{minutes:02}:{seconds:02}"
+        return f"{hours}h {minutes}m" if hours else f"{minutes}m"
 
     @property
     def section(self) -> str:

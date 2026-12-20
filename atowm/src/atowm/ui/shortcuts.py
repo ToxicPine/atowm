@@ -168,8 +168,9 @@ class Help(Overlay):
             width = min(480, geometry.width - 32)
         super().__init__(ui, "Keyboard shortcuts", "atowm-help", width, ui.clear_help, monitor)
         self.scroll = VerticalScroll()
+        self.scroll.get_style_context().add_class("helpScroll")
         self.scroll.set_propagate_natural_height(True)
-        self.scroll.set_max_content_height(max(140, (geometry.height if geometry else 720) - 140))
+        self.scroll.set_max_content_height(max(140, (geometry.height if geometry else 720) - 168))
 
         left = LEFT + LEGACY_DISPLAY if ui.current and ui.current.agent else LEFT
         right = RIGHT + tuple(item.shortcuts for item in ui.bars.items.values() if item.shortcuts)

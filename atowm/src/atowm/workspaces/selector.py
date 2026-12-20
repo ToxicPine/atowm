@@ -10,7 +10,7 @@ from atowm.projects import matches
 from atowm.ui.bindings import Gtk, Pango
 from atowm.ui.overlay import Results
 from atowm.ui.picker import PickerRows
-from atowm.ui.widgets import box, button, label, selection_index
+from atowm.ui.widgets import box, button, label, optical_label, position_text, selection_index
 
 
 def short_path(path: str) -> str:
@@ -45,8 +45,7 @@ class Selector:
         footer = box(spacing=8, style="actions")
         self.hint = label("", "keys")
         footer.pack_start(self.hint, True, True, 0)
-        self.position = label("", "keys")
-        footer.add(self.position)
+        self.position = optical_label("", "position")
         self.go = button("", lambda _: self.accept(), style="primary")
         footer.add(self.go)
         self.page = box(True)
@@ -92,7 +91,7 @@ class Selector:
         if row is None:
             return
         self.index = row.get_index()
-        self.position.set_text(f"{self.index + 1} / {len(self.options)}")
+        self.position.set_text(position_text(self.index, len(self.options)))
         home = self.options[self.index] is None
         self.hint.set_text("↑ ↓  Select      " + ("Esc  Cancel" if home else "Ctrl+↵  Open defaults"))
         self.go.set_label("Open   ↵" if home else "Continue   ↵")

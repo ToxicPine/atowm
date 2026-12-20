@@ -802,7 +802,7 @@ def exercise_status_icons() -> None:
             state = shell.activity.status(task)
             indicator, elapsed = state.get_children()
             assert isinstance(indicator, StatusIcon) and indicator.kind == "running"
-            assert (indicator.angle is not None) == motion
+            assert state.get_tooltip_text() == "Working"
             assert indicator.get_accessible().get_name() == "Working"
             assert isinstance(elapsed, Gtk.Label) and elapsed.get_text() == task.elapsed
     task.update("attention", "Choose a branch")
@@ -840,7 +840,7 @@ def exercise_sections() -> None:
     clock = next(iter(shell.activity.clocks))
     shell.sidebar()
     assert clock in shell.activity.clocks, "An unchanged row restarted its timer"
-    pump(lambda: clock.get_text() != "0:00", "Working time did not advance")
+    pump(lambda: clock.get_text() != "0s", "Working time did not advance")
     shell.change(saved, "pin")
     assert not working.get_visible() and pinned.get_visible() and not pinned.header.get_active()
     pump(
@@ -2399,7 +2399,10 @@ def exercise_pickers() -> None:
         check_centered(picker)
         small = picker.body.get_allocated_height()
         assert small < full
+        assert picker.position.get_text() == "1/1"
         entry = picker.entry.get_allocation()
+        view = picker.scroll.get_allocation()
+        assert (view.x, view.width) == (entry.x, entry.width)
         selected = picker.rows.get_selected_row()
         assert selected is not None
         content = selected.get_child()
@@ -2431,6 +2434,7 @@ def exercise_pickers() -> None:
         # Reverse the expansion before it completes.
         picker.entry.set_text("no matching rows")
         assert not picker.matches and picker.rows.get_selected_row() is None
+        assert not picker.position.get_text()
         pump(lambda: picker.scroll.resize_motion.tick is None, "Empty results never settled")
         check_centered(picker)
         assert picker.body.get_allocated_height() < full
@@ -2582,7 +2586,7 @@ def exercise_notifications() -> None:
         assert buttons[0].get_allocated_width() < buttons[1].get_allocated_width()
         first = buttons[0].translate_coordinates(row, 0, 0)
         last = row.dismiss.translate_coordinates(row, 0, 0)
-        assert first and last and first[0] == 9 and first[1] == last[1]
+        assert first and last and first[0] == 14 and first[1] == last[1]
         assert last[0] + row.dismiss.get_allocated_width() == row.get_allocated_width()
         assert row.dismiss.get_allocated_width() == row.dismiss.get_allocated_height() == 40
         square = row.dismiss.get_child()

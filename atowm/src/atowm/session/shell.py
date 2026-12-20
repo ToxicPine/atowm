@@ -73,7 +73,7 @@ class Shell:
         self.form: Create | None = None
         self.help: Help | None = None
         self.pool = ThreadPoolExecutor(max_workers=8)
-        self.activity = Activity(self.catalogue, self.pool)
+        self.activity = Activity(self.pool)
         self.control = Control(runtime / "control", self, GLib.idle_add)
         self.control.start()
         win = self.window = Gtk.Window(title="atowm", decorated=False)

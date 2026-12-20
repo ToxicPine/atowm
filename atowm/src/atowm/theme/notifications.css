@@ -45,23 +45,20 @@
   background: transparent;
 }
 
-.inboxRow { border-bottom: 1px solid @divider; }
-.inboxRow.unread { box-shadow: inset 2px 0 @primaryHighlight; }
-.inboxRow .noticeHeadline { border: 0; padding: 9px 14px 7px; }
+.inboxRow.unread:not(.chosen) { box-shadow: inset 2px 0 @primaryHighlight; }
+.inboxRow .noticeHeadline { border: 0; padding: 10px 14px 9px; }
 .inboxRow .subject { color: @textStrong; font-weight: bold; }
 .inboxRow .noticeBody { margin: 0 14px; }
 .workspace .inboxRow scrolledwindow, .workspace .inboxRow viewport { background: transparent; }
-/* A long scrollbar thumb otherwise reserves two lines for a one-line message. */
-.inboxRow scrollbar.vertical slider { min-height: 16px; }
-.inboxRow .message { color: @textSecondary; }
+.inboxRow .message, .inboxRow.chosen .time { color: @glassText; }
 /* Leave the selection stripe exposed. The entire strip height is clickable. */
 .inboxRow .noticeActions {
   margin-left: 3px;
-  border-top: 1px solid alpha(@primaryShadow, .65);
-  box-shadow: inset 0 1px alpha(@primaryHighlight, .19);
+  background: alpha(@shadow, .2);
+  border-top: 1px solid @glassEdge;
 }
 .inboxRow .noticeActions > .noticeChoices,
-.inboxRow .noticeActions > scrolledwindow { margin-left: 6px; }
+.inboxRow .noticeActions > scrolledwindow { margin-left: 11px; }
 .inboxRow .noticeChoices button {
   min-height: 38px;
   padding: 0 11px;
@@ -80,9 +77,9 @@
   font-size: 12px;
   font-weight: bold;
   color: @textOnFill;
-  text-shadow: 0 1px @primaryShadow;
+  text-shadow: 0 1px @glassDeep;
 }
-.inboxRow .noticeChoices .defaultAction .actionLabel { color: @info; }
+.inboxRow .noticeChoices .defaultAction .actionLabel { color: @glassHighlight; }
 .inboxRow .noticeChoices .actionCue {
   font-size: 16px;
   font-weight: bold;
@@ -105,10 +102,10 @@
 .inboxRow .noticeDismiss .dismissSquare {
   min-width: 28px;
   min-height: 28px;
-  background: alpha(@reflection, .035);
-  border: 1px solid alpha(@primaryHighlight, .34);
+  background: transparent;
+  border: 1px solid transparent;
 }
-.inboxRow .noticeDismiss .dismissSquare > * { color: @textSecondary; }
+.inboxRow .noticeDismiss .dismissSquare > * { color: @glassText; }
 .inboxRow .noticeDismiss:hover .dismissSquare { background: @primary; border-color: @borderHover; }
 .inboxRow .noticeDismiss:hover .dismissSquare > * { color: @textStrong; }
 .inboxRow .noticeChoices button:focus, .inboxRow .noticeDismiss:focus .dismissSquare {

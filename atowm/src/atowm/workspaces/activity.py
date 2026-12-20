@@ -8,10 +8,9 @@ from pathlib import Path
 
 import cairo
 
-from atowm.model import Catalogue, Launch, Task
+from atowm.model import Launch, Task
 from atowm.projects import linked_head
-from atowm.ui.bindings import Gdk, Gio, GLib, Gtk, Pango
-from atowm.ui.motion import enabled
+from atowm.ui.bindings import Gio, GLib, Gtk, Pango
 from atowm.ui.widgets import box, label
 
 STATUS_NAMES = {
@@ -26,20 +25,12 @@ STATUS_NAMES = {
 class StatusIcon(Gtk.DrawingArea):
     """Small stroke icons that do not depend on the installed icon theme."""
 
-    def __init__(self, kind: str, *, animate: bool = False) -> None:
+    def __init__(self, kind: str) -> None:
         super().__init__()
         self.kind = kind
-        self.angle = 0.0 if animate else None
-        if animate:
-            self.add_tick_callback(self.rotate)
         self.set_size_request(14, 14)
         self.get_style_context().add_class(kind)
         self.connect("draw", self.paint)
-
-    def rotate(self, _: Gtk.Widget, clock: Gdk.FrameClock) -> bool:
-        self.angle = (clock.get_frame_time() % 1_000_000) * tau / 1_000_000
-        self.queue_draw()
-        return True
 
     def paint(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
         color = widget.get_style_context().get_color(widget.get_state_flags())
@@ -65,12 +56,13 @@ class StatusIcon(Gtk.DrawingArea):
             cr.line_to(0, 0.3)
             cr.move_to(0, 2.6)
             cr.line_to(0, 2.6)
-        else:
-            # A stationary, open ring keeps the running cue with reduced motion.
+        elif self.kind == "running":
+            # Eight equal dashes read as activity without a frame-clock callback.
             cr.set_line_cap(cairo.LineCap.BUTT)
-            if self.angle is not None:
-                cr.rotate(self.angle)
-            cr.arc(0, 0, 5, -tau * 3 / 8, tau / 4)
+            for i in range(8):
+                start = i * tau / 8
+                cr.new_sub_path()
+                cr.arc(0, 0, 5.5, start - tau / 26, start + tau / 26)
         cr.stroke()
 
 
@@ -212,8 +204,7 @@ class WorkspaceRow(Gtk.Box):
 
 
 class Activity:
-    def __init__(self, catalogue: Catalogue, pool: ThreadPoolExecutor) -> None:
-        self.catalogue = catalogue
+    def __init__(self, pool: ThreadPoolExecutor) -> None:
         self.worktrees = Worktrees(pool)
         self.clocks: dict[Gtk.Label, Task] = {}
         self.timer: int | None = None
@@ -241,7 +232,7 @@ class Activity:
             kind = task.outcome
         else:
             return state
-        icon = StatusIcon(kind, animate=kind == "running" and enabled(self.catalogue))
+        icon = StatusIcon(kind)
         icon.get_accessible().set_name(STATUS_NAMES[kind])
         state.set_tooltip_text(task.attention or STATUS_NAMES[kind])
         state.add(icon)

@@ -5,29 +5,15 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-import cairo
-
 from atowm.notifications.feed import Notice
 from atowm.notifications.widgets import NoticeHeader, one_line
 from atowm.ui.bindings import Gdk, Gtk, Pango
 from atowm.ui.motion import enabled
 from atowm.ui.overlay import SearchOverlay, VerticalScroll
-from atowm.ui.widgets import box, clipped_label, label, optical_label, selection_index
+from atowm.ui.widgets import box, clipped_label, draw_cross, label, optical_label, selection_index
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
-
-
-def draw_cross(mark: Gtk.DrawingArea, cr: cairo.Context) -> None:
-    """Center the strokes on the square independently of font metrics."""
-    cr.translate(mark.get_allocated_width() / 2, mark.get_allocated_height() / 2)
-    Gdk.cairo_set_source_rgba(cr, mark.get_style_context().get_color(mark.get_state_flags()))
-    cr.set_line_width(1.8)
-    cr.move_to(-4.5, -4.5)
-    cr.line_to(4.5, 4.5)
-    cr.move_to(-4.5, 4.5)
-    cr.line_to(4.5, -4.5)
-    cr.stroke()
 
 
 class InboxRow(Gtk.Box):
@@ -166,7 +152,7 @@ class InboxRow(Gtk.Box):
 
 class Inbox(SearchOverlay):
     def __init__(self, ui: Shell, ident: int = 0, monitor: Gdk.Monitor | None = None) -> None:
-        hint = "↑ ↓   Select      Tab   Actions      Del   Dismiss      Esc   Close"
+        hint = "↑ ↓   Select      Tab   Actions      Del   Dismiss"
         super().__init__(ui, "Notifications", "atowm-inbox", "Search notifications…", hint, monitor)
         self.center = ui.notifications
         self.ids: list[int] = []

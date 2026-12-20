@@ -6,12 +6,12 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import cairo
-from atowm_common.colors import rgb
 
 from atowm.session import outputs
+from atowm.theme.paint import bevel, fill
 from atowm.ui.bindings import Gdk, Gtk, Layer
 from atowm.ui.motion import Transition, ease_in, ease_in_out, enabled, phase
-from atowm.ui.widgets import box, label, optical_label
+from atowm.ui.widgets import box, draw_cross, label, optical_label, position_text
 
 if TYPE_CHECKING:
     from atowm.model import Catalogue
@@ -57,29 +57,28 @@ class Overlay:
         frame.set_valign(Gtk.Align.CENTER)
         outer.pack_start(frame, True, True, 0)
 
-        header = box(spacing=10, style="workspaceTitle")
+        self.edge = Gtk.DrawingArea()
+        self.edge.set_size_request(-1, 6)
+        self.edge.connect("draw", self.draw_edge)
+        frame.add(self.edge)
+        self.header = box(spacing=16, style="workspaceTitle")
         self.caption = box(spacing=10)
         self.heading = optical_label(title.upper(), "heading")
-        self.chevron = optical_label("»", "chevron")
-        self.caption.add(self.chevron)
         self.caption.add(self.heading)
         if title_button is not None:
             title_button.add(self.caption)
-        header.pack_start(title_button or self.caption, True, True, 0)
+        self.header.pack_start(title_button or self.caption, True, True, 0)
         self.close = Gtk.Button()
         self.close.get_style_context().add_class("dismiss")
+        self.close.set_valign(Gtk.Align.CENTER)
         self.close.set_tooltip_text("Close  ·  Esc")
         self.close.connect("clicked", self.dismiss)
-        cross = optical_label("×", "closeIcon")
-        cross.set_xalign(0.5)
+        cross = Gtk.DrawingArea()
+        cross.connect("draw", draw_cross)
         self.close.add(cross)
         self.close.get_accessible().set_name(f"Close {title}")
-        header.add(self.close)
-        frame.add(header)
-        self.edge = Gtk.DrawingArea()
-        self.edge.set_size_request(-1, 2)
-        self.edge.connect("draw", self.draw_edge)
-        frame.add(self.edge)
+        self.header.pack_end(self.close, False, False, 0)
+        frame.add(self.header)
         self.transition = Transition(win, self.pose)
         self.pose(0)
 
@@ -98,18 +97,10 @@ class Overlay:
         self.error_id = self.ui.notifications.error(title, detail, self.error_id)
 
     def draw_edge(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
-        # One pass along the title bar, on the same clock as the modal.
         width = widget.get_allocated_width()
-        end = width * self.transition.value
-        cr.set_source_rgb(*rgb("primaryShadow"))
-        cr.paint()
-        cr.set_source_rgb(*rgb("accentBright"))
-        cr.rectangle(0, 0, end, 1)
-        cr.fill()
-        if end < width:
-            cr.set_source_rgb(*rgb("accentHighlight"))
-            cr.rectangle(end - 24, 0, 24, 2)
-            cr.fill()
+        fill(cr, "shadow", 0, 0, width, 6)
+        bevel(cr, "enamelLight", (0, 1.5), (width, 1.5))
+        bevel(cr, "glassLight", (0, 4), (width * self.transition.value, 4), width=2)
 
     def pose(self, progress: float) -> None:
         # Dim the desktop before the form resolves. Keep its final hit targets
@@ -224,6 +215,8 @@ class SearchOverlay(Overlay):
         self.index = 0
         self.fields = box(True, 10, "fields")
         self.entry = Gtk.Entry(placeholder_text=placeholder)
+        self.entry.set_icon_from_icon_name(Gtk.EntryIconPosition.PRIMARY, "edit-find-symbolic")
+        self.entry.set_icon_activatable(Gtk.EntryIconPosition.PRIMARY, False)
         self.entry.get_accessible().set_name(placeholder.removesuffix("…"))
         self.fields.add(self.entry)
         self.scroll = Results(ui.catalogue)
@@ -233,10 +226,11 @@ class SearchOverlay(Overlay):
         self.body.add(self.details)
         footer = box(spacing=12, style="actions")
         footer.pack_start(label(hint, "keys"), True, True, 0)
-        self.position = label("", "keys")
-        footer.add(self.position)
+        footer.add(label("Esc   Close", "keys"))
+        self.position = optical_label("", "position")
+        self.header.add(self.position)
         self.body.add(footer)
 
     def set_position(self, index: int, count: int) -> None:
         self.index = index
-        self.position.set_text(f"{index + 1} / {count}" if count else "")
+        self.position.set_text(position_text(index, count))

@@ -58,7 +58,7 @@ class PickerRows(Gtk.ListBox):
 
 class Picker[T](SearchOverlay):
     def __init__(self, ui: Shell, title: str, namespace: str, placeholder: str, verb: str) -> None:
-        hint = f"↑ ↓   Select      Enter   {verb}      Esc   Cancel"
+        hint = f"↑ ↓   Select      Enter   {verb}"
         super().__init__(ui, title, namespace, placeholder, hint)
         self.matches: list[T] = []
         self.rows = PickerRows(self.scroll)

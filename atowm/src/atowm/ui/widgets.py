@@ -4,7 +4,21 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 
+import cairo
+
 from atowm.ui.bindings import Gdk, Gtk, Pango
+
+
+def draw_cross(mark: Gtk.DrawingArea, cr: cairo.Context) -> None:
+    """Center the strokes on the square independently of font metrics."""
+    cr.translate(mark.get_allocated_width() / 2, mark.get_allocated_height() / 2)
+    Gdk.cairo_set_source_rgba(cr, mark.get_style_context().get_color(mark.get_state_flags()))
+    cr.set_line_width(1.8)
+    cr.move_to(-4.5, -4.5)
+    cr.line_to(4.5, 4.5)
+    cr.move_to(-4.5, 4.5)
+    cr.line_to(4.5, -4.5)
+    cr.stroke()
 
 
 def box(vertical: bool = False, spacing: int = 0, style: str | None = None) -> Gtk.Box:
@@ -100,6 +114,10 @@ def picker(items: Iterable[tuple[str, str]]) -> Gtk.ComboBoxText:
         widget.append(key, text)
     widget.set_active(0)
     return widget
+
+
+def position_text(index: int, count: int) -> str:
+    return f"{index + 1}/{count}" if count else ""
 
 
 def selection_index(key: int, index: int, count: int, page: int) -> int | None:

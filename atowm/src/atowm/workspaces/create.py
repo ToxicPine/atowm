@@ -42,7 +42,10 @@ class Create(Overlay):
         self.folder.set_valign(Gtk.Align.CENTER)
         self.path_label = optical_label("", "projectPath", 28)
         self.path_label.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
-        self.folder.add(self.path_label)
+        path = box(spacing=8)
+        path.add(optical_label("«", "chevron"))
+        path.pack_start(self.path_label, True, True, 0)
+        self.folder.add(path)
         self.caption.pack_start(self.folder, True, True, 0)
         self.body.add(self.pages)
         projects = ui.catalogue.projects.copy()
@@ -50,6 +53,7 @@ class Create(Overlay):
             projects.remove(ui.current.project)
             projects.insert(0, ui.current.project)
         self.selector = Selector(ui.catalogue, projects, self.choose)
+        self.header.add(self.selector.position)
         self.pages.add_named(self.selector.page, "pick")
         details = box(True)
         self.pages.add_named(details, "details")
@@ -138,7 +142,7 @@ class Create(Overlay):
         self.project = None
         self.picking = True
         self.folder.set_reveal_child(False)
-        self.chevron.set_text("»")
+        self.selector.position.show()
         self.back.set_sensitive(False)
         self.back.set_tooltip_text(None)
         self.close.set_tooltip_text("Close  ·  Esc")
@@ -155,7 +159,7 @@ class Create(Overlay):
         self.picking = False
         self.path_label.set_text(short_path(path))
         self.folder.set_reveal_child(True)
-        self.chevron.set_text("«")
+        self.selector.position.hide()
         self.back.set_sensitive(True)
         self.back.set_tooltip_text(f"Change project  ·  Esc\n{path}")
         self.close.set_tooltip_text("Close workspace dialog")

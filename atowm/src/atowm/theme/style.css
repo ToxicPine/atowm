@@ -73,59 +73,72 @@ menuitem:hover {
 .tabOn { background: @selection; border-bottom: 2px solid @focus; }
 paned separator { min-width: 5px; min-height: 5px; background: @divider; }
 
-/* Recessed rail, square cyan thumb and native arrow buttons. Keep the
-   smaller scrollers inside a message free of steppers. */
-.workspace scrollbar {
-  background: @accentSurface;
-  border: 0;
+/* Shared opaque enamel and cyan slats for workspace, picker and notification rows. */
+.rail .grain, .rail .row, #pickerRows row, .inboxRow {
+  background-color: @enamelShade;
+  background-image: repeating-linear-gradient(135deg, alpha(@shadow, .24) 0%,
+    alpha(@shadow, .24) 12%, alpha(@primaryHighlight, .08) 12%,
+    alpha(@primaryHighlight, .08) 22%, transparent 22%, transparent 50%);
+  background-size: 5px 5px;
 }
+.rail .row, .rail .selected, #pickerRows row, .inboxRow {
+  border-bottom: 1px solid @shadow;
+  box-shadow: inset 0 1px @border, inset 0 -1px @enamelDeep;
+}
+.rail .selected, #pickerRows row:selected, .inboxRow.chosen {
+  background-color: @glass;
+  background-size: auto;
+  background-image: repeating-linear-gradient(to bottom, alpha(@shadow, .16) 0,
+    alpha(@shadow, .16) 1px, transparent 1px, transparent 3px);
+  box-shadow: inset 0 1px @glassLight, inset 0 -1px @glassEdge;
+}
+
+/* One dark seam separates a native scrollbar from the list it controls. */
+.workspace scrollbar { background: @shadow; border: 0; }
 .workspace scrollbar.vertical {
+  border-left: 1px solid @shadow;
   -GtkScrollbar-has-backward-stepper: true;
   -GtkScrollbar-has-forward-stepper: true;
 }
-.workspace .inboxRow scrollbar.vertical {
-  -GtkScrollbar-has-backward-stepper: false;
-  -GtkScrollbar-has-forward-stepper: false;
-}
 .workspace scrollbar trough {
-  background: repeating-linear-gradient(135deg, @accentSurface, @accentSurface 2px,
-    shade(@accentSurface, 1.38) 2px, shade(@accentSurface, 1.38) 3px);
-  box-shadow: inset 1px 1px 3px alpha(@scrim, .55);
+  background: repeating-linear-gradient(135deg, @enamelDeep, @enamelEdge 1px, @enamelRaised 2px, @enamel 4px);
+  box-shadow: inset 0 0 4px @shadow;
 }
 .workspace scrollbar slider, .workspace scrollbar button {
-  background:
-    repeating-linear-gradient(to bottom, @accentSurface, @accentSurface 1px,
-      @accentBright 1px, @accentBright 2px, transparent 2px, transparent 3px) center / 9px 8px no-repeat,
-    linear-gradient(to right, alpha(@reflection, .43), alpha(@reflection, .12) 42%,
-      alpha(@scrim, .08) 52%, alpha(@scrim, .26)),
-    @accent;
   border: 0;
   border-radius: 0;
   margin: 0;
   padding: 0;
-  min-height: 16px;
-  min-width: 16px;
-  box-shadow: inset 1px 1px @accentHighlight, inset -1px -1px @accentMuted,
-    inset 2px 2px alpha(@info, .5), inset -2px -2px alpha(@accentSurface, .32);
+  min-height: 20px;
+  min-width: 20px;
+}
+.workspace scrollbar slider {
+  background:
+    repeating-linear-gradient(to bottom, @glassDeep, @glassDeep 1px,
+      @glassLight 1px, @glassLight 2px, transparent 2px, transparent 4px) center / 10px 12px no-repeat,
+    linear-gradient(to right, @glassEdge, @glassRaised 40%, @glass);
+  box-shadow: inset 1px 1px @accentHighlight, inset -1px -1px @glassDeep, 0 0 0 1px @shadow;
 }
 .workspace scrollbar.vertical slider { min-height: 28px; }
 .workspace scrollbar.horizontal slider { min-width: 28px; }
 .workspace scrollbar button {
-  background: linear-gradient(@info, @accentBright 46%, @accent 54%, @accentBright);
-  color: @accentSurface;
-  min-height: 18px;
-  -gtk-icon-shadow: 0 1px @accentHighlight;
-  -gtk-icon-transform: scale(1.3);
+  background: linear-gradient(@enamel, @enamelRaised 46%, @enamelDeep);
+  color: @glassHighlight;
+  min-height: 22px;
+  box-shadow: inset 0 1px @enamelLight, inset 0 -1px @shadow;
+  -gtk-icon-shadow: 0 1px @shadow;
+  -gtk-icon-transform: scale(.88);
 }
-.workspace scrollbar button:hover {
-  background: linear-gradient(@accentHighlight, @info 46%, @accentBright 54%, @info);
+.workspace scrollbar button:hover { background: @enamelRaised; }
+.workspace scrollbar slider:hover { box-shadow: inset 0 0 0 1px @accentHighlight; }
+.workspace scrollbar button:active { background: @enamelDeep; }
+.workspace scrollbar slider:active { background: @glassEdge; }
+.workspace .inboxRow scrollbar.vertical {
+  -GtkScrollbar-has-backward-stepper: false;
+  -GtkScrollbar-has-forward-stepper: false;
 }
-.workspace scrollbar slider:hover { background-color: @accentBright; }
-.workspace scrollbar button:active {
-  background: linear-gradient(@accent, @accentBright);
-  box-shadow: inset 1px 1px 2px @accentSurface, inset -1px -1px @info;
-}
-.workspace scrollbar slider:active { background-color: @focus; }
+.workspace .inboxRow scrollbar.vertical slider { min-width: 12px; min-height: 16px; }
+.workspace .inboxRow scrollbar.horizontal slider { min-height: 12px; }
 
 @import "desktop.css";
 @import "dialogs.css";

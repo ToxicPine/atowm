@@ -14,7 +14,7 @@ from atowm.status.icons import Icon
 from atowm.ui.bindings import Gdk, Gtk, Pango
 from atowm.ui.motion import enabled
 from atowm.ui.overlay import VerticalScroll
-from atowm.ui.widgets import box, label, selection_index
+from atowm.ui.widgets import box, label, position_text, selection_index
 
 if TYPE_CHECKING:
     from atowm.status.controls import Controls
@@ -443,7 +443,7 @@ class Levels:
         index = self.index(self.panel.window.get_focus())
         self.scroll.reveal(list(self.rows.values())[index].widget)
         hint = "Choose default output" if self.audio else "Choose slider target"
-        text = f"{index + 1} / {len(self.rows)}" if len(self.rows) > ROWS_PER_PAGE else hint
+        text = position_text(index, len(self.rows)) if len(self.rows) > ROWS_PER_PAGE else hint
         if self.position.get_text() != text:
             self.position.set_text(text)
 
