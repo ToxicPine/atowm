@@ -1,5 +1,7 @@
 # Desktop
 
+In long dialog lists, scroll to browse without changing the selection. Use **↑ ↓** to move one row or **Page Up / Page Down** to move one screenful.
+
 ## Workspaces
 
 Press **Super+Shift+N** to open a terminal at Home immediately. **Super+N** followed by **Enter** does the same. Home workspaces disappear with their last window. They stay out of history unless you run `atowm remember`.
@@ -38,7 +40,7 @@ Wi-Fi, Bluetooth and Mobile Data appear when their adapters are available. A cya
 
 The icon pulses while a change is pending, with a steady highlight when motion is reduced. **Do Not Disturb** pauses previews for this session. Non-transient messages still reach the inbox. Errors from atowm remain visible.
 
-When there’s a choice, click the name beside a slider to see the devices. The checkmark on the left and the highlighted row show the current target. Scroll or use **↑ ↓** and **Page Up** or **Page Down** to move through longer lists. Press **Esc** to go back, then **Esc** again to close.
+When there’s a choice, click the name beside a slider to see the devices. The checkmark on the left and the highlighted row show the current target. Press **Esc** to go back, then **Esc** again to close.
 
 Changes appear immediately. If a device rejects a change, the control returns to the reported setting and you get a system notification, even after closing the panel.
 

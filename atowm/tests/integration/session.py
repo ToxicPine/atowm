@@ -225,14 +225,14 @@ def exercise_power_modes() -> None:
         assert state.active == "power-saver"
 
         # An external change also replaces the profile inventory. Keep vendor IDs intact.
-        modes = ("power-saver", "balanced", "performance", *(f"vendor-{i}" for i in range(7)))
+        modes = ("power-saver", "balanced", "performance", *(f"vendor-{i}" for i in range(20)))
         state = power.Profiles("balanced", modes)
         panel.refresh()
         pump(lambda: tuple(panel.ticks) == modes, "Available profiles did not refresh")
         assert panel.active == "balanced" and writes == ["power-saver"]
         keys("-k", "Page_Down")
         row = panel.rows.get_selected_row()
-        assert row and row.get_index() == 1 + panel.page
+        assert row and row.get_index() == 1 + panel.page_size
         assert panel.scroll.get_vadjustment().get_value() > 0
         assert panel.active == "balanced" and writes == ["power-saver"]
         keys("-k", "space")
@@ -578,14 +578,18 @@ def exercise_targets() -> None:
             default = target
         return default.ident
 
+    laptop_ticks = 12
+
     def light(target: displays.Display, percent: int | None = None) -> system.Level:
+        nonlocal laptop_ticks
         if target == projector:
             raise OSError("Not supported")
         if percent == 36:
             raise PermissionError("Backlight rejected")
         if target == laptop:
-            native = round((percent or 75) * 16 / 100)
-            return system.Level(round(native * 100 / 16), maximum=16)
+            if percent is not None:
+                laptop_ticks = round(percent * 16 / 100)
+            return system.Level(round(laptop_ticks * 100 / 16), maximum=16)
         return system.Level(percent or 41)
 
     with (
@@ -667,12 +671,12 @@ def exercise_targets() -> None:
         assert panel.window.get_focus() == audio.back
         keys("-k", "Down")
         assert panel.window.get_focus() == audio.rows[sinks[0]].choose
-        wheel = Gdk.EventScroll()
-        wheel.direction, wheel.time = Gdk.ScrollDirection.DOWN, 81
-        assert audio.on_scroll(audio.scroll, wheel)
-        assert panel.window.get_focus() == audio.rows[sinks[1]].choose
-        assert default == sinks[0]
-        keys("-k", "Up", "-k", "Page_Down")
+        scale = audio.rows[sinks[0]].slider.scale
+        scroll_down(scale)
+        pump(lambda: audio.scroll.get_vadjustment().get_value() > 0, "Wheel did not scroll devices")
+        assert panel.window.get_focus() == audio.rows[sinks[0]].choose
+        assert default == sinks[0] and scale.get_value() == 43
+        keys("-k", "Page_Down")
         assert panel.window.get_focus() == audio.rows[sinks[3]].choose
         assert audio.scroll.get_vadjustment().get_value() > 0
         keys("-k", "Page_Up", "-k", "Up")
@@ -971,6 +975,17 @@ def hold(key: str, *sequence: str) -> None:
         pump(lambda: device.poll() is not None, "Guide keys timed out")
         assert device.wait() == 0
     pump(lambda: shell.guide is None, "Guide remained after release")
+
+
+def scroll_down(widget: Gtk.Widget) -> None:
+    window = widget.get_window()
+    pointer = widget.get_display().get_default_seat().get_pointer()
+    assert window and pointer
+    wheel = Gdk.Event.new(Gdk.EventType.SCROLL)
+    wheel.scroll.window = window
+    wheel.scroll.direction = Gdk.ScrollDirection.DOWN
+    wheel.set_device(pointer)
+    widget.event(wheel)
 
 
 def keys(*args: str) -> None:
@@ -1833,8 +1848,15 @@ def exercise_keyboard() -> None:
     check_centered(form)
     assert form.window.get_focus() is form.selector.entry
     assert form.selector.options[0] is None
+    form.selector.projects.extend(f"/project/{n}" for n in range(20))
+    form.selector.filter()
+    keys("-k", "Page_Down")
+    selector = form.selector
+    assert selector.index == selector.page_size and form.window.get_focus() == selector.entry
+    assert selector.scroll.get_vadjustment().get_value() > 0
     keys("kybd")
-    assert form.selector.scroll.resize_motion.tick is None
+    pump(lambda: selector.scroll.resize_motion.tick is None, "Filtered projects did not settle")
+    assert selector.index == 0 and selector.scroll.get_vadjustment().get_value() == 0
     check_centered(form)
     keys("-k", "Return")
     pump(lambda: form.project and form.project.path == repo, "Project keys failed")
@@ -2341,8 +2363,8 @@ def exercise_pickers() -> None:
             row.destroy()
             picker.entry.set_text("long workspace")
         else:
-            picker.select(15)
-            assert picker.index == 15
+            keys("-k", "Page_Down")
+            assert picker.index == picker.page_size
             assert picker.scroll.get_vadjustment().get_value() > 0
             picker.entry.set_text("feature/row-12")
             assert picker.matches == [shell.catalogue.history[12]]
@@ -2484,11 +2506,30 @@ def exercise_notifications() -> None:
     assert isinstance(inbox, Inbox) and inbox.selected == b
     extra = send("While reading")
     assert inbox.selected == b and not feed.queue
-    chosen = inbox.visible[b]
+    chosen = inbox.by_id[b]
     assert chosen.reveal.get_child_revealed()
     assert chosen.dismiss.get_allocated_width() == chosen.header.get_allocated_width()
     assert chosen.dismiss.get_allocated_width() < chosen.get_allocated_width()
     assert not chosen.actions.get_children()
+    for n in range(12):
+        center.push(Notice("Builds", f"Job {n}", "Details"))
+    pump(lambda: inbox.scroll.get_vadjustment().get_value() > 0, "Selection was lost on arrival")
+    assert inbox.selected == b
+    unread = {i for i in inbox.ids if not feed.history[i].read}
+    adjustment = inbox.scroll.get_vadjustment()
+    adjustment.set_value(0)
+    scroll_down(inbox.scroll)
+    pump(lambda: adjustment.get_value() > 0, "Wheel did not scroll the inbox")
+    assert inbox.selected == b and all(not feed.history[i].read for i in unread)
+    before = adjustment.get_value()
+    center.push(Notice("Builds", "Another job", "Details"))
+    pump(lambda: adjustment.get_value() > before, "New arrival did not preserve the viewport")
+    assert adjustment.get_value() < adjustment.get_page_size()
+    previous = inbox.index
+    step = inbox.page_size
+    keys("-k", "Page_Up")
+    assert inbox.index == previous - step
+    assert inbox.selected in unread and feed.history[inbox.selected].read
     keys("updated")
     assert inbox.ids == [c]
     check_centered(inbox)
@@ -2504,15 +2545,15 @@ def exercise_notifications() -> None:
         dialog = shell.prompt
         assert isinstance(dialog, Inbox)
         pump(lambda: dialog.transition.value == 1, "Inbox did not open")
-        row = dialog.visible[ident]
+        row = dialog.by_id[ident]
         assert row.get_style_context().has_class("unread")
         source_x = row.header.source.get_allocation().x
-        assert source_x == dialog.visible[plain].header.source.get_allocation().x
+        assert source_x == dialog.by_id[plain].header.source.get_allocation().x
         dialog.select(0)
         pump(row.reveal.get_child_revealed, "Inline actions did not open")
         assert not row.get_style_context().has_class("unread")
         assert source_x == row.header.source.get_allocation().x
-        assert not dialog.visible[plain].reveal.get_reveal_child()
+        assert not dialog.by_id[plain].reveal.get_reveal_child()
         buttons = row.actions.get_children()
         widths = [b.get_allocated_width() for b in buttons]
         assert len(widths) == 3 and max(widths) - min(widths) <= 1

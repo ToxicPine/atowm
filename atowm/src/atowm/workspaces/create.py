@@ -125,6 +125,8 @@ class Create(Overlay):
             self.submit,
         ]
         self.window.connect("set-focus", self.focus_changed)
+        self.outer.show_all()
+        self.selector.present(self.window, self.body)
         self.show(self.selector.entry)
 
     def show_picker(self, *_: object) -> None:

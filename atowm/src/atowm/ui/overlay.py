@@ -144,18 +144,37 @@ class Overlay:
         self.transition.play(0, 135 if enabled(self.ui.catalogue) else 0, finish, curve=ease_in)
 
 
-class Results(Gtk.ScrolledWindow):
+class VerticalScroll(Gtk.ScrolledWindow):
+    """Give overflowing lists a gutter without covering text or controls."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.set_overlay_scrolling(False)
+
+    def reveal(self, row: Gtk.Widget) -> None:
+        rect = row.get_allocation()
+        self.get_vadjustment().clamp_page(rect.y, rect.y + rect.height)
+
+
+class Results(VerticalScroll):
     """Clip changing rows while the centered dialog eases to its new height."""
 
     def __init__(self, catalogue: Catalogue) -> None:
         super().__init__()
         self.catalogue = catalogue
         self.get_style_context().add_class("results")
-        self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.EXTERNAL)
         self.set_propagate_natural_height(True)
         self.resize_motion = Transition(self, lambda height: self.set_size_request(-1, round(height)))
         self.target = 0
         self.connect("unmap", self.reset_size)
+
+    def height_limit(self, window: Gtk.Window, body: Gtk.Box) -> int:
+        monitor = Layer.get_monitor(window)
+        height = monitor.get_geometry().height if monitor else 720
+        frame = body.get_preferred_height()[1] - self.get_preferred_height()[1]
+        # The content limit excludes the two border pixels.
+        return max(80, min(624, height - 32) - frame) - 2
 
     def reset_size(self, *_: object) -> None:
         # A hidden stack page stops receiving ticks. Don't resume a stale

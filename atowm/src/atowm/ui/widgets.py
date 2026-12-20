@@ -96,10 +96,7 @@ def picker(items: Iterable[tuple[str, str]]) -> Gtk.ComboBoxText:
     return widget
 
 
-PAGE_SIZE = 5
-
-
-def selection_index(key: int, index: int, count: int, page: int = PAGE_SIZE) -> int | None:
+def selection_index(key: int, index: int, count: int, page: int) -> int | None:
     """Arrow keys wrap. Page keys stop at the ends of the list."""
     if key in (Gdk.KEY_Down, Gdk.KEY_Up):
         step = 1 if key == Gdk.KEY_Down else -1
