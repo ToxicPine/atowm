@@ -577,14 +577,18 @@ def exercise_targets() -> None:
             default = target
         return default.ident
 
+    laptop_ticks = 12
+
     def light(target: displays.Display, percent: int | None = None) -> system.Level:
+        nonlocal laptop_ticks
         if target == projector:
             raise OSError("Not supported")
         if percent == 36:
             raise PermissionError("Backlight rejected")
         if target == laptop:
-            native = round((percent or 75) * 16 / 100)
-            return system.Level(round(native * 100 / 16), maximum=16)
+            if percent is not None:
+                laptop_ticks = round(percent * 16 / 100)
+            return system.Level(round(laptop_ticks * 100 / 16), maximum=16)
         return system.Level(percent or 41)
 
     with (
@@ -666,12 +670,12 @@ def exercise_targets() -> None:
         assert panel.window.get_focus() == audio.back
         keys("-k", "Down")
         assert panel.window.get_focus() == audio.rows[sinks[0]].choose
-        wheel = Gdk.EventScroll()
-        wheel.direction, wheel.time = Gdk.ScrollDirection.DOWN, 81
-        assert audio.on_scroll(audio.scroll, wheel)
-        assert panel.window.get_focus() == audio.rows[sinks[1]].choose
-        assert default == sinks[0]
-        keys("-k", "Up", "-k", "Page_Down")
+        scale = audio.rows[sinks[0]].slider.scale
+        scroll_down(scale)
+        pump(lambda: audio.scroll.get_vadjustment().get_value() > 0, "Wheel did not scroll devices")
+        assert panel.window.get_focus() == audio.rows[sinks[0]].choose
+        assert default == sinks[0] and scale.get_value() == 43
+        keys("-k", "Page_Down")
         assert panel.window.get_focus() == audio.rows[sinks[3]].choose
         assert audio.scroll.get_vadjustment().get_value() > 0
         keys("-k", "Page_Up", "-k", "Up")
@@ -970,6 +974,17 @@ def hold(key: str, *sequence: str) -> None:
         pump(lambda: device.poll() is not None, "Guide keys timed out")
         assert device.wait() == 0
     pump(lambda: shell.guide is None, "Guide remained after release")
+
+
+def scroll_down(widget: Gtk.Widget) -> None:
+    window = widget.get_window()
+    pointer = widget.get_display().get_default_seat().get_pointer()
+    assert window and pointer
+    wheel = Gdk.Event.new(Gdk.EventType.SCROLL)
+    wheel.scroll.window = window
+    wheel.scroll.direction = Gdk.ScrollDirection.DOWN
+    wheel.set_device(pointer)
+    widget.event(wheel)
 
 
 def keys(*args: str) -> None:

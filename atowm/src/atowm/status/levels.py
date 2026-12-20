@@ -13,7 +13,8 @@ from atowm.status.device import DeviceQueue
 from atowm.status.icons import Icon
 from atowm.ui.bindings import Gdk, Gtk, Pango
 from atowm.ui.motion import enabled
-from atowm.ui.widgets import Wheel, box, label, selection_index
+from atowm.ui.overlay import VerticalScroll
+from atowm.ui.widgets import box, label, selection_index
 
 if TYPE_CHECKING:
     from atowm.status.controls import Controls
@@ -134,7 +135,7 @@ class LevelRow:
             compact=True,
         )
         self.slider.set_valign(Gtk.Align.CENTER)
-        self.slider.scale.connect("scroll-event", group.on_scroll)
+        self.slider.scale.connect("scroll-event", group.scroll_scale)
         self.widget.pack_start(self.slider, True, True, 0)
         self.percent = label("", "levelPercent")
         self.percent.set_xalign(1)
@@ -278,16 +279,11 @@ class Levels:
         self.position = label("", "targetDetail")
         header.pack_end(self.position, False, False, 0)
         self.page.add(header)
-        self.scroll = Gtk.ScrolledWindow()
-        self.scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.EXTERNAL)
+        self.scroll = VerticalScroll()
         self.scroll.set_min_content_height(ROWS_PER_PAGE * ROW_HEIGHT)
         self.listing = box(True)
         self.scroll.add(self.listing)
         self.page.add(self.scroll)
-        self.wheel = Wheel()
-        self.page.add_events(Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK)
-        self.page.connect("scroll-event", self.on_scroll)
-        self.scroll.connect("scroll-event", self.on_scroll)
         self.listing.connect("size-allocate", self.reveal)
         panel.window.connect_after("set-focus", self.reveal)
 
@@ -445,8 +441,7 @@ class Levels:
         if self.panel.page is not self or not self.rows or self.panel.closing:
             return
         index = self.index(self.panel.window.get_focus())
-        rect = list(self.rows.values())[index].widget.get_allocation()
-        self.scroll.get_vadjustment().clamp_page(rect.y, rect.y + rect.height)
+        self.scroll.reveal(list(self.rows.values())[index].widget)
         hint = "Choose default output" if self.audio else "Choose slider target"
         text = f"{index + 1} / {len(self.rows)}" if len(self.rows) > ROWS_PER_PAGE else hint
         if self.position.get_text() != text:
@@ -473,8 +468,7 @@ class Levels:
         self.move(index, focus)
         return True
 
-    def on_scroll(self, _: Gtk.Widget, event: Gdk.EventScroll) -> bool:
-        if self.rows and (step := self.wheel.step(event)):
-            focus = self.panel.window.get_focus()
-            self.move(max(0, min(len(self.rows) - 1, self.index(focus) + step)), focus)
+    def scroll_scale(self, _: Gtk.Scale, event: Gdk.EventScroll) -> bool:
+        # A wheel over a scale browses devices, even at the end of the list.
+        self.scroll.event(event)
         return True
