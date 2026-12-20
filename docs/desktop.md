@@ -59,14 +59,16 @@ Change or disable the global prompt shortcut in **General → Command Editor**. 
 | Super+Shift+G | `waterfall toggle` | Start or stop sharing |
 | Super+Shift+X | `waterfall force-stop` | Stop immediately and revoke RPC control |
 | Super+Shift+K (default) | `waterfall command` | Open the prompt while sharing |
-| Super+Shift+M | `waterfall mute` | Toggle the microphone |
+| Super+Shift+M | `waterfall mic toggle` | Toggle the session microphone |
 | Super+Shift+, | `waterfall-preferences` | Open preferences |
 
 The Default profile checks local Codex credentials every 15 seconds, even while signed out. If needed, it also checks the Codex app server at startup and once a minute while signed out. Use **Account → Recheck Authentication** or `waterfall recheck-auth` to check both immediately. An API key alone won’t work. Named profiles use Waterfall sign-in.
 
 An external login never starts sharing. Logout or an account switch stops sharing. After a Waterfall sign-out or rejected login, sign in again in Waterfall to resume checks.
 
-Scripts can use `waterfall start`, `waterfall stop` and `waterfall status`. A successful start request can still fail to connect. Wait for `sharing` before sending work. If you quit the provider, run `waterfall serve` to restart it.
+A crossed microphone beside **Skydiving** means the session is muted. Session controls leave system mute and future sessions unchanged.
+
+Wait for `waterfall status` to report `sharing` before sending work. See the [CLI contract](../skydive/README.md#cli-contract) for commands, output and errors.
 
 Set **Editor Position** in **General → Command Editor**. The prompt defaults to the bottom right of the focused monitor, clears the sidebar and bar, and stays above fullscreen apps.
 
