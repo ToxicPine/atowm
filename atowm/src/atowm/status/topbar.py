@@ -213,7 +213,6 @@ class TopBar:
         cr.arc(0, 5.8, 1.6, 0.25, pi - 0.25)
         cr.stroke()
         if self.quiet:
-            cr.set_source_rgb(*rgb("info"))
             cr.set_line_width(2)
             cr.move_to(-7, -7)
             cr.line_to(7, 7)
