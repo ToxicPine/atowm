@@ -138,6 +138,8 @@ The session starts one background provider. Press **Super+Shift+,** or run `wate
 
 Click **Login** for browser or device-code sign-in, **Idle** or **Listening** to start sharing, and **Skydiving** to stop. The button is disabled while connecting or stopping.
 
+The module installs a GTK 4 stylesheet at `/etc/xdg/waterfall/style.css`. The command editor uses the desktop palette for its background, text, focus ring, caret, selection and scrollbar. Preferences keep their own light or dark appearance. High contrast takes precedence.
+
 Change or disable the global prompt shortcut in **General → Command Editor**. **Ctrl+L** still works inside Waterfall.
 
 | Shortcut | Command | Action |
@@ -217,7 +219,7 @@ programs.atowm.notifications = {
 
 ## Color system
 
-Nix builds the [OKLCH palette](../common/src/atowm_common/colors.py) once for the desktop, nested window, greeter, boot splash, Kitty and Nushell. Run `nix build .#palette` to inspect the generated JSON in `result`.
+Nix builds the [OKLCH palette](../common/src/atowm_common/colors.py) once for the desktop, nested window, greeter, boot splash, GTK 4, Kitty and Nushell. Run `nix build .#palette` to inspect the generated JSON in `result`.
 
 Each color family uses the same tone numbers, which are OKLCH lightness percentages. `MATERIALS` maps steel, enamel and glass finishes to families and tones. Other roles describe purpose, so `selection` and `primary` can evolve independently even when they share a swatch.
 
@@ -240,9 +242,13 @@ Choose a role by what the element communicates. Keep gradient stops, opacity and
 
 A warning label uses `@warning` in GTK, `Theme.colors.warning` in QML, `rgb("warning")` in Cairo and `$warning` in a native template. Add a new role in `_ui` only when its purpose is distinct. Check foreground and background combinations in the [contrast tests](../common/tests/test_colors.py).
 
+### GTK 4 and libadwaita
+
+Run `nix build .#gtk4-theme` to generate `result/share/atowm/gtk4.css`. Load it as application CSS to use the palette with libadwaita widgets. The [derivation](../gtk4-theme/package.nix) defaults to `:root` and accepts a CSS selector for a single surface. [Waterfall](../skydive/module.nix) uses `window.command` and adds its own editor rules. The module keeps GTK settings for other applications intact.
+
 ## Kitty and Nushell
 
-Build the terminal themes separately with `nix build .#kitty-theme` or `nix build .#nushell-theme`. The combined `nix build .#theme` puts both configurations under `result/share/`.
+Build the terminal themes separately with `nix build .#kitty-theme` or `nix build .#nushell-theme`. The combined `nix build .#theme` puts both configurations and the GTK 4 stylesheet under `result/share/`.
 
 ### Kitty
 

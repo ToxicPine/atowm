@@ -53,6 +53,7 @@ class Consumers(unittest.TestCase):
             ROOT / "atowm/config/sway.conf",
             ROOT / "nested/header.h",
             ROOT / "nested/frame.patch",
+            ROOT / "gtk4-theme/gtk4.css",
             ROOT / "plymouth-theme/atowm.plymouth",
             *ROOT.glob("plymouth-theme/*.svg"),
             *ROOT.glob("art/*.svg"),

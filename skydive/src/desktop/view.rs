@@ -23,7 +23,6 @@ struct Presentation {
 
 impl DesktopWidgets {
     pub fn new(model: &Desktop, sender: &ComponentSender<Desktop>) -> Self {
-        relm4::set_global_css(include_str!("style.css"));
         let input = sender.input_sender().clone();
         let local = model.app.dbus_connection().and_then(|conn| {
             match local::register(&conn, move |request, answer| {
@@ -98,6 +97,40 @@ impl DesktopWidgets {
             handle.set_enabled(model.state.allows(*action));
         }
     }
+}
+
+pub(super) fn load_styles(display: gdk::Display) {
+    relm4::set_global_css(include_str!("style.css"));
+    // Follow the same XDG precedence as Waterfall's system configuration.
+    let Some(path) = crate::environment::get()
+        .config_dirs
+        .iter()
+        .map(|dir| dir.join("waterfall/style.css"))
+        .find(|path| path.is_file())
+    else {
+        return;
+    };
+    let theme = gtk::CssProvider::new();
+    theme.load_from_path(path);
+    // Adwaita can request high contrast independently of GTK's CSS media
+    // queries. Restore the native appearance without reopening the editor.
+    let manager = adw::StyleManager::for_display(&display);
+    let sync = move |style: &adw::StyleManager| {
+        let Some(display) = style.display() else {
+            return;
+        };
+        if style.is_high_contrast() {
+            gtk::style_context_remove_provider_for_display(&display, &theme);
+        } else {
+            gtk::style_context_add_provider_for_display(
+                &display,
+                &theme,
+                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            );
+        }
+    };
+    sync(&manager);
+    manager.connect_high_contrast_notify(sync);
 }
 
 pub(super) fn apply_appearance(opts: &Options) {

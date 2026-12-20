@@ -87,11 +87,12 @@
       packages = each (system: let pkgs = nixpkgs.legacyPackages.${system}; in {
         tools = toolsFor pkgs;
         palette = pkgs.callPackage ./common/palette.nix { };
+        gtk4-theme = pkgs.callPackage ./gtk4-theme/package.nix { };
         kitty-theme = kittyThemeFor pkgs;
         nushell-theme = nushellThemeFor pkgs;
         theme = pkgs.symlinkJoin {
           name = "atowm-theme";
-          paths = with self.packages.${system}; [ kitty-theme nushell-theme ];
+          paths = with self.packages.${system}; [ gtk4-theme kitty-theme nushell-theme ];
         };
       } // lib.optionalAttrs pkgs.stdenv.isLinux {
         default = packageFor pkgs;

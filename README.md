@@ -67,4 +67,4 @@ Disable any other display manager before enabling the login module.
 
 The [uv workspace](pyproject.toml) shares one lockfile across the [desktop](atowm/README.md), [CLI](tools/README.md), [common library](common/src/atowm_common) and the [Kitty](kitty-theme) and [Nushell](nushell-theme) theme generators. Run `nix develop` from the repository root and `nix flake check` on Linux.
 
-Build components separately with `nix build .#tools`, `nix build .#kitty-theme`, `nix build .#nushell-theme` or `nix build .#waterfall`. [Waterfall](skydive/README.md) lives in `skydive/`.
+Build components separately with `nix build .#tools`, `nix build .#gtk4-theme`, `nix build .#kitty-theme`, `nix build .#nushell-theme` or `nix build .#waterfall`. [Waterfall](skydive/README.md) lives in `skydive/`.
