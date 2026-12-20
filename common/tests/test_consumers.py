@@ -17,7 +17,7 @@ class Consumers(unittest.TestCase):
     def test_stylesheet_and_greeter_roles(self) -> None:
         for pattern, reference in (
             ("atowm/src/atowm/theme/*.css", r"@(?!import\b)(\w+)"),
-            ("login/greeter/*.qml", r"Theme\.colors\.(\w+)"),
+            ("greeter/ui/*.qml", r"Theme\.colors\.(\w+)"),
         ):
             paths = list(ROOT.glob(pattern))
             self.assertTrue(paths, pattern)
@@ -32,10 +32,10 @@ class Consumers(unittest.TestCase):
             ROOT / "atowm/config/sway.conf",
             ROOT / "nested/header.h",
             ROOT / "nested/frame.patch",
-            ROOT / "plymouth/atowm.plymouth",
-            *ROOT.glob("plymouth/*.svg"),
+            ROOT / "plymouth-theme/atowm.plymouth",
+            *ROOT.glob("plymouth-theme/*.svg"),
             *ROOT.glob("art/*.svg"),
-            *ROOT.glob("login/greeter/icons/*.svg"),
+            *ROOT.glob("greeter/ui/icons/*.svg"),
         ]
         with TemporaryDirectory() as temp:
             palette = Path(temp) / "palette.json"
