@@ -1,6 +1,8 @@
 # Controllers
 
-Foot is the default controller. To offer an agent as well, install it on the session PATH and give each command a name. The workspace dialog selects the first name alphabetically.
+Any app launched in a workspace can set its title, report activity, request attention or save a resume command. No registration is needed. The most recent report wins. The last app to report `working` owns the timer, so closing a different terminal leaves it running.
+
+Workspaces open in Foot by default. Set `programs.atowm.controllers` to choose the initial app. **Open with** appears when multiple commands are configured and defaults to the first name alphabetically.
 
 ```nix
 programs.atowm = {
@@ -16,7 +18,7 @@ Use foreground, Wayland-native commands. A GUI that reuses another process or st
 
 ## Report task status
 
-Use [atowmctl](../python/tools/README.md) in shell hooks or import `atowm_tools` from Python. Both report to the workspace that launched the controller. The desktop package includes `atowmctl`. To install just the client, build `nix build .#tools` from the repository root.
+Use [atowmctl](../python/tools/README.md) in shell hooks or import `atowm_tools` from Python. Both use the workspace inherited from the launching app. The desktop package includes `atowmctl`. To build just the client, run `nix build .#tools` from the repository root.
 
 ```sh
 atowmctl title "Review index rebuild"
@@ -31,11 +33,17 @@ fi
 
 Use `atowmctl ack` to clear an attention request. If the reporting controller exits while working, atowm marks the run stopped. The full `atowm` CLI accepts the same reports and prints the resulting sidebar section.
 
-Use `atowm close` to close the calling workspace without a confirmation prompt, even if another workspace has focus. Save any work on independent displays first.
+From a native terminal or a tab with workspace scope, use `atowm close` to close the calling workspace without a confirmation prompt, even if another workspace has focus. Save any work on independent displays first.
+
+## OpenCode example
+
+The [OpenCode plugin](examples/atowm.js) calls `atowmctl` for you. It follows one top-level conversation per OpenCode process. The session title becomes the workspace title, a busy turn starts the timer and permission requests appear in the notification inbox. The completion check means the turn ended without a session error. Check the conversation for the actual test results.
+
+To try it with OpenCode 1.19.3, copy the file to `~/.config/opencode/plugins/atowm.js` and start `opencode` in a project terminal opened by atowm. Use a local process that inherits the workspace environment. Once the session has a title, the plugin saves `foot opencode --session <id>` for **Super+R**. Change `foot` in the example if you use another terminal.
 
 ## Resume a session
 
-By default, history saves the launch command, directory and latest title. Run `atowm remember` to replace that entry while the workspace is open. The directory defaults to the caller’s current directory. **Super+R** opens history.
+Closing a project saves its launch command, directory and latest title. A temporary Home workspace only enters history on request. Run `atowm remember` to replace that entry while the workspace is open. The directory defaults to the caller’s current directory. **Super+R** opens history.
 
 This Bash exit hook saves a command to reopen the current checkout in Vim. It ignores further hangups during the save and disconnects from the closing terminal.
 
@@ -61,7 +69,7 @@ atowm passes arguments directly to the program. The controller is responsible fo
 
 Native tasks use the host Sway session. Run `atowm tree` or `atowm windows` to inspect the workspace. Use `wm`, `tab` and `split` while the native workspace has focus. For background input and screen capture, use an independent display.
 
-Enable **Independent display** when creating a task. Its first application controls the workspace. Each new tab can control its own tile or the whole workspace. A grant follows the original tile and covers its descendants, including hidden tabs and future splits. To separate two agents, first split a tile, then launch each agent within one of the child tiles.
+Enable **Independent display** when creating a task. The first app has workspace-wide window access. Each new tab can manage windows in its own tile or the whole workspace. Tile-scoped apps can still report status and save a resume command, but cannot close the entire workspace. A grant follows the original tile and covers its descendants, including hidden tabs and future splits. To separate two agents, first split a tile, then launch each agent within one of the child tiles.
 
 Inside the agent window, use **Ctrl+Alt+T** for a terminal tab, **Ctrl+Alt+H/V** for a split, **Ctrl+Alt+[ / ]** to switch tabs and **Ctrl+Alt+Q** to close a tab. Drag dividers to resize. **Ctrl+Alt+F** expands a focused tile and **Ctrl+Alt+Escape** restores its parent. These operations can be repeated at any depth. The window toolbar provides a command picker and scope selector.
 

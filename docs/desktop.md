@@ -2,9 +2,11 @@
 
 ## Workspaces
 
-Open **Workspace** with **Super+N**. Press **Enter** on Home for a temporary desktop. It disappears when its last window closes and has no history entry.
+Press **Super+Shift+N** to open a terminal at Home immediately. **Super+N** followed by **Enter** does the same. Home workspaces disappear with their last window. They stay out of history unless you run `atowm remember`.
 
-For a project, type a name, abbreviation or directory path. Relative paths start at Home. Select a result with **↑ ↓** and **Enter**. A successful launch registers the directory.
+For a project, press **Super+N** and type a name, abbreviation or directory path. Relative paths start at Home. Highlight a result with **↑ ↓**. Press **Ctrl+Enter** to open the current checkout with the default app and an automatic name, or **Enter** to review the options first. A successful launch registers the directory.
+
+Leave the name blank to use the initial app’s name. Additional unnamed workspaces in the same project get a number, such as **Terminal 2**. A new workspace starts idle in **Active**. Any app in the workspace can rename it with `atowmctl title "Fare checks"` and start its timer with `atowmctl working`.
 
 | Checkout | What opens |
 | --- | --- |
@@ -12,19 +14,45 @@ For a project, type a name, abbreviation or directory path. Relative paths start
 | Existing worktree | A linked checkout reported by Git |
 | New worktree | A new branch named `atowm/<task-id>` based on the selected ref |
 
-New worktrees live under `$XDG_STATE_HOME/atowm/worktrees/`. atowm uses local Git information without fetching. Plain directories skip Git settings.
+New worktrees live in `~/.atowm/worktrees/<task-id>`. Existing worktrees stay in place. atowm uses local Git information without fetching. Plain directories skip Git settings.
 
-Use **Tab** to move between fields, **↑ ↓** to change a selection and **Space** to toggle an independent display. **Ctrl+Enter** launches from any field. **Esc** returns to the search results.
+Press **Enter** in the name field to create the workspace. Use **Tab** to move between fields and **↑ ↓** to change a selection. **Ctrl+Enter** launches from any field. Click the folder in the title bar or press **Esc** to return to your search. **×** closes the dialog.
+
+Leave **Independent display** off for ordinary windows. Toggle it with **Space** when an agent needs a separate Sway session for screen capture and input while you work elsewhere.
 
 ## Sidebar and monitors
 
 The sidebar stays on the leftmost monitor. **Super+B** collapses it to a narrow strip. **Super+J** opens the workspace switcher on the focused monitor. Search by title, project, branch or status. Selecting a visible workspace moves focus to its monitor.
 
-**Active** starts open. Pinned tasks appear above it. Working and snoozed tasks appear near the bottom. Folding a section keeps every on-screen workspace visible, with a colored stripe for each monitor. The spinner shows elapsed work time. An amber mark means the controller needs input.
+**Active** starts open. Pinned tasks appear above it. Working and snoozed tasks appear near the bottom. Folding a section keeps every on-screen workspace visible, with a colored stripe for each monitor. The spinner shows elapsed work time. An amber mark means an app needs input.
 
 Hover a row and open **⋯** to pin, snooze, wake or close a workspace. Snoozing leaves processes running. An attention request wakes the workspace.
 
 Each monitor has its own clock, network status and capture indicators. Red indicates screen capture, amber indicates microphone use and green indicates camera use. Detection uses PipeWire plus checks for `wf-recorder` and `wl-screenrec`. Apps that bypass these sources may go undetected.
+
+## Skydive
+
+Enable the optional [Waterfall integration](../vendor/README.md) alongside `programs.atowm.enable`.
+
+```nix
+programs.atowm.waterfall.enable = true;
+```
+
+The session starts one background provider. Click the status on any monitor or run `waterfall-preferences` to choose an account, microphone and display. Sharing is off by default. Starting a session lets Skydive see and control the desktop. On Sway the start command can grant access immediately, without a portal dialog.
+
+**Idle** means ready. **Connecting** means a request is pending. **Skydiving** stays lit throughout a live session, even when the pointer and keyboard are still. The bar uses the session state and needs no RPC permissions.
+
+| Shortcut | Command | Action |
+| --- | --- | --- |
+| Super+Shift+G | `waterfall toggle` | Start or stop sharing |
+| Super+Shift+X | `waterfall force-stop` | Stop immediately and revoke RPC control |
+| Super+Shift+K | `waterfall command` | Open the prompt while sharing |
+| Super+Shift+M | `waterfall mute` | Toggle the microphone |
+| Super+Shift+, | `waterfall-preferences` | Open preferences |
+
+Scripts can use `waterfall start`, `waterfall stop` and `waterfall status`. A successful start request can still fail to connect. Wait for `sharing` before sending work. If you quit the provider, run `waterfall serve` to restart it.
+
+`waterfall rpc` speaks JSON-RPC over standard input and output. Observation, screenshots and control each require an explicit grant in **Preferences → Agent**. See the [RPC contract](../vendor/waterfall/schemas/control-v1.json).
 
 ## Window controls
 
@@ -51,7 +79,7 @@ Right-click a title bar to add a terminal tab. Scroll over the strip to switch t
 
 **Super+Shift+Q** asks for confirmation before closing the workspace. Save work in independent displays first. Closing shuts those displays down. If a native window remains open, finish saving and try again. Branches and worktrees stay on disk.
 
-**Super+R** opens history. Search by title, project, branch or path, check the saved command and press **Enter**. This creates a fresh workspace and starts its controller in the recorded directory. Other windows and layouts last only for the session. A [resume hook](controllers.md#resume-a-session) can restore a specific editor or agent session.
+**Super+R** opens history. Search by title, project, branch or path, check the saved command and press **Enter**. This creates a fresh workspace and runs the saved command in the recorded directory. Other windows and layouts last only for the session. A [resume hook](controllers.md#resume-a-session) can restore a specific editor or agent session.
 
 Projects, tasks and history live in `$XDG_STATE_HOME/atowm/tasks.json`. The default state directory is `~/.local/state`.
 

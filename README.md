@@ -1,18 +1,18 @@
 # atowm
 
-A task-oriented Sway session for NixOS. Each workspace pairs a project directory with a terminal or coding agent. Open the current checkout, use an existing Git worktree, or create a branch and worktree for the task.
+atowm is a task-oriented Sway session for NixOS. Each workspace opens apps in its own project directory or Git worktree. The sidebar shows what’s running and what needs attention.
 
-The sidebar shows what’s running and what needs attention. Close a workspace when you’re done. History can reopen its controller in the same directory.
+Reopen a project from history to run its saved command in the same directory. A [resume hook](docs/controllers.md#resume-a-session) can restore an editor or agent session.
 
 ## Install
 
-Add the private repository to your system flake using an SSH key with read access.
+Add the private repository to your system flake using SSH.
 
 ```nix
 inputs.atowm.url = "git+ssh://git@github.com/ToxicPine/atowm.git";
 ```
 
-Include `atowm` in your flake’s output arguments. In `nixosSystem`, keep your existing modules and add the session.
+Include `atowm` in your flake’s output arguments and add the module to `nixosSystem`.
 
 ```nix
 modules = [
@@ -22,29 +22,34 @@ modules = [
 ];
 ```
 
-Rebuild and select **atowm** at login, or run `atowm-session` from a TTY. Your regular Sway session stays available.
+Rebuild and select **atowm** at login, or run `atowm-session` from a TTY. Plain Sway stays available.
 
-## Get started
+## First workspace
 
-Press **Super+N**. Hit **Enter** for a temporary terminal at Home, or type a project name or directory. Select the project, choose a checkout and controller, then press **Ctrl+Enter** to launch.
+Press **Super+N** and type a project name or directory. Press **Enter** to choose a checkout or worktree, or **Ctrl+Enter** to open it with defaults. **Super+Shift+N** opens a temporary workspace at Home.
 
 | Shortcut | Action |
 | --- | --- |
-| Super+Return / Super+D | Open a terminal or app in the workspace directory |
-| Super+J | Search open workspaces |
-| Super+H / Super+V / Super+T | Open a terminal beside, below or in a tab |
-| Super+[ / Super+] | Switch tabs |
+| Super+Return | Open a terminal |
+| Super+D | Launch an app |
+| Super+J | Switch workspaces |
 | Super+Shift+Q | Close the workspace |
-| Super+R | Reopen a workspace from history |
+| Super+R | Reopen from history |
 | Super+/ | Show all shortcuts |
 
-Hold **Super+G** for workspaces, **Super+P** for panes or **Super+Backtick** for tabs. Press a corner number to focus it, or use the arrows and **Enter**. Release **Super** to cancel.
+The [desktop guide](docs/desktop.md) covers panes, tabs, monitors and notifications. See the [OpenCode example](docs/controllers.md#opencode-example) for automatic titles, timers and attention requests using [atowmctl](python/tools/README.md).
 
-## Guides
+## Optional features
 
-- [Desktop](docs/desktop.md) covers worktrees, windows, monitors, notifications and the optional Nushell theme.
-- [atowmctl](python/tools/README.md) reports titles, run states and attention requests from shell or Python hooks.
-- [Controllers](docs/controllers.md) covers status updates, resume hooks and independent displays for trusted agents.
-- [Python project](python/README.md) covers the standalone flake, development shell and tests.
+| NixOS option (off by default) | Effect |
+| --- | --- |
+| `programs.atowm.plymouth.enable` | [Boot splash and disk unlock theme](docs/login.md) |
+| `programs.atowm.login.enable` | [Graphical login with greetd and PAM](docs/login.md) |
+| `programs.atowm.nushell.enable` | [Nushell as the default shell and a matching Foot theme](docs/desktop.md#nushell-and-foot) |
+| `programs.atowm.waterfall.enable` | [Skydive screen sharing and remote control](docs/desktop.md#skydive) |
 
-Run `nix flake check` on Linux to test the package, Sway session and NixOS modules.
+Disable any other display manager before enabling the login module.
+
+## Development
+
+Run `nix flake check` on Linux. Build guides cover the [desktop shell](python/README.md), [CLI client](python/tools/README.md) and [Waterfall](vendor/README.md).

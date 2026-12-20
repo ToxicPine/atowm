@@ -17,7 +17,7 @@ fi
 - `idle` clears the timer and result. Use `complete`, `failed` or `stopped` to record an outcome.
 - `attention [MESSAGE]` asks for input. `ack` clears the request.
 
-Commands stay quiet on success. Errors go to stderr and return a nonzero exit code. Reporting requires workspace control. Keep the token out of arguments and logs.
+Commands stay quiet on success. Errors go to stderr and return a nonzero exit code. All apps launched by atowm can report, including those with only tile-level window access. Keep the token out of arguments and logs.
 
 ## Python
 

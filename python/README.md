@@ -53,5 +53,12 @@ The entry point in [__main__.py](src/atowm/__main__.py) loads GTK only for the s
 | `scopes` | Control protocol, grants, independent Sway displays and viewers |
 | `notifications` | Message feed, D-Bus service, previews and inbox |
 | `status` | Top bars, network state and capture indicators |
+| `integrations` | Optional services that publish status and shortcuts |
 | `ui` | GTK bindings, shared controls, motion and keyboard guides |
 | `theme` | CSS, artwork, monitor accents and terminal palette generation |
+
+## Add a status integration
+
+Implement [StatusItem](src/atowm/status/item.py) and register the class under a name in [integrations](src/atowm/integrations/__init__.py). Publish a `Status` on the GTK thread when the service changes. Each update contains a label, tooltip, color and any active capture sources. Override `activate()` for clicks, `stop()` for cleanup and `shortcuts` for a Help section.
+
+Each provider runs once per session. The bar handles monitor changes and combines capture sources. In the NixOS integration, add the registered name to `programs.atowm.statusItems` when enabled and supply the package and Sway bindings there. See [Waterfall](../nix/integrations/waterfall.nix).
