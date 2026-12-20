@@ -12,8 +12,9 @@ from threading import Event
 
 from atowm.status import network
 from atowm.status.capture import Sink
-from atowm.status.network import NM, PROPERTIES
-from atowm.status.network import read as bus_call
+from atowm.status.dbus import PROPERTIES
+from atowm.status.dbus import call as bus_call
+from atowm.status.network import NM
 from atowm.ui.bindings import GLib
 
 SINK = "@DEFAULT_AUDIO_SINK@"

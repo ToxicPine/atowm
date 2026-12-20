@@ -30,6 +30,7 @@ from atowm.session.placement import Placement
 from atowm.session.targets import select_tab, tabs, workspaces
 from atowm.status.capture import Source
 from atowm.status.controls import Controls
+from atowm.status.power import PowerMode
 from atowm.status.topbar import BarOptions, TopBars
 from atowm.theme import load_theme
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
@@ -284,6 +285,7 @@ class Shell:
             if (
                 (action == "history" and isinstance(self.prompt, History))
                 or (action == "controls" and isinstance(self.prompt, Controls))
+                or (action == "power" and isinstance(self.prompt, PowerMode))
                 or (action == "apps" and isinstance(self.prompt, Launcher))
                 or (action == "switch" and isinstance(self.prompt, Switcher))
                 or (action == "inbox" and isinstance(self.prompt, Inbox))
@@ -298,8 +300,11 @@ class Shell:
         if action == "inbox":
             self.notifications.open(monitor=monitor)
             return
-        if action in ("new", "home", "controls", "apps", "switch", "history", "help", "close-workspace"):
+        if action in ("new", "home", "controls", "power", "apps", "switch", "history", "help", "close-workspace"):
             self.notifications.previews.hide()
+        if action == "power":
+            self.prompt = PowerMode(self, monitor)
+            return
         if action == "controls":
             self.prompt = Controls(self, monitor)
             return

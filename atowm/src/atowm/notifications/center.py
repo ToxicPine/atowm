@@ -41,10 +41,10 @@ class Notifications:
         self.changed()
         return ident
 
-    def error(self, title: str, detail: str, replace: int = 0) -> int:
+    def error(self, title: str, detail: str, replace: int = 0, *, transient: bool = False) -> int:
         # Feedback for the active dialog must be visible even while ordinary
-        # application previews are paused. Keep the full detail in the inbox.
-        item = Notice("atowm", title, detail, urgent=True, internal=True)
+        # application previews are paused.
+        item = Notice("atowm", title, detail, urgent=True, internal=True, transient=transient)
         ident = self.feed.push(item, replace)
         if ident not in self.feed.visible:
             self.feed.scroll(self.feed.queue.index(ident) - self.feed.offset)

@@ -4,6 +4,10 @@ let
   cfg = config.programs.atowm;
   pw = config.services.pipewire;
   userCameras = pw.enable && pw.wireplumber.enable && !pw.systemWide;
+  # nixos-hardware defaults TLP to the inverse of power-profiles-daemon.
+  # Only consult TLP's value when the user has overridden that default.
+  explicitTlp = options.services.tlp.enable.highestPrio < (lib.mkDefault true).priority
+    && config.services.tlp.enable;
   settings = pkgs.writeText "atowm.json" (builtins.toJSON {
     inherit (cfg) controllers notifications statusItems topBar;
   });
@@ -105,6 +109,11 @@ in {
     programs.atowm.kitty.enable = lib.mkDefault true;
     programs.sway.enable = true;
     services.upower.enable = lib.mkIf cfg.topBar.battery.enable (lib.mkDefault true);
+    services.power-profiles-daemon.enable = lib.mkDefault (
+      !explicitTlp && !config.services.tlp.pd.enable
+      && !config.services.auto-cpufreq.enable && !config.services.tuned.enable
+      && !config.hardware.system76.power-daemon.enable
+    );
     # Keep Sway's other utilities and respect explicit package selections.
     programs.sway.extraPackages = lib.mkDefault
       (lib.remove pkgs.foot options.programs.sway.extraPackages.default);

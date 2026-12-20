@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from atowm.ui.bindings import GLib
 
 if TYPE_CHECKING:
-    from atowm.status.controls import Controls
+    from atowm.ui.overlay import Overlay
 
 
 def error_detail(error: Exception) -> str:
@@ -30,7 +30,7 @@ class DeviceQueue[T]:
     """Keep the final value of a drag without dropping a separate mute request."""
 
     def __init__(
-        self, panel: Controls, name: str, read: Callable[[], T], display: Callable[[T | None], None]
+        self, panel: Overlay, name: str, read: Callable[[], T], display: Callable[[T | None], None]
     ) -> None:
         self.panel, self.name, self.read, self.display = panel, name, read, display
         self.running = False

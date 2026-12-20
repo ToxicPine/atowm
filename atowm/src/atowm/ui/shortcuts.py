@@ -110,6 +110,7 @@ RIGHT = (
         (
             HELP,
             ("Super+C", "System controls"),
+            ("Super+Shift+B", "Power mode"),
             ("Super+I", "Notifications"),
             ("Super+Esc", "Hide previews"),
             ("Super+B", "Toggle sidebar"),
