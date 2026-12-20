@@ -237,8 +237,10 @@ class Activity:
         state.set_tooltip_text(task.attention or STATUS_NAMES[kind])
         state.add(icon)
         if kind == "running" and show_time:
+            state.get_style_context().add_class("timed")
             clock = label(task.elapsed, "elapsed")
-            state.add(clock)
+            clock.set_xalign(0.5)
+            state.pack_start(clock, True, False, 0)
             clock.connect("map", lambda w: self.add_clock(w, task))
             clock.connect("unmap", self.remove_clock)
         return state

@@ -115,14 +115,14 @@ def band(cr: cairo.Context, w: int, h: int, *, first: bool, hover: bool) -> None
         cr,
         "canvasInset",
         "enamelEdge",
-        (w - 49, 9.5),
-        (w - 20, 9.5),
-        (w - 16.5, 13),
+        (w - 49, 8.5),
+        (w - 20, 8.5),
+        (w - 16.5, 12),
         (w - 16.5, h - 8),
         (w - 20, h - 4.5),
         (w - 49, h - 4.5),
         (w - 52.5, h - 8),
-        (w - 52.5, 13),
+        (w - 52.5, 12),
         outline=True,
     )
 

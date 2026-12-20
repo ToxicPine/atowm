@@ -841,6 +841,19 @@ def exercise_sections() -> None:
     shell.sidebar()
     assert clock in shell.activity.clocks, "An unchanged row restarted its timer"
     pump(lambda: clock.get_text() != "0s", "Working time did not advance")
+
+    def check_timer_column() -> None:
+        offset = clock.translate_coordinates(working.count, 0, 0)
+        assert offset is not None
+        center = offset[0] + clock.get_allocated_width() / 2
+        assert abs(center - working.count.get_allocated_width() / 2) <= 0.5
+
+    check_timer_column()
+    short_width = clock.get_allocated_width()
+    saved.started = time.monotonic() - 3660
+    shell.activity.tick()
+    pump(lambda: clock.get_allocated_width() > short_width, "Hour timer did not expand")
+    check_timer_column()
     shell.change(saved, "pin")
     assert not working.get_visible() and pinned.get_visible() and not pinned.header.get_active()
     pump(

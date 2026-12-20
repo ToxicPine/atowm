@@ -55,8 +55,12 @@
 .stopped { color: @textSecondary; }
 .failed { color: @danger; }
 .attention, .request { color: @warning; }
+/* Center a 49px timer slot on the count above, allowing room for hours.
+   The status glyph and its gap take up the first 20px. */
+.rail .timed { min-width: 69px; margin-right: -11px; }
 .rail .elapsed {
-  padding: 0 4px; background: @canvasInset;
+  min-width: 29px;
+  padding: 0 3px; background: @canvasInset;
   box-shadow: 0 1px @enamelEdge;
 }
 .rail .selected .elapsed { box-shadow: 0 1px @glassEdge; }
