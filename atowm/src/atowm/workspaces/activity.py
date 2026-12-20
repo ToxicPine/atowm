@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 from concurrent.futures import Future, ThreadPoolExecutor
-from math import tau
 from pathlib import Path
-
-import cairo
 
 from atowm.model import Launch, Task
 from atowm.projects import linked_head
+from atowm.ui import glyphs
 from atowm.ui.bindings import Gio, GLib, Gtk, Pango
 from atowm.ui.widgets import box, label
 
@@ -22,64 +20,12 @@ STATUS_NAMES = {
 }
 
 
-class StatusIcon(Gtk.DrawingArea):
-    """Small stroke icons that do not depend on the installed icon theme."""
-
+class StatusIcon(glyphs.Icon):
     def __init__(self, kind: str) -> None:
-        super().__init__()
+        super().__init__(glyphs.WORK[kind])
         self.kind = kind
-        self.set_size_request(14, 14)
         self.get_style_context().add_class(kind)
-        self.connect("draw", self.paint)
-
-    def paint(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
-        color = widget.get_style_context().get_color(widget.get_state_flags())
-        cr.set_source_rgba(color.red, color.green, color.blue, color.alpha)
-        cr.translate(widget.get_allocated_width() / 2, widget.get_allocated_height() / 2)
-        cr.set_line_width(2.25 if self.kind == "complete" else 2)
-        cr.set_line_cap(cairo.LineCap.ROUND)
-        cr.set_line_join(cairo.LineJoin.ROUND)
-        if self.kind == "complete":
-            cr.move_to(-4.5, 0)
-            cr.line_to(-1.5, 3)
-            cr.line_to(4.5, -3.5)
-        elif self.kind == "stopped":
-            cr.rectangle(-3.5, -3.5, 7, 7)
-        elif self.kind == "failed":
-            cr.move_to(-3.5, -3.5)
-            cr.line_to(3.5, 3.5)
-            cr.move_to(-3.5, 3.5)
-            cr.line_to(3.5, -3.5)
-        elif self.kind == "attention":
-            cr.arc(0, 0, 5.5, 0, tau)
-            cr.move_to(0, -2.6)
-            cr.line_to(0, 0.3)
-            cr.move_to(0, 2.6)
-            cr.line_to(0, 2.6)
-        elif self.kind == "running":
-            # Eight equal dashes read as activity without a frame-clock callback.
-            cr.set_line_cap(cairo.LineCap.BUTT)
-            for i in range(8):
-                start = i * tau / 8
-                cr.new_sub_path()
-                cr.arc(0, 0, 5.5, start - tau / 26, start + tau / 26)
-        cr.stroke()
-
-
-def fork(widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
-    cr.translate(0, (widget.get_allocated_height() - 14) / 2)
-    color = widget.get_style_context().get_color(widget.get_state_flags())
-    cr.set_source_rgba(color.red, color.green, color.blue, color.alpha)
-    cr.set_line_width(1.25)
-    cr.move_to(2.5, 4)
-    cr.rel_line_to(0, 6)
-    cr.move_to(2.5, 9)
-    cr.rel_line_to(7, -3)
-    cr.rel_line_to(0, -2)
-    cr.stroke()
-    for x, y in ((2.5, 2.5), (9.5, 2.5), (2.5, 11.5)):
-        cr.arc(x, y, 1.5, 0, tau)
-        cr.stroke()
+        self.get_accessible().set_name(STATUS_NAMES[kind])
 
 
 class Branch(Gtk.Box):
@@ -87,10 +33,9 @@ class Branch(Gtk.Box):
         super().__init__(spacing=5)
         self.cwd = cwd
         self.set_no_show_all(True)
-        icon = Gtk.DrawingArea()
+        icon = glyphs.Icon(glyphs.BRANCH)
         icon.get_style_context().add_class("branch")
         icon.set_size_request(12, 14)
-        icon.connect("draw", fork)
         self.add(icon)
         self.name = label("", "branch", 32)
         self.name.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
@@ -223,7 +168,7 @@ class Activity:
         self.worktrees.stop()
 
     def status(self, task: Task, *, show_time: bool = True) -> Gtk.Box:
-        state = box(spacing=6)
+        state = box(spacing=2)
         if task.attention:
             kind = "attention"
         elif task.working:
@@ -233,7 +178,6 @@ class Activity:
         else:
             return state
         icon = StatusIcon(kind)
-        icon.get_accessible().set_name(STATUS_NAMES[kind])
         state.set_tooltip_text(task.attention or STATUS_NAMES[kind])
         state.add(icon)
         if kind == "running" and show_time:

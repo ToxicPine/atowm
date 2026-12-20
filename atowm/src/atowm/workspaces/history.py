@@ -40,7 +40,7 @@ class History(Picker[Launch]):
         preview.add(self.location)
         preview.add(self.command)
         self.details.pack_start(preview, True, True, 0)
-        self.submit = button("Resume   ↵", lambda _: self.accept(), style="primary")
+        self.submit = button("Resume", lambda _: self.accept(), style="primary")
         self.submit.set_valign(Gtk.Align.CENTER)
         self.details.add(self.submit)
         self.present(self.submit)
@@ -56,11 +56,15 @@ class History(Picker[Launch]):
         matches: list[Launch] = []
         paths = []
         for entry in self.ui.catalogue.history:
+            if not words:
+                matches.append(entry)
+                continue
             name = f"{entry.title} {Path(entry.project).name} {entry.branch}".casefold()
-            locations = f"{short_path(entry.project or entry.cwd)} {short_path(entry.cwd)}".casefold()
             if all(word in name for word in words):
                 matches.append(entry)
-            elif all(
+                continue
+            locations = f"{short_path(entry.project or entry.cwd)} {short_path(entry.cwd)}".casefold()
+            if all(
                 word in name
                 or word in locations
                 or (word.startswith("/") and word in entry.cwd.casefold())
@@ -117,15 +121,14 @@ class ConfirmClose(Overlay):
         self.task = task
         self.plain_id = None if task else focused()["id"]
         body = box(True, 9, "fields")
-        body.add(label(task.title if task else "Current desktop", "taskTitle", 43))
         body.add(label("Close every window here? Unsaved work may be lost."))
         if task and (task.project or any(e.origin == task.id for e in ui.catalogue.history)):
             body.add(label("Reopen from History  ·  Super+R", "path"))
         self.body.add(body)
         footer = box(spacing=8, style="actions")
         footer.pack_start(box(), True, True, 0)
-        footer.add(button("Cancel   Esc", self.dismiss, style="secondary"))
-        self.confirm = button("Close workspace   ↵", self.accept, style="primary")
+        footer.add(button("Cancel", self.dismiss, style="secondary"))
+        self.confirm = button("Close workspace", self.accept, style="primary")
         footer.add(self.confirm)
         self.body.add(footer)
         self.show(self.confirm)

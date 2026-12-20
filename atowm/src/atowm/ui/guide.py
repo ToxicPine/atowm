@@ -10,7 +10,7 @@ from atowm.theme import BAR_HEIGHT, chrome
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.guide_surface import GuideSurface
 from atowm.ui.numbers import CornerNumber
-from atowm.ui.widgets import box, label, optical_label
+from atowm.ui.widgets import box, label, optical_label, set_class
 from atowm.workspaces.rail import RailBody
 
 if TYPE_CHECKING:
@@ -58,7 +58,7 @@ class Guide:
         Layer.set_keyboard_mode(win, Layer.KeyboardMode.EXCLUSIVE)
         self.draw()
         for surface in self.surfaces.values():
-            surface.show_all()
+            surface.reveal()
         # A disconnected keyboard can lose its release event.
         self.timeout = GLib.timeout_add_seconds(15, self.expire)
 
@@ -84,11 +84,7 @@ class Guide:
         for index, badge in enumerate(self.badges, self.offset):
             frame = badge.get_parent() if self.kind == "workspaces" else badge
             assert frame is not None
-            context = frame.get_style_context()
-            if index == self.index:
-                context.add_class("cursor")
-            else:
-                context.remove_class("cursor")
+            set_class(frame, "cursor", index == self.index)
 
     def draw(self) -> None:
         if self.page:

@@ -1,5 +1,12 @@
 /* Cairo paints the continuous backing and folded metal under the GTK controls. */
 #sidebar, .rail scrolledwindow, .rail viewport { background: transparent; }
+/* GTK paints an undershoot only on edges with more rows beyond them. */
+.rail undershoot.top {
+  background: linear-gradient(to bottom, alpha(@shadow, .95), alpha(@shadow, .45) 5px, transparent 16px);
+}
+.rail undershoot.bottom {
+  background: linear-gradient(to top, alpha(@shadow, .95), alpha(@shadow, .45) 5px, transparent 16px);
+}
 .rail .band {
   min-height: 26px;
   padding: 4px 17px 0 8px;
@@ -8,7 +15,6 @@
   background: transparent;
 }
 .section {
-  font-family: Orbitron, "DejaVu Sans", sans-serif;
   font-size: 12px; font-weight: 700; letter-spacing: 1px; color: @text;
   text-shadow: 0 1px @primaryShadow;
 }
@@ -19,7 +25,7 @@
   box-shadow: 0 1px @enamelLight;
 }
 .count {
-  min-width: 35px; font: bold 11px "JetBrains Mono", monospace;
+  min-width: 35px; font-size: 11px; font-weight: 700;
   color: @glassText; letter-spacing: 1px;
 }
 
@@ -28,10 +34,21 @@
   box-shadow: inset 0 1px @border;
 }
 .rail .selected.secondary-output { background-color: @glassDeep; }
-.rail .row:hover { background-color: @surfaceHover; }
-.rail .selected:hover { background-color: @glassRaised; }
-.stripe { margin: 6px 0; }
-.stripe.secondary-output { margin: 12px 0; }
+.stripe {
+  margin: 6px 0;
+  background: @outputAccent;
+  box-shadow: 1px 0 6px alpha(@outputAccent, .38);
+}
+#guide .selected.target {
+  box-shadow: inset 3px 0 @outputAccent, inset 0 1px @glassLight, inset 0 -1px @glassEdge;
+}
+.secondary-output .stripe { margin: 12px 0; }
+/* Keep focus feedback out of the rail's size negotiation. */
+@keyframes stripeReveal {
+  from { opacity: .4; }
+  to { opacity: 1; }
+}
+.stripe.arriving { animation: stripeReveal 110ms ease-out; }
 .rail .row button, .rail .selected button { padding: 8px 13px 9px 10px; border: 0; }
 .rail .row button:hover, .rail .selected button:hover { background: transparent; }
 .rail .row button.actions, .rail .selected button.actions {
@@ -40,33 +57,35 @@
 .rail button.actions label { color: @textSubtle; opacity: 0; transition: opacity 90ms ease-out; }
 .rail button:hover + button.actions label, .rail button.actions:hover label,
 .rail button.actions:focus label { opacity: 1; }
-.rail .selected button.actions label { color: @textOnFillMuted; }
-.rail button.actions:hover label { color: @text; }
+.rail .row button.actions:hover label { color: @text; }
+.rail .selected button.actions label { color: @glassText; }
+.rail .selected button.actions:hover label, .rail .selected button.actions:focus label {
+  color: @glassHighlight;
+}
 .taskTitle { font-weight: 700; color: @text; }
 .rail button .taskTitle { margin-right: 24px; }
 .workspaceRow .project { min-height: 16px; }
 .muted, .project, .branch { font-size: 11px; color: @textMuted; }
-.rail .selected .project, .rail .selected .branch { color: @glassText; }
-.rail .selected .taskTitle { color: @glassHighlight; }
 .elapsed, .attention, .request { font-size: 11px; }
 .running, .elapsed { color: @info; }
-.elapsed { font-family: "JetBrains Mono", monospace; }
+.elapsed { margin-left: 4px; }
 .complete { color: @success; }
 .stopped { color: @textSecondary; }
 .failed { color: @danger; }
 .attention, .request { color: @warning; }
-/* Center a 49px timer slot on the count above, allowing room for hours.
-   The status glyph and its gap take up the first 20px. */
-.rail .timed { min-width: 69px; margin-right: -11px; }
+/* The centered 49px timer slot already leaves space beside shorter labels. */
+.rail .timed { min-width: 65px; margin-right: -11px; }
 .rail .elapsed {
+  margin-left: 0;
   min-width: 29px;
   padding: 0 3px; background: @canvasInset;
   box-shadow: 0 1px @enamelEdge;
 }
 .rail .selected .elapsed { box-shadow: 0 1px @glassEdge; }
-.rail .legend { padding: 10px 22px 10px 8px; }
+/* Center the text between the left bevel and the straight part of the grip notch. */
+.rail .legend { padding: 10px 20px 10px 10px; }
 .legend label {
-  font: 11px "JetBrains Mono", monospace;
+  font-size: 11px;
   color: @glassText; text-shadow: 0 1px @glassDeep;
 }
 .legend .shortcut { color: @glassHighlight; }
@@ -77,7 +96,8 @@ button.grip, button.grip:hover, button.grip:active {
 
 /* Status strip above the native window frames. */
 .topbar { padding: 0 13px; }
-.topbar .linkName { font-size: 11px; font-weight: 600; color: @textSecondary; }
+.topbar .linkName, .topbar .clock { color: @steelText; }
+.topbar .linkName { font-size: 11px; font-weight: 600; }
 .topbar button {
   border: none;
   border-radius: 0;
@@ -95,6 +115,8 @@ button.grip, button.grip:hover, button.grip:active {
 .topbar button:hover { background-color: @surfaceHover; }
 .topbar button:active { background-color: @surfacePressed; }
 .topbar #controlsButton, .topbar #inboxButton { padding: 0 2px; }
+.topbar #controlsButton .glyph, .topbar #inboxButton .unread { color: @textSecondary; }
+.topbar #inboxButton .glyph:not(.unread) { color: @iconMuted; }
 .topbar #controlsButton.open { background: @selection; }
 .topbar separator {
   min-width: 1px;
@@ -109,10 +131,8 @@ button.grip, button.grip:hover, button.grip:active {
 .topbar .battery label { min-width: 38px; font-size: 12px; font-weight: 700; }
 .topbar .battery.low image, .topbar .battery.low label { color: @warning; }
 .topbar .clock {
-  font-family: "JetBrains Mono", monospace;
   margin: 3px 0;
   padding-left: 5px;
-  color: @glassHighlight;
   font-size: 15px;
   font-weight: bold;
   letter-spacing: 1px;
@@ -132,16 +152,14 @@ button.grip, button.grip:hover, button.grip:active {
   box-shadow: inset 0 1px @borderSubtle, 0 2px 6px alpha(@scrim, .48);
   padding: 8px 13px;
 }
-.guideTitle .taskTitle { font-size: 12px; color: @textStrong; }
+.guideTitle .taskTitle { font-size: 12px; color: @steelText; }
 .guideTitle .workspaceNumber {
-  font-family: "JetBrains Mono", monospace;
   font-size: 14px;
   font-weight: bold;
   color: @focus;
 }
 #guide .digit {
   color: @text;
-  font-family: "JetBrains Mono", monospace;
   font-size: 14px;
   font-weight: bold;
   text-shadow: 0 1px 2px @shadow;

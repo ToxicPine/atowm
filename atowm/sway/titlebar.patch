@@ -54,10 +54,28 @@
 +	}
 +	struct wlr_scene_node *node;
 +	wl_list_for_each(node, &con->title_bar.border->children, link) {
-@@ -229,1 +248,1 @@
+@@ -229,1 +248,2 @@
 -		scene_rect_set_color(rect, colors->border, alpha);
-+		scene_rect_set_color(rect, frame->border, alpha);
-@@ -355,3 +374,15 @@
++		bool top = node->y == 0 && rect->height == config->titlebar_border_thickness;
++		scene_rect_set_color(rect, top ? frame->border : frame->child_border, alpha);
+@@ -234,1 +254,15 @@
+-		scene_rect_set_color(rect, colors->background, alpha);
++		// Shade only the padding bands. The title and marks paint their
++		// own opaque backgrounds, so the text row must stay flat.
++		int pad = config->titlebar_v_padding;
++		bool upper = node->y + rect->height <= pad;
++		bool lower = node->y >= pad + config->font_height;
++		float face[4];
++		memcpy(face, colors->background, sizeof(face));
++		for (int i = 0; i < 3; ++i) {
++			if (upper) {
++				face[i] += (colors->border[i] - face[i]) * 0.18f;
++			} else if (lower) {
++				face[i] *= 0.85f;
++			}
++		}
++		scene_rect_set_color(rect, face, alpha);
+@@ -355,3 +389,15 @@
 -	pixman_region32_init_rect(&background,
 -		thickness, thickness,
 -		width - thickness * 2, height - thickness * 2);

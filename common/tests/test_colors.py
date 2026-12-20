@@ -46,7 +46,9 @@ class SharedPalette(unittest.TestCase):
     def test_semantic_hierarchy(self) -> None:
         ui = ui_colors()
         for roles in (
-            ("steelDeep", "steelShade", "steel", "steelLight", "steelEdge"),
+            ("steelDeep", "steelShade", "steel", "steelLight", "steelEdge", "iconMuted", "steelText"),
+            ("textSecondary", "steelText", "reflection"),
+            ("textHint", "glassText", "glassHighlight"),
             ("enamelDeep", "enamelShade", "enamel", "enamelRaised", "enamelEdge", "enamelLight"),
             (
                 "glassDeep",
@@ -77,11 +79,13 @@ class SharedPalette(unittest.TestCase):
     def test_ui_contrast(self) -> None:
         light = {key: self.luminance(color) + 0.05 for key, color in ui_colors().items()}
         for background, foregrounds in (
-            ("steelLight", ("textSecondary", "glassHighlight")),
+            ("steelLight", ("textSecondary", "steelText", "glassHighlight")),
+            ("surfaceInset", ("textHint", "glassText")),
             ("enamelRaised", ("text", "glassText", "warning")),
             ("enamelShade", ("textMuted", "text", "danger")),
-            ("glass", ("glassText", "glassHighlight", "warning", "success", "danger")),
-            ("glassRaised", ("glassText", "glassHighlight", "warning", "success")),
+            ("glass", ("glassText", "glassHighlight", "accentHighlight", "warning", "success", "danger")),
+            ("glassDeep", ("glassText", "glassHighlight", "glassLight")),
+            ("glassRaised", ("glassText", "glassHighlight", "accentHighlight", "info", "warning", "success")),
             ("surface", ("text", "textSubtle", "textMuted")),
             ("surfaceHover", ("textSubtle", "textMuted")),
             ("surfaceTinted", ("textStrong", "textSecondary", "textMuted")),
@@ -89,8 +93,8 @@ class SharedPalette(unittest.TestCase):
                 "selection",
                 ("textOnFill", "textOnFillMuted", "textMuted", "info", "success", "warning", "danger"),
             ),
-            ("primaryStrong", ("text", "warning", "accentHighlight")),
-            ("primaryBright", ("text", "textOnFill")),
+            ("primaryStrong", ("text", "warning", "accentHighlight", "reflection")),
+            ("primaryBright", ("text", "textOnFill", "reflection")),
             ("canvasHigh", ("text", "textSecondary", "info", "warning", "danger")),
         ):
             for foreground in foregrounds:
@@ -100,8 +104,9 @@ class SharedPalette(unittest.TestCase):
         for role in ("iconMuted", "signalInfo", "signalSuccess", "signalWarning", "signalDanger"):
             self.assertGreaterEqual(light[role] / light["canvasHigh"], 3, role)
             self.assertGreaterEqual(light[role] / light["steelLight"], 3, role)
-        for background in ("surfaceInset", "selection", "primaryBright"):
+        for background in ("surfaceInset", "selection", "primaryBright", "glass", "glassRaised"):
             self.assertGreaterEqual(light["focus"] / light[background], 3, background)
+        self.assertGreaterEqual(light["glassLight"] / light["glass"], 3)
 
     def test_terminal_uses_shared_roles(self) -> None:
         terminal, ui = palette(), ui_colors()

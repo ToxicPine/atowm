@@ -63,11 +63,18 @@ Item {
         anchors.right: parent.right
         anchors.rightMargin: Theme.notice.right - Math.round((1 - notice.opacity) * Theme.notice.slide)
         y: notice.parent.height < 620 ? Theme.notice.gap : Theme.notice.top
-        border.color: hover.hovered ? Theme.colors.borderHover : Theme.colors.borderEmphasis
-        gradient: Gradient {
-            GradientStop { position: 0; color: Theme.colors.surfaceTinted }
-            GradientStop { position: .46; color: Theme.colors.surfaceRaised }
-            GradientStop { position: 1; color: Theme.colors.surface }
+        // The frame itself is the countdown track. Leave three solid rows
+        // below the face so a fading card never blends two borders together.
+        color: hover.hovered ? Theme.colors.borderHover : Theme.colors.borderEmphasis
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: 1
+            anchors.bottomMargin: meter.height
+            gradient: Gradient {
+                GradientStop { position: 0; color: Theme.colors.surfaceTinted }
+                GradientStop { position: .46; color: Theme.colors.surfaceRaised }
+                GradientStop { position: 1; color: Theme.colors.surface }
+            }
         }
         Accessible.role: Accessible.AlertMessage
         Accessible.name: notice.title + ". " + notice.detail
@@ -130,19 +137,15 @@ Item {
             }
         }
         Rectangle {
+            id: meter
             anchors.bottom: parent.bottom
-            width: parent.width
+            visible: notice.motion
+            width: Math.round(parent.width * notice.progress)
             height: 3
-            color: parent.border.color
-            Rectangle {
-                visible: notice.motion
-                width: Math.round(parent.width * notice.progress)
-                height: parent.height
-                gradient: Gradient {
-                    orientation: Gradient.Horizontal
-                    GradientStop { position: 0; color: Theme.colors.signalWarning }
-                    GradientStop { position: 1; color: Theme.colors.warning }
-                }
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: Theme.colors.signalWarning }
+                GradientStop { position: 1; color: Theme.colors.warning }
             }
         }
         HoverHandler { id: hover }

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
-from math import pi, tau
+from math import tau
 
 import cairo
 from atowm_common.colors import rgb
@@ -12,10 +12,11 @@ from atowm_common.colors import rgb
 from atowm.model import Catalogue
 from atowm.status.capture import Source
 from atowm.status.devices import device_state
-from atowm.status.icons import draw_status_slash
+from atowm.ui import glyphs
 from atowm.ui.bindings import GLib, Gtk
-from atowm.ui.motion import Transition, enabled
+from atowm.ui.motion import FEEDBACK, Transition, enabled
 from atowm.ui.shortcuts import DEVICES
+from atowm.ui.widgets import set_class
 
 INDICATORS = {
     Source.SCREEN: rgb("signalDanger"),
@@ -112,36 +113,19 @@ class Lamp(Gtk.DrawingArea):
             target.get_accessible().set_name(description)
         if active != self.active:
             self.active = active
-            context = target.get_style_context()
-            if active:
-                context.add_class("live")
-            else:
-                context.remove_class("live")
-            self.transition.play(float(active), 150 if enabled(self.catalogue) else 0)
+            set_class(target, "live", active)
+            self.transition.play(float(active), FEEDBACK if enabled(self.catalogue) else 0)
 
     def draw_icon(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
         cr.translate(widget.get_allocated_width() // 2, widget.get_allocated_height() // 2)
         cr.set_line_join(cairo.LineJoin.ROUND)
         cr.set_line_cap(cairo.LineCap.ROUND)
         if self.source == Source.SCREEN:
-            cr.rectangle(-7.5, -5.5, 15, 10)
-            cr.move_to(-3.5, 6.8)
-            cr.rel_line_to(7, 0)
+            glyphs.screen(cr)
         elif self.source == Source.MIC:
-            cr.arc(0, -4, 2.5, pi, tau)
-            cr.arc(0, 0, 2.5, 0, pi)
-            cr.close_path()
-            cr.move_to(5.5, -1)
-            cr.arc(0, 0, 5.5, 0, pi)
-            cr.line_to(-5.5, -1)
-            cr.move_to(0, 5.5)
-            cr.line_to(0, 8)
+            glyphs.microphone(cr)
         else:
-            cr.rectangle(-7.5, -4.5, 10, 9)
-            cr.move_to(3, -1.75)
-            cr.line_to(7.5, -4)
-            cr.line_to(7.5, 4)
-            cr.line_to(3, 1.75)
+            glyphs.camera(cr)
 
         level = self.transition.value
         color = INDICATORS[self.source]
@@ -157,4 +141,4 @@ class Lamp(Gtk.DrawingArea):
             cr.arc(0, -0.5, 2.2, 0, tau)
             cr.fill()
         elif self.off:
-            draw_status_slash(cr)
+            glyphs.draw_status_slash(cr)

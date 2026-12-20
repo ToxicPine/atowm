@@ -38,7 +38,7 @@ from atowm.ui.guide import Guide
 from atowm.ui.motion import Transition, enabled
 from atowm.ui.overlay import Overlay
 from atowm.ui.shortcuts import Help
-from atowm.ui.widgets import box, button, menu
+from atowm.ui.widgets import menu
 from atowm.workspaces import rail
 from atowm.workspaces.activity import Activity
 from atowm.workspaces.create import Create
@@ -55,6 +55,7 @@ class Shell:
         *,
         status_items: list[str] | None = None,
         bar_options: BarOptions = BarOptions(),
+        max_docked_rows: int = rail.DEFAULT_DOCKED_ROWS,
     ) -> None:
         self.catalogue = Catalogue()
         self.runtime, self.controllers = runtime, controllers
@@ -86,7 +87,7 @@ class Shell:
         win.set_name("sidebar")
         win.set_visual(win.get_screen().get_rgba_visual())
         outputs.place(win, outputs.leftmost(win.get_display()))
-        self.rail = rail.Rail(win, self.catalogue, self.toggle)
+        self.rail = rail.Rail(win, self.catalogue, self.toggle, max_docked_rows)
         self.sections = self.rail.sections
         win.add(self.rail)
         self.events = sway.Events(GLib.idle_add, self.event)
@@ -345,47 +346,12 @@ class Shell:
         if isinstance(self.prompt, Switcher):
             self.prompt.refresh()
 
-        def build(name: str, task: Task) -> Gtk.Box:
-            return self.workspace_row(name, task, changed)
-
-        for section, group in self.sections.items():
-            shown: dict[str, Task] = {}
-            hidden: dict[str, Task] = {}
-            for task in self.catalogue.tasks:
-                if task.section == section:
-                    name = sway.workspace(task)
-                    (shown if name in self.visible else hidden)[name] = task
-            group.refresh(len(hidden), len(shown))
-            group.onscreen.sync(shown, self.visible, self.focused, build)
-            group.rows.sync(hidden, self.visible, self.focused, build)
-
-    def workspace_row(self, name: str, task: Task, changed: bool) -> Gtk.Box:
-        output = self.visible.get(name)
-        focused = name == self.focused
-        row = box(style="selected" if output else "row")
-        if output:
-            if not focused:
-                row.get_style_context().add_class("secondary-output")
-            row.add(
-                self.monitors.stripe(output, focused, focused and changed and enabled(self.catalogue))
-            )
-        else:
-            gutter = box()
-            gutter.set_size_request(3, -1)
-            row.add(gutter)
-        content = Gtk.Overlay()
-        open_button = Gtk.Button()
-        if output:
-            open_button.set_tooltip_text(output + (" · Keyboard focus" if focused else ""))
-        open_button.add(self.activity.content(task))
-        open_button.connect("clicked", lambda _: self.open(task))
-        content.add(open_button)
-        actions = button("⋯", lambda b: self.actions(b, task), "Task actions", "actions")
-        actions.set_halign(Gtk.Align.END)
-        actions.set_valign(Gtk.Align.START)
-        content.add_overlay(actions)
-        row.pack_start(content, True, True, 0)
-        return row
+        groups: dict[str, dict[str, Task]] = {name: {} for name in self.sections}
+        for task in self.catalogue.tasks:
+            groups[task.section][sway.workspace(task)] = task
+        animate = changed and enabled(self.catalogue)
+        for name, section in self.sections.items():
+            section.sync(self, groups[name], animate)
 
     def actions(self, anchor: Gtk.Button, task: Task) -> None:
         actions = [("Unpin" if task.pinned else "Pin", "pin")]
@@ -587,6 +553,9 @@ def run(config: Path | None) -> None:
     settings = json.loads(config.read_text()) if config else {}
     controllers = settings.get("controllers", {"Terminal": [DEFAULT_TERMINAL]})
     policy = Policy(**settings.get("notifications", {}))
+    max_docked_rows = settings.get("sidebar", {}).get("maxDockedRows", rail.DEFAULT_DOCKED_ROWS)
+    if type(max_docked_rows) is not int or max_docked_rows < 1:
+        raise ValueError("sidebar.maxDockedRows must be a positive integer")
     load_theme()
     base = Path(os.environ["XDG_RUNTIME_DIR"])
     with (
@@ -600,6 +569,7 @@ def run(config: Path | None) -> None:
             policy,
             status_items=settings.get("statusItems"),
             bar_options=BarOptions.from_settings(settings.get("topBar", {})),
+            max_docked_rows=max_docked_rows,
         )
 
         def quit_session() -> bool:

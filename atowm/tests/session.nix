@@ -35,6 +35,9 @@ in runCommand "atowm-session-test" {
   export GSETTINGS_BACKEND=memory LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe LP_NUM_THREADS=2
   # This test imports the shell directly, outside the GTK application wrapper.
   export XDG_DATA_DIRS="${atowm.desktopData}''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
+  for dir in ${gtk3}/share/gsettings-schemas/*; do
+    export XDG_DATA_DIRS="$dir:$XDG_DATA_DIRS"
+  done
   export GDK_PIXBUF_MODULE_FILE="$TMPDIR/loaders.cache"
   ${gdk-pixbuf.dev}/bin/gdk-pixbuf-query-loaders \
     ${librsvg}/lib/gdk-pixbuf-2.0/*/loaders/*.so > "$GDK_PIXBUF_MODULE_FILE"

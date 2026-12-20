@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from atowm.status.dbus import PROPERTIES, call
 from atowm.status.device import DeviceQueue
-from atowm.status.icons import Icon
+from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, GLib, Gtk
 from atowm.ui.overlay import Overlay, Results
 from atowm.ui.picker import PickerRows
@@ -72,7 +72,7 @@ class PowerMode(Overlay):
         self.body.add(fields)
         self.active = ""
         self.missed_read = False
-        self.ticks: dict[str, Icon] = {}
+        self.ticks: dict[str, glyphs.Icon] = {}
         self.page_size = 1
         self.device = DeviceQueue(self, "power mode", profiles, self.display)
         self.show(self.rows)
@@ -100,10 +100,10 @@ class PowerMode(Overlay):
             content = box(spacing=12)
             content.add(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.BUTTON))
             content.pack_start(clipped_label(title, "targetName", 22), True, True, 0)
-            self.ticks[mode] = Icon("check", 18)
+            self.ticks[mode] = glyphs.Icon(glyphs.CHECK, 18)
             content.add(self.ticks[mode])
             contents.append(content)
-        self.rows.replace(contents)
+        self.rows.replace(contents, lambda widget: widget)
         self.page_size = self.rows.fit(self.scroll.height_limit(self.window, self.body))
 
     def display(self, state: Profiles | None) -> None:

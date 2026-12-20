@@ -15,32 +15,31 @@
   box-shadow: inset 0 -1px @shadow, inset 0 -2px @enamelEdge;
 }
 .workspaceTitle .heading {
-  font: bold 16px Orbitron, "DejaVu Sans", sans-serif;
+  font-size: 16px; font-weight: 700;
   letter-spacing: 1px;
   color: @textStrong;
   text-shadow: 0 2px 1px @shadow;
   margin: 0;
 }
-.workspaceTitle .position {
-  font: 12px "JetBrains Mono", monospace;
+.workspace .position {
+  font-size: 12px;
   color: @glassHighlight;
   text-shadow: 0 1px @shadow;
 }
 .workspaceTitle .dismiss {
-  min-width: 24px;
-  min-height: 24px;
+  min-width: 28px;
+  min-height: 28px;
   padding: 0;
   border: 1px solid @shadow;
-  background: linear-gradient(@enamelRaised, @enamel 65%, @enamelShade);
-  box-shadow: inset 1px 1px @enamelLight, inset -1px -1px @enamelDeep, 0 1px 1px @shadow;
+  background: linear-gradient(@primaryStrong, @primary 65%, @primaryShade);
+  box-shadow: inset 1px 1px alpha(@primaryHighlight, .65), inset -1px -1px @primaryDeep, 0 1px 1px @shadow;
 }
-.workspaceTitle .dismiss > * { color: @glassHighlight; }
-.workspaceTitle .dismiss:hover { background: @enamelRaised; }
-.workspaceTitle .dismiss:active { background: @enamelDeep; }
+.workspaceTitle .dismiss > .glyph { color: @reflection; }
+.workspaceTitle .dismiss:hover { background: @primaryBright; }
+.workspaceTitle .dismiss:active { background: @primaryDeep; }
 .workspaceTitle .dismiss:focus { border-color: @focus; }
 .workspaceTitle .back { padding: 0; border: 0; background: transparent; opacity: 1; }
 .workspaceTitle .projectPath {
-  font-family: "JetBrains Mono", monospace;
   font-size: 12px;
   color: @textOnFill;
   text-shadow: 0 1px 3px @primaryShadow;
@@ -56,6 +55,22 @@
 }
 .workspace entry:focus, .workspace entry.current-field { border-color: @glassLight; }
 .workspace entry image { color: @glassText; margin-right: 8px; }
+
+/* GTK's file list, places and path bar can inherit light host surfaces. */
+filechooser, filechooser .view, filechooser .view:backdrop,
+filechooser placessidebar, filechooser list { background: @surfaceInset; color: @text; }
+filechooser box.view { background: @surfaceRaised; border-color: @border; }
+filechooser treeview header button { background: @enamelShade; color: @text; }
+filechooser treeview header button:hover { background: @enamel; }
+filechooser separator { background: @divider; }
+filechooser row:hover, filechooser treeview.view:hover:not(:selected) { background-color: @surfaceHover; }
+filechooser row:selected, filechooser .view:selected {
+  background: @glass;
+  color: @glassHighlight;
+}
+filechooser row:selected label, filechooser row:selected image { color: @glassHighlight; }
+filechooser .view:disabled { color: @textSubtle; }
+
 .workspace .field {
   color: @text;
   font-weight: 700;
@@ -71,12 +86,33 @@
   background: @glass;
   box-shadow: inset 0 1px @glassLight, inset 0 -1px @glassDeep, 0 0 0 1px @shadow;
 }
-.workspace .actions .keys, .workspace .actions .combo {
-  color: @glassHighlight;
-  font: 11px "JetBrains Mono", monospace;
+.workspace .actions .keys {
+  color: @glassText;
+  font-size: 11px;
 }
 .workspace .actions button { padding: 5px 10px; }
 .workspace .actions button label { font-size: 12px; }
+/* On a glass footer, light and dark faces distinguish primary and secondary actions. */
+.actions .primary, .actions .secondary {
+  border-color: @glassDeep;
+  box-shadow: inset 0 1px @glassLight, inset 0 -1px @glassDeep, 0 1px @glassDeep;
+  background: linear-gradient(@glassRaised, @glass 48%, @glassDeep);
+}
+.actions .secondary label { color: @glassHighlight; }
+.actions .secondary:hover { background: @glassRaised; }
+.actions .secondary:active { background: @glassDeep; }
+.actions .primary {
+  background: linear-gradient(alpha(@reflection, .28), alpha(@reflection, .1) 48%, transparent 52%),
+    @glassLight;
+  box-shadow: inset 0 1px @glassHighlight, inset 0 -1px @glassEdge, 0 1px @glassDeep;
+}
+.actions .primary label { color: @glassDeep; }
+.actions .primary:hover { background-color: @accentHighlight; }
+.actions .primary:active { background: @glassLight; box-shadow: inset 0 1px @glassEdge; }
+.workspace .actions button:focus, .workspace .actions button.current-field {
+  border-color: @glassDeep;
+  box-shadow: 0 0 0 1px @glassDeep, 0 0 0 2px @focus;
+}
 
 /* Keep the launch plan visible while editable controls are busy. */
 .workspace .summary {
@@ -86,7 +122,7 @@
   padding: 10px 12px;
 }
 .summary .status { font-size: 13px; font-weight: bold; color: @info; }
-.summary .destination { font-family: "JetBrains Mono", monospace; font-size: 12px; color: @textSecondary; }
+.summary .destination { font-size: 12px; color: @textSecondary; }
 
 .workspace combobox:disabled button label { color: @textSecondary; }
 .workspace combobox:disabled button { opacity: 1; }
@@ -97,7 +133,7 @@
 .shortcutHeading separator { background: @borderEmphasis; min-height: 1px; }
 .workspace .binding { padding: 2px 0; }
 .workspace .binding .combo { color: @glassText; }
-.workspace .combo { color: @accentHighlight; font-size: 12px; font-family: "JetBrains Mono", monospace; }
+.workspace .combo { color: @accentHighlight; font-size: 12px; }
 
 /* Reserve a pixel for separate dark seams around the list and its scrollbar. */
 .workspace .helpScroll { margin: 14px 20px 14px 14px; }
@@ -113,30 +149,28 @@
   margin-left: 6px;
   box-shadow: 0 0 0 1px @shadow;
 }
-#pickerRows .path { color: @textMuted; font-size: 12px; }
-#pickerRows row:selected .path { color: @textOnFill; }
-.workspace .emptyState { padding: 18px 12px; color: @textMuted; }
+.path { color: @textMuted; font-size: 12px; }
+.workspace .emptyState { padding: 18px 12px; color: @textHint; }
 
 /* The project's top line and title align with the rail's 3px stripe + 10px inset. */
 #pickerRows { background: @surfaceInset; }
 #pickerRows row { padding: 9px 13px 10px; }
-#pickerRows row:hover, .inboxRow .noticeHeadline:hover { background-color: @enamel; }
-#pickerRows row:selected, .inboxRow.chosen {
-  box-shadow: inset 3px 0 @info, inset 0 1px @glassLight, inset 0 -1px @glassEdge;
-}
-#pickerRows row:selected .taskTitle, .inboxRow.chosen .subject { color: @glassHighlight; }
 #pickerRows .group {
-  font: 10px "JetBrains Mono", monospace;
+  font-size: 10px;
   color: @textSecondary;
   letter-spacing: 1px;
 }
 #pickerRows .savedTime, #pickerRows .combo {
-  font-family: "JetBrains Mono", monospace;
   font-size: 11px;
 }
 #pickerRows .savedTime { color: @textMuted; }
-#pickerRows row:selected .group, #pickerRows row:selected .project,
-#pickerRows row:selected .savedTime, #pickerRows row:selected .branch { color: @glassText; }
+#pickerRows row:not(:selected) .combo { color: @outputAccent; }
+#pickerRows row:selected .group, #pickerRows row:selected .combo {
+  color: @accentHighlight;
+  font-weight: 700;
+  text-shadow: 0 1px @glassDeep;
+}
+#pickerRows row:selected .combo { color: @glassHighlight; }
 
 /* System controls. The disc shows state, the tile shows keyboard focus. */
 .workspace .controlTile {
@@ -152,10 +186,10 @@
   background: @surfaceInset;
   box-shadow: inset 0 0 0 1px @border;
 }
-.controlTile .disc * { color: @textSecondary; }
+.controlTile .disc .glyph { color: @textSecondary; }
 .controlTile:disabled .disc { background: transparent; box-shadow: none; }
 .controlTile:checked .disc { background: @info; box-shadow: none; }
-.controlTile:checked .disc * { color: @accentSurface; }
+.controlTile:checked .disc .glyph { color: @accentSurface; }
 .controlTile:checked label { color: @textStrong; }
 .workspace .controlTile:hover { border-color: @borderHover; }
 .workspace .controlTile:focus {
@@ -173,6 +207,7 @@
   background: @accentMuted;
   border: 0;
 }
+.controlLevel .glyph { color: @glassHighlight; }
 .controlLevel button:hover { background: @accent; }
 .controlLevel button:focus { outline: none; box-shadow: inset 0 0 0 2px @focus; }
 .controlLevel scale { padding: 0; }
@@ -207,11 +242,13 @@
 .controlTile.compact .disc { padding: 10px; }
 .controlTile.compact .tileDetail { margin-right: 6px; }
 @keyframes controlPulse {
-  from { opacity: .42; }
-  to { opacity: 1; }
+  from { opacity: 1; }
+  to { opacity: .64; }
 }
 .controlTile.pending .disc { box-shadow: inset 0 0 0 2px @info; }
-.controlTile.pulse .disc, .controlLevel.pulse .controlIcon { animation: controlPulse 580ms ease-in-out infinite alternate; }
+.controlTile.pulse .disc, .controlLevel.pulse .glyph {
+  animation: controlPulse 620ms ease-in-out 150ms infinite alternate;
+}
 
 .workspace .levelPicker {
   padding: 0 12px 0 14px;
@@ -220,21 +257,25 @@
   background: @surfaceHigh;
 }
 .levelPicker label { font-size: 12px; color: @textSecondary; }
-.levelPicker .controlIcon, .levelBack .controlIcon, .levelChoice .controlIcon { color: @info; }
+.levelPicker .glyph, .levelBack .glyph, .levelChoice .glyph { color: @info; }
 .workspace .levelBack { padding: 0 8px 0 3px; border: none; }
 .levelBack label { font-weight: bold; }
-.workspace .levelRow { background: @enamelShade; border-bottom: 1px solid @shadow; padding-right: 12px; }
+.workspace .levelRow { padding-right: 12px; }
 .workspace .levelChoice { border: 0; padding: 0 10px; }
-.workspace .levelRow.chosen { background: @glass; }
 .workspace .levelChoice:hover { background: alpha(@reflection, .065); }
 .workspace .levelPicker:hover, .workspace .levelBack:hover {
   background: @surfaceHover;
 }
 .workspace .levelChoice:focus { outline: none; }
-.workspace .levelPicker:focus, .workspace .levelRow.focused, .workspace .levelBack:focus,
-.workspace .levelRow:focus { outline: none; box-shadow: inset 0 0 0 1px @focus; }
+.workspace .levelPicker:focus, .workspace .levelBack:focus,
+.workspace .levelRow.focused, .workspace .levelRow:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 1px @focus;
+}
+.workspace .levelRow.chosen.focused { box-shadow: inset 3px 0 @info, inset 0 0 0 1px @focus; }
+.levelRow.chosen .controlLevel:not(.adjusting) { border-color: @glassDeep; }
 .workspace .controlTile label.tileDetail, .workspace .targetDetail { color: @textMuted; font-size: 11px; }
-.workspace .levelPercent { font: 12px "JetBrains Mono", monospace; color: @accentHighlight; }
+.workspace .levelPercent { font-size: 12px; color: @accentHighlight; }
 .levelRow .controlLevel button, .levelRow .controlLevel .levelIcon { padding: 4px 7px; }
 .levelRow .controlLevel scale trough { min-height: 32px; }
 .levelRow .controlLevel scale slider { min-height: 30px; }

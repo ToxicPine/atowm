@@ -9,9 +9,10 @@ import cairo
 
 from atowm.session import outputs
 from atowm.theme.paint import bevel, fill
+from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, Gtk, Layer
-from atowm.ui.motion import Transition, ease_in, ease_in_out, enabled, phase
-from atowm.ui.widgets import box, draw_cross, label, optical_label, position_text, search_entry
+from atowm.ui.motion import ENTER, EXIT, FEEDBACK, RESIZE, Transition, ease_in, enabled, phase
+from atowm.ui.widgets import KeyHints, box, optical_label, position_text, search_entry
 
 if TYPE_CHECKING:
     from atowm.model import Catalogue
@@ -73,9 +74,7 @@ class Overlay:
         self.close.set_valign(Gtk.Align.CENTER)
         self.close.set_tooltip_text("Close  ·  Esc")
         self.close.connect("clicked", self.dismiss)
-        cross = Gtk.DrawingArea()
-        cross.connect("draw", draw_cross)
-        self.close.add(cross)
+        self.close.add(glyphs.Icon(glyphs.CLOSE))
         self.close.get_accessible().set_name(f"Close {title}")
         self.header.pack_end(self.close, False, False, 0)
         frame.add(self.header)
@@ -85,7 +84,7 @@ class Overlay:
     def show(self, focus: Gtk.Widget) -> None:
         self.window.show_all()
         focus.grab_focus()
-        self.transition.play(1, 210 if enabled(self.ui.catalogue) else 0)
+        self.transition.play(1, ENTER if enabled(self.ui.catalogue) else 0)
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
         if event.keyval == Gdk.KEY_Escape:
@@ -105,10 +104,10 @@ class Overlay:
     def pose(self, progress: float) -> None:
         # Dim the desktop before the form resolves. Keep its final hit targets
         # stationary for the last third of the entrance.
-        self.outer.set_opacity(phase(progress, 0, 0.66))
-        self.body.set_opacity(phase(progress, 0.08, 0.88))
+        self.outer.set_opacity(phase(progress, 0, 0.78))
+        self.body.set_opacity(phase(progress, 0.04, 0.94))
         self.edge.queue_draw()
-        lift = round(8 * (1 - phase(progress, 0.04, 0.92)))
+        lift = round(5 * (1 - phase(progress, 0, 0.86)))
         self.body.set_margin_top(10 + lift)
         self.body.set_margin_bottom(10 - lift)
 
@@ -132,7 +131,7 @@ class Overlay:
             if after:
                 after()
 
-        self.transition.play(0, 135 if enabled(self.ui.catalogue) else 0, finish, curve=ease_in)
+        self.transition.play(0, EXIT if enabled(self.ui.catalogue) else 0, finish, curve=ease_in)
 
 
 class VerticalScroll(Gtk.ScrolledWindow):
@@ -177,10 +176,14 @@ class Results(VerticalScroll):
         self.set_size_request(-1, -1)
         self.set_propagate_natural_height(True)
 
-    def fit(self) -> None:
+    def fit(self, *, scrollable: bool) -> None:
         # Measure without the previous request, then start from the last painted
         # height. A second keystroke can reverse a resize before it finishes.
         current = self.get_allocated_height()
+        # An automatic scrollbar imposes its two steppers and thumb as a
+        # minimum height, leaving a blank strip below short results.
+        policy = Gtk.PolicyType.AUTOMATIC if scrollable else Gtk.PolicyType.EXTERNAL
+        self.set_policy(Gtk.PolicyType.NEVER, policy)
         self.natural_size()
         if not self.get_mapped() or current <= 1 or not enabled(self.catalogue):
             self.resize_motion.stop()
@@ -196,7 +199,10 @@ class Results(VerticalScroll):
             return
         self.target = target
         self.resize_motion.value = current
-        self.resize_motion.play(target, 165, self.natural_size, curve=ease_in_out)
+        # Respond on the first frame even during rapid typing. Small corrections
+        # should settle sooner than replacing a whole page of results.
+        duration = min(RESIZE, FEEDBACK + abs(target - current) // 4)
+        self.resize_motion.play(target, duration, self.natural_size)
 
 
 class SearchOverlay(Overlay):
@@ -208,15 +214,13 @@ class SearchOverlay(Overlay):
         title: str,
         namespace: str,
         placeholder: str,
-        hint: str,
+        hints: tuple[tuple[str, str], ...],
         monitor: Gdk.Monitor | None = None,
     ) -> None:
         super().__init__(ui, title, namespace, 588, ui.clear_prompt, monitor)
         self.index = 0
         self.fields = box(True, 10, "fields")
         self.entry = search_entry(placeholder)
-        self.entry.set_icon_from_icon_name(Gtk.EntryIconPosition.PRIMARY, "edit-find-symbolic")
-        self.entry.set_icon_activatable(Gtk.EntryIconPosition.PRIMARY, False)
         self.entry.get_accessible().set_name(placeholder.removesuffix("…"))
         self.fields.add(self.entry)
         self.scroll = Results(ui.catalogue)
@@ -225,8 +229,8 @@ class SearchOverlay(Overlay):
         self.details = box(spacing=12)
         self.body.add(self.details)
         footer = box(spacing=12, style="actions")
-        footer.pack_start(label(hint, "keys"), True, True, 0)
-        footer.add(label("Esc   Close", "keys"))
+        footer.pack_start(KeyHints(*hints), True, True, 0)
+        footer.add(KeyHints(("Esc", "Close")))
         self.position = optical_label("", "position")
         self.header.add(self.position)
         self.body.add(footer)

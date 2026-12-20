@@ -10,50 +10,59 @@ from atowm.theme.paint import bevel, fill, line, path, plate, ramp
 from atowm.ui.bindings import Gtk
 
 RIM = 8
+JOIN = 10
 LIP = 5
 GRIP_WIDTH = 22
 GRIP_HEIGHT = 74
+GRIP_INSET = 4  # Keep the full hit area behind the narrower face.
+GRIP_SHOULDER = 20
 
 
-def _ribs(cr: cairo.Context, width: int, height: int, *, diagonal: bool) -> None:
-    if diagonal:
-        pattern = ramp(
-            3,
-            (0, "enamelDeep"),
-            (0.28, "enamelEdge"),
-            (0.52, "enamelRaised"),
-            (1, "enamel"),
-            diagonal=True,
-        )
-    else:
-        pattern = ramp(4, (0, "glassDeep"), (0.34, "glassEdge"), (0.6, "glass"), (1, "glassDeep"))
-    pattern.set_extend(cairo.Extend.REPEAT)
-    fill(cr, pattern, 0, 0, width, height)
+# The palette is fixed for the session. Keep the repeating materials in
+# logical pixels so the same patterns work at every output scale.
+_BRUSH = ramp(
+    4, (0, "surfaceRaised"), (0.25, "surface"), (0.5, "surface"), (1, "surfaceRaised"), repeat=True
+)
+_RIM = ramp(
+    3,
+    (0, "enamelDeep"),
+    (0.28, "enamelEdge"),
+    (0.52, "enamelRaised"),
+    (1, "enamel"),
+    diagonal=True,
+    repeat=True,
+)
+_GRIP = ramp(4, (0, "glassDeep"), (0.34, "glassEdge"), (0.6, "glass"), (1, "glassDeep"), repeat=True)
+_STEEL = ramp(BAR_HEIGHT, (0, "steelLight"), (0.43, "steel"), (0.57, "steelShade"), (1, "steelDeep"))
+_SHOULDER = cairo.LinearGradient(0, 1, 0, -6)
+_SHOULDER.add_color_stop_rgb(0, *rgb("enamelLight"))
+_SHOULDER.add_color_stop_rgb(1, *rgb("enamelEdge"))
 
 
 def topbar(widget: Gtk.Widget, cr: cairo.Context) -> None:
     """Continue the same graphite strip behind the first section's cut corner."""
     width = widget.get_allocated_width()
-    steel = ramp(BAR_HEIGHT, (0, "steelLight"), (0.43, "steel"), (0.57, "steelShade"), (1, "steelDeep"))
-    fill(cr, steel, 0, 0, width, BAR_HEIGHT)
+    fill(cr, _STEEL, 0, 0, width, BAR_HEIGHT)
     fill(cr, "steelEdge", 0, BAR_HEIGHT - 2, width, 1)
     fill(cr, "shadow", 0, BAR_HEIGHT - 1, width, 1)
 
 
 def rail(widget: Gtk.Widget, cr: cairo.Context) -> None:
     w, h = widget.get_allocated_width(), widget.get_allocated_height()
-    brush = ramp(4, (0, "surfaceRaised"), (0.25, "surface"), (0.5, "surface"), (1, "surfaceRaised"))
-    brush.set_extend(cairo.Extend.REPEAT)
-    fill(cr, brush, 0, 0, w, h)
-    topbar(widget, cr)
+    _, top, right, bottom = cr.clip_extents()
+    if top < BAR_HEIGHT:
+        topbar(widget, cr)
+    if bottom <= BAR_HEIGHT:
+        return
+    fill(cr, _BRUSH, 0, BAR_HEIGHT, w - RIM, h - BAR_HEIGHT)
+    if right <= w - RIM:
+        return
     cr.save()
     cr.translate(w - RIM, 0)
-    fill(cr, "shadow", 0, BAR_HEIGHT, RIM, h)
-    cr.rectangle(1, BAR_HEIGHT, RIM - 2, h)
-    cr.clip()
-    _ribs(cr, RIM, h, diagonal=True)
+    fill(cr, "shadow", 0, BAR_HEIGHT, RIM, h - BAR_HEIGHT)
+    fill(cr, _RIM, 1, BAR_HEIGHT, RIM - 2, h - BAR_HEIGHT)
     cr.restore()
-    fill(cr, "enamelEdge", w - 2, BAR_HEIGHT, 1, h)
+    fill(cr, "enamelEdge", w - 2, BAR_HEIGHT, 1, h - BAR_HEIGHT)
 
 
 def _join(cr: cairo.Context, x: int, y: int, *, upper: bool) -> None:
@@ -63,16 +72,14 @@ def _join(cr: cairo.Context, x: int, y: int, *, upper: bool) -> None:
     if not upper:
         cr.scale(1, -1)
     # Mirror the bevel, but keep the cut parallel to the ribs on both sides.
-    left, right = (-4, -10) if upper else (-10, -4)
+    left, right = (-4, -JOIN) if upper else (-JOIN, -4)
     path(cr, ((-x, 0), (0, 0), (0, left), (6, right), (6, 6), (-x, 6)))
     cr.clip()
-    fill(cr, "enamelDeep", 1, -10, RIM - 3, 10)
-    light = cairo.LinearGradient(0, 1, 0, -6)
-    light.add_color_stop_rgb(0, *rgb("enamelLight" if upper else "enamelEdge"))
-    light.add_color_stop_rgb(1, *rgb("enamelEdge"))
-    bevel(cr, light, (-x, 1.5), (-1.5, 1.5), (1.5, -1.5), (1.5, -10))
+    fill(cr, "enamelDeep", 1, -JOIN, RIM - 3, JOIN)
+    light = _SHOULDER if upper else "enamelEdge"
+    bevel(cr, light, (-x, 1.5), (-1.5, 1.5), (1.5, -1.5), (1.5, -JOIN))
     if upper:
-        bevel(cr, "glassLight", (-x, 4), (-0.5, 4), (4, -0.5), (4, -10), width=2)
+        bevel(cr, "glassLight", (-x, 4), (-0.5, 4), (4, -0.5), (4, -JOIN), width=2)
     cr.restore()
 
 
@@ -111,18 +118,21 @@ def band(cr: cairo.Context, w: int, h: int, *, first: bool, hover: bool) -> None
     else:
         _join(cr, inner, 0, upper=True)
     _join(cr, inner, h, upper=False)
+    # The upper trim occupies 6px and the lower trim 3px. Leave 2px of
+    # exposed metal on either side of the count's three-pixel outline.
+    y1, y2 = 6 + 3.5, h - 3 - 3.5
     plate(
         cr,
         "canvasInset",
         "enamelEdge",
-        (w - 49, 8.5),
-        (w - 20, 8.5),
-        (w - 16.5, 12),
-        (w - 16.5, h - 8),
-        (w - 20, h - 4.5),
-        (w - 49, h - 4.5),
-        (w - 52.5, h - 8),
-        (w - 52.5, 12),
+        (w - 49, y1),
+        (w - 20, y1),
+        (w - 16.5, y1 + 3.5),
+        (w - 16.5, y2 - 3.5),
+        (w - 20, y2),
+        (w - 49, y2),
+        (w - 52.5, y2 - 3.5),
+        (w - 52.5, y1 + 3.5),
         outline=True,
     )
 
@@ -150,7 +160,8 @@ def hints(widget: Gtk.Widget, cr: cairo.Context) -> None:
     w, h = widget.get_allocated_width(), widget.get_allocated_height()
     edge = ramp(h, (0, "accentBright"), (0.18, "glassEdge"), (0.85, "glassEdge"), (1, "accent"))
     # Keep the notch parallel to the tab even if font metrics change.
-    inset = (h - GRIP_HEIGHT) / 2 + 15
+    inset = (h - GRIP_HEIGHT) / 2 + GRIP_SHOULDER - 1
+    notch = w - 16.5 + GRIP_INSET
     plate(
         cr,
         "glass",
@@ -159,8 +170,8 @@ def hints(widget: Gtk.Widget, cr: cairo.Context) -> None:
         (7, 1.5),
         (w - 7, 1.5),
         (w - 2.5, 6),
-        (w - 16.5, inset),
-        (w - 16.5, h - inset),
+        (notch, inset),
+        (notch, h - inset),
         (w - 2.5, h - 6),
         (w - 7, h - 1.5),
         (7, h - 1.5),
@@ -175,6 +186,9 @@ def grip(widget: Gtk.Widget, cr: cairo.Context, collapsed: bool) -> None:
     if collapsed:
         cr.translate(w, 0)
         cr.scale(-1, 1)
+    cr.translate(GRIP_INSET, 0)
+    w -= GRIP_INSET
+    shoulder = GRIP_SHOULDER + 1.5
     hot = bool(widget.get_state_flags() & Gtk.StateFlags.PRELIGHT)
     plate(
         cr,
@@ -182,20 +196,21 @@ def grip(widget: Gtk.Widget, cr: cairo.Context, collapsed: bool) -> None:
         "primaryHighlight" if hot else "enamelLight",
         (w, 1.5),
         (w - 5, 1.5),
-        (1.5, 17),
-        (1.5, h - 17),
+        (1.5, shoulder),
+        (1.5, h - shoulder),
         (w - 5, h - 1.5),
         (w, h - 1.5),
         outline=True,
     )
     cr.save()
-    path(cr, ((w, 5), (w - 4, 5), (4, 19), (4, h - 19), (w - 4, h - 5), (w, h - 5)))
+    inner = shoulder + 1
+    path(cr, ((w, 5), (w - 4, 5), (4, inner), (4, h - inner), (w - 4, h - 5), (w, h - 5)))
     cr.close_path()
     cr.set_source_rgb(*rgb("shadow"))
     cr.set_line_width(3)
     cr.stroke_preserve()
     cr.clip()
-    _ribs(cr, w, h, diagonal=False)
+    fill(cr, _GRIP, 0, 0, w, h)
     cr.restore()
     cr.translate((w + 4) / 2, h / 2)
     wedge(cr, hot)
@@ -203,8 +218,8 @@ def grip(widget: Gtk.Widget, cr: cairo.Context, collapsed: bool) -> None:
 
 def wedge(cr: cairo.Context, hot: bool) -> None:
     """Share vertices between the lit face, lower bevel and right facet."""
-    tip, top, bottom = (-5, 0), (4, -6.5), (4, 6.5)
-    left, upper, lower = (-2.6, 0), (2.5, -4), (2.5, 4)
+    tip, top, bottom = (-4, 0), (3, -6.5), (3, 6.5)
+    left, upper, lower = (-2, 0), (1.8, -4), (1.8, 4)
     plate(cr, "glassDeep", "shadow", tip, top, bottom)
     for color, points in (
         ("reflection", (tip, top, upper, left)),

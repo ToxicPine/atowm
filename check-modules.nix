@@ -24,8 +24,17 @@ let
   custom = evaluate modules.default {
     enable = true;
     kitty.enable = false;
+    sidebar.maxDockedRows = 5;
     topBar.clock.enable = false;
     topBar.battery.enable = false;
+    wallpaper = {
+      image = ./atowm/src/atowm/theme/art/meridian.png;
+      mode = "fill";
+      color = "#162030";
+      outputs."eDP-1".mode = "fit";
+      outputs."DP-1".image = "/home/example/Pictures/Night sky.png";
+      outputs."DP-2".image = null;
+    };
   };
   kittyConfig = "xdg/kitty/kitty.conf";
   both = evaluate modules.default { enable = true; nushell.enable = true; };
@@ -76,6 +85,21 @@ assert !(systemAudio.systemd.user.services ? atowm-camera);
 assert !(systemAudio.services.pipewire.wireplumber.extraConfig ? "90-atowm-camera");
 assert !(builtins.elem waterfall wm.environment.systemPackages);
 assert wm.programs.atowm.statusItems == [ ] && wm.programs.atowm.extraSwayConfig == "";
+assert wm.programs.atowm.sidebar.maxDockedRows == 3;
+assert custom.programs.atowm.sidebar.maxDockedRows == 5;
+assert wm.programs.atowm.wallpaper == {
+  image = "${wm.programs.atowm.package}/share/atowm/mesh.png";
+  mode = null;
+  color = null;
+  outputs = { };
+};
+assert custom.programs.atowm.wallpaper.outputs."eDP-1" == {
+  image = custom.programs.atowm.wallpaper.image;
+  mode = "fit";
+  color = "#162030";
+};
+assert custom.programs.atowm.wallpaper.outputs."DP-1".mode == "fill";
+assert custom.programs.atowm.wallpaper.outputs."DP-2".image == null;
 assert sharing.programs.atowm.statusItems == [ "waterfall" ];
 assert builtins.elem waterfall sharing.environment.systemPackages;
 assert builtins.elem pkgs.adwaita-icon-theme sharing.environment.systemPackages;

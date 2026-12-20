@@ -10,7 +10,7 @@ shadow_bottom = 132
 gap = 8
 slide = 12
 reveal_ms = 165
-typing_ms = 270
+typing_ms = 230
 
 # Normalized radius and opacity. Taper gently to zero before the surface edge.
 [vignette]

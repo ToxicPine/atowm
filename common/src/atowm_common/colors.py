@@ -71,7 +71,7 @@ def _scale(hue: float, chroma: float, *, shadows: float = 0.35, lights: float = 
 def _scales() -> dict[str, dict[int, str]]:
     # Every family has the same steps, regardless of where it is used.
     return {
-        "steel": _scale(275, 0.012),
+        "steel": _scale(275, 0.012, lights=0.10),
         "oxide": _scale(10, 0.112, shadows=0.24),
         "glacier": _scale(208, 0.068, shadows=0.15, lights=0.55),
         "graphite": _scale(325, 0.02, shadows=0.06),
@@ -84,31 +84,29 @@ def _scales() -> dict[str, dict[int, str]]:
     }
 
 
+# Material names describe the finish, independent of the source color family.
+# The same roles feed CSS, vector drawing and native frame templates.
+MATERIALS = {
+    "steel": ("steel", {"Deep": 22, "Shade": 28, "": 36, "Light": 40, "Edge": 48, "Text": 96}),
+    "enamel": ("oxide", {"Deep": 20, "Shade": 26, "": 32, "Raised": 40, "Edge": 52, "Light": 60}),
+    "glass": (
+        "glacier",
+        {"Deep": 26, "": 40, "Raised": 44, "Edge": 56, "Light": 72, "Text": 88, "Highlight": 98},
+    ),
+}
+
+
 def _ui(scales: dict[str, dict[int, str]]) -> dict[str, str]:
     """Assign reusable roles. Widgets own their gradients, opacity and state transitions."""
     neutral, surface, tint = scales["graphite"], scales["wine"], scales["rose"]
     ink, primary, accent = scales["pearl"], scales["red"], scales["ice"]
-    steel, enamel, glass = scales["steel"], scales["oxide"], scales["glacier"]
+    materials = {
+        name + variant: scales[family][tone]
+        for name, (family, variants) in MATERIALS.items()
+        for variant, tone in variants.items()
+    }
     return {
-        # Material roles shared by GTK, Cairo and the native window frames.
-        "steelDeep": steel[22],
-        "steelShade": steel[28],
-        "steel": steel[36],
-        "steelLight": steel[40],
-        "steelEdge": steel[48],
-        "enamelDeep": enamel[20],
-        "enamelShade": enamel[26],
-        "enamel": enamel[32],
-        "enamelRaised": enamel[40],
-        "enamelEdge": enamel[52],
-        "enamelLight": enamel[60],
-        "glassDeep": glass[26],
-        "glass": glass[40],
-        "glassRaised": glass[44],
-        "glassEdge": glass[56],
-        "glassLight": glass[72],
-        "glassText": glass[88],
-        "glassHighlight": glass[98],
+        **materials,
         # Layers, ordered from recessed to elevated within each surface family.
         "canvasInset": neutral[18],
         "canvas": neutral[20],
@@ -123,15 +121,16 @@ def _ui(scales: dict[str, dict[int, str]]) -> dict[str, str]:
         "surfacePressed": tint[36],
         "selection": primary[40],
         "selectionMuted": tint[32],
-        # Foregrounds. Use the on-fill pair over saturated backgrounds.
+        # The on-fill pair is warm. Cyan surfaces use glassText and glassHighlight.
         "textStrong": ink[98],
         "text": ink[96],
         "textSecondary": ink[88],
         "textMuted": tint[80],
         "textSubtle": tint[72],
+        "textHint": scales["glacier"][72],
         "textOnFill": tint[94],
         "textOnFillMuted": tint[88],
-        "iconMuted": steel[76],
+        "iconMuted": scales["steel"][76],
         # Separators, outlines and interaction feedback.
         "divider": surface[28],
         "borderSubtle": tint[32],

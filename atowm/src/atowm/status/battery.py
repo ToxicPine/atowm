@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from atowm.ui.bindings import Gio, GLib, Gtk
-from atowm.ui.widgets import label
+from atowm.ui.widgets import label, set_class
 
 NAME = "org.freedesktop.UPower"
 PATH = "/org/freedesktop/UPower/devices/DisplayDevice"
@@ -133,9 +133,5 @@ class BatteryIndicator(Gtk.Button):
         self.percent.set_text(f"{battery.percent}%")
         self.set_tooltip_text(f"Change power mode  ·  Super+Shift+B\n{battery.description}")
         self.get_accessible().set_name(f"Change power mode · {battery.description}")
-        context = self.get_style_context()
-        if battery.warning >= 3:  # UPower low, critical or action
-            context.add_class("low")
-        else:
-            context.remove_class("low")
+        set_class(self, "low", battery.warning >= 3)
         self.show()

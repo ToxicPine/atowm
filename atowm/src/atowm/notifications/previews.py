@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from functools import cache
 from math import ceil
 
 import cairo
@@ -15,13 +16,32 @@ from atowm.notifications.widgets import NoticeHeader, one_line
 from atowm.session import outputs
 from atowm.theme import BAR_HEIGHT, NOTICE, corner_shade
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
-from atowm.ui.motion import Transition, ease_in, enabled, phase
-from atowm.ui.widgets import Wheel, box, label
+from atowm.ui.motion import EXIT, RESIZE, Transition, ease_in, enabled, phase
+from atowm.ui.widgets import Wheel, box, label, set_class
 
 WIDTH, HEIGHT = NOTICE.width, NOTICE.height
 LEFT, TOP = NOTICE.shadow_left, NOTICE.top
 STEP = HEIGHT + NOTICE.gap
 DEPTH = 24
+SHEET_HEIGHTS = (10, 7, 5)
+
+
+@cache
+def _sheet(index: int, hovered: bool) -> cairo.LinearGradient:
+    """Six reusable bevels. Paired stops preserve the one-pixel bands at any scale."""
+    height = SHEET_HEIGHTS[index]
+    light = (1.18 if hovered else 1.0) * (1 - 0.20 * index)
+    base, rim = rgb("surface"), rgb("surfaceTinted")
+    gradient = cairo.LinearGradient(0, 0, 0, -height)
+    for dy in range(height + 1):
+        k = light * (1 - min(0.78, dy / height))
+        color = tuple(a + (b - a) * k for a, b in zip(base, rim, strict=True))
+        if dy == 0:
+            color = tuple(channel * light for channel in rgb("borderEmphasis"))
+        gradient.add_color_stop_rgb(dy / height, *color)
+        if dy < height:
+            gradient.add_color_stop_rgb((dy + 1) / height, *color)
+    return gradient
 
 
 class Layers(Gtk.Button):
@@ -54,35 +74,30 @@ class Layers(Gtk.Button):
         if goal:
             self.show()
         self.animation.play(
-            goal, 155 if enabled(self.stack.catalogue) else 0, None if goal else self.hide
+            goal, RESIZE if enabled(self.stack.catalogue) else 0, None if goal else self.hide
         )
 
     def draw_layers(self, _: Gtk.DrawingArea, cr: cairo.Context) -> None:
         if self.above:
             cr.translate(0, DEPTH)
             cr.scale(1, -1)
-        hovered = self.get_state_flags() & Gtk.StateFlags.PRELIGHT
-        base, rim = rgb("surface"), rgb("surfaceTinted")
+        hovered = bool(self.get_state_flags() & Gtk.StateFlags.PRELIGHT)
         for index in reversed(range(ceil(self.animation.value))):
             # Each successive sheet recedes a little further into the shadow.
             fraction = min(1.0, self.animation.value - index)
-            height = (10, 7, 5)[index]
+            height = SHEET_HEIGHTS[index]
             edge = round((0, 10, 17)[index] + height * fraction)
             inset = (9, 18, 28)[index]
             width = WIDTH - 2 * inset
-            light = (1.18 if hovered else 1.0) * (1 - 0.20 * index)
             cr.set_source_rgba(*rgb("shadow"), 0.7)
             cr.rectangle(inset - 1, 0, width + 2, edge + 2)
             cr.fill()
-            # Occlusion at the seam gives way to a bevel at the exposed rim.
-            for dy in range(edge):
-                k = light * (1 - min(0.78, dy / height))
-                cr.set_source_rgb(*(a + (b - a) * k for a, b in zip(base, rim, strict=True)))
-                cr.rectangle(inset, edge - dy - 1, width, 1)
-                cr.fill()
-            cr.set_source_rgb(*(channel * light for channel in rgb("borderEmphasis")))
-            cr.rectangle(inset, edge - 1, width, 1)
+            cr.save()
+            cr.translate(0, edge)
+            cr.set_source(_sheet(index, hovered))
+            cr.rectangle(inset, -edge, width, edge)
             cr.fill()
+            cr.restore()
 
 
 class Card:
@@ -127,17 +142,13 @@ class Card:
 
     def update(self, item: Notice, *, type_title: bool = False) -> None:
         self.item = item
-        style = self.widget.get_style_context()
-        if item.urgent:
-            style.add_class("urgent")
-        else:
-            style.remove_class("urgent")
+        set_class(self.widget, "urgent", item.urgent)
         self.widget.get_accessible().set_name(f"{item.source} · {item.title}")
         self.header.update(item)
         self.text = one_line(item.title) or one_line(item.body)
         self.detail.set_text(one_line(item.body))
         self.detail.set_visible(bool(item.title and item.body))
-        self.meter.set_visible(bool(item.duration))
+        self.meter.set_visible(bool(item.duration) and enabled(self.stack.catalogue))
         self.progress()
         self.letters = -1
         if type_title:
@@ -148,7 +159,7 @@ class Card:
             self.typing.play(1, 0)
 
     def progress(self) -> None:
-        if self.item.duration:
+        if self.meter.get_visible():
             self.meter.set_fraction(self.item.remaining / self.item.duration)
 
     def write(self, t: float) -> None:
@@ -174,7 +185,7 @@ class Card:
     def move(self, target: int) -> None:
         if self.target != target:
             self.target = target
-            self.position.play(target, 180 if enabled(self.stack.catalogue) else 0)
+            self.position.play(target, RESIZE if enabled(self.stack.catalogue) else 0)
 
     def show(self) -> None:
         self.widget.set_sensitive(True)
@@ -183,13 +194,14 @@ class Card:
     def retire(self, direction: int) -> None:
         self.widget.set_sensitive(False)
         self.typing.stop()
-        self.move(self.y + direction * NOTICE.slide)
+        if direction:
+            self.move(self.y + direction * NOTICE.slide)
 
         def finish() -> None:
             del self.stack.retiring[self.item.id]
             self.widget.destroy()
 
-        self.visibility.play(0, 125 if enabled(self.stack.catalogue) else 0, finish, curve=ease_in)
+        self.visibility.play(0, EXIT if enabled(self.stack.catalogue) else 0, finish, curve=ease_in)
 
 
 class Previews:
@@ -225,8 +237,8 @@ class Previews:
         win.add(self.canvas)
         self.upper = Layers(self, -1)
         self.lower = Layers(self, 1)
-        self.canvas.set_opacity(0)
-        self.fade = Transition(win, self.canvas.set_opacity)
+        # Fade the shadow independently. The cards already own their opacity.
+        self.fade = Transition(win, lambda _: self.canvas.queue_draw())
         self.canvas.show()
 
     def vignette(self, widget: Gtk.Fixed, cr: cairo.Context) -> bool:
@@ -234,7 +246,7 @@ class Previews:
         height = max(1, widget.get_allocated_height())
         cr.save()
         cr.scale(width, height)
-        corner_shade(cr)
+        corner_shade(cr, strength=self.fade.value)
         cr.restore()
         return False
 
@@ -277,6 +289,9 @@ class Previews:
         for card in self.retiring.values():
             card.widget.destroy()
         self.retiring.clear()
+        for edge in (self.upper, self.lower):
+            if edge.animation.tick is not None:
+                edge.animation.play(0, 0, edge.hide)
         self.window.hide()
 
     def render(self, shift: int = 0) -> None:
@@ -294,12 +309,15 @@ class Previews:
             self.last = time.monotonic()
             self.timer = GLib.timeout_add(40, self.tick)
             self.window.show()
-            self.fade.play(1, 175 if enabled(self.catalogue) else 0)
+            self.fade.play(1, NOTICE.reveal_ms if enabled(self.catalogue) else 0)
         current = feed.visible
+        # Trackpads can advance several notices in one event. Keep the
+        # entrance and exit offsets independent of the number skipped.
+        direction = max(-1, min(1, shift))
         for ident, old in list(self.cards.items()):
             if ident not in current:
                 self.retiring[ident] = self.cards.pop(ident)
-                old.retire(1 if shift < 0 else -1)
+                old.retire(-direction)
         if not current:
             if self.timer:
                 self.upper.arrange(0, TOP - DEPTH)
@@ -307,7 +325,7 @@ class Previews:
                 GLib.source_remove(self.timer)
                 self.timer = 0
                 self.window.input_shape_combine_region(cairo.Region())
-                self.fade.play(0, 160 if enabled(self.catalogue) else 0, self.finish_hide, curve=ease_in)
+                self.fade.play(0, RESIZE if enabled(self.catalogue) else 0, self.finish_hide, curve=ease_in)
             return
         bottom = TOP + STEP * len(current) - NOTICE.gap
         self.canvas.set_size_request(
@@ -322,7 +340,7 @@ class Previews:
             if card is None:
                 card = self.retiring.pop(ident, None)
                 if card is None:
-                    start_y = y + (16 if shift > 0 else -16 if shift < 0 else 5)
+                    start_y = y + NOTICE.slide * direction
                     card = Card(self, item, start_y, unfolding=bool(shift))
                 else:
                     card.update(item)

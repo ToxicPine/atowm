@@ -17,7 +17,6 @@
 }
 .noticeText { padding: 7px 14px; }
 .notice .prompt, .notice .source, .inboxRow .source, .inboxRow .time, .notice .time {
-  font-family: "JetBrains Mono", monospace;
   font-size: 11px;
   letter-spacing: .7px;
   font-weight: bold;
@@ -28,6 +27,8 @@
 .notice .subject { color: @textStrong; font-size: 14px; font-weight: bold; }
 .notice .message { color: @textSecondary; font-size: 12px; }
 .notice progressbar trough, .notice progressbar progress {
+  /* GTK's negative end margins would paint past the borderless trough. */
+  margin: 0;
   border: 0;
   border-radius: 0;
   min-width: 0;
@@ -45,12 +46,15 @@
   background: transparent;
 }
 
-.inboxRow.unread:not(.chosen) { box-shadow: inset 2px 0 @primaryHighlight; }
+.inboxRow.unread:not(.chosen) {
+  box-shadow: inset 2px 0 @primaryHighlight, inset 0 1px @border, inset 0 -1px @enamelDeep;
+}
 .inboxRow .noticeHeadline { border: 0; padding: 10px 14px 9px; }
 .inboxRow .subject { color: @textStrong; font-weight: bold; }
 .inboxRow .noticeBody { margin: 0 14px; }
 .workspace .inboxRow scrolledwindow, .workspace .inboxRow viewport { background: transparent; }
-.inboxRow .message, .inboxRow.chosen .time { color: @glassText; }
+.inboxRow .message, .inboxRow .actionLabel { color: @glassText; }
+.inboxRow .noticeBody scrollbar.vertical { margin-left: 6px; }
 /* Leave the selection stripe exposed. The entire strip height is clickable. */
 .inboxRow .noticeActions {
   margin-left: 3px;
@@ -76,16 +80,16 @@
 .inboxRow .noticeChoices .actionLabel {
   font-size: 12px;
   font-weight: bold;
-  color: @textOnFill;
   text-shadow: 0 1px @glassDeep;
 }
-.inboxRow .noticeChoices .defaultAction .actionLabel { color: @glassHighlight; }
-.inboxRow .noticeChoices button:hover {
-  background: linear-gradient(@primaryBright, @primaryStrong 48%, @primary 51%, @primaryShade);
-  border-color: @borderHover;
-  box-shadow: inset 0 1px alpha(@primaryHighlight, .36), inset 0 -1px @accentBright;
+.noticeChoices .defaultAction .actionLabel,
+.noticeChoices button:hover .actionLabel,
+.noticeChoices button:focus .actionLabel,
+.noticeChoices button:active .actionLabel { color: @glassHighlight; }
+.inboxRow .noticeChoices button:hover, .inboxRow .noticeDismiss:hover .dismissSquare {
+  background: @glassRaised;
+  border-color: @glassLight;
 }
-.inboxRow .noticeChoices button:hover label { color: @textStrong; }
 
 .inboxRow .noticeActions .noticeDismiss {
   padding: 5px;
@@ -99,12 +103,10 @@
   background: transparent;
   border: 1px solid transparent;
 }
-.inboxRow .noticeDismiss .dismissSquare > * { color: @glassText; }
-.inboxRow .noticeDismiss:hover .dismissSquare { background: @primary; border-color: @borderHover; }
-.inboxRow .noticeDismiss:hover .dismissSquare > * { color: @textStrong; }
+.inboxRow .noticeDismiss .dismissSquare > .glyph { color: @glassHighlight; }
 .inboxRow .noticeChoices button:focus, .inboxRow .noticeDismiss:focus .dismissSquare {
   border-color: @focus;
-  background: alpha(@surfaceInset, .46);
+  background: @glassDeep;
   box-shadow: 0 0 4px alpha(@accentBright, .32);
 }
-.inboxRow .noticeChoices button:active, .inboxRow .noticeDismiss:active .dismissSquare { background: @surfacePressed; }
+.inboxRow .noticeChoices button:active, .inboxRow .noticeDismiss:active .dismissSquare { background: @glassDeep; }

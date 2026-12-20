@@ -3,22 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from html import escape
 
-import cairo
-
+from atowm.theme import COLORS
 from atowm.ui.bindings import Gdk, Gtk, Pango
 
 
-def draw_cross(mark: Gtk.DrawingArea, cr: cairo.Context) -> None:
-    """Center the strokes on the square independently of font metrics."""
-    cr.translate(mark.get_allocated_width() / 2, mark.get_allocated_height() / 2)
-    Gdk.cairo_set_source_rgba(cr, mark.get_style_context().get_color(mark.get_state_flags()))
-    cr.set_line_width(1.8)
-    cr.move_to(-4.5, -4.5)
-    cr.line_to(4.5, 4.5)
-    cr.move_to(-4.5, 4.5)
-    cr.line_to(4.5, -4.5)
-    cr.stroke()
+def set_class(widget: Gtk.Widget, name: str, active: bool) -> None:
+    style = widget.get_style_context()
+    if active:
+        style.add_class(name)
+    else:
+        style.remove_class(name)
 
 
 def box(vertical: bool = False, spacing: int = 0, style: str | None = None) -> Gtk.Box:
@@ -32,10 +28,8 @@ def box(vertical: bool = False, spacing: int = 0, style: str | None = None) -> G
 
 def search_entry(placeholder: str) -> Gtk.Entry:
     entry = Gtk.Entry(placeholder_text=placeholder)
-    # Scope GTK 3's named placeholder color to search fields.
-    provider = Gtk.CssProvider()
-    provider.load_from_data(b"@define-color placeholder_text_color @glassLight;")
-    entry.get_style_context().add_provider(provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    entry.set_icon_from_icon_name(Gtk.EntryIconPosition.PRIMARY, "edit-find-symbolic")
+    entry.set_icon_activatable(Gtk.EntryIconPosition.PRIMARY, False)
     return entry
 
 
@@ -70,6 +64,30 @@ def _show_truncated(text: Gtk.Label, _x: int, _y: int, _keyboard: bool, tooltip:
         return False
     tooltip.set_text(text.get_text())
     return True
+
+
+class KeyHints(Gtk.Label):
+    """Keep the footer on one baseline, with one em inside a pair and two between pairs."""
+
+    def __init__(self, *bindings: tuple[str, str], clip: bool = False) -> None:
+        super().__init__(xalign=0)
+        self.get_style_context().add_class("keys")
+        if clip:
+            self.set_ellipsize(Pango.EllipsizeMode.END)
+            self.set_max_width_chars(1)
+            self.set_has_tooltip(True)
+            self.connect("query-tooltip", _show_truncated)
+        self.set_hints(*bindings)
+
+    def set_hints(self, *bindings: tuple[str, str]) -> None:
+        color = COLORS["glassHighlight"]
+        pairs = (
+            f'<span foreground="{color}">{escape(keys)}</span>\u2003{escape(action)}'
+            for keys, action in bindings
+        )
+        markup = "\u2003\u2003".join(pairs)
+        if self.get_label() != markup:
+            self.set_markup(markup)
 
 
 def clipped_label(

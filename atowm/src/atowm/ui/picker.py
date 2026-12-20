@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
 from atowm.ui.bindings import Gdk, Gtk
@@ -19,36 +19,58 @@ class PickerRows(Gtk.ListBox):
     def __init__(self, scroll: Results) -> None:
         super().__init__()
         self.scroll = scroll
+        self.entries: list[tuple[object, Gtk.ListBoxRow]] = []
         self.set_name("pickerRows")
         self.connect("size-allocate", self.reveal)
         scroll.add(self)
 
-    def replace(self, contents: Iterable[Gtk.Widget]) -> None:
-        for child in self.get_children():
-            child.destroy()
-        for content in contents:
-            row = Gtk.ListBoxRow()
-            row.set_can_focus(False)
-            row.add(content)
-            self.add(row)
-        self.show_all()
+    def replace[T](self, items: Sequence[T], content: Callable[[T], Gtk.Widget]) -> None:
+        # Filtering keeps the same model objects. A new snapshot (including a
+        # live workspace update) gets fresh widgets even if its title matches.
+        if len(items) == len(self.entries) and all(
+            item is prior for item, (prior, _) in zip(items, self.entries, strict=True)
+        ):
+            return
+        old = {id(item): row for item, row in self.entries}
+        wanted = set(map(id, items))
+        for item, row in self.entries:
+            if id(item) not in wanted or old[id(item)] is not row:
+                row.destroy()
+        self.entries = []
+        for index, item in enumerate(items):
+            row = old.pop(id(item), None)
+            if row is None:
+                row = Gtk.ListBoxRow()
+                row.set_can_focus(False)
+                row.add(content(item))
+                self.insert(row, index)
+                row.show_all()
+            elif row.get_index() != index:
+                self.remove(row)
+                self.insert(row, index)
+            self.entries.append((item, row))
 
     def fit(self, limit: int) -> int:
         # Leave the last visible row intact when more results require scrolling.
         used = 0
         count = 0
-        for row in self.get_children():
+        for _, row in self.entries:
             height = row.get_preferred_height()[1]
             if used + height > limit:
                 break
             used += height
             count += 1
         self.scroll.set_max_content_height(used or limit)
-        self.scroll.fit()
+        self.scroll.fit(scrollable=count < len(self.entries))
         return max(1, count)
 
     def select(self, index: int) -> None:
-        self.select_row(self.get_row_at_index(index))
+        row = self.get_row_at_index(index)
+        if row is not None and row == self.get_selected_row():
+            # Retained selection can have a new index or result count.
+            self.emit("row-selected", row)
+        else:
+            self.select_row(row)
         self.reveal()
 
     def reveal(self, *_: object) -> None:
@@ -58,8 +80,8 @@ class PickerRows(Gtk.ListBox):
 
 class Picker[T](SearchOverlay):
     def __init__(self, ui: Shell, title: str, namespace: str, placeholder: str, verb: str) -> None:
-        hint = f"↑ ↓   Select      Enter   {verb}"
-        super().__init__(ui, title, namespace, placeholder, hint)
+        hints = (("↑↓", "Select"), ("Enter", verb))
+        super().__init__(ui, title, namespace, placeholder, hints)
         self.matches: list[T] = []
         self.rows = PickerRows(self.scroll)
         self.rows.connect("row-selected", self.selected)
@@ -87,7 +109,7 @@ class Picker[T](SearchOverlay):
 
     def replace(self, matches: list[T], empty: str, index: int = 0) -> None:
         self.matches = matches
-        self.rows.replace(self.content(item) for item in matches)
+        self.rows.replace(matches, self.content)
         self.empty.set_text(empty)
         self.empty.show()
         self.select(index)

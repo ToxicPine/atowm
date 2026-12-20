@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING
 from atowm.model import Task, uid
 from atowm.projects import Project, directory, worktree_path
 from atowm.ui.bindings import Gdk, GLib, Gtk, Pango
-from atowm.ui.motion import enabled
+from atowm.ui.motion import RESIZE, enabled
 from atowm.ui.overlay import Overlay
-from atowm.ui.widgets import box, button, label, optical_label, picker
-from atowm.workspaces.selector import Selector, short_path
+from atowm.ui.widgets import KeyHints, box, button, label, optical_label, picker, set_class
+from atowm.workspaces.selector import FolderBrowser, Selector, short_path
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -35,7 +35,7 @@ class Create(Overlay):
         self.project: Project | None = None
         self.pages = Gtk.Stack()
         self.pages.set_homogeneous(False)
-        self.pages.set_transition_duration(135 if enabled(ui.catalogue) else 0)
+        self.pages.set_transition_duration(RESIZE if enabled(ui.catalogue) else 0)
         self.pages.set_interpolate_size(True)
         self.folder = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_RIGHT)
         self.folder.set_transition_duration(self.pages.get_transition_duration())
@@ -52,7 +52,8 @@ class Create(Overlay):
         if ui.current and ui.current.project in projects:
             projects.remove(ui.current.project)
             projects.insert(0, ui.current.project)
-        self.selector = Selector(ui.catalogue, projects, self.choose)
+        self.browser: FolderBrowser | None = None
+        self.selector = Selector(ui.catalogue, projects, self.choose, self.browse)
         self.header.add(self.selector.position)
         self.pages.add_named(self.selector.page, "pick")
         details = box(True)
@@ -74,7 +75,7 @@ class Create(Overlay):
 
         self.git = box(spacing=12)
         self.reveal = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN)
-        self.reveal.set_transition_duration(150 if enabled(ui.catalogue) else 0)
+        self.reveal.set_transition_duration(self.pages.get_transition_duration())
         self.reveal.add(self.git)
         body.add(self.reveal)
         self.mode = Gtk.ComboBoxText()
@@ -109,8 +110,8 @@ class Create(Overlay):
         summary.add(self.detail)
         details.add(summary)
         actions = box(spacing=10, style="actions")
-        actions.pack_start(label("Tab  Move     ↑ ↓  Select", "keys"), True, True, 0)
-        self.submit = button("Create   ↵", self.create, "Ctrl+Enter from any field", "primary")
+        actions.pack_start(KeyHints(("Tab", "Move"), ("↑↓", "Select")), True, True, 0)
+        self.submit = button("Create", self.create, "Ctrl+Enter from any field", "primary")
         actions.add(self.submit)
         details.add(actions)
         self.mode.connect("changed", self.choices)
@@ -133,6 +134,17 @@ class Create(Overlay):
         self.selector.present(self.window, self.body)
         self.show(self.selector.entry)
 
+    def browse(self, _: Gtk.Button) -> None:
+        if self.browser is None:
+            self.browser = FolderBrowser(self.window, self.choose, self.show_picker)
+            self.pages.add_named(self.browser, "browse")
+            self.browser.show_all()
+        self.selector.position.hide()
+        self.heading.set_text("BROWSE FOLDERS")
+        self.close.set_tooltip_text("Close workspace dialog")
+        self.pages.set_visible_child_full("browse", Gtk.StackTransitionType.SLIDE_LEFT)
+        self.browser.chooser.grab_focus()
+
     def show_picker(self, *_: object) -> None:
         if self.busy or self.closing:
             return
@@ -142,6 +154,7 @@ class Create(Overlay):
         self.project = None
         self.picking = True
         self.folder.set_reveal_child(False)
+        self.heading.set_text("WORKSPACE")
         self.selector.position.show()
         self.back.set_sensitive(False)
         self.back.set_tooltip_text(None)
@@ -156,6 +169,7 @@ class Create(Overlay):
         if path is None:
             self.dismiss(after=self.ui.home)
             return
+        self.heading.set_text("WORKSPACE")
         self.picking = False
         self.path_label.set_text(short_path(path))
         self.folder.set_reveal_child(True)
@@ -179,18 +193,20 @@ class Create(Overlay):
 
     def focus_changed(self, _: Gtk.Window, focus: Gtk.Widget | None) -> None:
         for control in self.pick_order + self.detail_order:
-            style = control.get_style_context()
-            if focus and (focus is control or focus.is_ancestor(control)):
-                style.add_class("current-field")
-            else:
-                style.remove_class("current-field")
-                if isinstance(control, Gtk.Entry):
-                    control.select_region(0, 0)
+            current = focus is not None and (focus is control or focus.is_ancestor(control))
+            set_class(control, "current-field", current)
+            if not current and isinstance(control, Gtk.Entry):
+                control.select_region(0, 0)
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
         key = event.keyval
         if self.busy or self.closing:
             return True
+        if self.pages.get_visible_child_name() == "browse":
+            if key == Gdk.KEY_Escape:
+                self.show_picker()
+                return True
+            return False  # Let GTK navigate folders and handle location entry.
         focus = win.get_focus()
         combos = [self.mode, self.choice, self.initial_app]
         if any(c.get_property("popup-shown") for c in combos):
@@ -367,7 +383,6 @@ class Create(Overlay):
         )
         for control in controls:
             control.set_sensitive(False)
-        hint = self.selector.hint.get_text()
         if self.picking:
             self.selector.hint.set_text("Opening workspace…")
         else:
@@ -392,7 +407,7 @@ class Create(Overlay):
                 for control in controls:
                     control.set_sensitive(True)
                 if self.picking:
-                    self.selector.hint.set_text(hint)
+                    self.selector.update_actions()
                     self.selector.entry.grab_focus()
                 else:
                     self.preview()

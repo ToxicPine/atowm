@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import "Settings.js" as Config
 import "Theme.js" as Theme
 
 Button {
@@ -53,6 +54,9 @@ Button {
             GradientStop { position: 1; color: button.primary ? Theme.colors.primaryShade : Theme.colors.surface }
         }
         opacity: button.down ? .55 : button.enabled ? 1 : .6
-        Behavior on opacity { NumberAnimation { duration: 80 } }
+        Behavior on opacity {
+            enabled: Config.settings.motion
+            NumberAnimation { duration: 90; easing.type: Easing.OutQuad }
+        }
     }
 }

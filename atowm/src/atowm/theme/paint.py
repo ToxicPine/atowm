@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 import cairo
 from atowm_common.colors import rgb
 
@@ -16,10 +18,16 @@ def _source(cr: cairo.Context, paint: Paint) -> None:
         cr.set_source(paint)
 
 
-def ramp(height: int, *stops: tuple[float, str], diagonal: bool = False) -> cairo.LinearGradient:
+@lru_cache(maxsize=16)
+def ramp(
+    height: int, *stops: tuple[float, str], diagonal: bool = False, repeat: bool = False
+) -> cairo.LinearGradient:
+    """Cache read-only patterns, bounded even as font sizes and allocations change."""
     gradient = cairo.LinearGradient(0, 0, height if diagonal else 0, height)
     for y, role in stops:
         gradient.add_color_stop_rgb(y, *rgb(role))
+    if repeat:
+        gradient.set_extend(cairo.Extend.REPEAT)
     return gradient
 
 
@@ -38,8 +46,13 @@ def line(cr: cairo.Context, paint: Paint, *points: Point, width: float = 1) -> N
 
 def bevel(cr: cairo.Context, highlight: Paint, *points: Point, width: float = 1) -> None:
     """Keep one pixel of shadow along each side of the highlight."""
-    line(cr, "shadow", *points, width=width + 2)
-    line(cr, highlight, *points, width=width)
+    path(cr, points)
+    _source(cr, "shadow")
+    cr.set_line_width(width + 2)
+    cr.stroke_preserve()
+    _source(cr, highlight)
+    cr.set_line_width(width)
+    cr.stroke()
 
 
 def plate(cr: cairo.Context, face: Paint, edge: Paint, *points: Point, outline: bool = False) -> None:

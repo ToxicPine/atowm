@@ -48,7 +48,7 @@ Press **Super+N** and type a project name or directory. Press **Enter** to choos
 
 The first terminal owns the [controller lock](docs/controllers.md). It can update the sidebar and [control background windows](docs/controllers.md#background-control). Close it or run `atowmctl unlock`, then run `atowmctl lock` in another terminal to take over.
 
-The [desktop guide](docs/desktop.md) covers panes, tabs, monitors and notifications. See the [OpenCode example](docs/controllers.md#opencode-example) for automatic titles, timers and attention requests using [atowmctl](tools/README.md).
+The [desktop guide](docs/desktop.md) covers panes, tabs, monitors, [wallpaper](docs/desktop.md#wallpaper) and notifications. See the [OpenCode example](docs/controllers.md#opencode-example) for automatic titles, timers and attention requests using [atowmctl](tools/README.md).
 
 ## Optional features
 

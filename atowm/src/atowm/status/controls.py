@@ -8,19 +8,19 @@ from typing import TYPE_CHECKING
 
 from atowm.status import system
 from atowm.status.device import DeviceQueue
-from atowm.status.icons import Icon
 from atowm.status.levels import Levels
+from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
-from atowm.ui.motion import enabled
+from atowm.ui.motion import RESIZE, enabled
 from atowm.ui.overlay import Overlay
-from atowm.ui.widgets import box, label
+from atowm.ui.widgets import KeyHints, box, label, set_class
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
 
 
 class Tile(Gtk.ToggleButton):
-    def __init__(self, name: str, icon: str, toggle: Callable[[bool], None]) -> None:
+    def __init__(self, name: str, icon: glyphs.Glyph, toggle: Callable[[bool], None]) -> None:
         super().__init__()
         self.name = name
         self.get_style_context().add_class("controlTile")
@@ -29,7 +29,7 @@ class Tile(Gtk.ToggleButton):
         content.set_valign(Gtk.Align.CENTER)
         disc = box(style="disc")
         disc.set_halign(Gtk.Align.CENTER)
-        self.icon = Icon(icon)
+        self.icon = glyphs.Icon(icon)
         disc.add(self.icon)
         content.add(disc)
         # A homogeneous stack reserves two lines even when the caption stands alone.
@@ -55,13 +55,8 @@ class Tile(Gtk.ToggleButton):
         self.content.set_orientation(Gtk.Orientation.HORIZONTAL if compact else Gtk.Orientation.VERTICAL)
         for line in (self.single, self.caption, self.detail):
             line.set_xalign(0 if compact else 0.5)
-        style = self.get_style_context()
-        if compact:
-            style.add_class("compact")
-        else:
-            style.remove_class("compact")
-        self.icon.size = 24 if compact else 32
-        self.icon.set_size_request(self.icon.size, self.icon.size)
+        set_class(self, "compact", compact)
+        self.icon.resize(24 if compact else 32)
 
     def request(self, _: Gtk.ToggleButton) -> None:
         self.pending = self.get_active()
@@ -98,6 +93,9 @@ class Controls(Overlay):
         self.window.connect("key-release-event", self.release_key)
         self.window.connect("focus-out-event", lambda *_: self.held_keys.clear())
         self.stack = Gtk.Stack()
+        if enabled(ui.catalogue):
+            self.stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
+            self.stack.set_transition_duration(RESIZE)
         self.body.add(self.stack)
         self.home = fields = box(True, 14, "fields")
         self.stack.add_named(fields, "home")
@@ -106,10 +104,10 @@ class Controls(Overlay):
         fields.add(self.tiles)
         self.visible_tiles: tuple[Tile, ...] = ()
         self.radios: dict[Tile, DeviceQueue[system.RadioState | None]] = {}
-        self.wifi = self.radio("Wi-Fi", "wifi", system.wireless)
-        self.bluetooth = self.radio("Bluetooth", "bluetooth", system.bluetooth)
-        self.mobile = self.radio("Mobile Data", "mobile", system.mobile)
-        self.quiet = Tile("Do Not Disturb", "moon", self.set_quiet)
+        self.wifi = self.radio("Wi-Fi", glyphs.WIFI, system.wireless)
+        self.bluetooth = self.radio("Bluetooth", glyphs.BLUETOOTH, system.bluetooth)
+        self.mobile = self.radio("Mobile Data", glyphs.MOBILE, system.mobile)
+        self.quiet = Tile("Do Not Disturb", glyphs.MOON, self.set_quiet)
         self.quiet.display(ui.bars.quiet)
         self.layout_tiles()
 
@@ -135,8 +133,8 @@ class Controls(Overlay):
             self.close,
         )
         footer = box(spacing=18, style="actions")
-        self.hint = label("", "keys")
-        self.escape = label("", "keys")
+        self.hint = KeyHints()
+        self.escape = KeyHints()
         footer.add(self.hint)
         footer.pack_end(self.escape, False, False, 0)
         self.body.add(footer)
@@ -155,18 +153,17 @@ class Controls(Overlay):
     def show_page(self, page: Levels | None) -> None:
         previous = self.page
         self.page = page
-        self.escape.set_text("Esc   Back" if page else "Esc   Close")
+        self.escape.set_hints(("Esc", "Back" if page else "Close"))
         self.close.set_tooltip_text("Close" if page else "Close  ·  Esc")
         if page:
-            self.hint.set_text(
-                "Adjusting a level keeps the same output."
-                if page.audio
-                else "Selection lasts until the panel closes."
-            )
+            if page.audio:
+                self.hint.set_hints(("↑↓", "Move"), ("Enter", "Select"))
+            else:
+                self.hint.set_text("Selection lasts until the panel closes.")
             self.stack.set_visible_child(page.page)
             page.open_chooser()
         else:
-            self.hint.set_text("Tab   Move     Space   Toggle     ← →   Adjust")
+            self.hint.set_hints(("Tab", "Move"), ("Space", "Toggle"), ("←→", "Adjust"))
             self.stack.set_visible_child(self.home)
             if previous:
                 (previous.picker if previous.picker.get_visible() else self.quiet).grab_focus()
@@ -219,7 +216,7 @@ class Controls(Overlay):
             device.refresh()
         return GLib.SOURCE_CONTINUE
 
-    def radio(self, name: str, icon: str, operation: system.RadioOperation) -> Tile:
+    def radio(self, name: str, icon: glyphs.Glyph, operation: system.RadioOperation) -> Tile:
         superseded = Event()
 
         def request(on: bool) -> None:

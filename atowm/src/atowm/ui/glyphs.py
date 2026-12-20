@@ -1,0 +1,227 @@
+"""Cairo glyphs in logical pixels. GTK owns foreground, state and opacity."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from math import cos, pi, sin, tau
+
+import cairo
+from atowm_common.colors import rgb
+
+from atowm.theme.paint import path
+from atowm.ui.bindings import Gdk, Gtk
+
+
+@dataclass(frozen=True, slots=True)
+class Glyph:
+    """A path and its optical stroke at the design size."""
+
+    path: Callable[[cairo.Context], None]
+    stroke: float = 2.2
+    grid: int = 32
+    cap: cairo.LineCap = cairo.LineCap.ROUND
+    scale: float = 1.0
+
+
+class Icon(Gtk.DrawingArea):
+    def __init__(self, glyph: Glyph, size: int | None = None) -> None:
+        super().__init__()
+        self.glyph = glyph
+        self.get_style_context().add_class("glyph")
+        self.resize(size or glyph.grid)
+        self.set_valign(Gtk.Align.CENTER)
+        self.connect("draw", self.paint)
+
+    def resize(self, size: int) -> None:
+        self.size = size
+        self.set_size_request(size, size)
+
+    def display(self, glyph: Glyph) -> None:
+        if self.glyph is not glyph:
+            self.glyph = glyph
+            self.queue_draw()
+
+    def paint(self, _: Gtk.DrawingArea, cr: cairo.Context) -> None:
+        glyph = self.glyph
+        # Later draw handlers (e.g. the unread badge) use widget coordinates.
+        cr.save()
+        Gdk.cairo_set_source_rgba(cr, self.get_style_context().get_color(self.get_state_flags()))
+        x, y = self.get_allocated_width() / 2, self.get_allocated_height() / 2
+        # Scaled controls snap their origin to the pixel grid. Native-size
+        # symbols follow the exact center of the surrounding line or button.
+        if self.size != glyph.grid:
+            x, y = int(x), int(y)
+        cr.translate(x, y)
+        scale = self.size / glyph.grid * glyph.scale
+        cr.scale(scale, scale)
+        cr.set_line_width(glyph.stroke)
+        if glyph.cap == cairo.LineCap.ROUND:
+            cr.set_line_join(cairo.LineJoin.ROUND)
+        cr.set_line_cap(glyph.cap)
+        glyph.path(cr)
+        cr.stroke()
+        cr.restore()
+
+
+def cross(cr: cairo.Context, radius: float) -> None:
+    for y in (-radius, radius):
+        path(cr, ((-radius, y), (radius, -y)))
+
+
+def _activity(cr: cairo.Context) -> None:
+    # Static dashes avoid a frame callback per running task.
+    for i in range(8):
+        start = i * tau / 8
+        cr.new_sub_path()
+        cr.arc(0, 0, 5.5, start - tau / 26, start + tau / 26)
+
+
+def _attention(cr: cairo.Context) -> None:
+    cr.arc(0, 0, 5.5, 0, tau)
+    path(cr, ((0, -2.6), (0, 0.3)))
+    path(cr, ((0, 2.6), (0, 2.6)))
+
+
+def _branch(cr: cairo.Context) -> None:
+    path(cr, ((-3.5, -3), (-3.5, 3)))
+    path(cr, ((-3.5, 2), (3.5, -1), (3.5, -3)))
+    cr.stroke()
+    for x, y in ((-3.5, -4.5), (3.5, -4.5), (-3.5, 4.5)):
+        cr.arc(x, y, 1.5, 0, tau)
+        cr.stroke()
+
+
+def _mobile(cr: cairo.Context) -> None:
+    for i in range(4):
+        cr.rectangle(i * 7 - 12, 6 - i * 5, 3, 5 + i * 5)
+    cr.fill()
+
+
+def _wifi(cr: cairo.Context) -> None:
+    cr.arc(0, 8, 1.8, 0, tau)
+    cr.fill()
+    for radius in (6.5, 11.5, 16.5):
+        cr.new_sub_path()
+        cr.arc(0, 8, radius, -pi * 0.75, -pi * 0.25)
+
+
+def _moon(cr: cairo.Context) -> None:
+    cr.arc(0, 0, 10, 0.25, 1.5 * pi - 0.25)
+    cr.arc_negative(6, -6, 9.25, 2.73, 1.16)
+    cr.close_path()
+
+
+def _sun(cr: cairo.Context) -> None:
+    cr.arc(0, 0, 5, 0, tau)
+    for i in range(8):
+        x, y = cos(i * pi / 4), sin(i * pi / 4)
+        path(cr, ((8.5 * x, 8.5 * y), (11.5 * x, 11.5 * y)))
+
+
+def _speaker(cr: cairo.Context, *, muted: bool) -> None:
+    path(cr, ((-11, -3.5), (-6.5, -3.5), (-1, -8.5), (-1, 8.5), (-6.5, 3.5), (-11, 3.5)))
+    cr.close_path()
+    if muted:
+        cr.translate(7, 0)
+        cross(cr, 3)
+    else:
+        for radius in (6, 11):
+            cr.new_sub_path()
+            cr.arc(-1, 0, radius, -0.73, 0.73)
+
+
+def _sliders(cr: cairo.Context) -> None:
+    for x, y in ((-3, -3.5), (3, 3.5)):
+        path(cr, ((-7.5, y), (x - 2.5, y)))
+        path(cr, ((x + 2.5, y), (7.5, y)))
+        cr.new_sub_path()
+        cr.arc(x, y, 2.3, 0, tau)
+
+
+def _bell(cr: cairo.Context) -> None:
+    path(cr, ((-6.5, 4), (-4.5, 0)))
+    cr.arc(0, -2, 4.5, pi, tau)
+    cr.line_to(4.5, 0)
+    cr.line_to(6.5, 4)
+    cr.close_path()
+    cr.new_sub_path()
+    cr.arc(0, 5.8, 1.6, 0.25, pi - 0.25)
+
+
+def screen(cr: cairo.Context) -> None:
+    cr.rectangle(-7.5, -5.5, 15, 10)
+    path(cr, ((-3.5, 6.8), (3.5, 6.8)))
+
+
+def camera(cr: cairo.Context) -> None:
+    cr.rectangle(-7.5, -4.5, 10, 9)
+    path(cr, ((3, -1.75), (7.5, -4), (7.5, 4), (3, 1.75)))
+
+
+def microphone(cr: cairo.Context, *, compact: bool = False) -> None:
+    r, h, arc = (2, 3.5, 4.75) if compact else (2.5, 4, 5.5)
+    cr.arc(0, -h, r, pi, tau)
+    cr.arc(0, 0, r, 0, pi)
+    cr.close_path()
+    if compact:
+        # Leave space for the mute cross inside a 16px status item.
+        cr.move_to(arc, -0.5)
+        cr.arc(0, 0, arc, 0, 0.06 * pi)
+        cr.move_to(2, 4.3)
+        cr.arc(0, 0, arc, 0.36 * pi, pi)
+        cr.line_to(-arc, -0.5)
+    else:
+        cr.move_to(arc, -1)
+        cr.arc(0, 0, arc, 0, pi)
+        cr.line_to(-arc, -1)
+    path(cr, ((0, arc), (0, h + 4)))
+
+
+def _muted_mic(cr: cairo.Context) -> None:
+    cr.translate(-2, -1)
+    microphone(cr, compact=True)
+    cr.translate(6.5, 5)
+    cross(cr, 2)
+
+
+def draw_status_slash(cr: cairo.Context) -> None:
+    """Use the glyph's current color, with a narrow gap at each crossing."""
+    cr.save()
+    cr.set_line_cap(cairo.LineCap.ROUND)
+    cr.move_to(-8, -8)
+    cr.line_to(8, 8)
+    cr.save()
+    cr.set_line_width(4)
+    cr.set_source_rgb(*rgb("canvas"))
+    cr.stroke_preserve()
+    cr.restore()
+    cr.set_line_width(1.8)
+    cr.stroke()
+    cr.restore()
+
+
+# The small status marks are drawn at their final optical weight.
+CLOSE = Glyph(lambda cr: cross(cr, 5.5), 2.2, 16, cairo.LineCap.BUTT)
+BRANCH = Glyph(_branch, 1.25, 14, cairo.LineCap.BUTT)
+WORK = {
+    "complete": Glyph(lambda cr: path(cr, ((-4.5, 0), (-1.5, 3), (4.5, -3.5))), 2.25, 14),
+    "running": Glyph(_activity, 2, 14, cairo.LineCap.BUTT),
+    "attention": Glyph(_attention, 2, 14),
+    "stopped": Glyph(lambda cr: cr.rectangle(-3.5, -3.5, 7, 7), 2, 14),
+    "failed": Glyph(lambda cr: cross(cr, 3.5), 2, 14),
+}
+SLIDERS = Glyph(_sliders, 1.5, 24)
+BELL = Glyph(_bell, 1.4, 24)
+MUTED_MIC = Glyph(_muted_mic, 1.7, 16)
+CHECK = Glyph(lambda cr: path(cr, ((-11, 0), (-4, 7), (11, -8))), 2.8)
+BACK = Glyph(lambda cr: path(cr, ((5, -10), (-5, 0), (5, 10))), 3)
+NEXT = Glyph(lambda cr: path(cr, ((-5, -10), (5, 0), (-5, 10))), 3)
+MOBILE = Glyph(_mobile)
+SUN = Glyph(_sun)
+SOUND = Glyph(lambda cr: _speaker(cr, muted=False))
+MUTED = Glyph(lambda cr: _speaker(cr, muted=True))
+WIFI = Glyph(_wifi, scale=1.25)
+MOON = Glyph(_moon, scale=1.25)
+BLUETOOTH = Glyph(
+    lambda cr: path(cr, ((-7, -6), (6, 5.5), (0, 11), (0, -11), (6, -5.5), (-7, 6))),
+    scale=1.25,
+)

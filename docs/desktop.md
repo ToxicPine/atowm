@@ -8,6 +8,8 @@ Press **Super+Shift+N** to open a terminal at Home immediately. **Super+N** foll
 
 For a project, press **Super+N** and type a name, abbreviation or directory path. Relative paths start at Home. Highlight a result with **↑ ↓**. Press **Ctrl+Enter** to open the current checkout with the default app and an automatic name, or **Enter** to review the options first. A successful launch registers the directory.
 
+You can also choose **Browse** to find a folder in the Workspace dialog. **Select** opens the project options. **Esc** returns to your search and keeps the query.
+
 Leave the name blank to use the initial app’s name. Additional unnamed workspaces in the same project get a number, such as **Terminal 2**. A new workspace starts idle in **Active**. The first terminal holds the [controller lock](controllers.md) and can rename the workspace with `atowmctl title -- "Fare checks"` and start its timer with `atowmctl working`.
 
 | Checkout | What opens |
@@ -53,11 +55,21 @@ Wi-Fi and Mobile Data use NetworkManager. Bluetooth uses the first BlueZ adapter
 
 ## Sidebar and monitors
 
-The sidebar starts [collapsed](images/sidebar-collapsed.png) on the leftmost monitor. Click the ribbed tab near the bottom left or press **Super+B** to [expand it](images/sidebar.png). Click the tab beside the shortcuts to collapse it again. Both controls save your choice. When collapsed, the tab floats over the desktop and windows can use the full width.
+The sidebar starts collapsed on the leftmost monitor. Click the ribbed tab near the bottom left or press **Super+B** to expand it. Click the tab beside the shortcuts to collapse it again. Both controls save your choice. When collapsed, the tab floats over the desktop and windows can use the full width.
 
-**Super+Space** opens the [workspace switcher](images/workspace-switcher.png) on the focused monitor. Search by title, project, branch or status. Selecting a visible workspace moves focus to its monitor.
+**Super+Space** opens the workspace switcher on the focused monitor. Search by title, project, branch or status. Selecting a visible workspace moves focus to its monitor.
 
-**Active** starts open. Pinned tasks appear above it. Working and snoozed tasks appear near the bottom. Folding a section keeps every on-screen workspace visible, with a colored stripe for each monitor. A dashed circle marks [ongoing work](images/workspace-timers.png). The timer shows seconds for the first minute, then whole minutes, then hours and minutes. An amber mark means an app needs input.
+**Active** starts open. Pinned tasks appear above it. Working and snoozed tasks appear near the bottom. Folding a section keeps every on-screen workspace visible, with a colored stripe for each monitor. A dashed circle marks ongoing work. The timer shows seconds for the first minute, then whole minutes, then hours and minutes. An amber mark means an app needs input.
+
+**Working** and **Snoozed** each show up to three rows when expanded. Scroll within either section to see the rest. On-screen workspaces count toward the limit. Short displays can show fewer rows. **Pinned** and **Active** use the available space.
+
+To change the limit, set a positive integer in NixOS and restart the session after rebuilding.
+
+```nix
+programs.atowm.sidebar.maxDockedRows = 5;
+```
+
+For `atowm session --config`, the equivalent JSON is `{"sidebar":{"maxDockedRows":5}}`.
 
 Hover a row and open **⋯** to pin, snooze, wake or close a workspace. Snoozing leaves processes running. An attention request wakes the workspace.
 
@@ -81,6 +93,38 @@ The module enables `services.power-profiles-daemon` by default unless another po
 Click the microphone (**Super+M**) to mute the default input or the camera (**Super+V**) to disable WirePlumber cameras. Click again to restore them. A slash shows what’s off. The glow tracks activity independently, including other inputs.
 
 With per-user PipeWire, the NixOS module runs camera discovery separately for all sessions. Disabling it survives restarts and logins. Apps that open video devices directly can still use them.
+
+## Wallpaper
+
+The default desktop tiles the bundled perforated mesh at its original size. To try a different image immediately, run these commands in a terminal on the desktop.
+
+```sh
+swaymsg -t get_outputs
+swaymsg 'output * bg ~/Pictures/coast.jpg fill'
+swaymsg 'output eDP-1 bg ~/Pictures/coast.jpg fit'
+```
+
+`fill` covers the display and crops the edges if needed. `fit` keeps the entire image visible. Both preserve its proportions. Sway also supports `stretch`, `center` and `tile`.
+
+For a personal setting, put the `output` lines in `~/.config/atowm/wallpaper.conf` (under `$XDG_CONFIG_HOME` if set). Run `swaymsg reload` to apply the file or discard a temporary change. Both the desktop and nested session read this file as Sway configuration.
+
+For a NixOS default, configure the image and any per-monitor overrides, rebuild and start a new session.
+
+```nix
+programs.atowm.wallpaper = {
+  image = ./coast.jpg;
+  mode = "fill";
+  outputs."eDP-1".mode = "fit";
+  outputs."DP-2" = {
+    image = null;
+    color = "#152234";
+  };
+};
+```
+
+A Nix path copies the image into the store. Use an absolute string such as `"/home/alice/Pictures/coast.jpg"` to load the file at runtime instead. With no explicit mode, custom images use `fill`. Set `image = null;` for a solid background. The optional `color` also fills uncovered areas and replaces missing files. It defaults to the theme’s canvas color.
+
+Output names or monitor identifiers from `swaymsg -t get_outputs` inherit any omitted settings. Sway reads the NixOS defaults first, then the personal file, then `programs.atowm.extraSwayConfig`. Remove custom settings and reload the corresponding configuration to restore the mesh.
 
 ## Skydive
 
@@ -153,9 +197,11 @@ Projects, tasks and history live in `$XDG_STATE_HOME/atowm/tasks.json`. The defa
 
 ## Notifications
 
-Hover to pause the preview timers. Scroll to browse the stack. **Super+Esc** hides previews and **Super+I** opens the [notification inbox](images/scroll-inbox.png). Search or use **↑ ↓** to select a message.
+Hover to pause the preview timers. With reduced motion enabled, previews show the full text immediately and skip the moving countdown. They expire on the same schedule.
 
-Press **Enter** to run the default action marked **»**. **Tab** and **Shift+Tab** cycle through search, the message’s actions and the **×** button. The focused action scrolls into view. Press **Enter** to activate it, or use **Delete** to dismiss the selected message. In the search field, **Delete** edits the query when text is selected or follows the cursor.
+Scroll to browse the stack. **Super+Esc** hides previews and **Super+I** opens the [notification inbox](images/scroll-inbox.png). Search or use **↑ ↓** to select a message.
+
+Press **Enter** to run the default action. **Tab** and **Shift+Tab** cycle through search, the message’s actions and the **×** button. The focused action scrolls into view. Press **Enter** to activate it, or use **Delete** to dismiss the selected message. In the search field, **Delete** edits the query when text is selected or follows the cursor.
 
 The inbox keeps messages in memory until dismissal, withdrawal, eviction or logout. Transient messages skip history. If another service owns desktop notifications, atowm still shows workspace requests and errors. Errors appear in the preview stack even while a dialog is open.
 
@@ -173,15 +219,21 @@ programs.atowm.notifications = {
 
 Nix builds the [OKLCH palette](../common/src/atowm_common/colors.py) once for the desktop, nested window, greeter, boot splash, Kitty and Nushell. Run `nix build .#palette` to inspect the generated JSON in `result`.
 
-The palette has two layers. Each color family uses the same tone numbers, which are OKLCH lightness percentages. The theme assigns those tones to roles. For example, a selected row and a primary button can have the same color today while `selection` and `primary` remain independent choices.
+Each color family uses the same tone numbers, which are OKLCH lightness percentages. `MATERIALS` maps steel, enamel and glass finishes to families and tones. Other roles describe purpose, so `selection` and `primary` can evolve independently even when they share a swatch.
+
+[GTK CSS](../atowm/src/atowm/theme/style.css) owns typography, material layers and interaction states. Each monitor overrides only `@outputAccent` using the generated connector color. [Cairo primitives](../atowm/src/atowm/theme/paint.py) draw the continuous frame and joins. Treat shared gradient patterns as read-only.
+
+Define custom symbols in [glyphs.py](../atowm/src/atowm/ui/glyphs.py) with a path, stroke and logical size. The shared icon widget takes its foreground from GTK. Use the native icon theme for application and system icons. Keep action button labels text-only and put key combinations in the shortcut hints.
 
 Choose a role by what the element communicates. Keep gradient stops, opacity and transitions in the component.
 
 | Use | Roles |
 | --- | --- |
 | Neutral backgrounds and warm panels | `canvas` or `surface`, with `Inset`, `Raised` and `High` variants |
+| Metal surfaces | `steel` for gray panels and `steelText` for their high-contrast labels. Use `enamel` for red plates and `glass` for cyan surfaces. |
+| Search and cyan surfaces | `textHint` for placeholders, `glassText` for search icons, body text and secondary actions, and `glassHighlight` for headings, default actions and interaction feedback |
 | Interaction | `surfaceHover`, `surfacePressed`, `selection`, `selectionMuted` and keyboard `focus` |
-| Text | `textStrong`, `text`, `textSecondary`, `textMuted` or `textSubtle`. Use `textOnFill` and `textOnFillMuted` over selections |
+| Text | `textStrong`, `text`, `textSecondary`, `textMuted` or `textSubtle`. Reserve `textOnFill` and `textOnFillMuted` for warm red fills |
 | Outlines | `divider`, `borderSubtle`, `border`, `borderStrong`, `borderActive`, `borderEmphasis` and `borderHover` |
 | Status | `info`, `success`, `warning` and `danger` for text. Use their `signal` variants for lamps and progress indicators |
 | Decoration | `primary` and `accent` shades for bevels and highlights, `shadow` for depth, `scrim` for dimming |
