@@ -36,9 +36,13 @@ def line(cr: cairo.Context, paint: Paint, *points: Point, width: float = 1) -> N
     cr.stroke()
 
 
-def plate(cr: cairo.Context, face: Paint, edge: Paint, *points: Point) -> None:
+def plate(cr: cairo.Context, face: Paint, edge: Paint, *points: Point, outline: bool = False) -> None:
     path(cr, points)
     cr.close_path()
+    if outline:
+        _source(cr, "shadow")
+        cr.set_line_width(3)
+        cr.stroke_preserve()
     _source(cr, face)
     cr.fill_preserve()
     _source(cr, edge)

@@ -56,6 +56,16 @@ def rail(widget: Gtk.Widget, cr: cairo.Context) -> None:
     fill(cr, "enamelEdge", w - 2, BAR_HEIGHT, 1, h)
 
 
+def _join(cr: cairo.Context, w: int, h: int, first: bool) -> None:
+    # Let the ribs disappear gradually into each shoulder. The outer keyline
+    # remains unbroken from the first chamfer to the grip.
+    shoulder = cairo.LinearGradient(0, -28, 0, h + 20)
+    for t, opacity in ((0, 0), (0.19, 0.8), (0.35, 1), (0.74, 1), (0.85, 0.74), (1, 0)):
+        shoulder.add_color_stop_rgba(t, *rgb("enamelRaised"), opacity)
+    start = h if first else -28
+    fill(cr, shoulder, w - RIM + 1, start, RIM - 3, h + 20 - start)
+
+
 def band(cr: cairo.Context, w: int, h: int, *, first: bool, hover: bool) -> None:
     """A single folded edge runs through the count plate and into the divider."""
     metal = ramp(
@@ -79,22 +89,29 @@ def band(cr: cairo.Context, w: int, h: int, *, first: bool, hover: bool) -> None
         (shoulder, h - 0.5),
         (0, h - 0.5),
     )
+    _join(cr, w, h, first)
     plate(cr, metal, "shadow", *outline)
     if hover:
         path(cr, outline)
         cr.set_source_rgba(*rgb("primaryHighlight"), 0.12)
         cr.fill()
-    line(cr, "enamelLight", (0, 1.5), (turn, 1.5), (w - 2.5, tip + 2))
+    line(cr, "enamelLight", (0, 1.5), (turn, 1.5), (w - 1.5, tip + 1.5))
     line(cr, "enamelEdge", (0, h - 1.5), (shoulder, h - 1.5), (w - 1.5, h + 5))
     line(cr, "enamelEdge", (w - 1.5, tip + 1), (w - 1.5, h + 6))
     # Parallel mitres keep the cyan fillet a constant width through the turn.
     bend = turn - 2 if first else turn + 2
-    end = 19 if first else -6
-    inset: tuple[Point, ...] = ((0, 4.5), (bend, 4.5), (w - 4.5, end))
+    end = 19 if first else -9
+    inset: tuple[Point, ...] = ((0, 4.5), (bend, 4.5), (w - 4.5 if first else w - 1.5, end))
     if first:
         inset += ((w - 4.5, h - 5), (w - 9, h - 0.5))
     line(cr, "shadow", *inset, width=3)
-    line(cr, "glassLight", *inset)
+    if first:
+        line(cr, "glassLight", *inset)
+    else:
+        glint = cairo.LinearGradient(w - 11, 0, w - 1, 0)
+        glint.add_color_stop_rgb(0, *rgb("glassLight"))
+        glint.add_color_stop_rgb(1, *rgb("enamelEdge"))
+        line(cr, glint, *inset)
     line(cr, "enamelEdge", (0, 7.5), (w - 60, 7.5), (w - 56.5, 11), (w - 56.5, h - 7), (w - 51, h - 1.5))
     plate(
         cr,
@@ -122,23 +139,26 @@ def fold(widget: Gtk.Widget, cr: cairo.Context, header: Gtk.ToggleButton) -> Non
 
 def hints(widget: Gtk.Widget, cr: cairo.Context) -> None:
     w, h = widget.get_allocated_width(), widget.get_allocated_height()
-    edge = ramp(h, (0, "accentBright"), (0.12, "glassEdge"), (1, "glassDeep"))
+    edge = ramp(h, (0, "accentBright"), (0.18, "glassEdge"), (0.85, "glassEdge"), (1, "accent"))
+    # Keep the notch parallel to the tab even if font metrics change.
+    inset = (h - GRIP_HEIGHT) / 2 + 15
     plate(
         cr,
         "glass",
         edge,
-        (0.5, 6),
-        (6, 0.5),
-        (w - 6, 0.5),
-        (w - 1, 5.5),
-        (w - 15.5, 20),
-        (w - 15.5, h - 20),
-        (w - 1, h - 5.5),
-        (w - 6, h - 0.5),
-        (6, h - 0.5),
-        (0.5, h - 6),
+        (1.5, 7),
+        (7, 1.5),
+        (w - 7, 1.5),
+        (w - 2.5, 6),
+        (w - 16.5, inset),
+        (w - 16.5, h - inset),
+        (w - 2.5, h - 6),
+        (w - 7, h - 1.5),
+        (7, h - 1.5),
+        (1.5, h - 7),
+        outline=True,
     )
-    line(cr, "glassEdge", (2, 7), (7.5, 1.5), (w - 7, 1.5))
+    line(cr, "glassLight", (1.5, 7), (7, 1.5), (w - 7, 1.5), (w - 2.5, 6))
 
 
 def grip(widget: Gtk.Widget, cr: cairo.Context, collapsed: bool) -> None:
@@ -150,19 +170,20 @@ def grip(widget: Gtk.Widget, cr: cairo.Context, collapsed: bool) -> None:
     plate(
         cr,
         "enamelRaised",
-        "enamelLight" if hot else "enamelEdge",
-        (w, 0.5),
-        (w - 5, 0.5),
-        (0.5, 17),
-        (0.5, h - 17),
-        (w - 5, h - 0.5),
-        (w, h - 0.5),
+        "primaryHighlight" if hot else "enamelLight",
+        (w, 1.5),
+        (w - 5, 1.5),
+        (1.5, 17),
+        (1.5, h - 17),
+        (w - 5, h - 1.5),
+        (w, h - 1.5),
+        outline=True,
     )
     cr.save()
     path(cr, ((w, 5), (w - 4, 5), (4, 19), (4, h - 19), (w - 4, h - 5), (w, h - 5)))
     cr.close_path()
     cr.set_source_rgb(*rgb("shadow"))
-    cr.set_line_width(4)
+    cr.set_line_width(3)
     cr.stroke_preserve()
     cr.clip()
     _ribs(cr, w, h, diagonal=False)

@@ -131,7 +131,7 @@ def _ui(scales: dict[str, dict[int, str]]) -> dict[str, str]:
         "textSubtle": tint[72],
         "textOnFill": tint[94],
         "textOnFillMuted": tint[88],
-        "iconMuted": steel[72],
+        "iconMuted": steel[76],
         # Separators, outlines and interaction feedback.
         "divider": surface[28],
         "borderSubtle": tint[32],

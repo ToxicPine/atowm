@@ -77,7 +77,7 @@ class SharedPalette(unittest.TestCase):
     def test_ui_contrast(self) -> None:
         light = {key: self.luminance(color) + 0.05 for key, color in ui_colors().items()}
         for background, foregrounds in (
-            ("steelLight", ("textSecondary", "accentHighlight")),
+            ("steelLight", ("textSecondary", "glassHighlight")),
             ("enamelRaised", ("text", "glassText", "warning")),
             ("enamelShade", ("textMuted", "text", "danger")),
             ("glass", ("glassText", "glassHighlight", "warning", "success", "danger")),

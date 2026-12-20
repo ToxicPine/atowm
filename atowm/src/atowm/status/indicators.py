@@ -94,7 +94,6 @@ class Lamp(Gtk.DrawingArea):
         target = self.button or self
         if self.button and self.control:
             # A different input can keep recording while the default is muted.
-            self.set_opacity(0.45 if self.control.enabled is None and not active else 1.0)
             ready = self.control.enabled is not None and not self.control.busy
             self.button.set_sensitive(ready)
             action = self.control.action()

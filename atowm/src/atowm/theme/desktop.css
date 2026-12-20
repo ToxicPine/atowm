@@ -125,7 +125,7 @@ button.grip, button.grip:hover, button.grip:active {
   font-family: "JetBrains Mono", monospace;
   margin: 3px 0;
   padding-left: 5px;
-  color: @accentHighlight;
+  color: @glassHighlight;
   font-size: 15px;
   font-weight: bold;
   letter-spacing: 1px;
