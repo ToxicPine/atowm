@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING
 from atowm.model import DEFAULT_TERMINAL, App, Split, Task, Tile, View
 from atowm.scopes.desktop import Desktop
 from atowm.ui.bindings import Gdk, GLib, Gtk, GtkVnc, GVnc
+from atowm.ui.motion import enabled
+from atowm.ui.overlay import Overlay
 from atowm.ui.widgets import box, button, label, picker
 
 if TYPE_CHECKING:
@@ -274,21 +276,38 @@ class AgentWindow:
         )
 
     def show_launcher(self, anchor: Gtk.Widget, tile: Tile, axis: str | None) -> None:
-        popup = Gtk.Popover.new(anchor)
-        popup.connect("closed", lambda widget: widget.destroy())
-        body = box(True, 10, "form")
-        body.set_size_request(350, -1)
-        body.add(label("Split tile" if axis else "New tab", "heading"))
-        popup.add(body)
+        ui = self.owner
+        window = anchor.get_window()
+        if window is None or ui.prompt or ui.form or ui.help:
+            return
+        ui.notifications.previews.hide()
+        title = "Split tile" if axis else "New tab"
+        monitor = anchor.get_display().get_monitor_at_window(window)
+        popup = ui.prompt = Overlay(ui, title, "atowm-launch", 420, ui.clear_prompt, monitor)
+        # The tile can disappear while a background application is running.
+        handler = anchor.connect("destroy", popup.dismiss)
+
+        def disconnect(_: Gtk.Window) -> None:
+            if anchor.handler_is_connected(handler):
+                anchor.disconnect(handler)
+
+        popup.window.connect("destroy", disconnect)
+        body = box(True, 10, "fields")
+        popup.body.add(body)
         entry = Gtk.Entry(text=DEFAULT_TERMINAL)
-        body.add(label("Application and arguments", "muted"))
+        body.add(label("APPLICATION AND ARGUMENTS", "field"))
         body.add(entry)
         scope = picker([("tile", "Control this tile"), ("workspace", "Control workspace")])
         body.add(scope)
         error = label("", "attention")
-        body.add(error)
+        reveal = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN)
+        reveal.set_transition_duration(150 if enabled(ui.catalogue) else 0)
+        reveal.add(error)
+        body.add(reveal)
 
         def launch(_: Gtk.Widget) -> None:
+            if popup.closing:
+                return
             try:
                 argv = shlex.split(entry.get_text())
                 if not argv:
@@ -296,14 +315,24 @@ class AgentWindow:
                 self.launch(
                     self.current, tile, argv, axis, workspace=scope.get_active_id() == "workspace"
                 )
-                popup.popdown()
+                popup.dismiss()
             except ValueError as e:
                 error.set_text(str(e))
+                reveal.set_reveal_child(True)
 
+        def submit(widget: Gtk.Entry, event: Gdk.EventKey) -> bool:
+            if event.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+                return widget.activate()
+            return False
+
+        entry.connect("key-press-event", submit)
         entry.connect("activate", launch)
-        body.add(button("Launch", launch, style="primary"))
-        popup.show_all()
-        entry.grab_focus()
+        entry.connect("changed", lambda _: reveal.set_reveal_child(False))
+        footer = box(style="actions")
+        footer.pack_start(label("Esc   Cancel", "keys"), True, True, 0)
+        footer.add(button("Launch   ↵", launch, style="primary"))
+        popup.body.add(footer)
+        popup.show(entry)
         entry.select_region(0, -1)
 
     def tile(self, task: Task, view: View, tile: Tile) -> Gtk.Box:

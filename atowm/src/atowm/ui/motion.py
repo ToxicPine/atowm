@@ -30,6 +30,10 @@ def ease_in(t: float) -> float:
     return t * (0.4 + 0.6 * t)
 
 
+def ease_in_out(t: float) -> float:
+    return t * t * (3 - 2 * t)
+
+
 class Transition:
     def __init__(
         self, widget: Gtk.Widget, draw: Callable[[float], None], *, initial: float = 0.0

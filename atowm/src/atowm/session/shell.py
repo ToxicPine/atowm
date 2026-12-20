@@ -32,6 +32,7 @@ from atowm.theme import load_theme
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.guide import Guide
 from atowm.ui.motion import Transition, enabled
+from atowm.ui.overlay import Overlay
 from atowm.ui.shortcuts import LEGEND, Help
 from atowm.ui.widgets import box, button, label, menu
 from atowm.workspaces import rail
@@ -57,7 +58,7 @@ class Shell:
         self.agents: dict[str, AgentWindow] = {}
         self.pending: dict[int, tuple[Task | None, int | None, subprocess.Popen[bytes]]] = {}
         self.closing: dict[str, Closing] = {}
-        self.prompt: History | ConfirmClose | Switcher | Inbox | None = None
+        self.prompt: Overlay | None = None
         self.guide: Guide | None = None
         self.current: Task | None = None
         self.monitors = rail.Monitors()
@@ -112,10 +113,7 @@ class Shell:
     def reposition(self, *_: object) -> None:
         display = self.window.get_display()
         monitors = outputs.monitors(display)
-        if (
-            isinstance(self.prompt, (Switcher, Inbox))
-            and Layer.get_monitor(self.prompt.window) not in monitors
-        ):
+        if self.prompt and Layer.get_monitor(self.prompt.window) not in monitors:
             # An unmapped surface no longer gets frame ticks for a dismissal.
             if isinstance(self.prompt, Inbox):
                 self.notifications.end_review()

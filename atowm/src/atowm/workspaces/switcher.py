@@ -41,7 +41,6 @@ class Switcher(WorkspacePicker[Workspace]):
         previous = self.matches[self.index] if self.matches else None
         self.targets = self.ordered_targets()
         self.filter(previous=previous)
-        self.anchor_search()
 
     def filter(self, *_: object, previous: Workspace | None = None) -> None:
         words = self.entry.get_text().casefold().split()

@@ -18,9 +18,7 @@ class WorkspacePicker[T](SearchOverlay):
         hint = f"↑ ↓   Select      Enter   {verb}      Esc   Cancel"
         super().__init__(ui, title, namespace, placeholder, hint)
         self.matches: list[T] = []
-        self.scroll = Gtk.ScrolledWindow()
         self.scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        self.scroll.get_style_context().add_class("results")
         self.rows = Gtk.ListBox()
         self.rows.set_name("workspaceRows")
         self.rows.connect("row-selected", self.selected)
@@ -30,35 +28,28 @@ class WorkspacePicker[T](SearchOverlay):
         self.empty.set_valign(Gtk.Align.START)
         self.rows.set_placeholder(self.empty)
         self.scroll.add(self.rows)
-        self.fields.add(self.scroll)
 
     def present(self) -> None:
-        self.filter()
-        self.show(self.entry)
+        self.outer.show_all()
         monitor = Layer.get_monitor(self.window)
         height = monitor.get_geometry().height if monitor else 720
-        # Reserve the same top edge for both pickers. History trades a row of
-        # list space for its command preview. Filtering only moves the footer.
         frame = self.body.get_preferred_height()[1] - self.scroll.get_preferred_height()[1]
-        self.initial_height = max(80, min(624, height - 32) - frame)
-        self.scroll.set_propagate_natural_height(True)
-        self.anchor_search()
+        # The content limit excludes the two border pixels.
+        self.limit = max(80, min(624, height - 32) - frame) - 2
+        self.filter()
         self.entry.connect("changed", self.filter)
-        self.entry.connect("changed", self.anchor_search)
+        self.show(self.entry)
 
-    def anchor_search(self, *_: object) -> None:
-        # GTK's limit covers content only, excluding the two border pixels.
-        # Stop at a complete row when the list initially overflows.
-        limit = self.initial_height - 2
+    def fit_rows(self) -> None:
+        # Leave the last visible row intact when more results require scrolling.
         used = 0
         for row in self.rows.get_children():
             height = row.get_preferred_height()[1]
-            if used + height > limit:
+            if used + height > self.limit:
                 break
             used += height
-        self.scroll.set_max_content_height(used or limit)
-        self.bottom_inset = max(0, self.initial_height - self.scroll.get_preferred_height()[1])
-        self.pose(self.transition.value)
+        self.scroll.set_max_content_height(used or self.limit)
+        self.scroll.fit()
 
     def filter(self, *_: object) -> None:
         raise NotImplementedError
@@ -82,6 +73,7 @@ class WorkspacePicker[T](SearchOverlay):
         self.empty.show()
         self.rows.show_all()
         self.select(index)
+        self.fit_rows()
 
     def select(self, index: int) -> None:
         if self.matches:

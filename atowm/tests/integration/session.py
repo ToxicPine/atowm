@@ -23,6 +23,7 @@ from atowm.status import network as links
 from atowm.status.capture import Source
 from atowm.theme import load_theme
 from atowm.ui.bindings import Gdk, Gio, GLib, Gtk, GtkVnc, Layer
+from atowm.ui.overlay import Overlay
 from atowm.workspaces import rail
 from atowm.workspaces.activity import StatusIcon, WorkspaceRow
 from atowm.workspaces.create import Create
@@ -415,6 +416,17 @@ def exercise() -> None:
         "Screens did not initialize",
     )
     pump(lambda: len(panes(shell, sway.query("get_tree"))) == 3, "Nested panes were not numbered")
+    panel.show_launcher(panel.stage, view.focus, "horizontal")
+    launcher = shell.prompt
+    assert launcher
+    pump(lambda: launcher.transition.value == 1, "Split launcher did not open")
+    check_centered(launcher)
+    initial = launcher.body.get_allocated_height()
+    keys("-k", "BackSpace", "-k", "Return")
+    pump(lambda: launcher.body.get_allocated_height() > initial, "Missing command error")
+    check_centered(launcher)
+    keys("-k", "Escape")
+    pump(lambda: shell.prompt is None, "Split launcher did not close")
     hold("p", "1")
     assert view.focus.current == a
     hold("p", "3")
@@ -697,6 +709,12 @@ def exercise() -> None:
     print("Three concurrent terminals, nested zoom, permissions, capture and input passed")
 
 
+def check_centered(dialog: Overlay) -> None:
+    rect = dialog.body.get_allocation()
+    height = dialog.window.get_allocated_height()
+    assert rect.height > 1 and abs(2 * rect.y + rect.height - height) <= 1, (rect.y, rect.height, height)
+
+
 def check_heading(heading: Gtk.Label) -> None:
     bar = heading.get_parent()
     assert bar is not None
@@ -748,15 +766,18 @@ def exercise_keyboard() -> None:
     pump(form.window.get_mapped, "Form did not map")
     pump(lambda: form.transition.value == 1, "Workspace did not finish opening")
     check_heading(form.heading)
-    heading_y = form.heading.get_allocation().y
+    check_centered(form)
     assert form.window.get_focus() is form.selector.entry
     assert form.selector.options[0] is None
-    keys("kybd", "-k", "Return")
+    keys("kybd")
+    assert form.selector.scroll.resize_motion.tick is None
+    check_centered(form)
+    keys("-k", "Return")
     pump(lambda: form.project and form.project.path == repo, "Project keys failed")
     pump(form.folder.get_child_revealed, "Project path did not appear in the title bar")
     assert form.path_label.get_text() == "~/keyboard"
     check_heading(form.heading)
-    assert form.heading.get_allocation().y == heading_y
+    check_centered(form)
     form.back.clicked()
     assert form.picking and not form.back.get_sensitive()
     assert form.selector.entry.get_text() == "kybd" and form.selector.options[0] == str(repo)
@@ -1022,6 +1043,7 @@ def exercise_displays() -> None:
     keys("-M", "logo", "-k", "j", "-m", "logo", "-s", "250", "cold")
     picker = shell.prompt
     assert isinstance(picker, Switcher) and Layer.get_monitor(picker.window) == second
+    check_centered(picker)
     assert [w.task for w in picker.matches] == [task]
     keys("-k", "Return")
     pump(lambda: shell.current == task and sway.windows(sway.subtree(task)), "Dormant task not launched")
@@ -1118,6 +1140,8 @@ def exercise_pickers() -> None:
             lambda: picker.transition.value == 1 and picker.scroll.get_allocated_width() > 1,
             "Picker not ready",
         )
+        check_centered(picker)
+        full = picker.body.get_allocated_height()
         if isinstance(picker, Switcher):
             active = Task(uid(), "Done", "/tmp/example", "/tmp/example", ["kitty"])
             active.update("complete")
@@ -1135,7 +1159,15 @@ def exercise_pickers() -> None:
             assert picker.scroll.get_vadjustment().get_value() > 0
             picker.entry.set_text("feature/row-12")
             assert picker.matches == [shell.catalogue.history[12]]
-        pump(lambda: picker.rows.get_allocated_height() < 100, "Search did not reduce the list")
+        pump(
+            lambda: (
+                picker.scroll.resize_motion.tick is None and picker.rows.get_allocated_height() < 100
+            ),
+            "Search did not reduce the list",
+        )
+        check_centered(picker)
+        small = picker.body.get_allocated_height()
+        assert small < full
         entry = picker.entry.get_allocation()
         selected = picker.rows.get_selected_row()
         assert selected is not None
@@ -1152,15 +1184,25 @@ def exercise_pickers() -> None:
         geometry.append(
             (
                 entry.x,
-                entry.y,
+                entry.y - picker.body.get_allocation().y,
                 entry.width,
-                picker.scroll.get_allocation().y,
+                picker.scroll.get_allocation().y - entry.y,
                 content.project.translate_coordinates(selected, 0, 0),
                 content.title.translate_coordinates(selected, 0, 0),
             )
         )
+        picker.entry.set_text("")
+        pump(
+            lambda: small < picker.body.get_allocated_height() < full,
+            "Results did not expand gradually",
+        )
+        check_centered(picker)
+        # Reverse the expansion before it completes.
         picker.entry.set_text("no matching rows")
         assert not picker.matches and picker.rows.get_selected_row() is None
+        pump(lambda: picker.scroll.resize_motion.tick is None, "Empty results never settled")
+        check_centered(picker)
+        assert picker.body.get_allocated_height() < full
         picker.dismiss()
         pump(lambda: shell.prompt is None, "Picker did not close")
     assert geometry[0] == geometry[1], geometry
@@ -1250,6 +1292,7 @@ def exercise_notifications() -> None:
     assert not chosen.actions.get_children()
     keys("updated")
     assert inbox.ids == [c]
+    check_centered(inbox)
     keys("-k", "Delete")
     assert c not in feed.history and extra in feed.history
     keys("-k", "Escape")
@@ -1354,7 +1397,8 @@ try:
     exercise()
     exercise_keyboard()
     exercise_displays()
-    exercise_pickers()
+    with patch.dict(shell.catalogue.appearance, motion=True):
+        exercise_pickers()
     exercise_notifications()
 finally:
     provider = shell.bars.items["waterfall"]

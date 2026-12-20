@@ -50,7 +50,6 @@ class History(WorkspacePicker[Launch]):
             return
         origin = self.matches[self.index].origin if self.matches else None
         self.filter(origin=origin)
-        self.anchor_search()
 
     def filter(self, *_: object, origin: str | None = None) -> None:
         words = self.entry.get_text().casefold().split()

@@ -5,8 +5,10 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
+from atowm.model import Catalogue
 from atowm.projects import matches
 from atowm.ui.bindings import Gtk, Pango
+from atowm.ui.overlay import Results
 from atowm.ui.widgets import PAGE_SIZE, box, button, label, selection_index
 
 
@@ -18,7 +20,9 @@ def short_path(path: str) -> str:
 
 
 class Selector:
-    def __init__(self, projects: list[str], choose: Callable[[str | None], None]) -> None:
+    def __init__(
+        self, catalogue: Catalogue, projects: list[str], choose: Callable[[str | None], None]
+    ) -> None:
         self.projects = projects
         self.choose = choose
         self.index = 0
@@ -33,8 +37,10 @@ class Selector:
         self.browse_button = button("Browse…", self.browse, style="secondary")
         search.add(self.browse_button)
         self.body.add(search)
-        self.rows = box(True, style="results")
-        self.body.add(self.rows)
+        self.rows = box(True)
+        self.scroll = Results(catalogue)
+        self.scroll.add(self.rows)
+        self.body.add(self.scroll)
         footer = box(spacing=8, style="actions")
         self.hint = label("", "keys")
         footer.pack_start(self.hint, True, True, 0)
@@ -87,6 +93,7 @@ class Selector:
             item.add(inner)
             self.rows.add(item)
         self.rows.show_all()
+        self.scroll.fit()
         self.position.set_text(
             f"{self.index + 1} / {len(self.options)}" if len(self.options) > PAGE_SIZE else ""
         )
