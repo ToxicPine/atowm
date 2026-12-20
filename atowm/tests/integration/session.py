@@ -710,11 +710,23 @@ def check_heading(heading: Gtk.Label) -> None:
 
 
 def exercise_launcher(task: Task) -> None:
-    keys("-M", "logo", "-k", "d", "-m", "logo")
+    keys("-M", "logo", "-k", "d", "-m", "logo", "-s", "100", "fix")
     picker = shell.prompt
     assert isinstance(picker, Launcher)
     pump(lambda: picker.transition.value == 1, "Launcher did not open")
+    assert picker.window.get_focus() is picker.entry and picker.entry.get_text() == "fix"
+    keys("-k", "Tab")
+    assert picker.window.get_focus() is picker.close
+    keys("-M", "shift", "-k", "Tab", "-m", "shift")
     assert picker.window.get_focus() is picker.entry
+    keys("-k", "Tab")
+    assert picker.window.get_focus() is picker.close
+    keys("ture")
+    assert picker.window.get_focus() is picker.entry and picker.entry.get_text() == "fixture"
+    assert [app.get_id() for app in picker.matches] == ["fixture.desktop"]
+    filtered = picker.body.get_allocated_height()
+    picker.entry.set_text("")
+    pump(lambda: picker.body.get_allocated_height() > filtered, "Launcher did not restore the list")
     rect = picker.body.get_allocation()
     assert abs(2 * rect.y + rect.height - picker.window.get_allocated_height()) <= 1
     assert "kitty-open.desktop" not in {app.get_id() for app in picker.matches}
@@ -736,8 +748,8 @@ def exercise_launcher(task: Task) -> None:
         assert isinstance(image, Gtk.Image)
         icon, _ = image.get_gicon()
         assert isinstance(icon, Gio.ThemedIcon) and name in icon.get_names()
-    keys("-k", "Down")
-    assert picker.index == 1
+    keys("-k", "Tab", "-k", "Down")
+    assert picker.index == 1 and picker.window.get_focus() is picker.entry
     with patch.object(shell, "spawn") as spawn:
         keys("-k", "Return")
         pump(lambda: shell.prompt is None, "Launcher did not close")
@@ -1043,6 +1055,9 @@ def exercise_displays() -> None:
     assert isinstance(shell.prompt, Launcher) and Layer.get_monitor(shell.prompt.window) == first
     shell.action("apps")
     pump(lambda: shell.prompt is None, "Second Super+D did not dismiss the launcher")
+    shell.action("apps")
+    keys("-k", "Tab", "-k", "Return")
+    pump(lambda: shell.prompt is None, "Could not close the launcher from the keyboard")
     shell.toggle()
     pump(lambda: shell.window.get_allocated_width() == rail.EDGE, "Rail stayed open")
     keys("-M", "logo", "-k", "j", "-m", "logo")

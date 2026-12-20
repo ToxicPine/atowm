@@ -106,6 +106,8 @@ class Picker[T](SearchOverlay):
         key = event.keyval
         if (index := selection_index(key, self.index, len(self.matches))) is not None:
             self.select(index)
+            if win.get_focus() == self.close:
+                self.entry.grab_focus_without_selecting()
             return True
         if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and win.get_focus() != self.close:
             self.accept()
