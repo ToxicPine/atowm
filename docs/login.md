@@ -10,6 +10,8 @@ programs.atowm = {
 };
 ```
 
+The splash and sign-in panel share the Meridian skyline and the desktop’s generated enamel and glass colors. Nix renders the artwork and animation frames at build time.
+
 Rebuild and reboot to see the splash. Plymouth uses its native two-step plugin for disk unlock, keyboard indicators and update messages. Press **Esc** during boot to see the log. Early graphics depend on the host's GPU driver being available in the initrd.
 
 ## Sign in

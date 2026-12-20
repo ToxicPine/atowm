@@ -11,61 +11,43 @@ static void draw_header(struct libdecor_frame_cairo *frame, cairo_t *cr,
 	cairo_set_rgba32(cr, active ? &COL_TITLE : &COL_TITLE_INACT);
 	cairo_paint(cr);
 
-	// Keep the same horizon at every window width and fade out before the controls.
-	int edge = width - 3 * BUTTON_WIDTH;
-	if (cairo_surface_status(plugin->art) == CAIRO_STATUS_SUCCESS) {
-		double scale = 388.0 / cairo_image_surface_get_width(plugin->art);
-		cairo_save(cr);
-		cairo_translate(cr, edge - 388, (TITLE_HEIGHT -
-			scale * cairo_image_surface_get_height(plugin->art)) * .58);
-		cairo_scale(cr, scale, scale);
-		cairo_set_source_surface(cr, plugin->art, 0, 0);
-		cairo_pattern_t *mask = cairo_pattern_create_linear(0, 0,
-			cairo_image_surface_get_width(plugin->art), 0);
-		cairo_pattern_add_color_stop_rgba(mask, .25, 0, 0, 0, 0);
-		cairo_pattern_add_color_stop_rgba(mask, .75, 0, 0, 0, active ? .85 : .28);
-		cairo_pattern_add_color_stop_rgba(mask, 1, 0, 0, 0, 0);
-		cairo_mask(cr, mask);
-		cairo_pattern_destroy(mask);
-		cairo_restore(cr);
-	}
-
-	cairo_pattern_t *shade = cairo_pattern_create_linear(0, 0, 0, TITLE_HEIGHT);
-	cairo_pattern_add_color_stop_rgba(shade, 0, $rgb_primaryBright, active ? .18 : .05);
-	cairo_pattern_add_color_stop_rgba(shade, .48, $rgb_primaryShadow, .08);
-	cairo_pattern_add_color_stop_rgba(shade, .5, $rgb_primaryShadow, .24);
-	cairo_pattern_add_color_stop_rgba(shade, 1, $rgb_shadow, .47);
-	cairo_set_source(cr, shade);
-	cairo_paint(cr);
-	cairo_pattern_destroy(shade);
+	// Match Sway's enamel face, light upper padding and dark lower sill.
+	cairo_set_source_rgba(cr, $rgb_enamelLight, active ? .18 : .06);
+	cairo_rectangle(cr, 0, 1, width, 4);
+	cairo_fill(cr);
 	cairo_set_source_rgba(cr, $rgb_shadow, .18);
-	for (int y = 2; y < TITLE_HEIGHT; y += 3) {
-		cairo_rectangle(cr, 0, y, width, 1);
-	}
+	cairo_rectangle(cr, 0, TITLE_HEIGHT - 5, width, 4);
 	cairo_fill(cr);
-	cairo_set_source_rgba(cr, $rgb_primaryHighlight, active ? .62 : .25);
-	cairo_rectangle(cr, 0, 0, width, 1);
-	cairo_fill(cr);
-	cairo_set_source_rgba(cr, $rgb_shadow, .85);
+	cairo_set_source_rgb(cr, $rgb_shadow);
 	cairo_rectangle(cr, 0, TITLE_HEIGHT - 1, width, 1);
 	cairo_fill(cr);
+	cairo_set_source_rgba(cr, $rgb_enamelLight, active ? 1 : .4);
+	cairo_rectangle(cr, 0, 0, width, 1);
+	cairo_fill(cr);
 
-	cairo_set_source_rgba(cr, $rgb_accentHighlight, active ? 1 : .6);
-	cairo_set_line_width(cr, 1.6);
-	for (int x = 13; x <= 17; x += 4) {
-		cairo_move_to(cr, x, TITLE_HEIGHT / 2 - 4);
-		cairo_rel_line_to(cr, 4, 4);
-		cairo_rel_line_to(cr, -4, 4);
+	// Leave the native button strip clear even on very narrow windows.
+	cairo_save(cr);
+	cairo_rectangle(cr, 0, 1, width > 3 * BUTTON_WIDTH ? width - 3 * BUTTON_WIDTH : 0,
+		TITLE_HEIGHT - 2);
+	cairo_clip(cr);
+	if (active) {
+		cairo_set_source_rgb(cr, $rgb_glassLight);
+		cairo_rectangle(cr, 0, 6, 3, TITLE_HEIGHT - 12);
+		cairo_fill(cr);
 	}
-	cairo_stroke(cr);
 
-	PangoLayout *title = pango_cairo_create_layout(cr);
-	pango_layout_set_font_description(title, plugin->font);
-	pango_layout_set_text(title, "ATOWM", -1);
+	// Reuse the wordmark layout while following changes to the host scale.
+	if (!plugin->title) {
+		plugin->title = pango_cairo_create_layout(cr);
+		pango_layout_set_font_description(plugin->title, plugin->font);
+		pango_layout_set_text(plugin->title, "ATOWM", -1);
+	} else {
+		pango_cairo_update_layout(cr, plugin->title);
+	}
 	PangoRectangle ink;
-	pango_layout_get_pixel_extents(title, &ink, NULL);
-	cairo_move_to(cr, 30 - ink.x, (TITLE_HEIGHT - ink.height) / 2 - ink.y);
+	pango_layout_get_pixel_extents(plugin->title, &ink, NULL);
+	cairo_move_to(cr, 13 - ink.x, (TITLE_HEIGHT - ink.height) / 2 - ink.y);
 	cairo_set_rgba32(cr, active ? &COL_SYM : &COL_SYM_INACT);
-	pango_cairo_show_layout(cr, title);
-	g_object_unref(title);
+	pango_cairo_show_layout(cr, plugin->title);
+	cairo_restore(cr);
 }

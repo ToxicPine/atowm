@@ -4,6 +4,8 @@ Run `nix run ./nested` from the repository root on a Linux Wayland desktop. Focu
 
 If the host reserves a shortcut, add **Alt**. For example, **Super+Alt+N** opens the project picker on GNOME. If the host captures a bare **Super** hold, use **Super+Alt+G** to show workspace numbers.
 
+The nested window requests a client-side titlebar with the desktop’s enamel finish and native window controls. A host that enforces server-side decorations draws its own frame.
+
 The host shows its default arrow over the desktop and resize cursors on the outer frame. Nested apps and inner window borders cannot change, hide, lock or confine the pointer. Captures of the nested output omit it. On hosts without `wp_cursor_shape_manager_v1`, the window uses the frame's cursor theme.
 
 The session has its own D-Bus and temporary runtime directory. Sway and its apps use `$XDG_STATE_HOME/atowm-nested` for state, including workspace history. Apps run as your user and share your files, including the optional [wallpaper configuration](../docs/desktop.md#wallpaper).

@@ -89,9 +89,9 @@
 +static const size_t BUTTON_WIDTH = 36;
 +static const size_t SYM_DIM = 10;
 +
-+static const uint32_t COL_TITLE = 0xFF$hex_primary;
++static const uint32_t COL_TITLE = 0xFF$hex_enamelRaised;
 +static const uint32_t COL_TITLE_INACT = 0xFF$hex_surfaceHigh;
-+static const uint32_t COL_BUTTON_HOVER = 0xFF$hex_primaryStrong;
++static const uint32_t COL_BUTTON_HOVER = 0xFF$hex_enamelEdge;
 +static const uint32_t COL_BUTTON_CLOSE = 0xFF$hex_primaryBright;
 +static const uint32_t COL_BUTTON_INACT = 0xFF$hex_surfaceTinted;
 +static const uint32_t COL_SYM = 0xFF$hex_text;
@@ -118,7 +118,7 @@
  	int cursor_size;
  
  	PangoFontDescription *font;
-+	cairo_surface_t *art;
++	PangoLayout *title;
  };
  
 @@ -372,4 +377,6 @@
@@ -138,7 +138,7 @@
 @@ -409,4 +418,5 @@
  		wl_shm_destroy(plugin_cairo->wl_shm);
  
-+	cairo_surface_destroy(plugin_cairo->art);
++	g_clear_object(&plugin_cairo->title);
  	pango_font_description_free(plugin_cairo->font);
  
 @@ -547,4 +557,5 @@
@@ -545,7 +545,7 @@
 +				&wp_cursor_shape_manager_v1_interface, 1);
  }
  
-@@ -2720,9 +2661,6 @@
+@@ -2720,9 +2661,5 @@
  	}
  
 -	/* define a sens-serif bold font at symbol size */
@@ -553,7 +553,6 @@
 -	pango_font_description_set_family(plugin_cairo->font, "sans");
 -	pango_font_description_set_weight(plugin_cairo->font, PANGO_WEIGHT_BOLD);
 -	pango_font_description_set_absolute_size(plugin_cairo->font, SYM_DIM * PANGO_SCALE);
-+	plugin_cairo->art = cairo_image_surface_create_from_png("@meridian@");
 +	plugin_cairo->font = pango_font_description_from_string("Orbitron Bold 13px");
  
  	wl_display = libdecor_get_wl_display(context);

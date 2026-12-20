@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="640" height="176" viewBox="0 0 640 176">
   <defs>
     <linearGradient id="lip" x2="0" y2="1">
-      <stop stop-color="$primaryHighlight"/><stop offset=".09" stop-color="$primaryStrong"/>
-      <stop offset=".54" stop-color="$primaryShade"/><stop offset=".91" stop-color="$primaryShadow"/><stop offset="1" stop-color="$shadow"/>
+      <stop stop-color="$enamelLight"/><stop offset=".08" stop-color="$enamelRaised"/>
+      <stop offset=".48" stop-color="$enamel"/><stop offset=".92" stop-color="$enamelDeep"/><stop offset="1" stop-color="$shadow"/>
     </linearGradient>
     <linearGradient id="glass" x2="0" y2="1">
-      <stop stop-color="$accentSurface"/><stop offset=".25" stop-color="$accentMuted"/>
-      <stop offset=".86" stop-color="$accent"/><stop offset="1" stop-color="$accentBright"/>
+      <stop stop-color="$glassLight"/><stop offset=".14" stop-color="$glassRaised"/>
+      <stop offset=".8" stop-color="$glass"/><stop offset="1" stop-color="$glassDeep"/>
     </linearGradient>
     <linearGradient id="fade">
       <stop stop-color="$primaryShadow"/><stop offset=".28" stop-color="$primaryDeep"/>
@@ -24,9 +24,10 @@
   </defs>
   <path fill="$surfaceInset" d="M0 0H640V176H0Z"/>
   <path fill="url(#lip)" d="M0 0H640V16H0Z"/><path fill="url(#lip)" d="M0 158H640V176H0Z"/>
-  <path fill="url(#glass)" d="M2 2H402L392 12H2Z"/>
-  <path fill="url(#hatch)" d="M410 3H633V12H401Z"/>
-  <path d="M2 15H638V157H2Z" fill="none" stroke="$borderStrong"/>
+  <path fill="url(#hatch)" d="M398 2H638V13H387Z"/>
+  <path fill="url(#glass)" stroke="$shadow" d="M2 2H402L392 12H2Z"/>
+  <path fill="none" stroke="$glassLight" d="M3 3.5H399L392 10.5"/>
+  <path d="M2 15H638V157H2Z" fill="none" stroke="$enamelEdge"/>
   <g clip-path="url(#window)">
     <image xlink:href="meridian.png" x="4" y="-53" width="632" height="253" preserveAspectRatio="xMidYMid slice"/>
     <path fill="url(#fade)" d="M4 17H636V155H4Z"/>
@@ -35,14 +36,14 @@
     <path d="M4 22H168L180 34H281M4 150H247L258 139H307" fill="none" stroke="$primaryHighlight" stroke-opacity=".4"/>
     <path d="M4 23H168L180 35H281M4 151H247L258 140H307" fill="none" stroke="$shadow"/>
   </g>
-  <path d="M10 162H630V171H10Z" fill="$surfaceInset" stroke="$borderStrong"/>
+  <path d="M10 162H630V171H10Z" fill="$shadow" stroke="$enamelEdge"/>
   <path d="M12 164H628V169H12Z" fill="url(#glass)" opacity=".66"/>
   <path d="M12 164H628V169H12Z" fill="url(#ticks)"/>
   <g font-family="Orbitron" font-weight="900" font-size="38" letter-spacing="4">
     <text x="44" y="100" fill="$shadow">ATOWM</text>
     <text x="44" y="98" fill="url(#type)">ATOWM</text>
   </g>
-  <path d="M46 111H235" stroke="$primaryHighlight" opacity=".65"/>
-  <path d="M46 111H96" stroke="$accentHighlight" stroke-width="2"/>
+  <path d="M46 111H235" stroke="$enamelLight"/>
+  <path d="M46 111H96" stroke="$glassHighlight" stroke-width="2"/>
   <path fill="none" stroke="$textOnFill" stroke-opacity=".66" d="M12 34V25H21M619 25H628V34M12 138V147H21M619 147H628V138"/>
 </svg>

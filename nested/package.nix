@@ -10,8 +10,6 @@ let
     patches = (old.patches or [ ]) ++ [ framePatch ];
     postPatch = (old.postPatch or "") + ''
       ${palette.render} < ${./header.h} > src/plugins/cairo/header.h
-      substituteInPlace src/plugins/cairo/libdecor-cairo.c --replace-fail \
-        '@meridian@' '${../atowm/src/atowm/theme/art/meridian.png}'
     '';
     mesonFlags = old.mesonFlags ++ [ "-Dgtk=disabled" "-Ddbus=disabled" ];
   });
