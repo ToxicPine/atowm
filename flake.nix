@@ -44,11 +44,7 @@
           ./skydive/module.nix
         ];
         kitty = import ./kitty-theme/module.nix { themeFor = kittyThemeFor; };
-        nushell.imports = [
-          (import ./nushell-theme/module.nix { themeFor = nushellThemeFor; })
-          # Resolve legacy nushell.kittyTheme settings without enabling Kitty.
-          self.nixosModules.kitty
-        ];
+        nushell = import ./nushell-theme/module.nix { themeFor = nushellThemeFor; };
         plymouth = ./plymouth;
         login = ./login;
         default.imports = with self.nixosModules; [ wm nushell plymouth login ];

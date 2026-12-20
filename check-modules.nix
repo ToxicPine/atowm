@@ -19,7 +19,7 @@ let
   kitty = evaluate modules.kitty { kitty.enable = true; };
   shell = evaluate modules.nushell { nushell.enable = true; };
   themed = evaluate modules.nushell {
-    nushell = { enable = true; setDefaultShell = false; kittyTheme = false; };
+    nushell = { enable = true; setDefaultShell = false; };
   };
   custom = evaluate modules.default { enable = true; kitty.enable = false; };
   kittyConfig = "xdg/kitty/kitty.conf";
@@ -35,8 +35,10 @@ assert wm.programs.sway.enable && wm.users.defaultUserShell == pkgs.bashInteract
 assert builtins.elem pkgs.kitty wm.environment.systemPackages;
 assert !(builtins.elem pkgs.foot wm.programs.sway.extraPackages);
 assert !shell.programs.sway.enable && shell.users.users.example.shell == pkgs.nushell;
+assert !(shell.programs.atowm ? kitty);
 assert !builtins.hasAttr kittyConfig shell.environment.etc;
 assert !kitty.programs.sway.enable && kitty.users.defaultUserShell == pkgs.bashInteractive;
+assert !(kitty.programs.atowm ? nushell);
 assert kitty.environment.etc.${kittyConfig}.source == "${kitty-theme}/share/atowm/kitty.conf";
 assert wm.environment.etc.${kittyConfig}.source == kitty.environment.etc.${kittyConfig}.source;
 assert !(builtins.elem nushell-theme wm.environment.systemPackages);
