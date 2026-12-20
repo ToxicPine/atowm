@@ -244,8 +244,7 @@ class Create(Overlay):
             return True
         return False
 
-    def report(self, message: str, detail: str, *, error: bool = False) -> None:
-        self.status.set_name("error" if error else "summary-title")
+    def report(self, message: str, detail: str) -> None:
         detail = " ".join(detail.splitlines())
         for line, value in ((self.status, message), (self.detail, detail)):
             line.set_text(value)
@@ -258,9 +257,8 @@ class Create(Overlay):
         try:
             project = future.result()
         except (ValueError, OSError, RuntimeError) as exc:
-            self.reveal.set_reveal_child(False)
-            self.report("Cannot open project", str(exc), error=True)
-            self.pending_submit = False
+            self.show_picker()
+            self.notify_error("Cannot open project", str(exc))
             return
         self.mode.remove_all()
         self.mode.append("current", "Current checkout")
@@ -361,6 +359,7 @@ class Create(Overlay):
         )
         for control in controls:
             control.set_sensitive(False)
+        hint = self.selector.hint.get_text()
         if self.picking:
             self.selector.hint.set_text("Opening workspace…")
         else:
@@ -385,11 +384,12 @@ class Create(Overlay):
                 for control in controls:
                     control.set_sensitive(True)
                 if self.picking:
-                    self.selector.hint.set_text("Could not open directory")
+                    self.selector.hint.set_text(hint)
                     self.selector.entry.grab_focus()
                 else:
-                    self.report("Could not create workspace", str(exc), error=True)
+                    self.preview()
                     self.title.grab_focus()
+                self.notify_error("Could not create workspace", str(exc))
                 return
             self.dismiss(after=lambda: self.ui.open(task))
 

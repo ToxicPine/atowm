@@ -423,7 +423,8 @@ def exercise() -> None:
     check_centered(launcher)
     initial = launcher.body.get_allocated_height()
     keys("-k", "BackSpace", "-k", "Return")
-    pump(lambda: launcher.body.get_allocated_height() > initial, "Missing command error")
+    check_error(launcher, "Could not launch application")
+    assert launcher.body.get_allocated_height() == initial
     check_centered(launcher)
     keys("-k", "Escape")
     pump(lambda: shell.prompt is None, "Split launcher did not close")
@@ -709,6 +710,20 @@ def exercise() -> None:
     print("Three concurrent terminals, nested zoom, permissions, capture and input passed")
 
 
+def check_error(dialog: Overlay, title: str) -> None:
+    stack = shell.notifications.previews
+    pump(
+        lambda: (
+            stack.window.get_mapped()
+            and dialog.error_id in stack.cards
+            and stack.cards[dialog.error_id].item.title == title
+        ),
+        f"Missing notification for {title}",
+    )
+    item = shell.notifications.feed.history[dialog.error_id]
+    assert item.urgent and item.body and not shell.notifications.withdraw(item.id)
+
+
 def check_centered(dialog: Overlay) -> None:
     rect = dialog.body.get_allocation()
     height = dialog.window.get_allocated_height()
@@ -828,13 +843,15 @@ def exercise_keyboard() -> None:
     invalid = shell.form
     assert invalid is not None
     keys(str(repo / "missing"), "-M", "ctrl", "-k", "Return", "-m", "ctrl")
-    pump(lambda: "Could not" in invalid.selector.hint.get_text(), "Quick launch failed silently")
+    check_error(invalid, "Could not create workspace")
+    first_error = invalid.error_id
+    assert "Ctrl+↵" in invalid.selector.hint.get_text()
     assert invalid.picking and invalid.window.get_focus() is invalid.selector.entry
     keys("-k", "Return")
-    pump(lambda: invalid.status.get_name() == "error", "Invalid project was not explained")
-    assert not invalid.submit.get_sensitive()
-    keys("-k", "Escape")
-    pump(lambda: invalid.picking, "Escape did not return to the picker")
+    check_error(invalid, "Cannot open project")
+    assert invalid.error_id == first_error
+    assert invalid.picking and invalid.window.get_focus() is invalid.selector.entry
+    assert invalid.selector.entry.get_text() == str(repo / "missing")
     keys("-k", "Escape")
     pump(lambda: shell.form is None, "Escape did not dismiss the modal")
     original = shell.catalogue.file.read_bytes()
@@ -1159,6 +1176,10 @@ def exercise_pickers() -> None:
             assert picker.scroll.get_vadjustment().get_value() > 0
             picker.entry.set_text("feature/row-12")
             assert picker.matches == [shell.catalogue.history[12]]
+            command = picker.command.get_text()
+            picker.accept()
+            check_error(picker, "Could not resume workspace")
+            assert picker.command.get_text() == command
         pump(
             lambda: (
                 picker.scroll.resize_motion.tick is None and picker.rows.get_allocated_height() < 100

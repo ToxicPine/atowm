@@ -75,7 +75,6 @@
   padding: 11px 20px 12px;
 }
 .summary .status { font-size: 13px; font-weight: bold; color: @info; }
-.summary #error { color: @danger; }
 .summary .destination { font-family: "JetBrains Mono", monospace; font-size: 12px; color: @textSecondary; }
 .workspace .keys { color: @textSecondary; font-size: 11px; }
 

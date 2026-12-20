@@ -423,7 +423,7 @@ class Shell:
         try:
             directory(task.cwd)
         except ValueError:
-            self.dialog(f"Directory unavailable\n{task.cwd}")
+            self.notifications.error("Directory unavailable", task.cwd)
             return
         self.activate(task)
         sway.command("workspace --no-auto-back-and-forth " + sway.workspace(task))
@@ -455,7 +455,7 @@ class Shell:
         except (OSError, ValueError) as e:
             if task and variables:
                 self.control.ended(task, variables["ATOWM_TOKEN"], launched=False)
-            self.dialog(str(e))
+            self.notifications.error("Could not launch application", str(e))
             return
         if task or anchor:
             self.pending[process.pid] = (task, anchor, process)
@@ -492,11 +492,6 @@ class Shell:
         self, task: Task, tile: Tile, argv: list[str], axis: str | None, *, background: bool = False
     ) -> dict[str, str]:
         return self.agents[task.id].launch(task, tile, argv, axis, background=background)
-
-    def dialog(self, text: str) -> None:
-        d = Gtk.MessageDialog(modal=True, text=text, buttons=Gtk.ButtonsType.OK)
-        d.run()
-        d.destroy()
 
     def shutdown(self) -> None:
         if self.guide:

@@ -32,6 +32,7 @@ class Overlay:
     ) -> None:
         self.ui = ui
         self.on_close = on_close
+        self.error_id = 0
         self.busy = self.closing = False
         win = self.window = Gtk.Window(title=title, modal=True, decorated=False)
         win.set_visual(win.get_screen().get_rgba_visual())
@@ -92,6 +93,9 @@ class Overlay:
             self.dismiss()
             return True
         return False
+
+    def notify_error(self, title: str, detail: str) -> None:
+        self.error_id = self.ui.notifications.error(title, detail, self.error_id)
 
     def draw_edge(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
         # One pass along the title bar, on the same clock as the modal.

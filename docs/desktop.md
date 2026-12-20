@@ -87,7 +87,7 @@ Projects, tasks and history live in `$XDG_STATE_HOME/atowm/tasks.json`. The defa
 
 Hover to pause the preview timers. Scroll to browse the stack. **Super+Esc** hides previews and **Super+I** opens the inbox. Search or use **↑ ↓** to select a message, **Tab** to choose an action and **Enter** to run it. **Delete** dismisses the message.
 
-The inbox keeps messages in memory until dismissal, withdrawal, eviction or logout. Transient messages skip history. If another service owns desktop notifications, atowm shows only workspace requests.
+The inbox keeps messages in memory until dismissal, withdrawal, eviction or logout. Transient messages skip history. If another service owns desktop notifications, atowm still shows workspace requests and errors. Errors appear in the preview stack even while a dialog is open.
 
 These are the NixOS defaults. An app can override the preview timeout.
 

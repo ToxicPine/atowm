@@ -78,7 +78,6 @@ class History(WorkspacePicker[Launch]):
     def selected(self, listing: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
         super().selected(listing, row)
         self.submit.set_sensitive(row is not None)
-        self.command.set_name("command")
         if row:
             entry = self.matches[self.index]
             self.location.set_text(short_path(entry.cwd))
@@ -107,9 +106,7 @@ class History(WorkspacePicker[Launch]):
                 raise ValueError(f"Command unavailable · {exe}")
             self.ui.catalogue.add(task)
         except (OSError, ValueError) as exc:
-            self.command.set_name("error")
-            self.command.set_text(str(exc))
-            self.command.set_tooltip_text(str(exc))
+            self.notify_error("Could not resume workspace", str(exc))
             return
         self.dismiss(after=lambda: self.ui.open(task))
 

@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING
 from atowm.model import DEFAULT_TERMINAL, App, Split, Task, Tile, View
 from atowm.scopes.desktop import Desktop
 from atowm.ui.bindings import Gdk, GLib, Gtk, GtkVnc, GVnc
-from atowm.ui.motion import enabled
 from atowm.ui.overlay import Overlay
 from atowm.ui.widgets import box, button, label, picker
 
@@ -299,11 +298,6 @@ class AgentWindow:
         body.add(entry)
         scope = picker([("tile", "Control this tile"), ("workspace", "Control workspace")])
         body.add(scope)
-        error = label("", "attention")
-        reveal = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN)
-        reveal.set_transition_duration(150 if enabled(ui.catalogue) else 0)
-        reveal.add(error)
-        body.add(reveal)
 
         def launch(_: Gtk.Widget) -> None:
             if popup.closing:
@@ -317,8 +311,8 @@ class AgentWindow:
                 )
                 popup.dismiss()
             except ValueError as e:
-                error.set_text(str(e))
-                reveal.set_reveal_child(True)
+                popup.notify_error("Could not launch application", str(e))
+                entry.grab_focus()
 
         def submit(widget: Gtk.Entry, event: Gdk.EventKey) -> bool:
             if event.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
@@ -327,7 +321,6 @@ class AgentWindow:
 
         entry.connect("key-press-event", submit)
         entry.connect("activate", launch)
-        entry.connect("changed", lambda _: reveal.set_reveal_child(False))
         footer = box(style="actions")
         footer.pack_start(label("Esc   Cancel", "keys"), True, True, 0)
         footer.add(button("Launch   ↵", launch, style="primary"))

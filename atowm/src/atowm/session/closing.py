@@ -83,6 +83,6 @@ class Closing:
                 self.ui.history_changed()
                 self.ui.sync(force=True)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
-            self.ui.dialog(str(exc))
+            self.ui.notifications.error("Could not close workspace", str(exc))
         self.ui.closing.pop(task.id if task else "", None)
         return GLib.SOURCE_REMOVE
