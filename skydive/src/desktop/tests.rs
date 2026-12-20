@@ -1,6 +1,6 @@
 use super::*;
 use crate::auth::{AccountSummary, AuthSource};
-use account::{Response, Watching};
+use account::Watching;
 
 fn account_summary() -> AccountSummary {
     AccountSummary {
@@ -19,58 +19,56 @@ fn unavailable() -> AuthStatus {
 }
 
 #[test]
-fn monitor_reports_changes_once_and_rechecks_the_same_account_after_an_outage() {
+fn polling_only_repeats_desktop_setup_when_access_changes() {
     let mut accounts = auth::Accounts::default();
-    let summary = account_summary();
+    let mut summary = account_summary();
     accounts.bind(&summary);
-    let same = || AuthStatus::SignedIn(summary.clone());
-    assert!(Watching::SignedIn.observe(&accounts, same(), 7).is_none());
-    assert!(matches!(
-        Watching::SignedIn.observe(&accounts, unavailable(), 7),
-        Some(Response::Status(7, AuthStatus::Unavailable(_)))
-    ));
-    assert!(
-        Watching::Unavailable
-            .observe(&accounts, unavailable(), 8)
-            .is_none()
-    );
-    assert!(matches!(
-        Watching::Unavailable.observe(&accounts, same(), 8),
-        Some(Response::Status(8, AuthStatus::SignedIn(s))) if accounts.matches_identity(&s)
-    ));
-    let other = AccountSummary {
-        account_id: Some("other".into()),
-        ..summary
-    };
-    for watching in [Watching::SignedIn, Watching::Unavailable] {
-        assert!(matches!(
-            watching.observe(&accounts, AuthStatus::SignedIn(other.clone()), 9),
-            Some(Response::Status(9, AuthStatus::SignedIn(s))) if s == other
-        ));
+    let same = AuthStatus::SignedIn(summary.clone());
+    summary.expired = true;
+    let expired = AuthStatus::SignedIn(summary.clone());
+    summary.expired = false;
+    summary.account_id = Some("other".into());
+    let other = AuthStatus::SignedIn(summary);
+    for watching in [
+        Watching::Initial,
+        Watching::SignedIn,
+        Watching::SignedOut,
+        Watching::Unavailable,
+    ] {
+        assert!(!watching.unchanged(&accounts, &other));
+        assert_eq!(
+            watching.unchanged(&accounts, &same),
+            watching == Watching::SignedIn
+        );
+        assert_eq!(
+            watching.unchanged(&accounts, &unavailable()),
+            watching == Watching::Unavailable
+        );
+        for status in [&AuthStatus::SignedOut, &expired] {
+            assert_eq!(
+                watching.unchanged(&accounts, status),
+                watching == Watching::SignedOut
+            );
+        }
     }
 }
 
 #[test]
-fn only_a_previously_usable_account_can_lose_access() {
-    let mut accounts = auth::Accounts::default();
-    let mut summary = account_summary();
-    accounts.bind(&summary);
-    summary.expired = true;
-    let expired = || AuthStatus::SignedIn(summary.clone());
-    for status in [AuthStatus::SignedOut, expired()] {
-        assert!(matches!(
-            Watching::SignedIn.observe(&accounts, status, 7),
-            Some(Response::Lost(7))
-        ));
+fn manual_recheck_only_wakes_an_existing_monitor() {
+    let mut state = AppState::Checking;
+    assert!(!state.allows(Action::RecheckAuth));
+    for status in [
+        AuthStatus::SignedOut,
+        unavailable(),
+        AuthStatus::SignedIn(account_summary()),
+    ] {
+        assert!(state.account_changed(&status));
+        assert!(state.allows(Action::RecheckAuth));
     }
-    assert!(matches!(
-        Watching::Unavailable.observe(&accounts, AuthStatus::SignedOut, 8),
-        Some(Response::Status(8, AuthStatus::SignedOut))
-    ));
-    assert!(matches!(
-        Watching::Unavailable.observe(&accounts, expired(), 8),
-        Some(Response::Status(8, AuthStatus::SignedIn(s))) if s.expired
-    ));
+    assert!(state.lose_access());
+    assert!(!state.allows(Action::RecheckAuth));
+    assert!(state.begin_sign_in());
+    assert!(!state.allows(Action::RecheckAuth));
 }
 
 #[test]
@@ -300,7 +298,7 @@ fn cancelling_reauthentication_does_not_reenable_rejected_credentials() {
 }
 
 #[test]
-fn aborting_sign_in_resumes_only_an_existing_outage_watch() {
+fn aborting_sign_in_resumes_the_previous_watch() {
     let mut state = AppState::Checking;
     assert!(state.account_changed(&unavailable()));
     assert!(state.shows_login());
@@ -311,8 +309,21 @@ fn aborting_sign_in_resumes_only_an_existing_outage_watch() {
     assert!(state.account_changed(&AuthStatus::SignedOut));
     assert!(state.begin_sign_in());
     assert!(state.abort_sign_in());
-    assert!(matches!(state, AppState::SignedOut));
+    assert_eq!(state.watching(), Some(Watching::SignedOut));
+}
+
+#[tokio::test]
+async fn external_logout_resumes_inspection_only_after_cleanup() -> Result<()> {
+    let mut state = AppState::Ready(state::Access::External);
+    state.start(|| run(3))?;
+    state.stop_for_account_change();
+    assert!(!state.signed_in());
     assert_eq!(state.watching(), None);
+    assert!(state.finish(3));
+    assert_eq!(state.watching(), Some(Watching::SignedOut));
+    assert!(state.account_changed(&AuthStatus::SignedIn(account_summary())));
+    assert_eq!(state.status(false), "idle");
+    Ok(())
 }
 
 #[test]

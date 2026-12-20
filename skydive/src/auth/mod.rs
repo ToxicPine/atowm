@@ -823,7 +823,7 @@ impl fmt::Debug for Identity {
     }
 }
 
-/// The selected Codex credentials disappeared or changed before connection.
+/// The selected Codex credentials disappeared, expired or changed before connection.
 /// A server rejection of credentials that are still present is different.
 #[derive(Debug)]
 pub(crate) struct CodexChanged;
@@ -867,7 +867,7 @@ impl Accounts {
         if self.bound.is_none() {
             return Ok(());
         }
-        match inspect_status_for(self).await {
+        match inspect_status_for(self, Inspection::Full).await {
             AuthStatus::SignedIn(summary)
                 if !summary.expired && self.matches_identity(&summary) =>
             {
@@ -885,8 +885,17 @@ pub(crate) async fn resolve_for(accounts: &Accounts) -> Result<Credentials> {
         .map_err(|error| accounts.connection_error(error))
 }
 
-pub(crate) async fn inspect_status_for(accounts: &Accounts) -> AuthStatus {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Inspection {
+    Local,
+    Full,
+}
+
+pub(crate) async fn inspect_status_for(accounts: &Accounts, inspection: Inspection) -> AuthStatus {
     let mut env = ResolveEnv::for_accounts(accounts);
+    if inspection == Inspection::Local {
+        env.codex_bin = None;
+    }
     env.app_server_timeout = STATUS_APP_SERVER_TIMEOUT;
     inspect_status_with(&env).await
 }

@@ -1,6 +1,6 @@
 //! One sign-in action until a usable account is present. Epochs isolate late OAuth callbacks.
 use super::*;
-use auth::{Accounts, AuthStatus, SignInMethod, SignInProgress};
+use auth::{Accounts, AuthStatus, Inspection, SignInMethod, SignInProgress};
 
 pub(super) fn label(summary: &auth::AccountSummary) -> String {
     let source = match summary.source {
@@ -18,7 +18,7 @@ pub(super) fn label(summary: &auth::AccountSummary) -> String {
 pub(super) struct Account {
     accounts: Accounts,
     epoch: u64,
-    watch: Option<CancellationToken>,
+    watch: Option<Monitor>,
     phase: LoginPhase,
     chooser: Option<adw::AlertDialog>,
 }
@@ -76,33 +76,68 @@ impl LoginPhase {
     }
 }
 
-/// The last observation accepted by the desktop. A recovered identity needs
-/// a fresh desktop check even when it matches the previously bound account.
+/// Only changes that affect access go back through desktop setup. Expired
+/// and absent credentials share the same access but have different prompts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Watching {
+    Initial,
+    SignedOut,
     SignedIn,
     Unavailable,
 }
 
 impl Watching {
-    pub(super) fn observe(
-        self,
-        accounts: &Accounts,
-        status: AuthStatus,
-        epoch: u64,
-    ) -> Option<Response> {
-        match (self, &status) {
-            (Self::Unavailable, AuthStatus::Unavailable(_)) => None,
-            (Self::SignedIn, AuthStatus::SignedIn(s)) if s.expired => Some(Response::Lost(epoch)),
-            (Self::SignedIn, AuthStatus::SignedIn(s)) if accounts.matches_identity(s) => None,
-            (Self::SignedIn, AuthStatus::SignedOut) => Some(Response::Lost(epoch)),
-            _ => Some(Response::Status(epoch, status)),
+    // Keep watching auth.json at the normal cadence without launching a
+    // Codex subprocess on every tick of a logged-out desktop.
+    fn poll(self, since_full: Duration) -> Inspection {
+        if self == Self::SignedOut && since_full < Duration::from_secs(60) {
+            Inspection::Local
+        } else {
+            Inspection::Full
+        }
+    }
+
+    pub(super) fn unchanged(self, accounts: &Accounts, status: &AuthStatus) -> bool {
+        match self {
+            Self::Initial => false,
+            Self::SignedOut => {
+                !matches!(status, AuthStatus::Unavailable(_)) && status.usable().is_none()
+            }
+            Self::SignedIn => status
+                .usable()
+                .is_some_and(|s| accounts.matches_identity(s)),
+            Self::Unavailable => matches!(status, AuthStatus::Unavailable(_)),
         }
     }
 }
 
+/// A single reader serializes timer and manual inspections. One pending wake
+/// covers any number of clicks during an in-flight lookup. Dropping the sender
+/// retires this profile's reader, including a wake already in the queue.
+struct Monitor {
+    watching: Watching,
+    wake: tokio::sync::mpsc::Sender<()>,
+}
+
+impl Monitor {
+    fn recheck(&self) {
+        let _ = self.wake.try_send(());
+    }
+
+    async fn next(
+        requests: &mut tokio::sync::mpsc::Receiver<()>,
+        watching: Watching,
+        last_full: Instant,
+    ) -> Option<Inspection> {
+        let inspection = tokio::select! {
+            _ = requests.recv() => Inspection::Full,
+            _ = tokio::time::sleep(Duration::from_secs(15)) => watching.poll(last_full.elapsed()),
+        };
+        (!requests.is_closed()).then_some(inspection)
+    }
+}
+
 pub(super) enum Login {
-    Inspect(Accounts),
     Unavailable(anyhow::Error),
     Chosen(u64, Option<SignInMethod>),
     Click,
@@ -112,12 +147,12 @@ pub(super) enum Login {
     Expired,
     Watch(Watching, Accounts),
     StopWatching,
+    Recheck,
 }
 
 pub(super) enum Response {
     Status(u64, AuthStatus),
     Progress(u64, SignInProgress),
-    Lost(u64),
     Done(u64, Result<auth::AccountSummary>),
 }
 
@@ -127,7 +162,6 @@ pub(super) enum AccountEvent {
     Cancelled,
     SignInFailed(anyhow::Error),
     DeviceInstructions,
-    AccessLost,
     SignedOut,
     Failed(&'static str, anyhow::Error),
 }
@@ -174,23 +208,14 @@ impl Component for Account {
             chooser: None,
         };
         let widgets = view_output!();
-        sender.input(Login::Inspect(accounts));
+        sender.input(Login::Watch(Watching::Initial, accounts));
         ComponentParts { model, widgets }
     }
     fn shutdown(&mut self, _: &mut Self::Widgets, _: relm4::Sender<AccountEvent>) {
         self.cancel();
     }
-    fn update(&mut self, msg: Login, sender: ComponentSender<Self>, _: &Self::Root) {
+    fn update(&mut self, msg: Login, sender: ComponentSender<Self>, root: &Self::Root) {
         match msg {
-            Login::Inspect(accounts) if !matches!(self.phase, LoginPhase::Pending { .. }) => {
-                self.cancel();
-                self.accounts = accounts.clone();
-                self.phase = LoginPhase::Checking;
-                let epoch = self.epoch;
-                sender.oneshot_command(async move {
-                    Response::Status(epoch, auth::inspect_status_for(&accounts).await)
-                });
-            }
             Login::Unavailable(error) => self.apply_status(AuthStatus::Unavailable(error), &sender),
             Login::Stopping => {
                 self.cancel();
@@ -204,10 +229,19 @@ impl Component for Account {
                 if !matches!(self.phase, LoginPhase::Pending { .. }) =>
             {
                 self.accounts = accounts;
-                if watching == Watching::SignedIn {
+                if watching == Watching::Initial {
+                    self.cancel();
+                } else if matches!(self.phase, LoginPhase::Finishing)
+                    || watching == Watching::SignedIn
+                {
                     self.phase = LoginPhase::Idle;
                 }
                 self.monitor(&sender, watching);
+            }
+            Login::Recheck => {
+                if let Some(monitor) = &self.watch {
+                    monitor.recheck();
+                }
             }
             Login::StopWatching if self.watch.is_some() => self.cancel(),
             Login::Click => match &self.phase {
@@ -228,7 +262,10 @@ impl Component for Account {
             },
             Login::Chosen(epoch, method) if epoch == self.epoch => {
                 self.chooser = None;
-                let Some(method) = method else { return };
+                // A session may have started while the chooser was open.
+                let Some(method) = method.filter(|_| root.is_sensitive()) else {
+                    return;
+                };
                 self.cancel();
                 let epoch = self.epoch;
                 let token = CancellationToken::new();
@@ -274,7 +311,20 @@ impl Component for Account {
     fn update_cmd(&mut self, msg: Response, sender: ComponentSender<Self>, _: &Self::Root) {
         match msg {
             Response::Status(epoch, status) if epoch == self.epoch => {
-                self.apply_status(status, &sender);
+                let Some(monitor) = &self.watch else { return };
+                if !monitor.watching.unchanged(&self.accounts, &status) {
+                    self.apply_status(status, &sender);
+                } else if monitor.watching == Watching::SignedOut
+                    && matches!(self.phase, LoginPhase::Idle | LoginPhase::Expired)
+                {
+                    // A logout after expiry must clear “Sign In Again” without
+                    // interrupting an open chooser or repeating notifications.
+                    self.phase = if status.summary().is_some() {
+                        LoginPhase::Expired
+                    } else {
+                        LoginPhase::Idle
+                    };
+                }
             }
             Response::Progress(epoch, progress) if epoch == self.epoch => {
                 let LoginPhase::Pending { browser, code, .. } = &mut self.phase else {
@@ -299,9 +349,6 @@ impl Component for Account {
                         )
                     }
                 };
-            }
-            Response::Lost(epoch) if epoch == self.epoch => {
-                let _ = sender.output(AccountEvent::AccessLost);
             }
             Response::Done(epoch, result) if epoch == self.epoch => match result {
                 Ok(summary) => self.apply_status(AuthStatus::SignedIn(summary), &sender),
@@ -330,9 +377,12 @@ impl Account {
     // Inspection never refreshes tokens or opens a browser. The epoch prevents
     // an old profile's in-flight lookup from invalidating its replacement.
     fn monitor(&mut self, sender: &ComponentSender<Self>, watching: Watching) {
-        let watch = CancellationToken::new();
-        if let Some(previous) = self.watch.replace(watch.clone()) {
-            previous.cancel();
+        let (wake, mut requests) = tokio::sync::mpsc::channel(1);
+        let monitor = Monitor { watching, wake };
+        if watching == Watching::Initial {
+            monitor.recheck();
+        }
+        if self.watch.replace(monitor).is_some() {
             self.epoch += 1;
         }
         let epoch = self.epoch;
@@ -340,15 +390,16 @@ impl Account {
         sender.command(move |tx, shutdown| {
             shutdown
                 .register(async move {
-                    loop {
-                        tokio::select! {
-                            _ = watch.cancelled() => return,
-                            _ = tokio::time::sleep(Duration::from_secs(15)) => {}
+                    let mut last_full = Instant::now();
+                    while let Some(inspection) =
+                        Monitor::next(&mut requests, watching, last_full).await
+                    {
+                        let status = auth::inspect_status_for(&accounts, inspection).await;
+                        if inspection == Inspection::Full {
+                            last_full = Instant::now();
                         }
-                        let status = auth::inspect_status_for(&accounts).await;
-                        if let Some(response) = watching.observe(&accounts, status, epoch) {
-                            let _ = tx.send(response);
-                            return;
+                        if tx.send(Response::Status(epoch, status)).is_err() {
+                            break;
                         }
                     }
                 })
@@ -391,13 +442,55 @@ impl Account {
         if let Some(dialog) = self.chooser.take() {
             dialog.close();
         }
-        if let Some(watch) = self.watch.take() {
-            watch.cancel();
-        }
+        self.watch = None;
         self.epoch += 1;
         if let LoginPhase::Pending { cancel, .. } = &self.phase {
             cancel.cancel();
         }
         self.phase = LoginPhase::Checking;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_signed_out_timer_checks_defer_the_app_server() {
+        for seconds in [15, 30, 45] {
+            assert_eq!(
+                Watching::SignedOut.poll(Duration::from_secs(seconds)),
+                Inspection::Local
+            );
+        }
+        assert_eq!(
+            Watching::SignedOut.poll(Duration::from_secs(60)),
+            Inspection::Full
+        );
+        for watching in [Watching::Initial, Watching::SignedIn, Watching::Unavailable] {
+            assert_eq!(watching.poll(Duration::ZERO), Inspection::Full);
+        }
+    }
+
+    #[tokio::test]
+    async fn rechecks_coalesce_and_retiring_a_profile_discards_pending_work() {
+        let (wake, mut requests) = tokio::sync::mpsc::channel(1);
+        let monitor = Monitor {
+            watching: Watching::SignedOut,
+            wake,
+        };
+        monitor.recheck();
+        monitor.recheck();
+        assert_eq!(
+            Monitor::next(&mut requests, Watching::SignedOut, Instant::now()).await,
+            Some(Inspection::Full)
+        );
+        assert!(requests.is_empty());
+        monitor.recheck();
+        drop(monitor);
+        assert_eq!(
+            Monitor::next(&mut requests, Watching::SignedOut, Instant::now()).await,
+            None
+        );
     }
 }

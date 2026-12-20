@@ -199,6 +199,7 @@ impl Component for Desktop {
         self.update(msg, sender, root);
     }
     fn update(&mut self, msg: Msg, sender: ComponentSender<Self>, _: &Self::Root) {
+        let resume = matches!(self.state, AppState::SigningIn(_) | AppState::Active { .. });
         let previous = self.account_watch();
         if let Err(e) = self.handle(msg, &sender) {
             self.fail(tr("Request failed"), e);
@@ -211,6 +212,9 @@ impl Component for Desktop {
                 Some((watching, _)) => Login::Watch(watching, self.opts.accounts.clone()),
                 None => Login::StopWatching,
             });
+            if resume && matches!(self.state, AppState::SignedOut | AppState::Unavailable) {
+                self.account.emit(Login::Recheck);
+            }
         }
         self.remote.changed(&self.state, None);
     }
@@ -302,7 +306,8 @@ impl Desktop {
                         self.opts.accounts = accounts.clone();
                         self.state = AppState::Checking;
                         self.clear_account(sender);
-                        self.account.emit(Login::Inspect(accounts));
+                        self.account
+                            .emit(Login::Watch(account::Watching::Initial, accounts));
                     }
                     Err(error) => {
                         self.state = if blocked {
@@ -318,7 +323,12 @@ impl Desktop {
             }
             Msg::Event(id, event) if self.state.owns(id) => self.event(event, sender),
             Msg::Finished(id, result) if self.state.finish(id) => {
-                if result.as_ref().is_err_and(session::requires_sign_in) {
+                if self.state.signed_in()
+                    && result.as_ref().is_err_and(|e| e.is::<auth::CodexChanged>())
+                {
+                    self.state = AppState::SignedOut;
+                    self.clear_account(sender);
+                } else if result.as_ref().is_err_and(session::requires_sign_in) {
                     self.lose_access(sender);
                 }
                 if result
@@ -424,7 +434,10 @@ impl Desktop {
         let changed =
             was_signed_in && usable.is_none_or(|s| !self.opts.accounts.matches_identity(s));
         if changed && self.state.run().is_some() {
-            self.lose_access(sender);
+            self.state.stop_for_account_change();
+            self.notice(tr("Sharing stopped because your sign-in changed"));
+            self.clear_account(sender);
+            self.account.emit(Login::Stopping);
             return Ok(());
         }
         if !self.state.account_changed(&status) {
@@ -458,7 +471,8 @@ impl Desktop {
                 summary.can_sign_out,
             ));
         }
-        if self.state.signed_in() && std::mem::take(&mut self.auto_connect) {
+        // Connect on Launch applies only to the first inspection.
+        if std::mem::take(&mut self.auto_connect) && self.state.signed_in() {
             self.start(sender)?;
         }
         Ok(())
@@ -495,12 +509,8 @@ impl Desktop {
             }
             AccountEvent::Cancelled if self.state.abort_sign_in() => {
                 // Never re-read credentials that the server already rejected.
-                match self.state {
-                    AppState::RequiresSignIn => self.account.emit(Login::Expired),
-                    AppState::SignedOut => self
-                        .account
-                        .emit(Login::Inspect(self.opts.accounts.clone())),
-                    _ => {}
+                if matches!(self.state, AppState::RequiresSignIn) {
+                    self.account.emit(Login::Expired);
                 }
             }
             AccountEvent::SignedOut if self.state.lose_access() => {
@@ -509,7 +519,6 @@ impl Desktop {
             AccountEvent::DeviceInstructions => self.notice(tr(
                 "Enter the code shown in Waterfall at auth.openai.com/codex/device",
             )),
-            AccountEvent::AccessLost => self.lose_access(sender),
             AccountEvent::SignInFailed(error) if self.state.abort_sign_in() => {
                 self.fail(tr("Sign-in failed"), error);
             }

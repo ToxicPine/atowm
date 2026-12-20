@@ -164,6 +164,9 @@ msgstr "Start fehlgeschlagen"
 msgid "Check your configuration and restart Waterfall"
 msgstr "Prüfen Sie Ihre Konfiguration und starten Sie Waterfall neu"
 
+msgid "Sharing stopped because your sign-in changed"
+msgstr "Die Freigabe wurde beendet, weil sich Ihre Anmeldung geändert hat"
+
 msgid "Sign-in expired"
 msgstr "Anmeldung abgelaufen"
 
