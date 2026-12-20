@@ -203,7 +203,14 @@ def exercise_controls() -> None:
         check_error(panel, "Could not change Wi-Fi")
         pump(lambda: not panel.wifi.get_active(), "Failed change did not restore Wi-Fi state")
         shell.notifications.remove(panel.error_id)
-        panel.volume.scale.grab_focus()
+        # Tab skips the unavailable backlight and lands on the speaker, then volume.
+        panel.quiet.grab_focus()
+        keys("-k", "Tab")
+        assert panel.window.get_focus() == panel.volume.mute
+        keys("-M", "shift", "-k", "Tab", "-m", "shift")
+        assert panel.window.get_focus() == panel.quiet
+        keys("-k", "Tab", "-k", "Tab")
+        assert panel.window.get_focus() == panel.volume.scale
         audio.return_value = system.Level(43)
         keys("-k", "Right")
         audio.assert_any_call(43)
@@ -233,9 +240,6 @@ def exercise_controls() -> None:
         assert isinstance(reopened, Controls) and reopened.quiet.get_active()
         reopened.quiet.clicked()
         assert not bar.quiet
-        reopened.sidebar.clicked()
-        pump(lambda: shell.window.get_allocated_width() == rail.EDGE, "Sidebar did not collapse")
-        reopened.sidebar.clicked()
         keys("-k", "Escape")
         pump(lambda: shell.prompt is None, "Esc did not close controls")
     print("System controls, keyboard, missing devices, failed writes and Do Not Disturb passed")

@@ -165,10 +165,9 @@ class Controls(Overlay):
             "Bluetooth", "bluetooth", lambda on: self.bt.submit(lambda: system.bluetooth(on))
         )
         self.quiet = Tile("Do Not Disturb", "moon", self.set_quiet)
-        self.sidebar = Tile("Sidebar", "sidebar", self.set_sidebar)
         self.quiet.display(ui.bars.quiet)
-        self.sidebar.display(not ui.catalogue.appearance.get("collapsed", True))
-        for tile in (self.wifi, self.bluetooth, self.quiet, self.sidebar):
+        toggles = (self.wifi, self.bluetooth, self.quiet)
+        for tile in toggles:
             tiles.add(tile)
 
         levels = box(True, 10)
@@ -181,6 +180,13 @@ class Controls(Overlay):
         )
         levels.add(self.brightness)
         levels.add(self.volume)
+        self.focus_order = (
+            *toggles,
+            self.brightness.scale,
+            self.volume.mute,
+            self.volume.scale,
+            self.close,
+        )
         footer = box(spacing=18, style="actions")
         footer.add(label("Tab   Move", "keys"))
         footer.add(label("Space   Toggle", "keys"))
@@ -205,6 +211,16 @@ class Controls(Overlay):
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
         focus = win.get_focus()
+        if event.keyval in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
+            # A device can disappear while the panel is open. Skip insensitive ancestors too.
+            order: list[Gtk.Widget] = [w for w in self.focus_order if w is not None and w.is_sensitive()]
+            backward = event.keyval == Gdk.KEY_ISO_Left_Tab or event.state & Gdk.ModifierType.SHIFT_MASK
+            if backward:
+                order.reverse()
+            index = order.index(focus) + 1 if focus in order else 0
+            win.set_focus_visible(True)
+            order[index % len(order)].grab_focus()
+            return True
         if isinstance(focus, Gtk.Button) and event.keyval in (
             Gdk.KEY_space,
             Gdk.KEY_Return,
@@ -233,10 +249,6 @@ class Controls(Overlay):
         self.ui.bars.quiet = on
         self.ui.notifications.update_count()
         self.quiet.display(on)
-
-    def set_sidebar(self, on: bool) -> None:
-        self.ui.toggle()
-        self.sidebar.display(on)
 
     def mute(self) -> None:
         self.volume.muted = muted = not self.volume.muted

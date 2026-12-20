@@ -22,7 +22,7 @@ class Icon(Gtk.DrawingArea):
         cr.set_line_join(cairo.LineJoin.ROUND)
         cr.set_line_cap(cairo.LineCap.ROUND)
         cr.set_line_width(2.2)
-        if self.icon in ("wifi", "bluetooth", "moon", "sidebar"):
+        if self.icon in ("wifi", "bluetooth", "moon"):
             cr.scale(1.25, 1.25)
         match self.icon:
             case "wifi":
@@ -42,10 +42,6 @@ class Icon(Gtk.DrawingArea):
                 cr.arc(0, 0, 10, 0.25, 1.5 * pi - 0.25)
                 cr.arc_negative(6, -6, 9.25, 2.73, 1.16)
                 cr.close_path()
-            case "sidebar":
-                cr.rectangle(-10, -8, 20, 16)
-                cr.move_to(-3, -8)
-                cr.line_to(-3, 8)
             case "sun":
                 cr.arc(0, 0, 5, 0, tau)
                 for i in range(8):
