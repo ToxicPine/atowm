@@ -27,6 +27,7 @@ from atowm.session import outputs, sway
 from atowm.session.closing import Closing
 from atowm.session.launcher import Launcher
 from atowm.session.targets import select_tab, tabs, workspaces
+from atowm.status.capture import Source
 from atowm.status.controls import Controls
 from atowm.status.topbar import TopBars
 from atowm.theme import load_theme
@@ -156,7 +157,7 @@ class Shell:
             or (binding and not binding.startswith("nop atowm-"))
         ):
             self.guide.close()
-        if binding.startswith("nop atowm-") and not self.form:
+        if binding.startswith("nop atowm-"):
             self.action(binding[10:])
         elif "current" in event or event.get("change") in ("reload", "unspecified"):
             self.sync()
@@ -215,14 +216,20 @@ class Shell:
         self.sidebar(changed=changed)
 
     def action(self, action: str, monitor: Gdk.Monitor | None = None) -> None:
-        if action == "controls" and self.form:
+        if action in ("microphone", "camera"):
+            # Cancel a pending Super-release selection, but leave dialogs open.
+            if self.guide:
+                self.guide.close()
+            source = Source.MIC if action == "microphone" else Source.CAMERA
+            return self.bars.capture_controls[source].toggle()
+        if self.form:
             return
         if action == "super-release":
             if self.guide:
                 self.guide.release()
             return
         if action == "super-hold":
-            if self.prompt or self.help or self.form or self.guide:
+            if self.prompt or self.help or self.guide:
                 return
             action = "workspaces"
         if action in ("workspace-previous", "workspace-next"):
@@ -252,7 +259,7 @@ class Shell:
         if action in ("workspaces", "panes", "tabs"):
             # Never defer a hold until after an exit animation. Its release
             # may already have arrived by then.
-            if isinstance(self.prompt, ConfirmClose) or self.form:
+            if isinstance(self.prompt, ConfirmClose):
                 return
             if overlay := self.help or self.prompt:
                 if overlay.busy or overlay.closing:

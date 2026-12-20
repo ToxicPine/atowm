@@ -15,78 +15,12 @@ from atowm.model import Catalogue
 from atowm.session import outputs
 from atowm.status.capture import PipeWire, Source, direct_recorder
 from atowm.status.icons import draw_status_slash
+from atowm.status.indicators import CaptureControl, Lamp
 from atowm.status.item import StatusButton, StatusItem
 from atowm.status.network import Link, connection
 from atowm.theme import BAR_HEIGHT
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
-from atowm.ui.motion import Transition, enabled
 from atowm.ui.widgets import box, label
-
-INDICATORS = {
-    Source.SCREEN: rgb("signalDanger"),
-    Source.MIC: rgb("signalWarning"),
-    Source.CAMERA: rgb("signalSuccess"),
-}
-
-
-class Lamp(Gtk.DrawingArea):
-    def __init__(self, source: Source, catalogue: Catalogue) -> None:
-        super().__init__()
-        self.source = source
-        self.catalogue = catalogue
-        self.active = False
-        self.set_size_request(30, 26)
-        self.transition = Transition(self, lambda _: self.queue_draw())
-        self.connect("draw", self.draw_icon)
-        self.update(False, False)
-
-    def update(self, active: bool, available: bool) -> None:
-        status = "Active" if active else "Inactive" if available else "PipeWire unavailable"
-        description = f"{self.source} · {status}"
-        if self.get_tooltip_text() != description:
-            self.set_tooltip_text(description)
-            self.get_accessible().set_name(description)
-        if active != self.active:
-            self.active = active
-            self.transition.play(float(active), 150 if enabled(self.catalogue) else 0)
-
-    def draw_icon(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
-        cr.translate(widget.get_allocated_width() // 2, widget.get_allocated_height() // 2)
-        cr.set_line_join(cairo.LineJoin.ROUND)
-        cr.set_line_cap(cairo.LineCap.ROUND)
-        if self.source == Source.SCREEN:
-            cr.rectangle(-7.5, -5.5, 15, 10)
-            cr.move_to(-3.5, 6.8)
-            cr.rel_line_to(7, 0)
-        elif self.source == Source.MIC:
-            cr.arc(0, -4, 2.5, pi, tau)
-            cr.arc(0, 0, 2.5, 0, pi)
-            cr.close_path()
-            cr.move_to(5.5, -1)
-            cr.arc(0, 0, 5.5, 0, pi)
-            cr.line_to(-5.5, -1)
-            cr.move_to(0, 5.5)
-            cr.line_to(0, 8)
-        else:
-            cr.rectangle(-7.5, -4.5, 10, 9)
-            cr.move_to(3, -1.75)
-            cr.line_to(7.5, -4)
-            cr.line_to(7.5, 4)
-            cr.line_to(3, 1.75)
-
-        level = self.transition.value
-        color = INDICATORS[self.source]
-        if level:
-            for width, opacity in ((9, 0.045), (5, 0.12), (3, 0.21)):
-                cr.set_line_width(width)
-                cr.set_source_rgba(*color, opacity * level)
-                cr.stroke_preserve()
-        cr.set_line_width(1.45)
-        cr.set_source_rgb(*(a + (b - a) * level for a, b in zip(rgb("iconMuted"), color, strict=True)))
-        cr.stroke()
-        if self.source == Source.SCREEN:
-            cr.arc(0, -0.5, 2.2, 0, tau)
-            cr.fill()
 
 
 class Network(Gtk.Box):
@@ -127,7 +61,13 @@ class Network(Gtk.Box):
 
 
 class TopBar:
-    def __init__(self, catalogue: Catalogue, monitor: Gdk.Monitor, items: dict[str, StatusItem]) -> None:
+    def __init__(
+        self,
+        catalogue: Catalogue,
+        monitor: Gdk.Monitor,
+        items: dict[str, StatusItem],
+        controls: dict[Source, CaptureControl],
+    ) -> None:
         self.count = 0
         self.quiet = False
         win = self.window = Gtk.Window(title="atowm status", decorated=False)
@@ -169,9 +109,9 @@ class TopBar:
         bar.add(self.inbox)
         bar.add(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
         indicators = box(style="indicators")
-        self.lamps = {source: Lamp(source, catalogue) for source in Source}
+        self.lamps = {source: Lamp(source, catalogue, controls.get(source)) for source in Source}
         for lamp in self.lamps.values():
-            indicators.add(lamp)
+            indicators.add(lamp.button or lamp)
         bar.add(indicators)
         bar.add(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
         self.clock = label("", "clock")
@@ -252,10 +192,15 @@ class TopBars:
         self.views: dict[Gdk.Monitor, TopBar] = {}
         self.count = 0
         self.next_link = 0.0
+        self.next_controls = 0.0
         self.link: tuple[Link, str, str] | None = None
         self.scanning = False
         self.recording = False
         self.sources: frozenset[Source] | None = None
+        self.capture_controls = {
+            source: CaptureControl(source, pool, self.refresh_indicators)
+            for source in (Source.MIC, Source.CAMERA)
+        }
         self.items = integrations.load(status_items, self.items_changed)
         self.monitor = PipeWire(lambda sources: GLib.idle_add(self.changed, sources))
         self.refresh()
@@ -267,7 +212,7 @@ class TopBars:
         for monitor in self.views.keys() - monitors:
             self.views.pop(monitor).window.destroy()
         for monitor in monitors - self.views.keys():
-            bar = self.views[monitor] = TopBar(self.catalogue, monitor, self.items)
+            bar = self.views[monitor] = TopBar(self.catalogue, monitor, self.items, self.capture_controls)
             bar.inbox.connect("clicked", lambda _, target: self.action("inbox", target), monitor)
             bar.controls.connect("clicked", lambda _, target: self.action("controls", target), monitor)
             bar.unread(self.count, self.quiet)
@@ -284,9 +229,12 @@ class TopBars:
 
     def changed(self, sources: frozenset[Source] | None) -> None:
         self.sources = sources
+        self.refresh_indicators()
+
+    def refresh_indicators(self) -> None:
         extra = self.additional_sources()
         for bar in self.views.values():
-            bar.set_capture(sources, extra)
+            bar.set_capture(self.sources, extra)
 
     def additional_sources(self) -> set[Source]:
         sources = {Source.SCREEN} if self.recording else set[Source]()
@@ -301,7 +249,7 @@ class TopBars:
         for bar in self.views.values():
             for button in bar.items.values():
                 button.refresh()
-        self.changed(self.sources)
+        self.refresh_indicators()
 
     def refresh(self) -> bool:
         now = time.localtime()
@@ -310,6 +258,10 @@ class TopBars:
         if time.monotonic() >= self.next_link:
             self.next_link = time.monotonic() + 5
             self.pool.submit(connection).add_done_callback(lambda f: GLib.idle_add(self.link_ready, f))
+        if time.monotonic() >= self.next_controls:
+            self.next_controls = time.monotonic() + 2
+            for control in self.capture_controls.values():
+                control.refresh()
         if not self.scanning:
             self.scanning = True
             self.pool.submit(direct_recorder).add_done_callback(lambda f: GLib.idle_add(self.scanned, f))
@@ -325,7 +277,7 @@ class TopBars:
         recording = result.result()
         if self.recording != recording:
             self.recording = recording
-            self.changed(self.sources)
+            self.refresh_indicators()
 
     def stop(self) -> None:
         GLib.source_remove(self.timer)
