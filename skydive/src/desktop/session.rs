@@ -209,6 +209,8 @@ impl Desktop {
                     Some(self.serial),
                     &error,
                 );
+            } else if error.is::<auth::CodexChanged>() {
+                self.notice(tr("Sharing stopped because your sign-in changed"));
             } else if error.is::<auth::AccountUnavailable>() && self.state.signed_in() {
                 self.account.emit(Login::Unavailable(error));
             } else {

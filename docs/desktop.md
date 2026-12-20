@@ -60,6 +60,10 @@ The session starts one background provider. Click the status on any monitor or r
 | Super+Shift+M | `waterfall mute` | Toggle the microphone |
 | Super+Shift+, | `waterfall-preferences` | Open preferences |
 
+The Default profile checks local Codex credentials every 15 seconds, even while signed out. If needed, it also checks the Codex app server at startup and once a minute while signed out. Use **Account → Recheck Authentication** or `waterfall recheck-auth` to check both immediately. An API key alone won’t work. Named profiles use Waterfall sign-in.
+
+An external login never starts sharing. Logout or an account switch stops sharing. After a Waterfall sign-out or rejected login, sign in again in Waterfall to resume checks.
+
 Scripts can use `waterfall start`, `waterfall stop` and `waterfall status`. A successful start request can still fail to connect. Wait for `sharing` before sending work. If you quit the provider, run `waterfall serve` to restart it.
 
 `waterfall rpc` speaks JSON-RPC over standard input and output. Observation, screenshots and control each require an explicit grant in **Preferences → Agent**. See the [RPC contract](../skydive/schemas/control-v1.json).

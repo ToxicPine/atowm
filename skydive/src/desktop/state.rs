@@ -15,6 +15,7 @@ pub(super) enum Access {
 pub(super) enum AfterStop {
     Ready(Access),
     SignIn,
+    SignedOut,
     Recheck,
     Quit,
 }
@@ -86,6 +87,7 @@ impl AppState {
 
     pub fn watching(&self) -> Option<Watching> {
         match self {
+            Self::SignedOut => Some(Watching::SignedOut),
             Self::Unavailable => Some(Watching::Unavailable),
             _ if self.signed_in() => Some(Watching::SignedIn),
             _ => None,
@@ -183,6 +185,18 @@ impl AppState {
         true
     }
 
+    /// An external logout or identity change must stop the old session, but
+    /// unlike a rejected sign-in it can recover through inspection alone.
+    pub fn stop_for_account_change(&mut self) {
+        if let Self::Active {
+            after: after @ AfterStop::Ready(_),
+            ..
+        } = self
+        {
+            *after = AfterStop::SignedOut;
+        }
+    }
+
     pub fn live_ink(&self) -> Option<bool> {
         self.run()
             .filter(|run| run.phase == SessionPhase::Live)
@@ -195,6 +209,7 @@ impl AppState {
             Quit | Settings | Dismiss | Stop => true,
             Start => self.idle_access().is_some(),
             Disconnect => matches!(self.phase(), Phase::Connecting | Phase::Live),
+            RecheckAuth => self.watching().is_some(),
             SignOut => self.idle_access() == Some(Access::Local),
             Command => self.signed_in() && self.phase() == Phase::Live,
             Toggle if self.phase() == Phase::Stopping => false,
@@ -271,6 +286,7 @@ impl AppState {
             AfterStop::Ready(access) => Self::Ready(access),
             AfterStop::Quit => Self::Exiting,
             AfterStop::SignIn => Self::RequiresSignIn,
+            AfterStop::SignedOut => Self::SignedOut,
             AfterStop::Recheck => Self::Unavailable,
         };
         true

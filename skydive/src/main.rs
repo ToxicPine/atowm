@@ -43,6 +43,8 @@ enum Tool {
     Command,
     /// Toggle the microphone.
     Mute,
+    /// Check local sign-in credentials without refreshing tokens or starting a session.
+    RecheckAuth,
     /// Show Waterfall preferences.
     Preferences,
     /// Bridge JSON-RPC over standard input and output.
@@ -113,6 +115,7 @@ fn main() -> Result<()> {
         Tool::ForceStop => local("stop"),
         Tool::Command => local("command"),
         Tool::Mute => local("mute"),
+        Tool::RecheckAuth => local("recheck-auth"),
         Tool::Preferences => local("settings"),
     }
 }

@@ -16,6 +16,7 @@ pub(super) enum Action {
     Ink,
     Clear,
     Diagnose,
+    RecheckAuth,
     SignOut,
 }
 const ACTIONS: &[(Action, &str, &str)] = &[
@@ -32,6 +33,7 @@ const ACTIONS: &[(Action, &str, &str)] = &[
     (Action::Ink, "ink", ""),
     (Action::Clear, "clear", ""),
     (Action::Diagnose, "diagnose", ""),
+    (Action::RecheckAuth, "recheck-auth", ""),
     (Action::SignOut, "signout", ""),
 ];
 
@@ -179,6 +181,7 @@ impl Desktop {
                     self.send(ControlCommand::SetOverlayVisible(!visible))?;
                 }
             }
+            RecheckAuth => self.account.emit(Login::Recheck),
             SignOut => self.account.emit(Login::SignOut),
             Diagnose => {
                 self.settings.emit(preferences::Settings::Checking);

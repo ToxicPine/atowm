@@ -31,6 +31,10 @@ impl DesktopWidgets {
     }
 
     pub fn sync(&mut self, model: &Desktop) {
+        model.account.widget().set_sensitive(!matches!(
+            model.state,
+            AppState::Active { .. } | AppState::EditingProfile { .. }
+        ));
         let next = Presentation {
             phase: model.state.status(model.listening),
             attached: model.remote.attached(),

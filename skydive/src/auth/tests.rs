@@ -66,6 +66,28 @@ pub(super) fn base_env() -> ResolveEnv {
     }
 }
 
+#[test]
+fn disappearing_codex_credentials_are_distinct_from_server_rejection() {
+    let mut accounts = Accounts::default();
+    assert!(
+        !accounts
+            .connection_error(SignInRequired.into())
+            .is::<CodexChanged>()
+    );
+    accounts.bound = Some(Identity {
+        source: AuthSource::CodexAppServer,
+        account_id: None,
+    });
+    let error = accounts.connection_error(SignInRequired.into());
+    assert!(error.is::<CodexChanged>());
+    assert!(error.is::<SignInRequired>());
+    assert!(
+        !accounts
+            .connection_error(AccountUnavailable.into())
+            .is::<CodexChanged>()
+    );
+}
+
 #[tokio::test]
 async fn env_override_takes_priority_over_auth_json() -> Result<()> {
     let dir = tempfile::tempdir()?;
@@ -347,6 +369,8 @@ async fn a_codex_api_key_is_not_a_chatgpt_login() -> Result<()> {
         r#"{"OPENAI_API_KEY":"fixture"}"#,
     )?;
     let env = ResolveEnv {
+        // A definitive API-key login needs no app-server fallback.
+        codex_bin: Some(dir.path().join("must-not-run")),
         codex_home: Some(dir.path().to_owned()),
         ..base_env()
     };
@@ -355,6 +379,24 @@ async fn a_codex_api_key_is_not_a_chatgpt_login() -> Result<()> {
         AuthStatus::SignedOut
     ));
     assert!(resolve_with(&env).await.unwrap_err().is::<SignInRequired>());
+    Ok(())
+}
+
+#[test]
+fn codex_logout_and_api_key_mode_take_precedence_over_stale_tokens() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("auth.json");
+    let tokens = json!({"access_token": "stale", "account_id": "former"});
+    write_fixture(&path, &json!({"tokens":tokens}).to_string())?;
+    for account in [Value::Null, json!({"type": "apiKey"})] {
+        let result = json!({"account":account,"tokens":tokens});
+        let err = extract_app_server_credentials(&result, Some(dir.path()), None).unwrap_err();
+        assert!(err.is::<SignInRequired>());
+    }
+    let file = json!({"auth_mode":"apikey","tokens":tokens});
+    let err =
+        parse_auth_json(&file.to_string(), &path, AuthSource::AuthFile(path.clone())).unwrap_err();
+    assert!(err.is::<SignInRequired>());
     Ok(())
 }
 

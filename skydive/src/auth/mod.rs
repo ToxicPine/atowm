@@ -680,6 +680,7 @@ impl OAuthConfig {
 
 #[derive(Deserialize)]
 struct AuthFile {
+    auth_mode: Option<String>,
     tokens: Option<AuthTokens>,
     #[serde(rename = "OPENAI_API_KEY")]
     api_key: Option<serde::de::IgnoredAny>,
@@ -754,13 +755,24 @@ fn parse_auth_json_with_summary(
     now_secs: u64,
 ) -> Result<(Credentials, AccountSummary)> {
     // Serde's input excerpts may include credentials. Keep only the location.
-    let AuthFile { tokens, api_key } = serde_json::from_str(contents).map_err(|e| {
+    let AuthFile {
+        auth_mode,
+        tokens,
+        api_key,
+    } = serde_json::from_str(contents).map_err(|e| {
         anyhow!(
             "Invalid Codex auth.json at line {}, column {}",
             e.line(),
             e.column()
         )
     })?;
+    // Codex can retain old token fields while using a different login mode.
+    if auth_mode
+        .as_deref()
+        .is_some_and(|mode| mode.eq_ignore_ascii_case("apikey"))
+    {
+        return Err(SignInRequired.into());
+    }
     let Some(tokens) = tokens else {
         ensure!(api_key.is_none(), SignInRequired);
         bail!("Missing ChatGPT credentials in Codex auth.json");
@@ -811,7 +823,33 @@ impl fmt::Debug for Identity {
     }
 }
 
+/// The selected Codex credentials disappeared, expired or changed before connection.
+/// A server rejection of credentials that are still present is different.
+#[derive(Debug)]
+pub(crate) struct CodexChanged;
+
+impl fmt::Display for CodexChanged {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Codex sign-in changed")
+    }
+}
+
 impl Accounts {
+    fn connection_error(&self, error: anyhow::Error) -> anyhow::Error {
+        if error.is::<SignInRequired>()
+            && self.bound.as_ref().is_some_and(|id| {
+                matches!(
+                    id.source,
+                    AuthSource::AuthFile(_) | AuthSource::CodexAppServer
+                )
+            })
+        {
+            error.context(CodexChanged)
+        } else {
+            error
+        }
+    }
+
     pub(crate) fn bind(&mut self, summary: &AccountSummary) {
         self.bound = Some(Identity {
             source: summary.source.clone(),
@@ -829,24 +867,35 @@ impl Accounts {
         if self.bound.is_none() {
             return Ok(());
         }
-        match inspect_status_for(self).await {
+        match inspect_status_for(self, Inspection::Full).await {
             AuthStatus::SignedIn(summary)
                 if !summary.expired && self.matches_identity(&summary) =>
             {
                 Ok(())
             }
             AuthStatus::Unavailable(error) => Err(error),
-            _ => Err(SignInRequired.into()),
+            _ => Err(self.connection_error(SignInRequired.into())),
         }
     }
 }
 
 pub(crate) async fn resolve_for(accounts: &Accounts) -> Result<Credentials> {
-    resolve_with(&ResolveEnv::for_accounts(accounts), accounts).await
+    resolve_with(&ResolveEnv::for_accounts(accounts), accounts)
+        .await
+        .map_err(|error| accounts.connection_error(error))
 }
 
-pub(crate) async fn inspect_status_for(accounts: &Accounts) -> AuthStatus {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Inspection {
+    Local,
+    Full,
+}
+
+pub(crate) async fn inspect_status_for(accounts: &Accounts, inspection: Inspection) -> AuthStatus {
     let mut env = ResolveEnv::for_accounts(accounts);
+    if inspection == Inspection::Local {
+        env.codex_bin = None;
+    }
     env.app_server_timeout = STATUS_APP_SERVER_TIMEOUT;
     inspect_status_with(&env).await
 }
@@ -963,6 +1012,7 @@ async fn lookup_codex(env: &ResolveEnv) -> Result<(Credentials, AccountSummary)>
     });
     let file_error = match file {
         Some(Ok(account)) => return Ok(account),
+        Some(Err(error)) if error.is::<SignInRequired>() => return Err(error),
         Some(Err(error))
             if crate::failure::io_kind(&error) != Some(std::io::ErrorKind::NotFound) =>
         {
@@ -1805,6 +1855,17 @@ fn extract_app_server_credentials(
     server_codex_home: Option<&Path>,
     primary_path: Option<&Path>,
 ) -> Result<Credentials> {
+    // An explicit logout or non-ChatGPT account wins over stale token fields
+    // and any file left in an alternate Codex home.
+    if let Some(account) = result.get("account")
+        && (account.is_null()
+            || account
+                .get("type")
+                .and_then(Value::as_str)
+                .is_some_and(|t| t != "chatgpt"))
+    {
+        return Err(SignInRequired.into());
+    }
     let access_token = first_non_empty_str(&[
         result
             .pointer("/tokens/access_token")
@@ -1855,17 +1916,12 @@ fn extract_app_server_credentials(
         }
     }
 
-    match result.get("account") {
-        None => bail!("Missing account in Codex response"),
-        Some(Value::Null) => Err(SignInRequired.into()),
-        Some(account) => match account.get("type").and_then(Value::as_str) {
-            Some("chatgpt") => bail!(
-                "ChatGPT account is signed in via Codex, but no bearer token or auth.json was exposed"
-            ),
-            Some(_) => Err(SignInRequired.into()),
-            None => bail!("codex app-server did not return usable credentials"),
-        },
+    if result.pointer("/account/type").and_then(Value::as_str) == Some("chatgpt") {
+        bail!(
+            "ChatGPT account is signed in via Codex, but no bearer token or auth.json was exposed"
+        );
     }
+    bail!("codex app-server did not return usable credentials")
 }
 
 async fn app_server_exchange(
