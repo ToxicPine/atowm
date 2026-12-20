@@ -36,7 +36,7 @@ reis = { version = "0.7", features = ["tokio"] }
 relm4 = { version = "0.10.1", default-features = false, features = ["macros", "libadwaita"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 rustfft = "6.4"
-rustix = { version = "1", features = ["event", "fs", "net", "process"] }
+rustix = { version = "1", features = ["event", "fs", "net", "process", "stdio"] }
 schemars = { version = "1", features = ["uuid1"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -108,21 +108,58 @@ fn configure(opts: &mut Options) -> Result<()> {
     Ok(())
 }
 
+// Preserve structured provider logs without writing to the CLI streams.
+struct Journal(&'static str);
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Journal {
+    type Writer = Self;
+
+    fn make_writer(&'a self) -> Self {
+        Self(self.0)
+    }
+
+    fn make_writer_for(&'a self, meta: &tracing::Metadata<'_>) -> Self {
+        Self(match *meta.level() {
+            tracing::Level::ERROR => "3",
+            tracing::Level::WARN => "4",
+            tracing::Level::INFO => "6",
+            _ => "7",
+        })
+    }
+}
+
+impl std::io::Write for Journal {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        glib::log_writer_journald(
+            glib::LogLevel::Message,
+            &[
+                glib::LogField::new(glib::gstr!("MESSAGE"), bytes),
+                glib::LogField::new(glib::gstr!("PRIORITY"), self.0.as_bytes()),
+            ],
+        );
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 pub fn run(mut opts: Options, environment: Result<()>) -> Result<()> {
     tracing_subscriber::fmt()
         .json()
-        .with_writer(std::io::stderr)
+        .with_writer(Journal("6"))
         .with_env_filter("waterfall=warn,waterfall::desktop=info,waterfall::backend=info")
         .try_init()
         .map_err(anyhow::Error::from_boxed)
-        .context("Initializing structured logging")
-        .inspect_err(|_| eprintln!("waterfall: could not initialize structured logging"))?;
+        .context("Initializing structured logging")?;
     glib::set_application_name("Waterfall");
     i18n::initialize();
     if let Err(error) = environment.and_then(|_| configure(&mut opts)) {
         notifications::startup_failed(&error);
         return Err(error);
     }
+    gtk::init().context("Cannot open the desktop display")?;
     let app = adw::Application::builder().application_id(APP_ID).build();
     RelmApp::from_app(app)
         .with_args(vec!["waterfall".into()])
