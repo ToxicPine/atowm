@@ -337,12 +337,10 @@ class AgentWindow:
         scroll.add(tabs)
         bar.pack_start(scroll, True, True, 0)
         for i, tab in enumerate(tile.tabs):
-            tab_button = button(
-                tab.label,
-                lambda _, n=i: self.select(tile, n),
-                "Select tab",
-                "tabOn" if i == tile.selected else "tab",
-            )
+            tab_button = Gtk.Button()
+            tab_button.get_style_context().add_class("tabOn" if i == tile.selected else "tab")
+            tab_button.add(label(tab.label, limit=24))
+            tab_button.connect("clicked", lambda _, n=i: self.select(tile, n))
             tabs.add(tab_button)
             if len(tile.tabs) > 1:
                 self.tab_buttons[tab.id] = scroll, tab_button
@@ -391,7 +389,7 @@ class AgentWindow:
                 action = "Reconnect" if tab.id in self.desktops else "Restart"
                 content.add(button(action, lambda _: self.restart(task, tab), style="primary"))
             else:
-                content.add(label("Starting " + tab.label + "…", "muted"))
+                content.add(label("Starting " + tab.label + "…", "muted", 44))
         frame.pack_start(content, True, True, 0)
         return frame
 

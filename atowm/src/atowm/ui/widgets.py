@@ -21,6 +21,7 @@ def label(text: str, style: str | None = None, limit: int | None = None) -> Gtk.
     if style:
         widget.get_style_context().add_class(style)
     if limit:
+        widget.set_single_line_mode(True)
         widget.set_ellipsize(Pango.EllipsizeMode.END)
         widget.set_max_width_chars(limit)
         widget.set_tooltip_text(text)

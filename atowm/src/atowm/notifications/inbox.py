@@ -71,7 +71,6 @@ class InboxRow(Gtk.Box):
             caption = one_line(name) or "Open"
             # A common line box keeps mixed-case actions on one baseline.
             text = clipped_label(caption, "actionLabel", 1)
-            text.set_single_line_mode(True)
             text.set_xalign(0.5)
             action.add(text)
             action.set_size_request(104, -1)

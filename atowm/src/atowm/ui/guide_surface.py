@@ -117,7 +117,6 @@ class GuideSurface(Gtk.Window):
         state.set_size_request(14, -1)
         self.heading.add(state)
         name = optical_label(title, "taskTitle", 48)
-        name.set_single_line_mode(True)
         self.heading.add(name)
         if task and task.project and self.available >= 220:
             folder = Gtk.Image.new_from_icon_name("folder-symbolic", Gtk.IconSize.MENU)
@@ -126,7 +125,6 @@ class GuideSurface(Gtk.Window):
             folder.set_margin_start(9)
             self.heading.add(folder)
             project = optical_label(Path(task.project).name or "/", "project", 24)
-            project.set_single_line_mode(True)
             self.heading.add(project)
             if self.available >= 340:
                 branch = self.ui.activity.worktrees.attach(task.cwd)

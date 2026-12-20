@@ -182,8 +182,6 @@ class WorkspaceRow(Gtk.Box):
         self.title = label(title, "taskTitle", 42)
         self.headline.pack_start(self.title, True, True, 0)
         self.add(self.headline)
-        for text in (self.project, self.title):
-            text.set_single_line_mode(True)
 
     def tag(self, text: str) -> None:
         self.headline.add(label(text.upper(), "group"))
