@@ -1289,7 +1289,13 @@ def exercise_notifications() -> None:
     assert first in feed.history and shell.bars.count == 1
     a, b, c = [send(title) for title in ("Two", "Three", "Four")]
     assert feed.visible == [a, b] and feed.below == 1 and stack.lower.get_visible()
-    pump(lambda: stack.cards[a].meter.get_allocated_height() >= 3, "Countdown too thin")
+    card = stack.cards[a]
+    pump(lambda: card.meter.get_allocated_height() >= 3, "Countdown too thin")
+    assert card.meter.get_allocated_width() == card.widget.get_allocated_width()
+    assert card.meter.translate_coordinates(card.widget, 0, 0) == (
+        0,
+        card.widget.get_allocated_height() - card.meter.get_allocated_height(),
+    )
     stack.lower.clicked()
     assert feed.visible == [b, c] and stack.upper.get_visible()
     assert stack.upper.goal == 1 and stack.lower.goal == 0

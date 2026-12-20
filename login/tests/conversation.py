@@ -63,8 +63,11 @@ def exercise(conn: socket.socket) -> None:
         original,
         shaded,
     )
-    meter = "900,116 358x3"
+    meter = "896,117 366x3"
     before = corner(meter)
+    # All three RGB rows, including the bottom edge, belong to the same track.
+    row = 366 * 3
+    assert before[-3 * row :] == before[-row:] * 3, "extra border under countdown"
     time.sleep(0.32)
     assert (corner(meter) != before) == (sys.argv[2] == "1"), "unexpected timer motion"
     keys("-k", "Return")
