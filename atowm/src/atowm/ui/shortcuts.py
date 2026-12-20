@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from atowm.session import outputs
 from atowm.status.capture import Source
 from atowm.ui.bindings import Gdk, Gtk, Pango
-from atowm.ui.overlay import Overlay
+from atowm.ui.overlay import Overlay, VerticalScroll
 from atowm.ui.widgets import box, clipped_label, label
 
 if TYPE_CHECKING:
@@ -167,9 +167,7 @@ class Help(Overlay):
         if geometry and narrow:
             width = min(480, geometry.width - 32)
         super().__init__(ui, "Keyboard shortcuts", "atowm-help", width, ui.clear_help, monitor)
-        self.scroll = Gtk.ScrolledWindow()
-        self.scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        self.scroll.set_overlay_scrolling(False)
+        self.scroll = VerticalScroll()
         self.scroll.set_propagate_natural_height(True)
         self.scroll.set_max_content_height(max(140, (geometry.height if geometry else 720) - 140))
 

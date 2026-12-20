@@ -10,7 +10,7 @@ from atowm.status import system
 from atowm.status.device import DeviceQueue
 from atowm.status.icons import Icon
 from atowm.status.levels import Levels
-from atowm.ui.bindings import Gdk, GLib, Gtk, Layer, Pango
+from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.motion import enabled
 from atowm.ui.overlay import Overlay
 from atowm.ui.widgets import box, label
@@ -39,11 +39,8 @@ class Tile(Gtk.ToggleButton):
         self.labels.add_named(self.single, "single")
         lines = box(True, 2)
         self.caption = label(name)
-        self.detail = label("", "tileDetail")
-        self.detail.set_ellipsize(Pango.EllipsizeMode.END)
         # Let the grid allocate the available width, even for very long device names.
-        self.detail.set_max_width_chars(1)
-        self.detail.set_single_line_mode(True)
+        self.detail = label("", "tileDetail", limit=1)
         lines.add(self.caption)
         lines.add(self.detail)
         self.labels.add_named(lines, "detailed")
