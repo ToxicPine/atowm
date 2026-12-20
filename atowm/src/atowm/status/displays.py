@@ -148,4 +148,6 @@ def brightness(display: Display, percent: int | None = None) -> system.Level:
             raise ValueError("Display changed")
         system.run(*args, "setvcp", "10", str(level))
         current, maximum = read()
+        if abs(current - level) > 1:
+            raise ValueError("The monitor did not confirm the brightness change.")
     return system.Level(round(current * 100 / maximum))

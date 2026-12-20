@@ -8,6 +8,7 @@ import subprocess
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -209,6 +210,7 @@ def exercise_controls() -> None:
 
         wifi.side_effect = refuse_write
         panel.wifi.clicked()
+        assert panel.wifi.get_active()
         check_error(panel, "Could not change Wi-Fi")
         pump(lambda: not panel.wifi.get_active(), "Failed change did not restore Wi-Fi state")
         shell.notifications.remove(panel.error_id)
@@ -232,6 +234,8 @@ def exercise_controls() -> None:
         for percent in (45, 50, 60):
             panel.volume.scale.set_value(percent)
         mute.clicked()
+        assert mute.get_tooltip_text() == "Unmute"
+        assert panel.volume.scale.get_value() == 60
         pump(lambda: not panel.audio.rows[speaker].device.running, "Mute state did not update")
         assert mute.get_tooltip_text() == "Unmute"
         audio.assert_any_call(speaker, None, muted=True)
@@ -240,8 +244,24 @@ def exercise_controls() -> None:
         panel.quiet.grab_focus()
         keys("-k", "space")
         pump(lambda: bar.quiet, "Space did not toggle Do Not Disturb")
+        # The notification must survive dismissal and Do Not Disturb.
+        release = Event()
+
+        def late_failure(target: Sink, percent: int | None, *, muted: bool | None) -> system.Level:
+            if percent is not None:
+                assert release.wait(5)
+                raise PermissionError("Output unavailable")
+            return system.Level(60, True)
+
+        audio.side_effect = late_failure
+        panel.volume.scale.set_value(33)
+        assert panel.volume.scale.get_value() == 33
         keys("-M", "logo", "-k", "c", "-m", "logo")
         pump(lambda: shell.prompt is None, "Super+C did not dismiss controls")
+        release.set()
+        check_error(panel, "Could not change volume on Speakers")
+        shell.notifications.remove(panel.error_id)
+        audio.side_effect = None
         ident = shell.notifications.push(Notice("Mail", "New message", ""))
         assert ident in shell.notifications.feed.history and ident not in shell.notifications.feed.queue
         shell.notifications.remove(ident)
@@ -263,16 +283,22 @@ def exercise_targets() -> None:
     screen = displays.Display("DP-1", "Studio", "This display", True)
     projector = displays.Display("HDMI-A-1", "Projector", "HDMI", False)
     default = sinks[0]
+    switch = Event()
 
     def select(target: Sink | None = None) -> int:
         nonlocal default
         if target:
+            assert switch.wait(5)
+            if target == sinks[4]:
+                raise PermissionError("Output rejected")
             default = target
         return default.ident
 
     def light(target: displays.Display, percent: int | None = None) -> system.Level:
         if target == projector:
             raise OSError("Not supported")
+        if percent == 36:
+            raise PermissionError("Backlight rejected")
         return system.Level(percent or (72 if target == laptop else 41))
 
     with (
@@ -333,10 +359,39 @@ def exercise_targets() -> None:
         volume.assert_any_call(sinks[1], 21, muted=None)
         assert default == sinks[0] and panel.volume.scale.get_value() == 43
         keys("-k", "Return")
-        pump(lambda: panel.page is None, "Output selection did not return")
+        assert panel.page is None and audio.selected == sinks[1] and default == sinks[0]
+        switch.set()
+        pump(lambda: not audio.inventory.running, "Output selection did not return")
         assert audio.selected == default == sinks[1]
         assert panel.window.get_focus() == audio.picker
         assert audio.rows[sinks[1]].widget.get_style_context().has_class("chosen")
+        audio.picker.clicked()
+        audio.rows[sinks[4]].choose.clicked()
+        assert panel.page is None and audio.selected == sinks[4]
+        check_error(panel, "Could not change sound output")
+        pump(
+            lambda: audio.selected == sinks[1] and not audio.inventory.running,
+            "Default output was not restored",
+        )
+        shell.notifications.remove(panel.error_id)
+
+        # A failed volume change must never route sound to the louder device.
+        def deny_level(target: Sink, percent: int | None, *, muted: bool | None) -> system.Level:
+            if percent is not None:
+                raise PermissionError("Cannot lower the volume")
+            return system.Level(43)
+
+        volume.side_effect = deny_level
+        audio.picker.clicked()
+        other = audio.rows[sinks[3]]
+        other.slider.scale.set_value(12)
+        other.choose.clicked()
+        assert audio.selected == sinks[3] and panel.volume.scale.get_value() == 12
+        check_error(panel, "Could not change volume on Output 3")
+        pump(lambda: audio.selected == sinks[1], "Rejected level switched the output")
+        assert default == sinks[1]
+        shell.notifications.remove(panel.error_id)
+        volume.side_effect = None
         audio.start_drag()
         default = sinks[2]
         audio.refresh()
@@ -345,6 +400,12 @@ def exercise_targets() -> None:
         audio.end_drag()
         assert all(args.args != (sinks[2], 92) for args in volume.call_args_list)
         assert panel.volume.scale.get_value() == 43
+        panel.brightness.scale.set_value(36)
+        assert panel.brightness.scale.get_value() == 36
+        assert light_group.rows[screen].percent.get_text() == "36%"
+        check_error(panel, "Could not change brightness on Studio")
+        pump(lambda: panel.brightness.scale.get_value() == 41, "Rejected brightness did not roll back")
+        shell.notifications.remove(panel.error_id)
         light_group.picker.clicked()
         assert not light_group.rows[projector].choose.is_sensitive()
         assert light_group.rows[projector].reason.get_visible()

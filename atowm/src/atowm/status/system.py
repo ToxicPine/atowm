@@ -5,7 +5,10 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
+from threading import Event
 
 from atowm.status.capture import Sink
 from atowm.status.network import NM, PROPERTIES
@@ -21,6 +24,23 @@ NM_PATH = "/org/freedesktop/NetworkManager"
 def set_flag(service: str, path: str, interface: str, name: str, value: bool) -> None:
     args = GLib.Variant("(ssv)", (interface, name, GLib.Variant("b", value)))
     bus_call(service, path, PROPERTIES, "Set", args, "()")
+
+
+def change_radio(
+    operation: Callable[[bool | None], bool | None], enabled: bool, superseded: Event
+) -> bool | None:
+    """Some adapters acknowledge the request before their state changes."""
+    deadline = time.monotonic() + 5
+    state = operation(enabled)
+    while state != enabled:
+        if state is None:
+            raise ValueError("Adapter unavailable")
+        if time.monotonic() >= deadline:
+            raise ValueError("The device did not confirm the change.")
+        if superseded.wait(0.25):
+            break
+        state = operation(None)
+    return state
 
 
 def radio(kind: str, device_type: int, enabled: bool | None) -> bool | None:
@@ -91,12 +111,21 @@ def volume(target: Sink, percent: int | None = None, *, muted: bool | None = Non
         run("wpctl", "set-mute", ident, str(int(muted)))
     result = run("wpctl", "get-volume", ident)
     _, number, *flags = result.split()
-    return Level(round(float(number) * 100), "[MUTED]" in flags)
+    level = Level(round(float(number) * 100), "[MUTED]" in flags)
+    if muted is not None and level.muted != muted:
+        raise ValueError("The output did not confirm the mute change.")
+    if percent is not None and abs(level.percent - percent) > 1:
+        raise ValueError(f"The output reported {level.percent}% after requesting {percent}%.")
+    return level
 
 
 def brightness(device: str, percent: int | None = None) -> Level:
     args = ("brightnessctl", "--class=backlight", f"--device={device}", "--machine-readable")
     if percent is not None:
         run(*args, "set", f"{max(1, min(100, percent))}%")
-    _, _, _, value, _ = run(*args, "info").split(",")
-    return Level(int(value.removesuffix("%")))
+    _, _, _, value, maximum = run(*args, "info").split(",")
+    level = Level(int(value.removesuffix("%")))
+    # A panel may have far fewer than 100 backlight steps.
+    if percent is not None and abs(level.percent - percent) > max(1, 100 / max(1, int(maximum))):
+        raise ValueError(f"The backlight reported {level.percent}% after requesting {percent}%.")
+    return level

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from threading import Event
 from typing import TYPE_CHECKING
 
 from atowm.status import system
+from atowm.status.device import DeviceQueue
 from atowm.status.icons import Icon
-from atowm.status.levels import Device, Levels
+from atowm.status.levels import Levels
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.motion import enabled
 from atowm.ui.overlay import Overlay
@@ -23,7 +25,6 @@ class Tile(Gtk.ToggleButton):
         self.name = name
         self.get_style_context().add_class("controlTile")
         self.pending: bool | None = None
-        self.deadline = 0
         content = self.content = box(True, 9)
         content.set_halign(Gtk.Align.CENTER)
         content.set_valign(Gtk.Align.CENTER)
@@ -52,7 +53,6 @@ class Tile(Gtk.ToggleButton):
 
     def request(self, _: Gtk.ToggleButton) -> None:
         self.pending = self.get_active()
-        self.deadline = GLib.get_monotonic_time() + 5_000_000
         self.toggle(self.pending)
 
     def display(self, on: bool | None, detail: str = "") -> None:
@@ -85,7 +85,7 @@ class Controls(Overlay):
         self.tiles = box(True, 10)
         fields.add(self.tiles)
         self.visible: tuple[Tile, ...] = ()
-        self.radios: dict[Tile, Device[bool | None]] = {}
+        self.radios: dict[Tile, DeviceQueue[bool | None]] = {}
         self.wifi = self.radio("Wi-Fi", "wifi", system.wireless)
         self.bluetooth = self.radio("Bluetooth", "bluetooth", system.bluetooth)
         self.mobile = self.radio("Mobile Data", "mobile", system.mobile)
@@ -134,8 +134,6 @@ class Controls(Overlay):
 
     def show_page(self, page: Levels | None) -> None:
         previous = self.page
-        if previous:
-            previous.waiting = None
         self.page = page
         self.escape.set_text("Esc   Back" if page else "Esc   Close")
         self.close.set_tooltip_text("Close" if page else "Close  ·  Esc")
@@ -193,33 +191,27 @@ class Controls(Overlay):
         return GLib.SOURCE_CONTINUE
 
     def radio(self, name: str, icon: str, operation: Callable[[bool | None], bool | None]) -> Tile:
+        superseded = Event()
+
         def request(on: bool) -> None:
+            nonlocal superseded
+            superseded.set()
+            superseded = Event()
             style = tile.get_style_context()
             style.add_class("pending")
             if enabled(self.ui.catalogue):
                 style.add_class("pulse")
             tile.set_tooltip_text(f"{name} · Turning {'on' if on else 'off'}…")
-            device.submit(lambda: operation(on))
+            device.submit(lambda cancel=superseded: system.change_radio(operation, on, cancel))
 
         def show(on: bool | None) -> None:
-            if on is not None and tile.pending is not None and tile.pending != on:
-                if GLib.get_monotonic_time() < tile.deadline:
-                    GLib.timeout_add(250, retry)
-                    return
-                self.notify_error(f"Could not change {name}", "The device did not confirm the change.")
             link = self.ui.bars.link
             detail = link[0].label if on and icon == "wifi" and link and link[1].startswith("wl") else ""
             tile.display(on, detail)
             self.layout_tiles()
 
-        def retry() -> bool:
-            if tile.pending is not None and self.ui.prompt is self and not self.closing:
-                device.refresh()
-            return GLib.SOURCE_REMOVE
-
         tile = Tile(name, icon, request)
-        device = Device(self, name, lambda: operation(None), show)
-        device.failed = lambda: tile.display(None)
+        device = DeviceQueue(self, name, lambda: operation(None), show)
         self.radios[tile] = device
         return tile
 

@@ -92,3 +92,8 @@ class Displays(unittest.TestCase):
             with self.assertRaises(ValueError):
                 displays.brightness(display, 40)
             self.assertEqual(run.call_count, 1)
+
+    def test_ddc_rejects_an_ignored_write(self) -> None:
+        with patch.object(system, "run", side_effect=["VCP 10 C 80 100", "", "VCP 10 C 80 100"]):
+            with self.assertRaisesRegex(ValueError, "did not confirm"):
+                displays.brightness(self.external(), 30)

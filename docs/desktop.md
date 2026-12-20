@@ -36,7 +36,9 @@ Press **Super+C** on the focused monitor or click the sliders beside the bell on
 
 Wi-Fi, Bluetooth and Mobile Data appear when their adapters are available. A cyan circle means on. The icon pulses while a change is pending, with a steady highlight when motion is reduced. **Do Not Disturb** pauses previews for this session. Messages still reach the inbox and errors remain visible.
 
-When there’s a choice, click the name beside a slider to see the devices. The checkmark and highlighted row show the current target. Scroll or use **↑ ↓** and **Page Up** or **Page Down** to move through longer lists. Press **Esc** to go back, then **Esc** again to close.
+When there’s a choice, click the name beside a slider to see the devices. The checkmark on the left and the highlighted row show the current target. Scroll or use **↑ ↓** and **Page Up** or **Page Down** to move through longer lists. Press **Esc** to go back, then **Esc** again to close.
+
+Changes appear immediately. If a device rejects a change, the control returns to the reported setting and you get a system notification, even after closing the panel.
 
 - **Sound output** — Click a speaker icon to mute or unmute. Adjust any output independently, even before switching to it. Select its name to make it the WirePlumber default. Apps with their own output setting may keep using it.
 - **Brightness** — The main slider starts on the display where you opened the panel. Adjust another display directly in the list, or select its name to use it on the main slider until you close the panel. An unavailable display stays dimmed.

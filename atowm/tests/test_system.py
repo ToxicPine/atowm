@@ -96,3 +96,14 @@ class SystemControls(unittest.TestCase):
         with patch.object(system, "run", side_effect=["", "id 12, type PipeWire:Interface:Node"]):
             with self.assertRaises(ValueError):
                 system.default_sink(Sink(19, 93, "Speakers", ""))
+
+    def test_ignored_writes_do_not_pass_as_success(self) -> None:
+        sink = Sink(12, 54, "Headphones", "Bluetooth")
+        with patch.object(system, "run", return_value="Volume: 0.80"):
+            with self.assertRaises(ValueError):
+                system.volume(sink, 20)
+            with self.assertRaises(ValueError):
+                system.volume(sink, muted=True)
+        with patch.object(system, "run", return_value="display,backlight,180,90%,200"):
+            with self.assertRaises(ValueError):
+                system.brightness("display", 30)

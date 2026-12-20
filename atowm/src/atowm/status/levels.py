@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Callable
-from concurrent.futures import Future
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from atowm.status import displays, system
 from atowm.status.capture import Sink
+from atowm.status.device import DeviceQueue
 from atowm.status.icons import Icon
-from atowm.ui.bindings import Gdk, GLib, Gtk
+from atowm.ui.bindings import Gdk, Gtk, Pango
 from atowm.ui.motion import enabled
 from atowm.ui.widgets import Wheel, box, label, selection_index
 
@@ -84,60 +84,6 @@ class Slider(Gtk.Box):
                 style.remove_class("muted")
 
 
-class Device[T]:
-    """Serialize reads and writes per device, coalescing a drag to its latest value."""
-
-    def __init__(
-        self, panel: Controls, name: str, read: Callable[[], T], display: Callable[[T | None], None]
-    ) -> None:
-        self.panel, self.name, self.read, self.display = panel, name, read, display
-        self.running = False
-        self.failed: Callable[[], None] | None = None
-        self.read_error: Exception | None = None
-        self.pending: dict[str, Callable[[], T]] = {}
-
-    def refresh(self) -> None:
-        if not self.running:
-            self.submit()
-
-    def submit(self, write: Callable[[], T] | None = None, *, key: str = "value") -> None:
-        if self.running:
-            if write:
-                self.pending[key] = write
-            return
-        self.running = True
-        future = self.panel.ui.pool.submit(write or self.read)
-        future.add_done_callback(lambda result: GLib.idle_add(self.done, result, write is not None))
-
-    def done(self, result: Future[T], writing: bool) -> None:
-        self.running = False
-        visible = self.panel.ui.prompt is self.panel and not self.panel.closing
-        try:
-            value = result.result()
-            self.read_error = None
-        except (
-            GLib.Error,
-            OSError,
-            subprocess.SubprocessError,
-            ValueError,
-            KeyError,
-        ) as error:
-            if writing and visible:
-                self.panel.notify_error(f"Could not change {self.name}", str(error))
-                if not self.pending:
-                    if self.failed:
-                        self.failed()
-                    self.refresh()
-                    return
-            self.read_error = error
-            value = None
-        # Commit the final drag position even when dismissed during a write.
-        if self.pending:
-            self.submit(self.pending.pop(next(iter(self.pending))))
-        elif visible:
-            self.display(value)
-
-
 type Target = Sink | displays.Display
 PAGE = 3
 ROW_HEIGHT = 68
@@ -147,7 +93,6 @@ ROW_HEIGHT = 68
 class Inventory:
     targets: tuple[Target, ...]
     default: Sink | None = None
-    switched: bool = False
 
 
 class LevelRow:
@@ -155,26 +100,28 @@ class LevelRow:
         self.group, self.target = group, target
         self.level: system.Level | None = None
         self.removed = False
-        self.device = Device(group.panel, group.name, self.read, self.settled)
-        self.device.failed = self.cancel_switch
+        self.device = DeviceQueue(
+            group.panel, f"{group.name.lower()} on {target.name}", self.read, self.settled
+        )
         self.widget = box(spacing=12, style="levelRow")
         self.widget.set_size_request(-1, ROW_HEIGHT)
         self.choose = Gtk.Button()
         self.choose.get_style_context().add_class("levelChoice")
-        self.choose.set_size_request(171, -1)
+        self.choose.set_size_request(144, -1)
         self.choose.connect("clicked", lambda _: group.choose(target))
         self.choose.connect("notify::has-focus", self.focus_changed)
-        caption = box(spacing=10)
+        caption = box(spacing=7)
         lines = box(True, 3)
         lines.set_valign(Gtk.Align.CENTER)
         for text, style in ((target.name, "targetName"), (target.detail, "targetDetail")):
             if text:
-                line = label(text, style, 14)
+                line = label(text, style, 11)
+                line.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
                 line.set_xalign(1)
                 lines.add(line)
-        caption.pack_start(lines, True, True, 0)
         self.tick = Icon("check", 17)
         caption.add(self.tick)
+        caption.pack_start(lines, True, True, 0)
         self.choose.add(caption)
         self.widget.add(self.choose)
         self.slider = Slider(
@@ -227,10 +174,6 @@ class LevelRow:
             return system.volume(target, percent, muted=muted)
         return displays.brightness(target, percent)
 
-    def cancel_switch(self) -> None:
-        if self.group.waiting == self.target:
-            self.group.waiting = None
-
     def settled(self, level: system.Level | None) -> None:
         if self.removed:
             return
@@ -243,10 +186,6 @@ class LevelRow:
         elif isinstance(self.target, displays.Display) and not self.target.connector and level is None:
             reason = "Cannot identify display"
         self.display(level, reason)
-        if self.group.waiting == self.target:
-            self.cancel_switch()
-            if level and self.group.panel.page is self.group:
-                self.group.choose(self.target)
 
     def display(self, level: system.Level | None, reason: str = "") -> None:
         if self.removed:
@@ -293,9 +232,9 @@ class Levels:
         self.icon = "sound" if audio else "sun"
         self.rows: dict[Target, LevelRow] = {}
         self.selected: Target | None = None
-        self.waiting: Target | None = None
+        self.deferred_sink: Sink | None = None
         self.drag: Target | None = None
-        self.inventory = Device(
+        self.inventory = DeviceQueue(
             panel, "sound output" if audio else "display", self.discover, self.update
         )
         self.main = box()
@@ -362,7 +301,7 @@ class Levels:
                 raise
             return Inventory(sinks)
         default = next((s for s in sinks if s.ident == ident), None)
-        return Inventory(sinks, default, select is not None)
+        return Inventory(sinks, default)
 
     def refresh(self) -> None:
         self.inventory.refresh()
@@ -374,9 +313,10 @@ class Levels:
         if changed:
             for target in self.rows.keys() - set(data.targets):
                 row = self.rows.pop(target)
-                row.cancel_switch()
+                if target == self.deferred_sink:
+                    self.deferred_sink = None
                 row.removed = True
-                row.device.pending.clear()
+                row.device.disconnect()
                 row.widget.destroy()
             for i, target in enumerate(data.targets):
                 if target not in self.rows:
@@ -384,7 +324,7 @@ class Levels:
                     self.listing.add(row.widget)
                 self.listing.reorder_child(self.rows[target].widget, i)
             self.rows = {t: self.rows[t] for t in data.targets}
-        if self.audio:
+        if self.audio and not self.deferred_sink:
             if self.selected != data.default:
                 self.slider.get_style_context().remove_class("pulse")
             self.selected = data.default
@@ -394,7 +334,7 @@ class Levels:
             )
         self.sync()
         if self.panel.page is self:
-            if data.switched or not self.rows:
+            if not self.rows:
                 self.panel.show_page(None)
             elif changed:
                 self.focus_selected()
@@ -417,17 +357,28 @@ class Levels:
         self.reveal()
 
     def choose(self, target: Target) -> None:
-        self.waiting = None
         if isinstance(target, Sink) and target != self.selected:
-            # Let a just-lowered headphone level reach the device before routing sound.
-            if self.rows[target].device.running:
-                self.waiting = target
-                return
-            self.inventory.submit(lambda: self.discover(target))
-            return
+            if self.deferred_sink:
+                self.rows[self.deferred_sink].device.after_write = None
+                self.deferred_sink = None
+            queue = self.rows[target].device
+            if queue.writing:
+                # Show the new output now, but wait for any headphone volume
+                # adjustment to succeed before routing audio to it.
+                self.deferred_sink = target
+                queue.after_write = self.route_after_level
+            else:
+                self.inventory.submit(lambda: self.discover(target))
         self.selected = target
         self.sync()
         self.panel.show_page(None)
+
+    def route_after_level(self, success: bool) -> None:
+        target, self.deferred_sink = self.deferred_sink, None
+        if target and success:
+            self.inventory.submit(lambda: self.discover(target))
+        elif self.panel.ui.prompt is self.panel and not self.panel.closing:
+            self.inventory.refresh()
 
     def start_drag(self, *_: object) -> bool:
         self.drag = self.selected
