@@ -21,7 +21,7 @@ from atowm.session import sway
 from atowm.session.launcher import Launcher
 from atowm.session.shell import Shell
 from atowm.session.targets import Pane, Tab, Workspace, panes, workspaces
-from atowm.status import battery, displays, system
+from atowm.status import battery, displays, power, system
 from atowm.status import network as links
 from atowm.status.capture import Sink, Source
 from atowm.status.controls import Controls, tile_row_sizes
@@ -191,6 +191,71 @@ def exercise_capture_controls() -> None:
     print("Microphone and camera actions, external changes and cross-output state passed")
 
 
+def exercise_power_modes() -> None:
+    monitor, bar = list(shell.bars.views.items())[-1]
+    assert bar.battery is not None
+    assert "Change power mode" in (bar.battery.get_tooltip_text() or "")
+    state = power.Profiles("balanced", ("power-saver", "balanced"))
+    writes: list[str] = []
+    release = Event()
+
+    def service(mode: str | None = None) -> power.Profiles:
+        nonlocal state
+        if mode is not None:
+            writes.append(mode)
+            if not release.wait(5) or mode == "performance":
+                raise PermissionError("Power mode rejected")
+            state = power.Profiles(mode, state.available)
+        return state
+
+    with patch.object(power, "profiles", service):
+        bar.battery.clicked()
+        panel = shell.prompt
+        assert isinstance(panel, power.PowerMode)
+        pump(lambda: panel.active == "balanced", "Missing active power mode")
+        assert Layer.get_monitor(panel.window) == monitor
+        assert tuple(panel.ticks) == state.available
+        assert panel.ticks["balanced"].get_opacity() == 1
+        keys("-k", "Down", "-k", "Return")
+        pump(lambda: writes, "Enter did not request the selected mode")
+        assert panel.active == "power-saver" and state.active == "balanced"
+        release.set()
+        pump(lambda: not panel.device.running, "Power change did not settle")
+        assert state.active == "power-saver"
+
+        # An external change also replaces the profile inventory. Keep vendor IDs intact.
+        modes = ("power-saver", "balanced", "performance", *(f"vendor-{i}" for i in range(7)))
+        state = power.Profiles("balanced", modes)
+        panel.refresh()
+        pump(lambda: tuple(panel.ticks) == modes, "Available profiles did not refresh")
+        assert panel.active == "balanced" and writes == ["power-saver"]
+        keys("-k", "Page_Down")
+        row = panel.rows.get_selected_row()
+        assert row and row.get_index() == 1 + panel.page
+        assert panel.scroll.get_vadjustment().get_value() > 0
+        assert panel.active == "balanced" and writes == ["power-saver"]
+        keys("-k", "space")
+        pump(lambda: not panel.device.running, "Custom power mode did not settle")
+        assert writes[-1] == modes[row.get_index()] == state.active
+        keys("-k", "Page_Up", "-k", "Down", "-k", "Return")
+        check_error(panel, "Could not change power mode")
+        assert panel.active == state.active and writes[-1] == "performance"
+        feed = shell.notifications.feed
+        item = feed.history[panel.error_id]
+        assert item.transient and panel.ticks[state.active].get_opacity() == 1
+        item.remaining = 0.01
+        pump(lambda: item.id not in feed.history, "Transient error survived expiry")
+        keys("-k", "Escape")
+        pump(lambda: shell.prompt is None, "Escape did not dismiss power modes")
+        keys("-M", "logo", "-M", "shift", "-k", "b", "-m", "shift", "-m", "logo")
+        reopened = shell.prompt
+        assert isinstance(reopened, power.PowerMode)
+        pump(lambda: reopened.active == state.active, "Keyboard picker lost the active mode")
+        keys("-k", "Tab", "-k", "Return")
+        pump(lambda: shell.prompt is None, "Could not close power modes with Tab and Enter")
+    print("Power mode discovery, keyboard navigation, optimistic changes and rollback passed")
+
+
 def exercise_battery() -> None:
     theme = Gtk.IconTheme.get_default()
     for state in (1, 2, 4, 5):
@@ -259,6 +324,7 @@ def exercise_battery() -> None:
         expect("64%", "battery-level-60-symbolic")
         view = next(iter(bars.views.values())).battery
         assert view is not None and "Discharging" in (view.get_tooltip_text() or "")
+        exercise_power_modes()
         update(State=1)
         expect("64%", "battery-level-60-charging-symbolic")
         update(Percentage=80, State=5)

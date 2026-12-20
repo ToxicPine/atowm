@@ -261,6 +261,7 @@ class TopBars:
             bar.unread(self.count, self.quiet)
             bar.set_time(time.localtime())
             if bar.battery is not None and self.battery_monitor is not None:
+                bar.battery.connect("clicked", lambda _, target: self.action("power", target), monitor)
                 bar.battery.display(self.battery_monitor.current)
             bar.set_capture(self.sources, self.additional_sources())
             if self.link is not None:
