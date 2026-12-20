@@ -89,6 +89,11 @@ in {
       (lib.remove pkgs.foot options.programs.sway.extraPackages.default);
     services.displayManager.sessionPackages = [ session ];
     environment.systemPackages = [ cfg.package start pkgs.kitty ];
-    fonts.packages = [ pkgs.dejavu_fonts pkgs.orbitron pkgs.jetbrains-mono ];
+    fonts.packages = with pkgs; [
+      dejavu_fonts orbitron jetbrains-mono
+      adwaita-fonts cantarell-fonts
+      noto-fonts hack-font
+      inter roboto
+    ];
   };
 }
