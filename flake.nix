@@ -99,6 +99,9 @@
       } // lib.optionalAttrs pkgs.stdenv.isLinux {
         inherit (packages) default;
         types = pkgs.callPackage ./check-python.nix { inherit (packages.default) devEnv; };
+        sway-focus = pkgs.callPackage ./atowm/sway/upstream/check.nix {
+          sway = pkgs.callPackage ./atowm/sway/upstream { };
+        };
         session = pkgs.callPackage ./atowm/tests/session.nix {
           atowm = packages.default;
           inherit (packages) sway;
