@@ -36,7 +36,8 @@ class Selector:
         self.rows = box(True, style="results")
         self.body.add(self.rows)
         footer = box(spacing=8, style="actions")
-        footer.pack_start(label("↑ ↓  Select      Esc  Cancel", "keys"), True, True, 0)
+        self.hint = label("", "keys")
+        footer.pack_start(self.hint, True, True, 0)
         self.position = label("", "keys")
         footer.add(self.position)
         self.go = button("", lambda _: self.accept(), style="primary")
@@ -73,7 +74,7 @@ class Selector:
                 item.get_style_context().add_class("chosen")
             inner = box(spacing=10)
             name = "Home" if path is None else Path(path).name or path
-            detail = "Open a terminal in ~" if path is None else short_path(path)
+            detail = "Terminal in ~   ·   Super+Shift+N" if path is None else short_path(path)
             if path is not None and path not in self.projects:
                 name = "Use directory"
                 if not path.startswith(("/", "~")):
@@ -89,17 +90,22 @@ class Selector:
         self.position.set_text(
             f"{self.index + 1} / {len(self.options)}" if len(self.options) > 5 else ""
         )
-        self.go.set_label("Open Home   ↵" if self.options[self.index] is None else "Continue   ↵")
+        home = self.options[self.index] is None
+        self.hint.set_text("↑ ↓  Select      " + ("Esc  Cancel" if home else "Ctrl+↵  Open defaults"))
+        self.go.set_label("Open Home   ↵" if home else "Continue   ↵")
 
     def pick(self, index: int) -> None:
         self.index = index
         self.accept()
 
-    def accept(self) -> None:
+    def selected_path(self) -> str | None:
         path = self.options[self.index]
         if path is not None and not path.startswith(("/", "~")):
-            path = str(Path.home() / path)
-        self.choose(path)
+            return str(Path.home() / path)
+        return path
+
+    def accept(self) -> None:
+        self.choose(self.selected_path())
 
     def move(self, key: int) -> bool:
         delta = {Gdk.KEY_Down: 1, Gdk.KEY_Up: -1, Gdk.KEY_Page_Down: 5, Gdk.KEY_Page_Up: -5}.get(key)

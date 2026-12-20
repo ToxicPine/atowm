@@ -70,16 +70,14 @@ class Control:
         for token, grant in list(self.grants.items()):
             if grant.app is app:
                 del self.grants[token]
-                self.ended(grant.task, token, workspace=grant.tile is grant.view.root)
+                self.ended(grant.task, token)
 
-    def ended(self, task: Task, token: str, *, workspace: bool = True) -> None:
+    def ended(self, task: Task, token: str) -> None:
         self.native.pop(token, None)
-        if workspace:
-            # A terminal can disappear before its shell finishes a HUP/EXIT trap.
-            # Only the history write survives, never a window or input grant.
-            now = time.monotonic()
-            self.departed = {k: v for k, v in self.departed.items() if v[0] > now}
-            self.departed[token] = (now + 5, task)
+        # Only a final history write survives for a terminal's HUP/EXIT trap.
+        now = time.monotonic()
+        self.departed = {k: v for k, v in self.departed.items() if v[0] > now}
+        self.departed[token] = (now + 5, task)
         # Extra terminals can exit while the originating controller is still working.
         if self.reporters.get(task.id) == token:
             del self.reporters[task.id]
@@ -115,7 +113,8 @@ class Control:
             task = grant.task
             grant.view.root.find(grant.tile.id)
         if op in TASK_ACTIONS:
-            if grant and grant.tile is not grant.view.root:
+            # All apps can report activity. Closing other tiles still requires workspace scope.
+            if op == "close" and grant and grant.tile is not grant.view.root:
                 raise ValueError("This operation requires workspace control")
             if op == "remember":
                 self.remember(task, req)

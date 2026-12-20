@@ -1,0 +1,106 @@
+"""Exercise the installed greeter against greetd's framed IPC on headless Wayland."""
+
+import json
+import os
+import socket
+import struct
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+
+def send(conn: socket.socket, kind: str, **data: str) -> None:
+    payload = json.dumps({"type": kind, **data}).encode()
+    conn.sendall(struct.pack("<I", len(payload)) + payload)
+
+
+def receive(conn: socket.socket, kind: str) -> dict[str, object]:
+    (size,) = struct.unpack("<I", conn.recv(4, socket.MSG_WAITALL))
+    assert size < 65536
+    data: dict[str, object] = json.loads(conn.recv(size, socket.MSG_WAITALL))
+    assert data["type"] == kind
+    return data
+
+
+def keys(*args: str) -> None:
+    subprocess.run(["wtype", "-s", "150", *args, "-s", "100"], check=True)
+
+
+def prompt(conn: socket.socket, kind: str, message: str) -> None:
+    send(conn, "auth_message", auth_message_type=kind, auth_message=message)
+
+
+def corner() -> bytes:
+    """Sample the toast area only, outside the credential form."""
+    return subprocess.check_output(["grim", "-t", "ppm", "-g", "920,58 300x42", "-"])
+
+
+def exercise(conn: socket.socket) -> None:
+    conn.settimeout(5)
+    keys("-s", "600", "demo", "-k", "Return")
+    assert receive(conn, "create_session")["username"] == "demo"
+    prompt(conn, "secret", "Password")
+    keys("test-input", "-k", "Return")
+    assert receive(conn, "post_auth_message_response")["response"] == "test-input"
+    background = corner()
+    send(conn, "error", error_type="auth_error", description="Authentication failure")
+    receive(conn, "cancel_session")
+    send(conn, "success")
+    time.sleep(0.4)
+    assert corner() != background, "expected an error preview"
+    keys("-k", "Return")
+    receive(conn, "create_session")
+    time.sleep(0.3)
+    assert corner() == background, "preview remained visible after retry"
+    prompt(conn, "secret", "Password")
+    keys("discard", "-k", "Escape")
+    receive(conn, "cancel_session")
+    send(conn, "success")
+    keys("-k", "F2", "-k", "Return")
+    receive(conn, "create_session")
+    for kind, message in [("info", "Touch your key"), ("error", "Try another finger")]:
+        prompt(conn, kind, message)
+        assert receive(conn, "post_auth_message_response").get("response") is None
+    for kind, value in [("visible", "account"), ("secret", "123456")]:
+        prompt(conn, kind, "Account" if kind == "visible" else "One-time code")
+        keys(value, "-k", "Return")
+        assert receive(conn, "post_auth_message_response")["response"] == value
+    send(conn, "success")
+    receive(conn, "start_session")
+    send(conn, "error", error_type="error", description="Session unavailable")
+    keys("-k", "Return")
+    assert receive(conn, "create_session")["username"] == "demo"
+    # Authentication can also complete without a keyboard prompt.
+    send(conn, "success")
+    launch = receive(conn, "start_session")
+    command = launch["cmd"]
+    assert isinstance(command, list) and len(command) == 1
+    assert str(command[0]).endswith("/bin/atowm-session-1")
+    environment = launch["env"]
+    assert isinstance(environment, list) and "XDG_SESSION_TYPE=wayland" in environment
+    assert f"ATOWM_LOGIN_ANIMATION={sys.argv[2]}" in environment
+    send(conn, "success")
+
+
+def main() -> None:
+    path = str(Path(os.environ["XDG_RUNTIME_DIR"]) / "greetd.sock")
+    Path(path).unlink(missing_ok=True)
+    with socket.socket(socket.AF_UNIX) as server:
+        server.bind(path)
+        server.listen()
+        server.settimeout(10)
+        env = {**os.environ, "GREETD_SOCK": path}
+        with subprocess.Popen(["quickshell", "-p", sys.argv[1]], env=env) as greeter:
+            try:
+                conn, _ = server.accept()
+                with conn:
+                    exercise(conn)
+                assert greeter.wait(timeout=5) == 0
+            finally:
+                if greeter.poll() is None:
+                    greeter.terminate()
+
+
+if __name__ == "__main__":
+    main()

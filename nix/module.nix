@@ -3,7 +3,7 @@
 let
   cfg = config.programs.atowm;
   settings = pkgs.writeText "atowm.json" (builtins.toJSON {
-    inherit (cfg) controllers notifications;
+    inherit (cfg) controllers notifications statusItems;
   });
   swayConfig = pkgs.writeText "atowm-sway.conf" ''
     include /etc/sway/config.d/nixos.conf
@@ -31,6 +31,12 @@ let
 in {
   options.programs.atowm = {
     enable = lib.mkEnableOption "the atowm Wayland session";
+    statusItems = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      internal = true;
+      default = [ ];
+      description = "Top-bar providers contributed by enabled integrations.";
+    };
     package = lib.mkOption {
       type = lib.types.package;
       default = packageFor pkgs;
@@ -40,7 +46,7 @@ in {
       type = lib.types.attrsOf (lib.types.listOf lib.types.str);
       default = { Terminal = [ "foot" ]; };
       example = { Agent = [ "foot" "codex" ]; Terminal = [ "foot" ]; };
-      description = "Named application argument vectors. The first name alphabetically is selected initially.";
+      description = "Initial workspace applications. The first name alphabetically is selected by default.";
     };
     notifications = {
       visible = lib.mkOption {
@@ -71,7 +77,7 @@ in {
       message = "programs.atowm.notifications.visible cannot exceed the history limit.";
     } {
       assertion = cfg.controllers != {} && lib.all (v: v != [] && builtins.head v != "") (lib.attrValues cfg.controllers);
-      message = "programs.atowm.controllers needs at least one controller and a command for each.";
+      message = "programs.atowm.controllers needs at least one initial app and a command for each.";
     }];
     programs.sway.enable = true;
     services.displayManager.sessionPackages = [ session ];

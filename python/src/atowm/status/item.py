@@ -1,0 +1,66 @@
+"""An optional session service can contribute one status to each output."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Literal
+
+from atowm.status.capture import Source
+from atowm.ui.bindings import Gtk
+
+type Shortcuts = tuple[str, tuple[tuple[str, str], ...]]
+type Tone = Literal["muted", "pending", "live", "warning"]
+
+
+@dataclass(frozen=True, slots=True)
+class Status:
+    label: str
+    tooltip: str
+    tone: Tone = "muted"
+    sources: frozenset[Source] = frozenset()
+
+
+class StatusItem:
+    """One instance per session. The bar owns the buttons and their lifetime."""
+
+    shortcuts: Shortcuts | None = None
+
+    def __init__(self, changed: Callable[[], None]) -> None:
+        self.changed = changed
+        self.status = Status("Offline", "Service unavailable")
+
+    def publish(self, status: Status) -> None:
+        if self.status != status:
+            self.status = status
+            self.changed()
+
+    def activate(self) -> None:
+        """Optional action when the status is clicked."""
+
+    def stop(self) -> None:
+        """Release session resources."""
+
+
+class StatusButton(Gtk.Button):
+    def __init__(self, item: StatusItem) -> None:
+        super().__init__()
+        self.item = item
+        self.previous: Status | None = None
+        self.get_style_context().add_class("statusItem")
+        self.set_can_focus(False)
+        self.connect("clicked", lambda _: item.activate())
+        self.refresh()
+
+    def refresh(self) -> None:
+        status = self.item.status
+        if self.previous == status:
+            return
+        context = self.get_style_context()
+        if self.previous:
+            context.remove_class(self.previous.tone)
+        context.add_class(status.tone)
+        self.set_label(status.label)
+        self.set_tooltip_text(status.tooltip)
+        self.get_accessible().set_name(status.tooltip)
+        self.previous = status

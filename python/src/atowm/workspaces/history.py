@@ -58,7 +58,7 @@ class History(WorkspacePicker[Launch]):
         paths = []
         for entry in self.ui.catalogue.history:
             name = f"{entry.title} {Path(entry.project).name} {entry.branch}".casefold()
-            locations = f"{short_path(entry.project)} {short_path(entry.cwd)}".casefold()
+            locations = f"{short_path(entry.project or entry.cwd)} {short_path(entry.cwd)}".casefold()
             if all(word in name for word in words):
                 matches.append(entry)
             elif all(
@@ -123,8 +123,8 @@ class ConfirmClose(Overlay):
         body = box(True, 9, "fields")
         body.add(label(task.title if task else "Current desktop", "taskTitle", 43))
         body.add(label("Close every window here? Unsaved work may be lost."))
-        if task:
-            body.add(label("Resume the controller later from History  ·  Super+R", "path"))
+        if task and (task.project or any(e.origin == task.id for e in ui.catalogue.history)):
+            body.add(label("Reopen from History  ·  Super+R", "path"))
         self.body.add(body)
         footer = box(spacing=8, style="actions")
         footer.pack_start(box(), True, True, 0)

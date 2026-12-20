@@ -5,9 +5,9 @@ from __future__ import annotations
 import fcntl
 import json
 import os
-import re
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 from collections.abc import Callable
@@ -29,11 +29,11 @@ from atowm.session.targets import select_tab, tabs, workspaces
 from atowm.status.topbar import TopBars
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.guide import Guide
-from atowm.ui.motion import enabled
+from atowm.ui.motion import Transition, enabled
 from atowm.ui.shortcuts import LEGEND, Help
 from atowm.ui.widgets import box, button, label, menu
 from atowm.workspaces import rail
-from atowm.workspaces.activity import Activity, WorkspaceRow
+from atowm.workspaces.activity import Activity
 from atowm.workspaces.create import Create
 from atowm.workspaces.history import ConfirmClose, History
 from atowm.workspaces.switcher import Switcher
@@ -41,7 +41,12 @@ from atowm.workspaces.switcher import Switcher
 
 class Shell:
     def __init__(
-        self, runtime: Path, controllers: dict[str, list[str]], policy: Policy = Policy()
+        self,
+        runtime: Path,
+        controllers: dict[str, list[str]],
+        policy: Policy = Policy(),
+        *,
+        status_items: list[str] | None = None,
     ) -> None:
         self.catalogue = Catalogue()
         self.runtime, self.controllers = runtime, controllers
@@ -89,8 +94,15 @@ class Shell:
         self.rail.show_all()
         self.rail.collapse(self.catalogue.appearance.get("collapsed", False))
         win.show()
-        self.bars = TopBars(self.catalogue, self.pool, lambda monitor: self.action("inbox", monitor))
+        self.bars = TopBars(
+            self.catalogue, self.pool, lambda monitor: self.action("inbox", monitor), status_items or []
+        )
         self.bars.sync(outputs.monitors(win.get_display()))
+        if os.environ.pop("ATOWM_LOGIN_ANIMATION", "") == "1" and enabled(self.catalogue):
+            # Reserve the final geometry immediately, then reveal the chrome.
+            for surface in (win, *(bar.window for bar in self.bars.views.values())):
+                surface.set_opacity(0)
+                Transition(surface, surface.set_opacity).play(1, 280)
         self.notifications = Notifications(self, policy)
         self.sync(force=True)
         self.monitor_signal = win.get_screen().connect("monitors-changed", self.reposition)
@@ -161,15 +173,32 @@ class Shell:
                     )
                 if anchor:
                     sway.place_tab(root, anchor, node["id"])
+        elif event.get("change") == "close" and "container" in event:
+            self.remove_empty_homes()
         elif event.get("change") == "exit":
             Gtk.main_quit()
 
     def home(self) -> None:
-        # A plain Sway workspace disappears with its final window. No task,
-        # project registration or agent grant is needed.
-        sway.command("workspace --no-auto-back-and-forth home-" + uid())
-        self.sync(force=True)
-        self.spawn(None, ["foot"])
+        title = self.catalogue.default_title("", "Home")
+        task = Task(uid(), title, "", str(Path.home()), ["foot"])
+        self.catalogue.add(task)
+        self.open(task)
+
+    def remove_empty_homes(self) -> None:
+        homes = [t for t in self.catalogue.tasks if not t.project and t.id not in self.closing]
+        if not homes:
+            return
+        tree = sway.query("get_tree")
+        occupied = {
+            n["name"] for n in sway.nodes(tree) if n["type"] == "workspace" and sway.windows(n)
+        }
+        for task in homes:
+            if sway.workspace(task) in occupied or any(t is task for t, _, _ in self.pending.values()):
+                continue
+            self.control.forget(task)
+            self.catalogue.close(task)
+            self.notifications.acknowledge(task)
+            self.sync(force=True)
 
     def sync(self, force: bool = False) -> None:
         workspaces = sway.query("get_workspaces")
@@ -241,7 +270,7 @@ class Shell:
         if action == "inbox":
             self.notifications.open(monitor=monitor)
             return
-        if action in ("new", "switch", "history", "help", "close-workspace"):
+        if action in ("new", "home", "switch", "history", "help", "close-workspace"):
             self.notifications.previews.hide()
         if action == "help":
             self.help = Help(self)
@@ -260,6 +289,8 @@ class Shell:
         if action == "close-workspace":
             self.prompt = ConfirmClose(self, self.current)
             return
+        if action == "home":
+            return self.home()
         if action == "new":
             return self.create()
         if action == "sidebar":
@@ -279,31 +310,28 @@ class Shell:
             return
         if action in ("horizontal", "vertical"):
             sway.command({"horizontal": "split h", "vertical": "split v"}[action])
-        self.spawn(self.current, ["wmenu-run"] if action == "apps" else ["foot"])
+        argv = [sys.executable, "-m", "atowm.session.launcher"] if action == "apps" else ["foot"]
+        self.spawn(self.current, argv)
 
     def sidebar(self, *, changed: bool = False) -> None:
         if isinstance(self.prompt, Switcher):
             self.prompt.refresh()
 
-        def build(name: str, task: Task | None) -> Gtk.Box:
+        def build(name: str, task: Task) -> Gtk.Box:
             return self.workspace_row(name, task, changed)
 
         for section, group in self.sections.items():
-            shown: dict[str, Task | None] = {}
+            shown: dict[str, Task] = {}
             hidden: dict[str, Task] = {}
             for task in self.catalogue.tasks:
                 if task.section == section:
                     name = sway.workspace(task)
                     (shown if name in self.visible else hidden)[name] = task
-            if section == "Active":
-                for name in self.visible:
-                    if re.fullmatch("home-[0-9a-f]{12}", name):
-                        shown[name] = None
             group.refresh(hidden.values(), len(shown))
             group.onscreen.sync(shown, self.visible, self.focused, build)
             group.rows.sync(hidden, self.visible, self.focused, build)
 
-    def workspace_row(self, name: str, task: Task | None, changed: bool) -> Gtk.Box:
+    def workspace_row(self, name: str, task: Task, changed: bool) -> Gtk.Box:
         output = self.visible.get(name)
         focused = name == self.focused
         row = box(style="selected" if output else "row")
@@ -321,20 +349,13 @@ class Shell:
         open_button = Gtk.Button()
         if output:
             open_button.set_tooltip_text(output + (" · Keyboard focus" if focused else ""))
-        if task:
-            open_button.add(self.activity.content(task))
-            open_button.connect("clicked", lambda _: self.open(task))
-        else:
-            open_button.add(WorkspaceRow("~", "Home"))
-            open_button.connect(
-                "clicked", lambda _: sway.command("workspace --no-auto-back-and-forth " + name)
-            )
+        open_button.add(self.activity.content(task))
+        open_button.connect("clicked", lambda _: self.open(task))
         content.add(open_button)
-        if task:
-            actions = button("⋯", lambda b: self.actions(b, task), "Task actions", "actions")
-            actions.set_halign(Gtk.Align.END)
-            actions.set_valign(Gtk.Align.START)
-            content.add_overlay(actions)
+        actions = button("⋯", lambda b: self.actions(b, task), "Task actions", "actions")
+        actions.set_halign(Gtk.Align.END)
+        actions.set_valign(Gtk.Align.START)
+        content.add_overlay(actions)
         row.pack_start(content, True, True, 0)
         return row
 
@@ -368,7 +389,7 @@ class Shell:
         if action in RUN_ACTIONS and previous == (task.working, task.outcome):
             return
         # Running time and working state are intentionally session-only.
-        if action not in RUN_ACTIONS or task.outcome != previous[1]:
+        if task.project and (action not in RUN_ACTIONS or task.outcome != previous[1]):
             self.catalogue.save()
         if action == "attention":
             self.notifications.attention(task)
@@ -435,7 +456,9 @@ class Shell:
             self.pending[process.pid] = (task, anchor, process)
 
         def finished() -> None:
-            self.pending.pop(process.pid, None)
+            pending = self.pending.pop(process.pid, None)
+            if pending and task and not task.project:
+                self.remove_empty_homes()
             if task:
                 token = variables["ATOWM_TOKEN"]
                 if token in self.control.native:
@@ -518,7 +541,7 @@ def run(config: Path | None) -> None:
         tempfile.TemporaryDirectory(dir=base, prefix="at-") as tmp,
     ):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        shell = Shell(Path(tmp), controllers, policy)
+        shell = Shell(Path(tmp), controllers, policy, status_items=settings.get("statusItems"))
 
         def quit_session() -> bool:
             Gtk.main_quit()

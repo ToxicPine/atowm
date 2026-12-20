@@ -7,11 +7,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from atowm.model import Task, uid
-from atowm.projects import Project
+from atowm.projects import Project, directory, worktree_path
 from atowm.ui.bindings import Gdk, GLib, Gtk, Pango
 from atowm.ui.motion import enabled
 from atowm.ui.overlay import Overlay
-from atowm.ui.widgets import box, button, label, picker
+from atowm.ui.widgets import box, button, label, optical_label, picker
 from atowm.workspaces.selector import Selector, short_path
 
 if TYPE_CHECKING:
@@ -20,7 +20,12 @@ if TYPE_CHECKING:
 
 class Create(Overlay):
     def __init__(self, ui: Shell) -> None:
-        super().__init__(ui, "Workspace", "atowm-create", 528, ui.clear_form)
+        self.back = Gtk.Button()
+        self.back.get_style_context().add_class("back")
+        self.back.set_can_focus(False)
+        self.back.set_sensitive(False)
+        self.back.connect("clicked", self.show_picker)
+        super().__init__(ui, "Workspace", "atowm-create", 528, ui.clear_form, title_button=self.back)
         frame = self.body
         ui.form = self
         self.picking = True
@@ -33,6 +38,14 @@ class Create(Overlay):
         self.pages.set_homogeneous(False)
         self.pages.set_transition_duration(135 if enabled(ui.catalogue) else 0)
         self.pages.set_interpolate_size(True)
+        self.folder = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_RIGHT)
+        self.folder.set_transition_duration(self.pages.get_transition_duration())
+        self.folder.set_valign(Gtk.Align.CENTER)
+        self.path_label = optical_label("", "projectPath", 28)
+        self.path_label.set_single_line_mode(True)
+        self.path_label.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        self.folder.add(self.path_label)
+        self.caption.pack_start(self.folder, True, True, 0)
         frame.add(self.pages)
         projects = ui.catalogue.projects.copy()
         if ui.current and ui.current.project in projects:
@@ -44,14 +57,6 @@ class Create(Overlay):
         self.pages.add_named(details, "details")
         body = self.fields = box(True, 12, "fields")
         details.add(body)
-        self.back = button("", self.show_picker, "Change project  ·  Esc", "back")
-        path_label = self.back.get_child()
-        assert isinstance(path_label, Gtk.Label)
-        self.path_label = path_label
-        path_label.set_xalign(0)
-        path_label.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
-        path_label.set_max_width_chars(48)
-        body.add(self.back)
 
         def field(title: str, widget: Gtk.Widget) -> None:
             group = box(True, 5)
@@ -61,8 +66,9 @@ class Create(Overlay):
             group.add(widget)
             body.add(group)
 
-        self.title = Gtk.Entry(placeholder_text="Use project name")
-        field("Workspace name", self.title)
+        self.title = Gtk.Entry()
+        self.title.set_max_length(160)
+        field("Workspace name  ·  Optional", self.title)
 
         self.git = box(spacing=12)
         self.reveal = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN)
@@ -86,15 +92,21 @@ class Create(Overlay):
             cell.set_property("ellipsize", Pango.EllipsizeMode.MIDDLE)
             cell.set_property("max-width-chars", 20)
 
-        self.controller = picker((k, k) for k in ui.controllers)
+        self.initial_app = picker((k, k) for k in ui.controllers)
         self.agent = Gtk.CheckButton(label="Independent display")
-        self.agent.set_tooltip_text("Allow background capture and input on a separate Wayland seat")
-        launch = box(spacing=12)
-        launch.set_homogeneous(True)
-        launch.add(self.controller)
-        launch.add(self.agent)
-        self.controller.get_accessible().set_name("Controller")
-        field("Controller", launch)
+        self.agent.set_tooltip_text(
+            "Give an agent a separate Sway session so it can capture the screen and send input "
+            "while you work elsewhere."
+        )
+        if len(ui.controllers) > 1:
+            launch = box(spacing=12)
+            launch.set_homogeneous(True)
+            launch.add(self.initial_app)
+            launch.add(self.agent)
+            self.initial_app.get_accessible().set_name("Open with")
+            field("Open with", launch)
+        else:
+            body.add(self.agent)
 
         summary = box(True, 4, "summary")
         self.status = label("", "status", 54)
@@ -105,15 +117,13 @@ class Create(Overlay):
         details.add(summary)
         actions = box(spacing=10, style="actions")
         actions.pack_start(label("Tab  Move     ↑ ↓  Select", "keys"), True, True, 0)
-        self.cancel = button("Back   Esc", self.show_picker, style="secondary")
-        self.submit = button("Create   Ctrl+↵", self.create, "Ctrl+Enter from any field", "primary")
-        actions.add(self.cancel)
+        self.submit = button("Create   ↵", self.create, "Ctrl+Enter from any field", "primary")
         actions.add(self.submit)
         details.add(actions)
         self.mode.connect("changed", self.choices)
         self.choice.connect("changed", self.preview)
         self.agent.connect("toggled", self.preview)
-        self.controller.connect("changed", self.preview)
+        self.initial_app.connect("changed", self.preview)
         self.pick_order: list[Gtk.Widget] = [
             self.selector.entry,
             self.selector.browse_button,
@@ -123,29 +133,38 @@ class Create(Overlay):
             self.title,
             self.mode,
             self.choice,
-            self.controller,
+            *([self.initial_app] if len(ui.controllers) > 1 else []),
             self.agent,
-            self.cancel,
             self.submit,
         ]
         self.window.connect("set-focus", self.focus_changed)
+        # Center the taller page once. Search and Git discovery can then change
+        # the visible height without moving the title bar under the pointer.
+        anchor = box(True)
+        anchor.set_valign(Gtk.Align.CENTER)
+        self.outer.remove(frame)
+        self.outer.pack_start(anchor, True, True, 0)
+        anchor.add(frame)
         self.show(self.selector.entry)
-        # Keep the search entry anchored as the filtered list gets shorter.
-        self.initial_height = self.selector.page.get_preferred_height()[1]
-        self.selector.entry.connect("changed", self.anchor_search)
-
-    def anchor_search(self, *_: object) -> None:
-        height = self.selector.page.get_preferred_height()[1]
-        self.bottom_inset = max(0, self.initial_height - height) if self.picking else 0
-        self.pose(self.transition.value)
+        picker_height = self.selector.page.get_preferred_height()[1]
+        options_height = details.get_preferred_height()[1] + self.git.get_preferred_height()[1]
+        anchor.set_size_request(
+            -1, frame.get_preferred_height()[1] + max(0, options_height - picker_height)
+        )
 
     def show_picker(self, *_: object) -> None:
         if self.busy or self.closing:
             return
         self.revision += 1
         self.pending_submit = False
+        self.inspecting = False
+        self.project = None
         self.picking = True
-        self.anchor_search()
+        self.folder.set_reveal_child(False)
+        self.chevron.set_text("»")
+        self.back.set_sensitive(False)
+        self.back.set_tooltip_text(None)
+        self.close.set_tooltip_text("Close  ·  Esc")
         self.pages.set_visible_child_full("pick", Gtk.StackTransitionType.SLIDE_RIGHT)
         self.selector.entry.grab_focus()
         self.selector.entry.select_region(0, -1)
@@ -157,9 +176,12 @@ class Create(Overlay):
             self.dismiss(after=self.ui.home)
             return
         self.picking = False
-        self.anchor_search()
-        self.path_label.set_text("‹   " + short_path(path))
-        self.back.set_tooltip_text(path)
+        self.path_label.set_text(short_path(path))
+        self.folder.set_reveal_child(True)
+        self.chevron.set_text("«")
+        self.back.set_sensitive(True)
+        self.back.set_tooltip_text(f"Change project  ·  Esc\n{path}")
+        self.close.set_tooltip_text("Close workspace dialog")
         self.revision += 1
         self.pending_submit = False
         self.project = None
@@ -189,7 +211,7 @@ class Create(Overlay):
         if self.busy or self.closing:
             return True
         focus = win.get_focus()
-        combos = [self.mode, self.choice, self.controller]
+        combos = [self.mode, self.choice, self.initial_app]
         if any(c.get_property("popup-shown") for c in combos):
             return False
         if key == Gdk.KEY_Escape:
@@ -201,7 +223,9 @@ class Create(Overlay):
         enter = key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter)
         if self.picking and self.selector.move(key):
             return True
-        if not self.picking and enter and event.state & Gdk.ModifierType.CONTROL_MASK:
+        if enter and event.state & Gdk.ModifierType.CONTROL_MASK:
+            if event.state & Gdk.ModifierType.SHIFT_MASK:
+                return False
             self.create()
             return True
         if (
@@ -212,10 +236,8 @@ class Create(Overlay):
                 self.selector.browse_button,
                 self.selector.go,
                 self.agent,
-                self.cancel,
                 self.submit,
                 self.close,
-                self.back,
             )
         ):
             focus.clicked()
@@ -308,56 +330,96 @@ class Create(Overlay):
             return
         self.choice.set_tooltip_text(choice)
         target = self.project.path
-        controller = self.controller.get_active_id()
+        controller = self.initial_app.get_active_id()
+        if not controller:
+            return
+        self.title.set_placeholder_text(self.ui.catalogue.default_title(str(target), controller))
         display = " on an independent display" if self.agent.get_active() else ""
         message = f"Open {controller}{display}"
         if mode == "existing":
             target = Path(choice)
         elif mode == "new":
-            target = self.ui.catalogue.path / "worktrees" / self.task_id
+            target = worktree_path(self.task_id)
             message = f"Create branch atowm/{self.task_id} from {self.choice.get_active_text()}"
         self.report(message, str(target))
 
     def create(self, *_: object) -> None:
         if self.busy or self.closing:
             return
+        if self.picking:
+            path = self.selector.selected_path()
+            if path is None:
+                self.choose(None)
+            else:
+                self.launch(Path(path), next(iter(self.ui.controllers)))
+            return
         if not self.project:
             self.pending_submit = self.inspecting
             if not self.inspecting:
                 self.show_picker()
             return
-        c, task_id = self.ui.catalogue, self.task_id
-        path = self.project.path
         mode, choice = self.mode.get_active_id(), self.choice.get_active_id()
-        controller = self.controller.get_active_id()
-        if not mode or not controller or not choice:
+        controller = self.initial_app.get_active_id()
+        if not mode or not controller or (mode != "current" and not choice):
             return
-        name = self.title.get_text().strip() or path.name or str(path)
-        argv = self.ui.controllers[controller]
-        independent = self.agent.get_active()
-        self.busy = True
-        self.fields.set_sensitive(False)
-        for control in (self.close, self.cancel, self.submit):
-            control.set_sensitive(False)
-        self.report(
-            "Creating worktree…" if mode == "new" else "Opening workspace…", self.detail.get_text()
+        self.launch(
+            self.project.path,
+            controller,
+            mode=mode,
+            choice=choice,
+            title=self.title.get_text().strip(),
+            independent=self.agent.get_active(),
         )
 
+    def launch(
+        self,
+        path: Path,
+        controller: str,
+        *,
+        mode: str = "current",
+        choice: str | None = None,
+        title: str = "",
+        independent: bool = False,
+    ) -> None:
+        c, task_id = self.ui.catalogue, self.task_id
+        argv = self.ui.controllers[controller]
+        self.busy = True
+        controls = (
+            (self.selector.page, self.close)
+            if self.picking
+            else (self.fields, self.back, self.close, self.submit)
+        )
+        for control in controls:
+            control.set_sensitive(False)
+        if self.picking:
+            self.selector.hint.set_text("Opening workspace…")
+        else:
+            self.report(
+                "Creating worktree…" if mode == "new" else "Opening workspace…", self.detail.get_text()
+            )
+
         def checkout() -> Path:
-            return Project.inspect(path).checkout(mode, choice, task_id, c.path)
+            if mode == "current":
+                return directory(path)
+            return Project.inspect(path).checkout(mode, choice, task_id)
 
         def complete(future: Future[Path]) -> None:
             self.busy = False
             try:
                 cwd = future.result()
-                task = Task(task_id, name, str(path), str(cwd), argv, agent=independent)
+                project = str(cwd if mode == "current" else path)
+                name = title or c.default_title(project, controller)
+                task = Task(task_id, name, project, str(cwd), argv, agent=independent)
                 c.add(task, register=True)
             except (OSError, ValueError, RuntimeError) as exc:
-                self.fields.set_sensitive(True)
-                for control in (self.close, self.cancel, self.submit):
+                for control in controls:
                     control.set_sensitive(True)
-                self.report("Could not create workspace", str(exc), error=True)
-                self.title.grab_focus()
+                if self.picking:
+                    self.selector.hint.set_text("Could not open directory")
+                    self.selector.entry.grab_focus()
+                else:
+                    self.report("Could not create workspace", str(exc), error=True)
+                    self.title.grab_focus()
                 return
             self.dismiss(after=lambda: self.ui.open(task))
 

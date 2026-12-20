@@ -14,7 +14,6 @@ in {
 
   config = lib.mkIf cfg.enable {
     users.defaultUserShell = pkgs.nushell;
-    # Keep a POSIX-compatible recovery shell unless the host explicitly chose one.
     users.users.root.shell = lib.mkOverride 990 pkgs.bashInteractive;
     environment.shells = [ pkgs.nushell ];
     environment.systemPackages = [ pkgs.nushell theme ];

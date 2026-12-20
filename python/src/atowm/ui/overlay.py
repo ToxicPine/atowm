@@ -25,6 +25,8 @@ class Overlay:
         width: int,
         on_close: Callable[[], None],
         monitor: Gdk.Monitor | None = None,
+        *,
+        title_button: Gtk.Button | None = None,
     ) -> None:
         self.ui = ui
         self.on_close = on_close
@@ -54,10 +56,14 @@ class Overlay:
         outer.pack_start(frame, True, True, 0)
 
         header = box(spacing=10, style="workspaceTitle")
+        self.caption = box(spacing=10)
         self.heading = optical_label(title.upper(), "heading")
-        chevron = optical_label("»", "chevron")
-        header.add(chevron)
-        header.pack_start(self.heading, True, True, 0)
+        self.chevron = optical_label("»", "chevron")
+        self.caption.add(self.chevron)
+        self.caption.add(self.heading)
+        if title_button is not None:
+            title_button.add(self.caption)
+        header.pack_start(title_button or self.caption, True, True, 0)
         self.close = button("×", self.dismiss, "Close  ·  Esc", "dismiss")
         self.close.get_accessible().set_name(f"Close {title}")
         header.add(self.close)

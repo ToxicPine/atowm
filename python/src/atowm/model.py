@@ -136,8 +136,23 @@ class Catalogue:
             else:
                 self.tasks.append(task)
 
+    def default_title(self, project: str, app: str) -> str:
+        """Keep unnamed workspaces distinguishable under the same project label."""
+        base = app.strip() or "Terminal"
+        used = {t.title.casefold() for t in self.tasks if t.project == project}
+        title = base
+        number = 2
+        while title.casefold() in used:
+            title = f"{base} {number}"
+            number += 1
+        return title
+
     def add(self, task: Task, *, register: bool = False) -> None:
         previous = self.projects
+        if not task.project:
+            # Project-free workspaces live only as long as their windows.
+            self.tasks.insert(0, task)
+            return
         if register:
             self.projects = [task.project, *(path for path in previous if path != task.project)]
         self.tasks.insert(0, task)
@@ -160,6 +175,8 @@ class Catalogue:
     def close(self, task: Task, *, branch: str = "") -> None:
         index = self.tasks.index(task)
         self.tasks.pop(index)
+        if not task.project:
+            return
         try:
             if any(e.origin == task.id for e in self.history):
                 self.save()
@@ -175,7 +192,7 @@ class Catalogue:
             "projects": self.projects,
             "history": [asdict(e) for e in self.history],
             "appearance": self.appearance,
-            "tasks": [dict(asdict(t), working=False, started=None) for t in self.tasks],
+            "tasks": [dict(asdict(t), working=False, started=None) for t in self.tasks if t.project],
         }
         pending = tempfile.NamedTemporaryFile(dir=self.path, mode="w", delete=False)
         try:

@@ -9,3 +9,5 @@ __pycache__/
 *.pyc
 dist/
 .DS_Store
+
+/vendor/waterfall/target/

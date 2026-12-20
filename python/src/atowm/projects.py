@@ -25,6 +25,10 @@ def directory(path: str | Path) -> Path:
     return p.resolve()
 
 
+def worktree_path(task_id: str) -> Path:
+    return Path.home() / ".atowm" / "worktrees" / task_id
+
+
 @dataclass
 class Project:
     path: Path
@@ -55,14 +59,14 @@ class Project:
         branches.sort(key=lambda b: b != f"refs/heads/{current}")
         return cls(path, worktrees, branches, current)
 
-    def checkout(self, mode: str, choice: str | None, task_id: str, state_dir: Path | None) -> Path:
+    def checkout(self, mode: str, choice: str | None, task_id: str) -> Path:
         if mode == "current":
             return directory(self.path)
         if mode == "existing" and choice and choice in self.worktrees:
             return directory(choice)
-        if mode != "new" or state_dir is None or not choice or choice not in self.branches:
+        if mode != "new" or not choice or choice not in self.branches:
             raise ValueError("That checkout is unavailable. Refresh the project and try again.")
-        target = state_dir / "worktrees" / task_id
+        target = worktree_path(task_id)
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         git(self.path, "worktree", "add", "--no-track", "-b", f"atowm/{task_id}", str(target), choice)
         return target

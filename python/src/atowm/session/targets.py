@@ -34,7 +34,7 @@ class Workspace:
     def content(self, ui: Shell, *, compact: bool = False) -> WorkspaceRow:
         if self.task:
             return ui.activity.content(self.task, compact=compact)
-        row = WorkspaceRow("~" if self.title == "Home" else "Desktop", self.title)
+        row = WorkspaceRow("Desktop", self.title)
         if not compact:
             row.add(label(self.detail, "muted", 36))
         return row
@@ -140,10 +140,9 @@ def workspaces(ui: Shell, tree: sway.Node) -> list[Workspace]:
         clients = sway.windows(node)
         if clients:
             win = next((w for w in clients if w.get("visible")), clients[0])
-            title = "Home" if node["name"].startswith("home-") else node["name"]
             result.append(
                 Workspace(
-                    title,
+                    node["name"],
                     win.get("name") or "Window",
                     "Desktop",
                     window=win["id"],

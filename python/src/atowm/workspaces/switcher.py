@@ -31,8 +31,6 @@ class Switcher(WorkspacePicker[Workspace]):
         def order(target: Workspace) -> tuple[int, int]:
             if target.task:
                 return SECTIONS.index(target.group), 0 if target.output else 2
-            if target.output and target.title == "Home":
-                return SECTIONS.index("Active"), 1
             return len(SECTIONS), 0
 
         return sorted(workspaces(self.ui, sway.query("get_tree")), key=order)
@@ -75,13 +73,12 @@ class Switcher(WorkspacePicker[Workspace]):
 
     def content(self, target: Workspace) -> WorkspaceRow:
         row = target.content(self.ui)
+        row.metadata.add(label(target.group.upper(), "group"))
         if target.output:
             here = label("Current" if target.selected else target.output, "combo", 14)
             self.ui.monitors.apply(here, target.output)
             here.set_tooltip_text(target.output)
-            row.metadata.add(here)
-        if target.group != "Working":
-            row.tag(target.group)
+            row.headline.add(here)
         return row
 
     def accept(self) -> None:

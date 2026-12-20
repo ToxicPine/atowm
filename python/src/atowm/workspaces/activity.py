@@ -173,8 +173,8 @@ class WorkspaceRow(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=3)
         self.get_style_context().add_class("workspaceRow")
         self.metadata = box(spacing=8)
-        self.project = label(Path(project).name or "/", "project", 32)
-        self.project.set_tooltip_text(project)
+        self.project = label((Path(project).name or "/") if project else "~", "project", 32)
+        self.project.set_tooltip_text(project or str(Path.home()))
         self.metadata.pack_start(self.project, True, True, 0)
         self.add(self.metadata)
         self.headline = box(spacing=10)
@@ -265,7 +265,7 @@ class Activity:
     def content(self, task: Task, *, compact: bool = False) -> WorkspaceRow:
         row = WorkspaceRow(task.project, task.title)
         if task.attention or task.working or task.outcome:
-            row.metadata.pack_end(self.status(task), False, True, 0)
+            row.metadata.add(self.status(task))
         if compact:
             return row
         row.add(self.worktrees.attach(task.cwd))

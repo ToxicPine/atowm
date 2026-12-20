@@ -1,0 +1,24 @@
+[Plymouth Theme]
+Name=atowm
+Description=atowm boot and unlock screen
+ModuleName=two-step
+
+[two-step]
+ImageDir=@images@
+Font=DejaVu Sans 12
+TitleFont=DejaVu Sans 30
+HorizontalAlignment=.5
+VerticalAlignment=.5
+WatermarkHorizontalAlignment=.5
+WatermarkVerticalAlignment=.5
+DialogHorizontalAlignment=.5
+DialogVerticalAlignment=.81
+TitleHorizontalAlignment=.5
+TitleVerticalAlignment=.16
+BackgroundStartColor=0x4a0c17
+BackgroundEndColor=0x10080d
+ProgressBarBackgroundColor=0x511625
+ProgressBarForegroundColor=0x88e6ec
+MessageBelowAnimation=true
+ShowAnimationPercent=1.0
+Transition=none

@@ -9,9 +9,11 @@ from math import pi, tau
 
 import cairo
 
+from atowm import integrations
 from atowm.model import Catalogue
 from atowm.session import outputs
 from atowm.status.capture import PipeWire, Source, direct_recorder
+from atowm.status.item import StatusButton, StatusItem
 from atowm.status.network import Link, connection
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.motion import Transition, enabled
@@ -122,7 +124,9 @@ class Network(Gtk.Box):
 
 
 class TopBar:
-    def __init__(self, catalogue: Catalogue, monitor: Gdk.Monitor, count: int) -> None:
+    def __init__(
+        self, catalogue: Catalogue, monitor: Gdk.Monitor, count: int, items: dict[str, StatusItem]
+    ) -> None:
         win = self.window = Gtk.Window(title="atowm status", decorated=False)
         Layer.init_for_window(win)
         Layer.set_namespace(win, "atowm-status")
@@ -137,6 +141,9 @@ class TopBar:
         win.add(bar)
         self.network = Network()
         bar.pack_start(self.network, True, True, 0)
+        self.items = {name: StatusButton(item) for name, item in items.items()}
+        for button in self.items.values():
+            bar.add(button)
         self.inbox = Gtk.Button()
         self.inbox.set_name("inboxButton")
         self.inbox.set_can_focus(False)
@@ -192,15 +199,19 @@ class TopBar:
             self.clock.set_text(stamp)
             self.clock.set_tooltip_text(time.strftime("%A, %d %B %Y · %Z", now))
 
-    def set_capture(self, sources: frozenset[Source] | None, recording: bool) -> None:
+    def set_capture(self, sources: frozenset[Source] | None, extra: set[Source]) -> None:
         for source, lamp in self.lamps.items():
-            active = bool(sources and source in sources) or (source == Source.SCREEN and recording)
+            active = source in extra or (sources is not None and source in sources)
             lamp.update(active, sources is not None)
 
 
 class TopBars:
     def __init__(
-        self, catalogue: Catalogue, pool: ThreadPoolExecutor, open_inbox: Callable[[Gdk.Monitor], None]
+        self,
+        catalogue: Catalogue,
+        pool: ThreadPoolExecutor,
+        open_inbox: Callable[[Gdk.Monitor], None],
+        status_items: list[str],
     ) -> None:
         self.catalogue = catalogue
         self.pool = pool
@@ -212,6 +223,7 @@ class TopBars:
         self.scanning = False
         self.recording = False
         self.sources: frozenset[Source] | None = None
+        self.items = integrations.load(status_items, self.items_changed)
         self.monitor = PipeWire(lambda sources: GLib.idle_add(self.changed, sources))
         self.refresh()
         self.timer = GLib.timeout_add(1000, self.refresh)
@@ -222,10 +234,10 @@ class TopBars:
         for monitor in self.views.keys() - monitors:
             self.views.pop(monitor).window.destroy()
         for monitor in monitors - self.views.keys():
-            bar = self.views[monitor] = TopBar(self.catalogue, monitor, self.count)
+            bar = self.views[monitor] = TopBar(self.catalogue, monitor, self.count, self.items)
             bar.inbox.connect("clicked", lambda _, target: self.open_inbox(target), monitor)
             bar.set_time(time.localtime())
-            bar.set_capture(self.sources, self.recording)
+            bar.set_capture(self.sources, self.additional_sources())
             if self.link is not None:
                 bar.network.display(*self.link)
             bar.window.show_all()
@@ -237,8 +249,24 @@ class TopBars:
 
     def changed(self, sources: frozenset[Source] | None) -> None:
         self.sources = sources
+        extra = self.additional_sources()
         for bar in self.views.values():
-            bar.set_capture(sources, self.recording)
+            bar.set_capture(sources, extra)
+
+    def additional_sources(self) -> set[Source]:
+        sources = {Source.SCREEN} if self.recording else set[Source]()
+        for item in self.items.values():
+            sources.update(item.status.sources)
+        return sources
+
+    def items_changed(self) -> None:
+        if not self.views:
+            # Providers may publish during construction, before the first output.
+            return
+        for bar in self.views.values():
+            for button in bar.items.values():
+                button.refresh()
+        self.changed(self.sources)
 
     def refresh(self) -> bool:
         now = time.localtime()
@@ -266,4 +294,6 @@ class TopBars:
     def stop(self) -> None:
         GLib.source_remove(self.timer)
         self.monitor.stop()
+        for item in self.items.values():
+            item.stop()
         self.sync(set())

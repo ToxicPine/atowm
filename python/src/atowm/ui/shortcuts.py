@@ -40,6 +40,7 @@ LEFT = (
         "Session",
         LEGEND
         + (
+            ("Super+Shift+N", "Home workspace"),
             ("Super+R", "Workspace history"),
             ("Super+I", "Notifications"),
             ("Super+Esc", "Hide previews"),
@@ -93,7 +94,8 @@ class Help(Overlay):
         grid = Gtk.Grid(column_spacing=28, row_spacing=3, column_homogeneous=True)
         grid.get_style_context().add_class("fields")
         y = 0
-        for col, groups in enumerate((LEFT, RIGHT)):
+        right = RIGHT + tuple(item.shortcuts for item in ui.bars.items.values() if item.shortcuts)
+        for col, groups in enumerate((LEFT, right)):
             if not narrow:
                 y = 0
             x = 0 if narrow else col

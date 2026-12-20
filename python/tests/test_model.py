@@ -97,6 +97,22 @@ class History(unittest.TestCase):
 
 
 class Tasks(unittest.TestCase):
+    def test_unnamed_workspaces_start_idle_and_keep_distinct_titles(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            catalogue = Catalogue(Path(d))
+            project = Path(d) / "metro"
+            title = catalogue.default_title(str(project), "Terminal")
+            task = Task("one", title, str(project), str(project), ["foot"])
+            catalogue.add(task)
+            self.assertEqual((title, task.section), ("Terminal", "Active"))
+            self.assertFalse(task.working or task.attention or task.outcome or task.elapsed)
+            self.assertEqual(catalogue.default_title(str(project), "Terminal"), "Terminal 2")
+            self.assertEqual(catalogue.default_title(str(project), "Agent"), "Agent")
+            self.assertEqual(catalogue.default_title(d, "Terminal"), "Terminal")
+            task.update("title", "Fare checks")
+            self.assertEqual(catalogue.default_title(str(project), "Terminal"), "Terminal")
+            self.assertEqual(Launch.from_task(task).recreate().title, "Fare checks")
+
     def test_priorities_and_restart(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             c = Catalogue(Path(d))

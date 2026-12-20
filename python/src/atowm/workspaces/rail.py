@@ -87,7 +87,7 @@ class Rail(Gtk.Stack):
 @dataclass
 class Row:
     widget: Gtk.Box
-    snapshot: Task | None
+    snapshot: Task
     output: str | None
     focused: bool
 
@@ -101,10 +101,10 @@ class WorkspaceList(Gtk.Box):
 
     def sync(
         self,
-        tasks: Mapping[str, Task | None],
+        tasks: Mapping[str, Task],
         visible: dict[str, str],
         focused: str,
-        build: Callable[[str, Task | None], Gtk.Box],
+        build: Callable[[str, Task], Gtk.Box],
     ) -> None:
         for name in self.rows.keys() - tasks.keys():
             self.rows.pop(name).widget.destroy()
@@ -117,7 +117,7 @@ class WorkspaceList(Gtk.Box):
             if row:
                 self.rows.pop(name).widget.destroy()
             widget = build(name, task)
-            self.rows[name] = Row(widget, replace(task) if task else None, output, selected)
+            self.rows[name] = Row(widget, replace(task), output, selected)
             self.add(widget)
             widget.show_all()
         if list(self.rows) != list(tasks):

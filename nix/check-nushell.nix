@@ -18,8 +18,14 @@ let
   wm = evaluate modules.wm { enable = true; };
   shell = evaluate modules.nushell { nushell = { enable = true; footTheme = false; }; };
   both = evaluate modules.default { enable = true; nushell.enable = true; };
+  sharing = evaluate modules.wm { enable = true; waterfall.enable = true; };
+  waterfall = pkgs.callPackage ./waterfall.nix { };
   theme = pkgs.callPackage ./theme.nix { };
 in
+assert !(builtins.elem waterfall wm.environment.systemPackages);
+assert wm.programs.atowm.statusItems == [ ] && wm.programs.atowm.extraSwayConfig == "";
+assert sharing.programs.atowm.statusItems == [ "waterfall" ];
+assert builtins.elem waterfall sharing.environment.systemPackages;
 assert wm.programs.sway.enable && wm.users.defaultUserShell == pkgs.bashInteractive;
 assert !shell.programs.sway.enable && shell.users.users.example.shell == pkgs.nushell;
 assert !(shell.environment.etc ? "xdg/foot/foot.ini");
