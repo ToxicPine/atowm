@@ -4,8 +4,10 @@ Run `nix run ./nested` from the repository root on a Linux Wayland desktop. Focu
 
 If the host reserves a shortcut, add **Alt**. For example, **Super+Alt+N** opens the project picker on GNOME.
 
-The host controls the pointer throughout the window. Nested apps cannot replace or hide it. On hosts without `wp_cursor_shape_manager_v1`, the window uses the same cursor theme as its frame.
+The host shows its default arrow over the desktop and resize cursors on the outer frame. Nested apps and inner window borders cannot change, hide, lock or confine the pointer. Captures of the nested output omit it. On hosts without `wp_cursor_shape_manager_v1`, the window uses the frame's cursor theme.
 
-The session has its own D-Bus, runtime directory and history under `$XDG_STATE_HOME/atowm-nested`. Apps run as your user and share your files.
+The session has its own D-Bus and temporary runtime directory. Sway and its apps use `$XDG_STATE_HOME/atowm-nested` for state, including workspace history. Apps run as your user and share your files.
 
-The host needs `wp_viewporter` and `wl_compositor` v4 or newer. Fractional scaling uses `wp_fractional_scale_v1` with an integer fallback. Run `nix flake check ./nested -L` to test resizing and scaling on GNOME and KWin.
+The host needs `wp_viewporter` and `wl_compositor` v4 or newer. Scaling follows `wp_fractional_scale_v1` when available. Otherwise, v6 hosts supply an integer scale and v4–5 hosts use 1×.
+
+Run `nix flake check ./nested -L` on Linux to test input, resizing, scaling and shutdown on virtual GNOME, KWin and Sway desktops.

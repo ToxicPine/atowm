@@ -1,0 +1,284 @@
+--- a/include/wlr/backend/wayland.h
++++ b/include/wlr/backend/wayland.h
+@@ -74,3 +74,6 @@
+ struct wl_surface *wlr_wl_output_get_surface(struct wlr_output *output);
+ 
++/** Whether a host pointer is over this output's content surface. */
++bool wlr_wl_output_has_pointer_focus(struct wlr_output *output);
++
+ #endif
+--- a/backend/wayland/pointer.c
++++ b/backend/wayland/pointer.c
+@@ -6,4 +6,5 @@
+ 
+ #include "backend/wayland.h"
++#include "util/time.h"
+ 
+ #include "pointer-gestures-unstable-v1-client-protocol.h"
+@@ -29,4 +30,7 @@
+ }
+ 
++static void pointer_handle_motion(void *data, struct wl_pointer *wl_pointer,
++		uint32_t time, wl_fixed_t sx, wl_fixed_t sy);
++
+ static void pointer_handle_enter(void *data, struct wl_pointer *wl_pointer,
+ 		uint32_t serial, struct wl_surface *surface, wl_fixed_t sx,
+@@ -42,41 +46,33 @@
+ 	}
+ 
+-	struct wlr_wl_pointer *pointer = output_get_pointer(output, wl_pointer);
+-	seat->active_pointer = pointer;
+-
+-	// Manage cursor icon/rendering on output
+-	struct wlr_wl_pointer *current = output->cursor.pointer;
+-	if (current && current != pointer) {
+-		wlr_log(WLR_INFO, "Ignoring seat '%s' pointer in favor of seat '%s'",
+-			seat->name, current->seat->name);
+-		return;
+-	}
+-
+-	output->enter_serial = serial;
+-	output->cursor.pointer = pointer;
+-	update_wl_output_cursor(output);
++	// The window owns the host cursor. Only update Sway's input position,
++	// including when the window moves under a stationary pointer.
++	seat->active_pointer = output_get_pointer(output, wl_pointer);
++	pointer_handle_motion(data, wl_pointer, get_current_time_msec(), sx, sy);
++}
++
++bool wlr_wl_output_has_pointer_focus(struct wlr_output *output) {
++	struct wlr_wl_output *wl_output = wl_container_of(output, wl_output, wlr_output);
++	struct wlr_wl_seat *seat;
++	wl_list_for_each(seat, &wl_output->backend->seats, link) {
++		if (seat->active_pointer && seat->active_pointer->output == wl_output) {
++			return true;
++		}
++	}
++	return false;
++}
++
++static void pointer_leave(struct wlr_wl_seat *seat) {
++	struct wlr_wl_pointer *pointer = seat->active_pointer;
++	if (pointer) {
++		seat->active_pointer = NULL;
++		// Finish the last frame even when the host removes the device.
++		wl_signal_emit_mutable(&pointer->wlr_pointer.events.frame, &pointer->wlr_pointer);
++	}
+ }
+ 
+ static void pointer_handle_leave(void *data, struct wl_pointer *wl_pointer,
+ 		uint32_t serial, struct wl_surface *surface) {
+-	struct wlr_wl_seat *seat = data;
+-	if (surface == NULL) {
+-		return;
+-	}
+-
+-	struct wlr_wl_output *output = get_wl_output_from_surface(seat->backend, surface);
+-	if (output == NULL) {
+-		return;
+-	}
+-
+-	if (seat->active_pointer != NULL &&
+-			seat->active_pointer->output == output) {
+-		seat->active_pointer = NULL;
+-	}
+-
+-	if (output->cursor.pointer == seat->active_pointer) {
+-		output->enter_serial = 0;
+-		output->cursor.pointer = NULL;
+-	}
++	pointer_leave(data);
+ }
+ 
+@@ -89,10 +85,13 @@
+ 	}
+ 
+-	struct wlr_output *wlr_output = &pointer->output->wlr_output;
++	// Host coordinates are surface-local. Only consume absolute motion,
++	// since relative motion describes the same move a second time.
++	int width, height;
++	wlr_output_effective_resolution(&pointer->output->wlr_output, &width, &height);
+ 	struct wlr_pointer_motion_absolute_event event = {
+ 		.pointer = &pointer->wlr_pointer,
+ 		.time_msec = time,
+-		.x = wl_fixed_to_double(sx) / wlr_output->width,
+-		.y = wl_fixed_to_double(sy) / wlr_output->height,
++		.x = wl_fixed_to_double(sx) / width,
++		.y = wl_fixed_to_double(sy) / height,
+ 	};
+ 	wl_signal_emit_mutable(&pointer->wlr_pointer.events.motion_absolute, &event);
+@@ -432,5 +431,5 @@
+ 	}
+ 	if (pointer->seat->active_pointer == pointer) {
+-		pointer->seat->active_pointer = NULL;
++		pointer_leave(pointer->seat);
+ 	}
+ 
+--- a/backend/wayland/seat.c
++++ b/backend/wayland/seat.c
+@@ -122,6 +122,8 @@
+ 	struct wlr_wl_output *output, *tmp;
+ 	wl_list_for_each_safe(output, tmp, &seat->backend->outputs, link) {
+-		*sx = wl_fixed_to_double(x) / output->wlr_output.width;
+-		*sy = wl_fixed_to_double(y) / output->wlr_output.height;
++		int width, height;
++		wlr_output_effective_resolution(&output->wlr_output, &width, &height);
++		*sx = wl_fixed_to_double(x) / width;
++		*sy = wl_fixed_to_double(y) / height;
+ 		return; // Choose the first output in the list
+ 	}
+@@ -136,6 +138,10 @@
+ 	struct wlr_touch *touch = &seat->wlr_touch;
+ 
++	// Only track contacts that started on the desktop, never the frame.
+ 	struct wlr_wl_touch_points *points = &seat->touch_points;
+-	assert(points->len != sizeof(points->ids) / sizeof(points->ids[0]));
++	if (!surface || !get_wl_output_from_surface(seat->backend, surface) ||
++			points->len == sizeof(points->ids) / sizeof(points->ids[0])) {
++		return;
++	}
+ 	points->ids[points->len++] = id;
+ 
+@@ -149,11 +155,11 @@
+ }
+ 
+-static bool remove_touch_point(struct wlr_wl_touch_points *points, int32_t id) {
++static bool touch_point_tracked(struct wlr_wl_touch_points *points, int32_t id, bool remove) {
+ 	size_t i = 0;
+ 	for (; i < points->len; i++) {
+ 		if (points->ids[i] == id) {
+-			size_t remaining = points->len - i - 1;
+-			memmove(&points->ids[i], &points->ids[i + 1], remaining * sizeof(id));
+-			points->len--;
++			if (remove) {
++				points->ids[i] = points->ids[--points->len];
++			}
+ 			return true;
+ 		}
+@@ -167,5 +173,7 @@
+ 	struct wlr_touch *touch = &seat->wlr_touch;
+ 
+-	remove_touch_point(&seat->touch_points, id);
++	if (!touch_point_tracked(&seat->touch_points, id, true)) {
++		return;
++	}
+ 
+ 	struct wlr_touch_up_event event = {
+@@ -181,4 +189,8 @@
+ 	struct wlr_wl_seat *seat = data;
+ 	struct wlr_touch *touch = &seat->wlr_touch;
++
++	if (!touch_point_tracked(&seat->touch_points, id, false)) {
++		return;
++	}
+ 
+ 	struct wlr_touch_motion_event event = {
+@@ -364,4 +376,5 @@
+ 		wlr_log(WLR_DEBUG, "seat '%s' dropping touch", seat->name);
+ 
++		touch_handle_cancel(seat, seat->wl_touch);
+ 		wl_touch_release(seat->wl_touch);
+ 		wlr_touch_finish(&seat->wlr_touch);
+--- a/backend/wayland/tablet_v2.c
++++ b/backend/wayland/tablet_v2.c
+@@ -502,4 +502,8 @@
+ 	assert(tablet_id == tool->seat->zwp_tablet_v2);
+ 
++	// The tablet can also enter a decoration on this connection.
++	if (!surface) {
++		return;
++	}
+ 	struct wlr_wl_output *output = get_wl_output_from_surface(tool->seat->backend, surface);
+ 	if (output == NULL) {
+@@ -514,5 +518,5 @@
+ 		struct zwp_tablet_tool_v2 *id) {
+ 	struct tablet_tool *tool = data;
+-	tool->is_out = true;
++	tool->is_out = tool->output != NULL;
+ 	tool->output = NULL;
+ }
+@@ -533,8 +537,12 @@
+ 	struct tablet_tool *tool = data;
+ 	struct wlr_wl_output *output = tool->output;
+-	assert(output);
+-
+-	tool->x = wl_fixed_to_double(x) / output->wlr_output.width;
+-	tool->y = wl_fixed_to_double(y) / output->wlr_output.height;
++	if (!output) {
++		return;
++	}
++
++	int width, height;
++	wlr_output_effective_resolution(&output->wlr_output, &width, &height);
++	tool->x = wl_fixed_to_double(x) / width;
++	tool->y = wl_fixed_to_double(y) / height;
+ }
+ 
+@@ -584,4 +592,7 @@
+ 	struct wlr_tablet *tablet = &seat->wlr_tablet;
+ 
++	if (!tool->output) {
++		return;
++	}
+ 	struct wlr_tablet_tool_button_event evt = {
+ 		.tablet = tablet,
+@@ -614,4 +625,7 @@
+ 	struct wlr_wl_seat *seat = tool->seat;
+ 
++	if (!tool->output && !tool->is_out) {
++		goto clear_values;
++	}
+ 	if (tool->is_out && tool->is_in) {
+ 		/* we got a tablet tool coming in and out of proximity before
+--- a/backend/wayland/backend.c
++++ b/backend/wayland/backend.c
+@@ -395,7 +395,4 @@
+ 		zwp_linux_dmabuf_v1_add_listener(wl->zwp_linux_dmabuf_v1,
+ 			&linux_dmabuf_v1_listener, wl);
+-	} else if (strcmp(iface, zwp_relative_pointer_manager_v1_interface.name) == 0) {
+-		wl->zwp_relative_pointer_manager_v1 = wl_registry_bind(registry, name,
+-			&zwp_relative_pointer_manager_v1_interface, 1);
+ 	} else if (strcmp(iface, wl_drm_interface.name) == 0) {
+ 		wl->legacy_drm = wl_registry_bind(registry, name, &wl_drm_interface, 1);
+--- a/types/output/output.c
++++ b/types/output/output.c
+@@ -1,6 +1,8 @@
+ #include <assert.h>
+ #include <drm_fourcc.h>
++#include <math.h>
+ #include <stdlib.h>
+ #include <wlr/backend.h>
++#include <wlr/backend/wayland.h>
+ #include <wlr/interfaces/wlr_output.h>
+ #include <wlr/render/allocator.h>
+@@ -468,4 +470,12 @@
+ 		int *width, int *height) {
+ 	wlr_output_transformed_resolution(output, width, height);
++	// Invert the host viewport's rounded-up buffer size in protocol units.
++	// Float division can truncate an exact logical size (e.g. 516 / 1.2).
++	if (wlr_output_is_wl(output) && output->scale >= 1) {
++		int scale = lroundf(output->scale * 120);
++		*width = (int64_t)*width * 120 / scale;
++		*height = (int64_t)*height * 120 / scale;
++		return;
++	}
+ 	*width /= output->scale;
+ 	*height /= output->scale;
+--- a/types/wlr_cursor.c
++++ b/types/wlr_cursor.c
+@@ -5,4 +5,5 @@
+ #include <stdlib.h>
+ #include <wayland-server-core.h>
++#include <wlr/backend/wayland.h>
+ #include <wlr/types/wlr_cursor.h>
+ #include <wlr/types/wlr_fractional_scale_v1.h>
+@@ -1138,4 +1139,9 @@
+ static void layout_add(struct wlr_cursor_state *state,
+ 		struct wlr_output_layout_output *l_output) {
++	// Keep the input layout, but never allocate a hardware or software
++	// cursor for the host window.
++	if (wlr_output_is_wl(l_output->output)) {
++		return;
++	}
+ 	struct wlr_cursor_output_cursor *output_cursor;
+ 	wl_list_for_each(output_cursor, &state->output_cursors, link) {
