@@ -41,6 +41,7 @@ Item {
     NumberAnimation { id: countdown; target: notice; property: "progress"; from: 1; to: 0; duration: expiry.interval }
     NumberAnimation { id: typing; target: notice; property: "typed"; from: 0; to: 1; duration: Theme.notice.typing_ms }
     Canvas {
+        readonly property color scrim: Theme.colors.scrim
         anchors.fill: parent
         onPaint: {
             const ctx = getContext("2d")
@@ -49,7 +50,7 @@ Item {
             ctx.scale(width, height)
             const shade = ctx.createRadialGradient(1, 0, 0, 1, 0, 1)
             for (const stop of Theme.vignette) {
-                shade.addColorStop(stop[0], Qt.rgba(0, 0, 0, stop[1]))
+                shade.addColorStop(stop[0], Qt.rgba(scrim.r, scrim.g, scrim.b, stop[1]))
             }
             ctx.fillStyle = shade
             ctx.fillRect(0, 0, 1, 1)
@@ -62,17 +63,17 @@ Item {
         anchors.right: parent.right
         anchors.rightMargin: Theme.notice.right - Math.round((1 - notice.opacity) * Theme.notice.slide)
         y: notice.parent.height < 620 ? Theme.notice.gap : Theme.notice.top
-        border.color: hover.hovered ? Theme.colors.noticeHover : Theme.colors.frameBright
+        border.color: hover.hovered ? Theme.colors.borderHover : Theme.colors.borderEmphasis
         gradient: Gradient {
-            GradientStop { position: 0; color: Theme.colors.noticeTop }
-            GradientStop { position: .46; color: Theme.colors.noticeMiddle }
-            GradientStop { position: 1; color: Theme.colors.noticeBase }
+            GradientStop { position: 0; color: Theme.colors.surfaceTinted }
+            GradientStop { position: .46; color: Theme.colors.surfaceRaised }
+            GradientStop { position: 1; color: Theme.colors.surface }
         }
         Accessible.role: Accessible.AlertMessage
         Accessible.name: notice.title + ". " + notice.detail
         Rectangle {
             x: 1; y: 1; width: parent.width - 2; height: 1
-            color: hover.hovered ? Theme.colors.noticeHighlight : Theme.colors.noticeEdge
+            color: hover.hovered ? Theme.colors.primaryHighlight : Theme.colors.primaryBright
         }
         Column {
             x: 14; y: 8
@@ -83,21 +84,21 @@ Item {
                 CenteredText {
                     id: prompt
                     text: "»"
-                    color: Theme.colors.urgent
+                    color: Theme.colors.warning
                     font { family: "JetBrains Mono"; pixelSize: 16; bold: true }
                 }
                 CenteredText {
                     anchors.left: prompt.right
                     anchors.leftMargin: 7
                     text: notice.source
-                    color: Theme.colors.urgent
+                    color: Theme.colors.warning
                     font { family: "JetBrains Mono"; pixelSize: 11; letterSpacing: .7; bold: true }
                 }
                 CenteredText {
                     anchors.right: parent.right
                     text: notice.stamp
                     sample: "00:00"
-                    color: Theme.colors.noticeTime
+                    color: Theme.colors.textMuted
                     font { family: "JetBrains Mono"; pixelSize: 11; letterSpacing: .7 }
                 }
             }
@@ -111,7 +112,7 @@ Item {
                     sample: notice.title
                     elide: Text.ElideRight
                     text: count < notice.title.length ? notice.title.slice(0, count) + "▏" : notice.title
-                    color: Theme.colors.noticeTitle
+                    color: Theme.colors.textStrong
                     font { family: "DejaVu Sans"; pixelSize: 14; bold: true }
                 }
             }
@@ -123,7 +124,7 @@ Item {
                     elide: Text.ElideRight
                     text: notice.detail
                     opacity: Math.max(0, (notice.typed - .54) / .46)
-                    color: Theme.colors.noticeDetail
+                    color: Theme.colors.textSecondary
                     font { family: "DejaVu Sans"; pixelSize: 12 }
                 }
             }
@@ -132,15 +133,15 @@ Item {
             x: 1; y: parent.height - 4
             width: parent.width - 2
             height: 3
-            color: Theme.colors.noticeTrack
+            color: Theme.colors.surfaceTinted
             visible: notice.motion
             Rectangle {
                 width: Math.round(parent.width * notice.progress)
                 height: parent.height
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
-                    GradientStop { position: 0; color: Theme.colors.urgentStart }
-                    GradientStop { position: 1; color: Theme.colors.urgentEnd }
+                    GradientStop { position: 0; color: Theme.colors.signalWarning }
+                    GradientStop { position: 1; color: Theme.colors.warning }
                 }
             }
         }

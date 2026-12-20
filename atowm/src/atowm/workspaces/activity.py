@@ -7,6 +7,7 @@ from math import tau
 from pathlib import Path
 
 import cairo
+from atowm_common.colors import rgb
 
 from atowm.model import Catalogue, Launch, Task
 from atowm.projects import linked_head
@@ -65,7 +66,7 @@ class StatusIcon(Gtk.DrawingArea):
 
 def fork(widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
     cr.translate(0, (widget.get_allocated_height() - 14) / 2)
-    cr.set_source_rgb(0.87, 0.66, 0.69)
+    cr.set_source_rgb(*rgb("textMuted"))
     cr.set_line_width(1.25)
     cr.move_to(2.5, 4)
     cr.rel_line_to(0, 6)

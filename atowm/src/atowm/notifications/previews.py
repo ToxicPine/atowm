@@ -7,6 +7,7 @@ from collections.abc import Callable
 from math import ceil
 
 import cairo
+from atowm_common.colors import rgb
 
 from atowm.model import Catalogue
 from atowm.notifications.feed import Feed, Notice
@@ -61,6 +62,7 @@ class Layers(Gtk.Button):
             cr.translate(0, DEPTH)
             cr.scale(1, -1)
         hovered = self.get_state_flags() & Gtk.StateFlags.PRELIGHT
+        base, rim = rgb("surface"), rgb("surfaceTinted")
         for index in reversed(range(ceil(self.animation.value))):
             # Each successive sheet recedes a little further into the shadow.
             fraction = min(1.0, self.animation.value - index)
@@ -69,16 +71,16 @@ class Layers(Gtk.Button):
             inset = (9, 18, 28)[index]
             width = WIDTH - 2 * inset
             light = (1.18 if hovered else 1.0) * (1 - 0.20 * index)
-            cr.set_source_rgba(0.015, 0.004, 0.008, 0.7)
+            cr.set_source_rgba(*rgb("shadow"), 0.7)
             cr.rectangle(inset - 1, 0, width + 2, edge + 2)
             cr.fill()
             # Occlusion at the seam gives way to a bevel at the exposed rim.
             for dy in range(edge):
                 k = light * (1 - min(0.78, dy / height))
-                cr.set_source_rgb(0.085 + 0.18 * k, 0.035 + 0.035 * k, 0.06 + 0.065 * k)
+                cr.set_source_rgb(*(a + (b - a) * k for a, b in zip(base, rim, strict=True)))
                 cr.rectangle(inset, edge - dy - 1, width, 1)
                 cr.fill()
-            cr.set_source_rgb(0.65 * light, 0.21 * light, 0.28 * light)
+            cr.set_source_rgb(*(channel * light for channel in rgb("borderEmphasis")))
             cr.rectangle(inset, edge - 1, width, 1)
             cr.fill()
 

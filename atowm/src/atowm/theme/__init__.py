@@ -6,6 +6,7 @@ from importlib.resources import files
 from pathlib import Path
 
 import cairo
+from atowm_common.colors import rgb, ui_colors
 
 from atowm.ui.bindings import Gdk, Gtk
 
@@ -28,7 +29,7 @@ with files("atowm_common").joinpath("ui.toml").open("rb") as source:
     _theme = tomllib.load(source)
 
 BAR_HEIGHT = 30
-COLORS: dict[str, str] = _theme["colors"]
+COLORS = ui_colors()
 NOTICE = NoticeStyle(**_theme["notice"])
 _VIGNETTE: list[list[float]] = _theme["vignette"]["stops"]
 
@@ -38,7 +39,7 @@ def corner_shade(cr: cairo.Context, *, bottom: bool = False, strength: float = 1
     y = float(bottom)
     shade = cairo.RadialGradient(1, y, 0, 1, y, 1)
     for radius, opacity in _VIGNETTE:
-        shade.add_color_stop_rgba(radius, 0, 0, 0, strength * opacity)
+        shade.add_color_stop_rgba(radius, *rgb("scrim"), strength * opacity)
     cr.set_source(shade)
     cr.paint()
 

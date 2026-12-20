@@ -2,26 +2,26 @@
   <defs>
     <clipPath id="screen"><path d="M4 17H636V155H4Z"/></clipPath>
     <pattern id="wire" patternUnits="userSpaceOnUse" width="4" height="4">
-      <path d="M0 0L4 4" stroke="#ffadb1" stroke-opacity=".1"/>
+      <path d="M0 0L4 4" stroke="$primaryHighlight" stroke-opacity=".1"/>
     </pattern>
   </defs>
   <g clip-path="url(#screen)">
     <g transform="translate(@slide@ 0)">
-      <path d="M0 16H636V157H0L14 143V30Z" fill="#581320"/>
+      <path d="M0 16H636V157H0L14 143V30Z" fill="$surfaceTinted"/>
       <path d="M0 16H636V157H0L14 143V30Z" fill="url(#wire)"/>
-      <path d="M0 16L14 30V143L0 157M19 68V104" fill="none" stroke="#ffd3c8"/>
+      <path d="M0 16L14 30V143L0 157M19 68V104" fill="none" stroke="$textOnFill"/>
     </g>
     <g visibility="@draft@">
-      <path d="M25 60H265V117H25Z" fill="#450915"/>
-      <path d="M14 69H285M14 98H285M45 46V130M234 46V130" stroke="#ea8791" stroke-opacity=".43"/>
+      <path d="M25 60H265V117H25Z" fill="$primaryDeep"/>
+      <path d="M14 69H285M14 98H285M45 46V130M234 46V130" stroke="$primaryHighlight" stroke-opacity=".43"/>
       <text x="44" y="98" font-family="Orbitron" font-weight="900" font-size="38" letter-spacing="4"
-            fill="#fff1ee" fill-opacity="@fill@" stroke="#c4feff" stroke-width=".85"
+            fill="$text" fill-opacity="@fill@" stroke="$accentHighlight" stroke-width=".85"
             stroke-dasharray="@dash@">ATOWM</text>
-      <path d="M38 69H52M45 62V76M227 98H241M234 91V105" stroke="white"/>
+      <path d="M38 69H52M45 62V76M227 98H241M234 91V105" stroke="$reflection"/>
     </g>
   </g>
-  <g stroke="#eb999d">
+  <g stroke="$primaryHighlight">
     <path d="M8 14H@rule@M8 157H@rule@"/>
-    <path d="M@rule@ 12v5M@rule@ 154v5" stroke="#fff"/>
+    <path d="M@rule@ 12v5M@rule@ 154v5" stroke="$reflection"/>
   </g>
 </svg>

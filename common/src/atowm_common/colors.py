@@ -1,8 +1,13 @@
-"""OKLCH colors for the desktop and its terminal palette."""
+"""Shared tonal scales, UI roles and ANSI slots for the atowm themes."""
 
 from __future__ import annotations
 
+import json
+from collections.abc import Mapping
+from functools import cache
 from math import cos, radians, sin
+from pathlib import Path
+from types import MappingProxyType
 
 
 def _linear_rgb(lightness: float, a: float, b: float) -> tuple[float, float, float]:
@@ -21,6 +26,7 @@ def _srgb(channel: float) -> int:
     return round(encoded * 255)
 
 
+@cache
 def oklch(lightness: float, chroma: float, hue: float) -> str:
     """Map into sRGB by reducing chroma, preserving lightness and hue."""
     angle = radians(hue)
@@ -39,26 +45,153 @@ def oklch(lightness: float, chroma: float, hue: float) -> str:
     return "#" + "".join(f"{_srgb(c):02x}" for c in rgb)
 
 
-# ANSI order. The red and cyan anchors echo the sidebar and active stripe.
+# OKLCH lightness percentages. Use finer steps for dark layers and near-white text.
+TONES = (0, *range(12, 30, 2), *range(32, 89, 4), *range(90, 101, 2))
 HUES = {"red": 16, "green": 155, "yellow": 77, "blue": 248, "magenta": 339, "cyan": 195}
+ANSI = ("black", *HUES, "white")
+PALETTE_PATH = Path(__file__).with_name("palette.json")
 
 
+@cache
 def accent(index: int) -> str:
-    # Rotate by the golden angle, starting at the rail's usual cyan.
+    # Output identities are open-ended. Start at cyan and rotate by the golden angle.
     return oklch(0.84, 0.072, HUES["cyan"] - 137.508 * index)
 
 
-def palette() -> dict[str, str]:
-    colors = {
-        "background": oklch(0.165, 0.018, 355),
-        "selection": oklch(0.38, 0.135, 14),
-        "separator": oklch(0.54, 0.080, 10),
-        "black": oklch(0.26, 0.025, 355),
-        "bright_black": oklch(0.66, 0.038, 355),
-        "white": oklch(0.91, 0.019, 12),
-        "bright_white": oklch(0.98, 0.009, 15),
+def _scale(hue: float, chroma: float, *, shadows: float = 0.35, lights: float = 0.69) -> dict[int, str]:
+    """Taper saturation towards black and white before gamut mapping."""
+
+    def swatch(lightness: float) -> str:
+        c = min(chroma, shadows * lightness, lights * (1 - lightness))
+        return oklch(lightness, c, hue)
+
+    return {tone: swatch(tone / 100) for tone in TONES}
+
+
+def _scales() -> dict[str, dict[int, str]]:
+    # Every family has the same steps, regardless of where it is used.
+    return {
+        "graphite": _scale(325, 0.02, shadows=0.06),
+        "wine": _scale(355, 0.08, shadows=0.18),
+        "rose": _scale(8, 0.12, shadows=0.26, lights=0.26),
+        "pearl": _scale(15, 0.03, shadows=0.10, lights=0.50),
+        "ice": _scale(200, 0.095, shadows=0.16, lights=1.2),
+        "amber": _scale(65, 0.12),
+        **{name: _scale(hue, 0.15) for name, hue in HUES.items()},
     }
-    for name, hue in HUES.items():
-        colors[name] = oklch(0.76, 0.15, hue)
-        colors[f"bright_{name}"] = oklch(0.87, 0.09, hue)
+
+
+def _ui(scales: dict[str, dict[int, str]]) -> dict[str, str]:
+    """Assign reusable roles. Widgets own their gradients, opacity and state transitions."""
+    neutral, surface, tint = scales["graphite"], scales["wine"], scales["rose"]
+    ink, primary, accent = scales["pearl"], scales["red"], scales["ice"]
+    return {
+        # Layers, ordered from recessed to elevated within each surface family.
+        "canvasInset": neutral[18],
+        "canvas": neutral[20],
+        "canvasRaised": neutral[22],
+        "canvasHigh": neutral[24],
+        "surfaceInset": surface[16],
+        "surface": surface[18],
+        "surfaceRaised": surface[20],
+        "surfaceHigh": surface[24],
+        "surfaceTinted": tint[28],
+        "surfaceHover": tint[28],
+        "surfacePressed": tint[36],
+        "selection": primary[40],
+        "selectionMuted": tint[32],
+        # Foregrounds. Use the on-fill pair over saturated backgrounds.
+        "textStrong": ink[98],
+        "text": ink[96],
+        "textSecondary": ink[88],
+        "textMuted": tint[80],
+        "textSubtle": tint[72],
+        "textOnFill": tint[94],
+        "textOnFillMuted": tint[88],
+        "iconMuted": ink[56],
+        # Separators, outlines and interaction feedback.
+        "divider": surface[28],
+        "borderSubtle": tint[32],
+        "border": tint[36],
+        "borderStrong": tint[40],
+        "borderActive": primary[44],
+        "borderEmphasis": primary[52],
+        "borderHover": primary[72],
+        "focus": accent[92],
+        # Saturated surfaces and decoration, from shadow to reflected light.
+        "primaryShadow": primary[20],
+        "primaryDeep": primary[26],
+        "primaryShade": primary[32],
+        "primary": primary[40],
+        "primaryStrong": primary[44],
+        "primaryBright": primary[52],
+        "primaryHighlight": primary[80],
+        "accentSurface": accent[24],
+        "accentMuted": accent[40],
+        "accent": accent[56],
+        "accentBright": accent[76],
+        "accentHighlight": accent[96],
+        # Feedback pairs give indicators and text independent contrast.
+        "info": accent[90],
+        "success": scales["green"][88],
+        "warning": scales["amber"][88],
+        "danger": scales["red"][84],
+        "signalInfo": scales["cyan"][76],
+        "signalSuccess": scales["green"][84],
+        "signalWarning": scales["yellow"][76],
+        "signalDanger": scales["red"][68],
+        "shadow": surface[12],
+        "scrim": neutral[0],
+        "reflection": neutral[100],
+    }
+
+
+def _terminal(scales: dict[str, dict[int, str]], ui: dict[str, str]) -> dict[str, str]:
+    # ANSI slot names are part of the terminal protocol. Shell syntax and
+    # cursor choices belong to the individual theme writers.
+    colors = {
+        "background": ui["surfaceInset"],
+        "selection": ui["selection"],
+        "separator": ui["borderEmphasis"],
+        "black": scales["pearl"][26],
+        "bright_black": scales["pearl"][68],
+        "white": scales["pearl"][92],
+        "bright_white": ui["textStrong"],
+    }
+    for name in HUES:
+        colors[name] = scales[name][76]
+        colors[f"bright_{name}"] = scales[name][88]
     return colors
+
+
+def _build() -> dict[str, dict[str, str]]:
+    scales = _scales()
+    ui = _ui(scales)
+    return {"terminal": _terminal(scales, ui), "ui": ui}
+
+
+@cache
+def _load() -> dict[str, dict[str, str]]:
+    # Nix packages ship the compiled palette. A source checkout under uv
+    # has no build products, so compute it once for that interpreter.
+    return json.loads(PALETTE_PATH.read_text()) if PALETTE_PATH.is_file() else _build()
+
+
+def palette() -> dict[str, str]:
+    """Return a private copy for terminal config writers."""
+    return _load()["terminal"].copy()
+
+
+def ui_colors() -> Mapping[str, str]:
+    """Read-only semantic roles, shared with GTK, QML and native templates."""
+    return MappingProxyType(_load()["ui"])
+
+
+@cache
+def rgb(role: str) -> tuple[float, float, float]:
+    red, green, blue = bytes.fromhex(_load()["ui"][role][1:])
+    return red / 255, green / 255, blue / 255
+
+
+if __name__ == "__main__":
+    print(json.dumps(_build(), indent=2))

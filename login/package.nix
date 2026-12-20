@@ -14,18 +14,22 @@ let
     }) sessions;
     systemctl = lib.getExe' systemd "systemctl";
   });
+  palette = callPackage ../common/palette.nix { };
   ui = builtins.fromTOML (builtins.readFile ../common/src/atowm_common/ui.toml);
   artwork = callPackage ../art/boot-login.nix { };
   theme = runCommand "atowm-login-theme" { } ''
     mkdir -p "$out"
     cp ${./greeter}/*.qml "$out/"
-    cat > "$out/Theme.js" <<'EOF'
+    ${palette.render} > "$out/Theme.js" <<'EOF'
     .pragma library
-    const colors = ${builtins.toJSON ui.colors}
+    const colors = $colors
     const notice = ${builtins.toJSON ui.notice}
     const vignette = ${builtins.toJSON ui.vignette.stops}
     EOF
-    cp -r ${./greeter}/icons "$out/"
+    mkdir "$out/icons"
+    for icon in ${./greeter}/icons/*.svg; do
+      ${palette.render} < "$icon" > "$out/icons/$(basename "$icon")"
+    done
     cp ${../atowm/src/atowm/theme/art}/mesh.png "$out/"
     cp ${artwork}/deck.png "$out/"
     printf 'const settings = ' > "$out/Settings.js"

@@ -28,7 +28,11 @@ in (callPackage pyproject-nix.build.packages {
   native
   (final: prev: {
     atowm = member prev.atowm ./atowm;
-    atowm-common = member prev.atowm-common ./common;
+    atowm-common = (member prev.atowm-common ./common).overrideAttrs (old: {
+      preBuild = (old.preBuild or "") + ''
+        cp ${callPackage ./common/palette.nix { }} src/atowm_common/palette.json
+      '';
+    });
     atowm-tools = member prev.atowm-tools ./tools;
     pygobject-stubs = prev.pygobject-stubs.overrideAttrs (old: {
       PYGOBJECT_STUB_CONFIG = "Gtk3,Gdk3";

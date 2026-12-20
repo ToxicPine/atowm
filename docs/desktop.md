@@ -99,9 +99,28 @@ programs.atowm.notifications = {
 };
 ```
 
+## Color system
+
+Nix builds the [OKLCH palette](../common/src/atowm_common/colors.py) once for the desktop, nested window, greeter, boot splash, Kitty and Nushell. Run `nix build .#palette` to inspect the generated JSON in `result`.
+
+The palette has two layers. Each color family uses the same tone numbers, which are OKLCH lightness percentages. The theme assigns those tones to roles. For example, a selected row and a primary button can have the same color today while `selection` and `primary` remain independent choices.
+
+Choose a role by what the element communicates. Keep gradient stops, opacity and transitions in the component.
+
+| Use | Roles |
+| --- | --- |
+| Neutral backgrounds and warm panels | `canvas` or `surface`, with `Inset`, `Raised` and `High` variants |
+| Interaction | `surfaceHover`, `surfacePressed`, `selection`, `selectionMuted` and keyboard `focus` |
+| Text | `textStrong`, `text`, `textSecondary`, `textMuted` or `textSubtle`. Use `textOnFill` and `textOnFillMuted` over selections |
+| Outlines | `divider`, `borderSubtle`, `border`, `borderStrong`, `borderActive`, `borderEmphasis` and `borderHover` |
+| Status | `info`, `success`, `warning` and `danger` for text. Use their `signal` variants for lamps and progress indicators |
+| Decoration | `primary` and `accent` shades for bevels and highlights, `shadow` for depth, `scrim` for dimming |
+
+A warning label uses `@warning` in GTK, `Theme.colors.warning` in QML, `rgb("warning")` in Cairo and `$warning` in a native template. Add a new role in `_ui` only when its purpose is distinct. Check foreground and background combinations in the [contrast tests](../common/tests/test_colors.py).
+
 ## Kitty and Nushell
 
-The two themes share an [OKLCH palette](../common/src/atowm_common/colors.py). Build them separately with `nix build .#kitty-theme` or `nix build .#nushell-theme`. The combined `nix build .#theme` puts both configurations under `result/share/`.
+Build the terminal themes separately with `nix build .#kitty-theme` or `nix build .#nushell-theme`. The combined `nix build .#theme` puts both configurations under `result/share/`.
 
 ### Kitty
 

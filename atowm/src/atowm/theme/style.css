@@ -6,9 +6,9 @@
   -gtk-icon-shadow: none;
   box-shadow: none;
 }
-window, viewport, dialog, menu, popover, scrolledwindow { background: #151518; }
+window, viewport, dialog, menu, popover, scrolledwindow { background: @canvas; }
 #overlay { background: transparent; }
-#overlay > box { background: rgba(0, 0, 0, .59); }
+#overlay > box { background: alpha(@scrim, .59); }
 button, menuitem {
   background: transparent;
   padding: 6px 9px;
@@ -20,15 +20,15 @@ button, menuitem {
   outline-color: @focus;
   transition: background-color 90ms ease-out;
 }
-button:hover, menuitem:hover { background-color: rgba(255,255,255,.075); }
-button:active { background-color: rgba(255,255,255,.13); }
+button:hover, menuitem:hover { background-color: alpha(@reflection, .075); }
+button:active { background-color: alpha(@reflection, .13); }
 button:disabled { opacity: .55; }
 
 entry, combobox button {
   border-radius: 0;
-  background: linear-gradient(@field, #1b1117);
-  border: 1px solid #78404d;
-  box-shadow: inset 0 2px 3px rgba(0,0,0,.7), 0 1px #401b27;
+  background: linear-gradient(@surfaceInset, @surface);
+  border: 1px solid @borderStrong;
+  box-shadow: inset 0 2px 3px alpha(@scrim, .7), 0 1px @divider;
   min-height: 20px;
   padding: 7px 10px;
 }
@@ -37,40 +37,40 @@ entry, combobox button {
 .primary, .secondary, .dismiss {
   min-height: 20px;
   padding: 7px 15px;
-  border: 1px solid @control;
-  background: linear-gradient(@secondaryTop, @secondaryLight 48%, @secondaryDark 51%, @secondaryBase);
+  border: 1px solid @borderStrong;
+  background: linear-gradient(@surfaceTinted, @surfaceHigh 48%, @surfaceRaised 51%, @surface);
 }
 .primary, .dismiss {
-  background: linear-gradient(@primaryTop, @primaryLight 48%, @primaryDark 51%, @primaryBase);
+  background: linear-gradient(@primaryBright, @primaryStrong 48%, @primary 51%, @primaryShade);
   font-weight: bold;
 }
-.primary:hover, .secondary:hover, .dismiss:hover, combobox button:hover { border-color: @hover; }
-.primary:active, .secondary:active, .dismiss:active { background: @secondaryBase; }
+.primary:hover, .secondary:hover, .dismiss:hover, combobox button:hover { border-color: @borderHover; }
+.primary:active, .secondary:active, .dismiss:active { background: @surfacePressed; }
 .primary:focus, .secondary:focus, .dismiss:focus, entry:focus, combobox button:focus,
 .workspace .current-field, .workspace combobox.current-field button {
   outline: none;
   border-color: @focus;
-  box-shadow: 0 0 4px rgba(97,200,210,.32);
+  box-shadow: 0 0 4px alpha(@accentBright, .32);
 }
 entry { caret-color: @focus; }
-selection { background: @selection; color: @text; }
-combobox arrow { color: @hint; min-width: 12px; min-height: 12px; }
-.form { padding: 20px; background: @panel; border: 1px solid @frame; }
-.heading { font-weight: bold; font-size: 17px; margin-bottom: 4px; }
+selection { background: @selection; color: @textOnFill; }
+combobox arrow { color: @accentHighlight; min-width: 12px; min-height: 12px; }
+.form { padding: 20px; background: @surface; border: 1px solid @borderStrong; }
+.heading { color: @textStrong; font-weight: bold; font-size: 17px; margin-bottom: 4px; }
 
 menu {
   padding: 3px;
-  background: #230f18;
-  border: 1px solid @frame;
+  background: @surfaceRaised;
+  border: 1px solid @borderStrong;
   border-radius: 0;
-  box-shadow: inset 0 1px #b45060;
+  box-shadow: inset 0 1px @borderEmphasis;
 }
 menuitem { border-radius: 0; border-left: 2px solid transparent; }
 menuitem:hover {
-  background: linear-gradient(#8d1c30, #610e20);
+  background: linear-gradient(@surfacePressed, @surfaceHover);
   border-left-color: @focus;
 }
-.tabs { background: @panel; }
+.tabs { background: @surface; }
 .tabOn { background: @selection; border-bottom: 2px solid @focus; }
 paned separator { min-width: 5px; min-height: 5px; background: @divider; }
 

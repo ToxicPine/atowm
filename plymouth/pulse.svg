@@ -1,20 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="640" height="176" viewBox="0 0 640 176">
   <defs>
     <linearGradient id="beam">
-      <stop stop-color="#7cffff" stop-opacity="0"/><stop offset=".92" stop-color="#93ffff"/><stop offset="1" stop-color="white"/>
+      <stop stop-color="$accentHighlight" stop-opacity="0"/><stop offset=".92" stop-color="$accentHighlight"/><stop offset="1" stop-color="$reflection"/>
     </linearGradient>
     <radialGradient id="lamp">
-      <stop stop-color="white"/><stop offset=".2" stop-color="#ffd4ae" stop-opacity=".85"/><stop offset="1" stop-color="#ff3955" stop-opacity="0"/>
+      <stop stop-color="$reflection"/><stop offset=".2" stop-color="$primaryHighlight" stop-opacity=".85"/><stop offset="1" stop-color="$primaryBright" stop-opacity="0"/>
     </radialGradient>
     <clipPath id="track"><path d="M12 164H628V169H12Z"/></clipPath>
   </defs>
-  <g fill="none" stroke="#ffe5dc" stroke-dasharray="48 312" stroke-dashoffset="@trace@">
+  <g fill="none" stroke="$textOnFill" stroke-dasharray="48 312" stroke-dashoffset="@trace@">
     <path d="M20 58H132L146 44H265L275 34H345"/>
     <path d="M20 122H217L234 139H352"/>
   </g>
   <ellipse cx="531" cy="87" rx="70" ry="5" fill="url(#lamp)" opacity="@glow@"/>
   <g clip-path="url(#track)">
     <rect x="@beam@" y="164" width="132" height="5" fill="url(#beam)"/>
-    <path d="M12 166H628" stroke="#001416" stroke-width="6" stroke-dasharray="1 7"/>
+    <path d="M12 166H628" stroke="$accentSurface" stroke-width="6" stroke-dasharray="1 7"/>
   </g>
 </svg>

@@ -1,44 +1,4 @@
-# Shared by the desktop and the greeter. Colors use opaque sRGB.
-[colors]
-text = "#fff4ef"
-heading = "#fff8f3"
-label = "#ffe3e6"
-muted = "#d2a2aa"
-focus = "#94f7fc"
-hint = "#a4eeee"
-warning = "#ffb18a"
-panel = "#1d0c13"
-field = "#100b10"
-selection = "#8a1c32"
-frame = "#843043"
-desktopEdge = "#5b2b37"
-divider = "#401c26"
-control = "#893444"
-hover = "#ee8898"
-primaryTop = "#ce4357"
-primaryLight = "#9c1a33"
-primaryDark = "#801126"
-primaryBase = "#620b1c"
-secondaryTop = "#572431"
-secondaryLight = "#3a1721"
-secondaryDark = "#2b101a"
-secondaryBase = "#240d16"
-
-frameBright = "#b53a4f"
-noticeHover = "#ed7684"
-noticeEdge = "#dc5a6b"
-noticeHighlight = "#ff9aa3"
-noticeTop = "#4e1424"
-noticeMiddle = "#221016"
-noticeBase = "#190c12"
-noticeTime = "#ce9ca6"
-noticeTitle = "#fff6f4"
-noticeDetail = "#e2c9ce"
-noticeTrack = "#53202b"
-urgent = "#ffcb91"
-urgentStart = "#ad4535"
-urgentEnd = "#ffc585"
-
+# Shared by the desktop and greeter. Color roles live in colors.py.
 # Logical pixels and milliseconds. Both notification surfaces use the same bounds.
 [notice]
 width = 366

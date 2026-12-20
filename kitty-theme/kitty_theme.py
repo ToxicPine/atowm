@@ -3,7 +3,7 @@
 import sys
 from pathlib import Path
 
-from atowm_common.colors import HUES, palette
+from atowm_common.colors import ANSI, palette
 
 
 def kitty_config(colors: dict[str, str]) -> str:
@@ -18,9 +18,8 @@ def kitty_config(colors: dict[str, str]) -> str:
         f"cursor {colors['bright_cyan']}",
         f"cursor_text_color {colors['background']}",
     ]
-    ansi = ("black", *HUES, "white")
     for offset, prefix in ((0, ""), (8, "bright_")):
-        for index, name in enumerate(ansi, offset):
+        for index, name in enumerate(ANSI, offset):
             lines.append(f"color{index} {colors[prefix + name]}")
     return "\n".join(lines) + "\n"
 

@@ -1,9 +1,20 @@
 import unittest
+from unittest.mock import patch
 
-from atowm_common.colors import HUES, accent, oklch, palette
+from atowm_common import colors
+from atowm_common.colors import HUES, accent, oklch, palette, ui_colors
 
 
-class TerminalPalette(unittest.TestCase):
+class SharedPalette(unittest.TestCase):
+    def test_desktop_and_terminal_share_one_palette(self) -> None:
+        colors._load.cache_clear()
+        with patch.object(colors, "_build", wraps=colors._build) as build:
+            terminal = palette()
+            terminal.clear()
+            self.assertIn("focus", ui_colors())
+            self.assertIn("cyan", palette())
+            self.assertEqual(build.call_count, 0 if colors.PALETTE_PATH.is_file() else 1)
+
     @staticmethod
     def luminance(color: str) -> float:
         def linear(byte: int) -> float:
@@ -26,6 +37,61 @@ class TerminalPalette(unittest.TestCase):
     def test_neutral_endpoints(self) -> None:
         self.assertEqual(oklch(0, 0, 0), "#000000")
         self.assertEqual(oklch(1, 0, 0), "#ffffff")
+
+    def test_tone_order_survives_gamut_mapping(self) -> None:
+        for name, scale in colors._scales().items():
+            light = [self.luminance(scale[tone]) for tone in colors.TONES]
+            self.assertTrue(all(a < b for a, b in zip(light, light[1:])), name)
+
+    def test_semantic_hierarchy(self) -> None:
+        ui = ui_colors()
+        for roles in (
+            ("canvasInset", "canvas", "canvasRaised", "canvasHigh"),
+            ("surfaceInset", "surface", "surfaceRaised", "surfaceHigh", "surfaceTinted"),
+            ("surface", "surfaceHover", "surfacePressed", "selection"),
+            (
+                "divider",
+                "borderSubtle",
+                "border",
+                "borderStrong",
+                "borderActive",
+                "borderEmphasis",
+                "borderHover",
+            ),
+            ("textSubtle", "textMuted", "textSecondary", "text", "textStrong"),
+        ):
+            for lower, upper in zip(roles, roles[1:]):
+                self.assertLess(self.luminance(ui[lower]), self.luminance(ui[upper]), (lower, upper))
+
+    def test_ui_contrast(self) -> None:
+        light = {key: self.luminance(color) + 0.05 for key, color in ui_colors().items()}
+        for background, foregrounds in (
+            ("surface", ("text", "textSubtle", "textMuted")),
+            ("surfaceHover", ("textSubtle", "textMuted")),
+            ("surfaceTinted", ("textStrong", "textSecondary", "textMuted")),
+            (
+                "selection",
+                ("textOnFill", "textOnFillMuted", "textMuted", "info", "success", "warning", "danger"),
+            ),
+            ("primaryStrong", ("text", "warning", "accentHighlight")),
+            ("primaryBright", ("text", "textOnFill")),
+            ("canvasHigh", ("text", "textSecondary", "info", "warning", "danger")),
+        ):
+            for foreground in foregrounds:
+                self.assertGreaterEqual(
+                    light[foreground] / light[background], 4.5, (foreground, background)
+                )
+        for role in ("iconMuted", "signalInfo", "signalSuccess", "signalWarning", "signalDanger"):
+            self.assertGreaterEqual(light[role] / light["canvasHigh"], 3, role)
+        for background in ("surfaceInset", "selection", "primaryBright"):
+            self.assertGreaterEqual(light["focus"] / light[background], 3, background)
+
+    def test_terminal_uses_shared_roles(self) -> None:
+        terminal, ui = palette(), ui_colors()
+        self.assertEqual(terminal["background"], ui["surfaceInset"])
+        self.assertEqual(terminal["selection"], ui["selection"])
+        self.assertEqual(terminal["separator"], ui["borderEmphasis"])
+        self.assertEqual(terminal["bright_white"], ui["textStrong"])
 
 
 class MonitorAccents(unittest.TestCase):

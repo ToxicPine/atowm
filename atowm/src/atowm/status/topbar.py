@@ -8,6 +8,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from math import pi, tau
 
 import cairo
+from atowm_common.colors import rgb
 
 from atowm import integrations
 from atowm.model import Catalogue
@@ -20,10 +21,10 @@ from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.motion import Transition, enabled
 from atowm.ui.widgets import box, label
 
-COLORS = {
-    Source.SCREEN: (1.0, 0.29, 0.32),
-    Source.MIC: (1.0, 0.72, 0.28),
-    Source.CAMERA: (0.35, 0.95, 0.71),
+INDICATORS = {
+    Source.SCREEN: rgb("signalDanger"),
+    Source.MIC: rgb("signalWarning"),
+    Source.CAMERA: rgb("signalSuccess"),
 }
 
 
@@ -73,14 +74,14 @@ class Lamp(Gtk.DrawingArea):
             cr.line_to(3, 1.75)
 
         level = self.transition.value
-        color = COLORS[self.source]
+        color = INDICATORS[self.source]
         if level:
             for width, opacity in ((9, 0.045), (5, 0.12), (3, 0.21)):
                 cr.set_line_width(width)
                 cr.set_source_rgba(*color, opacity * level)
                 cr.stroke_preserve()
         cr.set_line_width(1.45)
-        cr.set_source_rgb(*(a + (b - a) * level for a, b in zip((0.52, 0.47, 0.5), color, strict=True)))
+        cr.set_source_rgb(*(a + (b - a) * level for a, b in zip(rgb("iconMuted"), color, strict=True)))
         cr.stroke()
         if self.source == Source.SCREEN:
             cr.arc(0, -0.5, 2.2, 0, tau)
@@ -102,7 +103,7 @@ class Network(Gtk.Box):
 
     def draw_signal(self, _: Gtk.DrawingArea, cr: cairo.Context) -> None:
         for i, height in enumerate((3, 6, 9, 12)):
-            cr.set_source_rgba(0.55, 0.88, 0.89, 1 if i < self.bars else 0.21)
+            cr.set_source_rgba(*rgb("signalInfo"), 1 if i < self.bars else 0.21)
             cr.rectangle(i * 5, 12 - height, 2, height)
             cr.fill()
 
@@ -175,7 +176,7 @@ class TopBar:
 
     def draw_bell(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
         cr.translate(widget.get_allocated_width() // 2, widget.get_allocated_height() // 2)
-        cr.set_source_rgb(*((0.92, 0.78, 0.8) if self.count else (0.58, 0.5, 0.53)))
+        cr.set_source_rgb(*rgb("textSecondary" if self.count else "iconMuted"))
         cr.set_line_width(1.4)
         cr.set_line_cap(cairo.LineCap.ROUND)
         cr.set_line_join(cairo.LineJoin.ROUND)
@@ -189,10 +190,10 @@ class TopBar:
         cr.arc(0, 5.8, 1.6, 0.25, pi - 0.25)
         cr.stroke()
         if self.count:
-            cr.set_source_rgb(0.56, 0.10, 0.17)
+            cr.set_source_rgb(*rgb("primaryShade"))
             cr.arc(5, -5, 4.2, 0, tau)
             cr.fill()
-            cr.set_source_rgb(1, 0.46, 0.49)
+            cr.set_source_rgb(*rgb("primaryHighlight"))
             cr.arc(5, -5, 2.8, 0, tau)
             cr.fill()
 

@@ -31,26 +31,26 @@ static void draw_header(struct libdecor_frame_cairo *frame, cairo_t *cr,
 	}
 
 	cairo_pattern_t *shade = cairo_pattern_create_linear(0, 0, 0, TITLE_HEIGHT);
-	cairo_pattern_add_color_stop_rgba(shade, 0, 1, .26, .34, active ? .18 : .05);
-	cairo_pattern_add_color_stop_rgba(shade, .48, .2, 0, .04, .08);
-	cairo_pattern_add_color_stop_rgba(shade, .5, .2, 0, .04, .24);
-	cairo_pattern_add_color_stop_rgba(shade, 1, .08, 0, .05, .47);
+	cairo_pattern_add_color_stop_rgba(shade, 0, $rgb_primaryBright, active ? .18 : .05);
+	cairo_pattern_add_color_stop_rgba(shade, .48, $rgb_primaryShadow, .08);
+	cairo_pattern_add_color_stop_rgba(shade, .5, $rgb_primaryShadow, .24);
+	cairo_pattern_add_color_stop_rgba(shade, 1, $rgb_shadow, .47);
 	cairo_set_source(cr, shade);
 	cairo_paint(cr);
 	cairo_pattern_destroy(shade);
-	cairo_set_source_rgba(cr, .09, 0, .02, .18);
+	cairo_set_source_rgba(cr, $rgb_shadow, .18);
 	for (int y = 2; y < TITLE_HEIGHT; y += 3) {
 		cairo_rectangle(cr, 0, y, width, 1);
 	}
 	cairo_fill(cr);
-	cairo_set_source_rgba(cr, 1, .54, .6, active ? .62 : .25);
+	cairo_set_source_rgba(cr, $rgb_primaryHighlight, active ? .62 : .25);
 	cairo_rectangle(cr, 0, 0, width, 1);
 	cairo_fill(cr);
-	cairo_set_source_rgba(cr, .12, 0, .03, .85);
+	cairo_set_source_rgba(cr, $rgb_shadow, .85);
 	cairo_rectangle(cr, 0, TITLE_HEIGHT - 1, width, 1);
 	cairo_fill(cr);
 
-	cairo_set_source_rgba(cr, 148 / 255., 247 / 255., 252 / 255., active ? 1 : .6);
+	cairo_set_source_rgba(cr, $rgb_accentHighlight, active ? 1 : .6);
 	cairo_set_line_width(cr, 1.6);
 	for (int x = 13; x <= 17; x += 4) {
 		cairo_move_to(cr, x, TITLE_HEIGHT / 2 - 4);
