@@ -2022,9 +2022,16 @@ async fn resolve_via_app_server(
 }
 
 /// Run interactive native ChatGPT OAuth sign-in from the CLI and verify credentials.
-pub async fn login_for(accounts: &Accounts) -> Result<()> {
-    println!("=== Waterfall Login ===");
-    println!("Profile: {}", accounts.label());
+pub async fn login_for(accounts: &Accounts) -> Result<Value> {
+    // The device code is interactive and must never be piped to a caller or log.
+    let mut tty = fs::OpenOptions::new().write(true).open("/dev/tty").ok();
+    let method = if tty.is_some() {
+        SignInMethod::Auto
+    } else {
+        // A launcher without a controlling terminal can still open a browser.
+        SignInMethod::Browser
+    };
+    let mut prompt = Ok(());
     let cancel = CancellationToken::new();
     let cancel_signal = cancel.clone();
     let signal_task = tokio::spawn(async move {
@@ -2033,49 +2040,40 @@ pub async fn login_for(accounts: &Accounts) -> Result<()> {
         }
     });
 
-    let summary = sign_in_for(
-        accounts,
-        SignInMethod::Auto,
-        cancel,
-        |progress| match progress {
-            SignInProgress::Starting => {
-                println!("Starting ChatGPT sign-in...");
-            }
+    let summary = sign_in_for(accounts, method, cancel.clone(), |progress| {
+        let Some(tty) = &mut tty else { return };
+        prompt = match progress {
             SignInProgress::BrowserPending { auth_url } => {
-                println!("Opened your browser to sign in with ChatGPT.");
-                println!("If the browser did not open, visit:\n  {auth_url}");
-                println!("Waiting for sign-in callback (Ctrl+C to cancel)...");
+                writeln!(tty, "Complete sign-in in your browser or visit {auth_url}")
             }
             SignInProgress::DeviceCode {
                 user_code,
                 verification_url,
                 ..
             } => {
-                println!("Visit {verification_url} and enter this code:");
-                println!("  {user_code}");
-                println!("Waiting for approval (Ctrl+C to cancel)...");
+                writeln!(tty, "Visit {verification_url} and enter {user_code}")
             }
-            SignInProgress::Exchanging => {
-                println!("Completing sign-in...");
-            }
-        },
-    )
+            SignInProgress::Starting | SignInProgress::Exchanging => return,
+        };
+        if prompt.is_err() {
+            cancel.cancel();
+        }
+    })
     .await;
 
     signal_task.abort();
+    prompt.context("Writing the sign-in prompt")?;
     let summary = summary?;
 
-    println!("Verifying credentials...");
     let creds = resolve_for(accounts)
         .await
         .context("Sign-in succeeded, but Waterfall could not load credentials")?;
-    println!("Login verified.");
-    println!("  account     : {}", summary.display_label());
-    println!("  auth source : {}", creds.source());
-    if let Some(account_id) = creds.account_id() {
-        println!("  account id  : {account_id}");
-    }
-    Ok(())
+    Ok(json!({
+        "profile": accounts.label(),
+        "account": summary.display_label(),
+        "source": creds.source().to_string(),
+        "account_id": creds.account_id(),
+    }))
 }
 
 #[cfg(test)]

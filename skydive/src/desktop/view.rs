@@ -3,6 +3,8 @@
 use super::*;
 
 pub(super) struct DesktopWidgets {
+    pub local: Option<(gio::DBusConnection, gio::RegistrationId)>,
+    mic: gio::SimpleAction,
     actions: Vec<(Action, gio::SimpleAction)>,
     status: gio::SimpleAction,
     shortcut: gio::SimpleAction,
@@ -13,6 +15,7 @@ pub(super) struct DesktopWidgets {
 struct Presentation {
     phase: &'static str,
     attached: bool,
+    mic: &'static str,
     busy: bool,
     ink: Option<bool>,
     shortcut: &'static str,
@@ -21,6 +24,21 @@ struct Presentation {
 impl DesktopWidgets {
     pub fn new(model: &Desktop, sender: &ComponentSender<Desktop>) -> Self {
         relm4::set_global_css(include_str!("style.css"));
+        let input = sender.input_sender().clone();
+        let local = model.app.dbus_connection().and_then(|conn| {
+            match local::register(&conn, move |request, answer| {
+                let _ = input.send(Msg::Local(request, answer));
+            }) {
+                Ok(id) => Some((conn, id)),
+                Err(error) => {
+                    sender.input(Msg::Failed(tr("Local commands unavailable"), error));
+                    None
+                }
+            }
+        });
+        let mic = gio::SimpleAction::new_stateful("mic", None, &"inactive".to_variant());
+        mic.connect_change_state(|_, _| {});
+        model.app.add_action(&mic);
         let status =
             gio::SimpleAction::new_stateful("status", None, &("checking", false).to_variant());
         status.connect_change_state(|_, _| {});
@@ -31,6 +49,8 @@ impl DesktopWidgets {
         Self {
             shortcut,
             status,
+            mic,
+            local,
             actions: model.bind(sender),
             last: None,
         }
@@ -43,6 +63,10 @@ impl DesktopWidgets {
         ));
         let next = Presentation {
             phase: model.state.status(model.listening),
+            mic: model
+                .state
+                .live()
+                .map_or("inactive", ActiveSession::mic_status),
             attached: model.remote.attached(),
             busy: model.state.idle_access().is_none(),
             ink: model.state.live_ink(),
@@ -66,6 +90,9 @@ impl DesktopWidgets {
         }
         if previous.is_none_or(|old| old.ink != next.ink) {
             model.settings.emit(Settings::Ink(next.ink.unwrap_or(true)));
+        }
+        if previous.is_none_or(|old| old.mic != next.mic) {
+            self.mic.set_state(&next.mic.to_variant());
         }
         for (action, handle) in &self.actions {
             handle.set_enabled(model.state.allows(*action));

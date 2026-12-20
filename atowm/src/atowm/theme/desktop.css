@@ -99,11 +99,14 @@ button#railEdge:hover {
   padding: 0 9px;
   margin: 3px 6px 3px 0;
 }
-.topbar .statusItem label { font-size: 12px; font-weight: 700; transition: color 140ms ease; }
-.topbar .statusItem.muted label { color: @textSecondary; }
-.topbar .statusItem.pending label { color: @info; }
-.topbar .statusItem.warning label { color: @warning; }
-.topbar .statusItem.live label { color: @danger; text-shadow: 0 0 5px @primaryStrong; }
+.topbar .statusItem { transition: background-color 90ms ease-out, color 140ms ease; }
+.topbar .statusItem * { color: inherit; }
+.topbar .statusItem label { font-size: 12px; font-weight: 700; }
+.topbar .statusItem.muted { color: @textSecondary; }
+.topbar .statusItem.pending { color: @info; }
+.topbar .statusItem.warning { color: @warning; }
+.topbar .statusItem.live { color: @danger; }
+.topbar .statusItem.live label { text-shadow: 0 0 5px @primaryStrong; }
 .topbar button:hover { background-color: @surfaceHover; }
 .topbar button:active { background-color: @surfacePressed; }
 .topbar #inboxButton { padding: 0 2px; margin: 3px 0; }

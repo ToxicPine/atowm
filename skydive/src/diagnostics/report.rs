@@ -1,7 +1,9 @@
 //! Human-readable diagnostics and concise desktop summaries.
 use crate::auth::Credentials;
+use serde::Serialize;
 use std::fmt;
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ProbeSeverity {
     Ok,
     Warn,
@@ -25,7 +27,7 @@ impl ProbeSeverity {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ProbeCheck {
     pub key: String,
     pub value: String,
@@ -42,14 +44,15 @@ impl ProbeCheck {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ProbeSection {
     pub title: String,
+    #[serde(skip)]
     pub key_width: usize,
     pub checks: Vec<ProbeCheck>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct AccountUsageSummary {
     pub plan_type: Option<String>,
     pub used_percent: Option<u64>,
@@ -96,7 +99,7 @@ pub struct ProbeSummaryRow {
     pub severity: ProbeSeverity,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ProbeReport {
     pub sections: Vec<ProbeSection>,
     pub account: AccountUsageSummary,

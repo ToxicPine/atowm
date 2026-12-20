@@ -8,7 +8,6 @@ use crate::{
     backend::display::Compositor,
     options::{executable, ydotool_socket},
 };
-use anyhow::Result;
 pub use report::*;
 use std::env;
 use usage::probe_endpoint;
@@ -44,7 +43,7 @@ fn missing_tool_severity(compositor: Compositor, tool: &str) -> ProbeSeverity {
     }
 }
 
-pub(crate) async fn collect(accounts: &auth::Accounts) -> ProbeReport {
+pub async fn collect(accounts: &auth::Accounts) -> ProbeReport {
     let mut sections = Vec::new();
     let mut account = AccountUsageSummary::default();
 
@@ -319,11 +318,7 @@ pub(crate) async fn collect(accounts: &auth::Accounts) -> ProbeReport {
         }
         Err(e) => {
             let (reason, hint) = if e.is::<auth::SignInRequired>() {
-                let hint = if accounts.current.is_some() {
-                    "Sign in with ChatGPT in Waterfall or run waterfall --login --account NAME."
-                } else {
-                    "Sign in with ChatGPT in Waterfall or run waterfall --login."
-                };
+                let hint = "Sign in with ChatGPT in Waterfall or run waterfall --login.";
                 ("Sign-in required".to_owned(), hint)
             } else {
                 (
@@ -353,10 +348,4 @@ pub(crate) async fn collect(accounts: &auth::Accounts) -> ProbeReport {
         report.redact_with(credentials);
     }
     report
-}
-
-pub async fn print_report(accounts: &auth::Accounts) -> Result<()> {
-    let report = collect(accounts).await;
-    print!("{}", report.format_text());
-    Ok(())
 }

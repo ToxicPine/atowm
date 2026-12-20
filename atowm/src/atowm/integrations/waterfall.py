@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from math import pi, tau
+
+import cairo
 
 from atowm.session import sway
 from atowm.status.capture import Source
 from atowm.status.item import Shortcuts, Status, StatusItem, Tone
-from atowm.ui.bindings import Gio
+from atowm.ui.bindings import Gio, Gtk
 
 NAME = "io.github.ToxicPine.Waterfall"
 PATH = "/io/github/ToxicPine/Waterfall"
@@ -57,6 +60,29 @@ PROMPT_KEYS = {
 }
 
 
+def draw_muted_mic(widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
+    # The theme's symbolic icon dims only the mic. Paint both parts in one stroke.
+    color = widget.get_style_context().get_color(widget.get_state_flags())
+    cr.set_source_rgba(color.red, color.green, color.blue, color.alpha)
+    cr.set_line_cap(cairo.LineCap.ROUND)
+    cr.set_line_width(1.7)
+    cr.arc(6, 3.5, 2, pi, tau)
+    cr.arc(6, 7, 2, 0, pi)
+    cr.close_path()
+    cr.move_to(10.75, 6.5)
+    cr.arc(6, 7, 4.75, 0, 0.06 * pi)
+    cr.move_to(8, 11.3)
+    cr.arc(6, 7, 4.75, 0.36 * pi, pi)
+    cr.line_to(1.25, 6.5)
+    cr.move_to(6, 11.75)
+    cr.line_to(6, 14.5)
+    cr.move_to(10.5, 10)
+    cr.line_to(14.5, 14)
+    cr.move_to(14.5, 10)
+    cr.line_to(10.5, 14)
+    cr.stroke()
+
+
 class Waterfall(StatusItem):
     shortcuts: Shortcuts = SHORTCUTS
 
@@ -76,6 +102,7 @@ class Waterfall(StatusItem):
         actions.connect("action-added", self.refresh)
         actions.connect("action-enabled-changed", self.refresh)
         actions.connect("action-state-changed::status", self.refresh)
+        actions.connect("action-state-changed::mic", self.refresh)
         actions.connect("action-removed", self.refresh)
         self.refresh(actions)
         actions.connect("action-added::command-shortcut", self.shortcut_changed)
@@ -138,6 +165,12 @@ class Waterfall(StatusItem):
                 detail = "Open Waterfall sign-in"
         if attached:
             detail += "  ·  RPC client attached"
+        mic = None
+        if sharing:
+            state = actions.get_action_state("mic")
+            mic = state.unpack() if state is not None and state.get_type_string() == "s" else None
+            if mic in ("muted", "unmuted", "disabled"):
+                detail += f"\nSkydive microphone  ·  {mic.capitalize()}"
         self.publish(
             Status(
                 label,
@@ -146,6 +179,7 @@ class Waterfall(StatusItem):
                 tone,
                 frozenset([Source.SCREEN]) if sharing else frozenset(),
                 enabled=self.action is not None,
+                draw_icon=draw_muted_mic if mic == "muted" else None,
             )
         )
 

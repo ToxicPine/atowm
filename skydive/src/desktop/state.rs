@@ -197,6 +197,11 @@ impl AppState {
         }
     }
 
+    pub fn live(&self) -> Option<&ActiveSession> {
+        self.run()
+            .filter(|run| self.signed_in() && run.phase == SessionPhase::Live)
+    }
+
     pub fn live_ink(&self) -> Option<bool> {
         self.run()
             .filter(|run| run.phase == SessionPhase::Live)
@@ -212,15 +217,10 @@ impl AppState {
             Disconnect => matches!(self.phase(), Phase::Connecting | Phase::Live),
             RecheckAuth => self.watching().is_some(),
             SignOut => self.idle_access() == Some(Access::Local),
-            Command => self.signed_in() && self.phase() == Phase::Live,
+            Command => self.live().is_some(),
             Toggle if self.phase() == Phase::Stopping => false,
             Ink | Clear => self.signed_in() && self.live_ink().is_some(),
-            Mute => {
-                self.signed_in()
-                    && self
-                        .run()
-                        .is_none_or(|run| run.phase == SessionPhase::Live && run.mic.is_some())
-            }
+            Mute => self.live().is_some_and(|run| run.mic.is_some()),
             _ => self.signed_in(),
         }
     }

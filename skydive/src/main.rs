@@ -1,13 +1,23 @@
-//! One provider owns the session. Local controls use its exported GActions.
-use anyhow::{Context, Result, ensure};
+//! One provider owns the session. Local requests wait for its reply.
+use anyhow::Result;
 use clap::{Parser, Subcommand};
-use gtk::{gio, glib, prelude::*};
-use std::{collections::HashMap, path::PathBuf};
-use waterfall::{APP_ID, auth, options::Options};
+use gtk::glib;
+use std::{
+    io::{self, Write},
+    os::fd::AsFd,
+    path::PathBuf,
+    process::ExitCode,
+};
+use waterfall::{
+    auth,
+    control::local::{Mic, Request},
+    options::Options,
+};
 
 #[derive(Parser)]
 #[command(
     version,
+    color = clap::ColorChoice::Never,
     about = "Skydive screen sharing",
     args_conflicts_with_subcommands = true
 )]
@@ -29,65 +39,58 @@ struct Cli {
 enum Tool {
     /// Run the background session provider (the default).
     Serve,
-    /// Print the current session state.
-    Status,
-    /// Start sharing the screen with control, or retry blocked access.
-    Start,
-    /// Cancel a connection or end sharing.
-    Stop,
-    /// Start or stop sharing.
-    Toggle,
-    /// Immediately cancel and revoke RPC control.
-    ForceStop,
-    /// Open the prompt while sharing.
-    Command,
-    /// Toggle the microphone.
+    #[command(flatten)]
+    Local(Request),
+    /// Alias for mic toggle.
     Mute,
-    /// Check local sign-in credentials without refreshing tokens or starting a session.
-    RecheckAuth,
-    /// Show Waterfall preferences.
-    Preferences,
     /// Bridge JSON-RPC over standard input and output.
     Rpc,
 }
 
-fn local(action: &str) -> Result<()> {
-    let bus = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)?;
-    let call = |method: &str, params: glib::Variant| {
-        bus.call_sync(
-            Some(APP_ID),
-            "/io/github/ToxicPine/Waterfall",
-            "org.gtk.Actions",
-            method,
-            Some(&params),
-            None,
-            gio::DBusCallFlags::NO_AUTO_START,
-            3000,
-            gio::Cancellable::NONE,
-        )
-        .context("Cannot reach Waterfall. Run waterfall serve in this session")
+fn main() -> ExitCode {
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(error) if !error.use_stderr() => error.exit(),
+        Err(error) => {
+            let text = error.to_string();
+            let message = if error.kind()
+                == clap::error::ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+            {
+                "Missing subcommand"
+            } else {
+                text.split("\n\n")
+                    .next()
+                    .unwrap_or(&text)
+                    .trim_start_matches("error: ")
+                    .trim()
+            };
+            return fail(2, message);
+        }
     };
-    let description = call("Describe", (action,).to_variant())?.child_value(0);
-    if action == "status" {
-        let state = description.child_value(2).child_get::<glib::Variant>(0);
-        let (phase, _) = state
-            .get::<(String, bool)>()
-            .context("Unexpected Waterfall status")?;
-        println!("{phase}");
-    } else {
-        ensure!(
-            description.child_get::<bool>(0),
-            "{action} unavailable in the current state. Check waterfall status or waterfall-preferences"
-        );
-        let args = Vec::<glib::Variant>::new();
-        let platform = HashMap::<String, glib::Variant>::new();
-        call("Activate", (action, args, platform).to_variant())?;
+    // GTK, GIO and child processes must not interleave diagnostics with replies.
+    glib::log_set_writer_func(glib::log_writer_journald);
+    match run(cli) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(mut error) => {
+            // Preserve the field path but omit private TOML source excerpts.
+            if let Some(parse) = error.downcast_mut::<toml::de::Error>() {
+                parse.set_input(None);
+            }
+            fail(1, &format!("{error:#}"))
+        }
     }
-    Ok(())
 }
 
-fn main() -> Result<()> {
-    let cli = Cli::parse();
+fn fail(code: u8, message: &str) -> ExitCode {
+    let _ = writeln!(
+        io::stderr().lock(),
+        "{}",
+        serde_json::json!({"error": message})
+    );
+    ExitCode::from(code)
+}
+
+fn run(cli: Cli) -> Result<()> {
     waterfall::environment::initialize()?;
     if let Some(path) = cli.check_config {
         return waterfall::config::ConfigFile::load_from_path(&path).map(drop);
@@ -98,24 +101,39 @@ fn main() -> Result<()> {
             .build()?
             .block_on(async {
                 let accounts = auth::Accounts::load(None, cli.login)?;
-                if cli.login {
-                    auth::login_for(&accounts).await
+                let result = if cli.login {
+                    auth::login_for(&accounts).await?
                 } else {
-                    waterfall::diagnostics::print_report(&accounts).await
-                }
+                    serde_json::to_value(waterfall::diagnostics::collect(&accounts).await)?
+                };
+                writeln!(io::stdout().lock(), "{result}")?;
+                Ok(())
             });
     }
-    match cli.tool.unwrap_or(Tool::Serve) {
-        Tool::Serve => waterfall::desktop::run(Options::default(), Ok(())),
-        Tool::Rpc => waterfall::control::bridge(),
-        Tool::Status => local("status"),
-        Tool::Start => local("start"),
-        Tool::Stop => local("disconnect"),
-        Tool::Toggle => local("toggle"),
-        Tool::ForceStop => local("stop"),
-        Tool::Command => local("command"),
-        Tool::Mute => local("mute"),
-        Tool::RecheckAuth => local("recheck-auth"),
-        Tool::Preferences => local("settings"),
+    let request = match cli.tool.unwrap_or(Tool::Serve) {
+        Tool::Serve => return serve(),
+        Tool::Rpc => return waterfall::control::bridge(),
+        Tool::Local(request) => request,
+        Tool::Mute => Request::Mic(Mic::Toggle),
+    };
+    let result = request.call()?;
+    if !result.is_empty() {
+        writeln!(io::stdout().lock(), "{result}")?;
     }
+    Ok(())
+}
+
+// The provider has no result stream. Native libraries (including Fontconfig)
+// can write directly to the process descriptors even before GTK starts.
+fn serve() -> Result<()> {
+    let stderr = io::stderr().as_fd().try_clone_to_owned()?;
+    let null = std::fs::File::options().write(true).open("/dev/null")?;
+    std::panic::set_hook(Box::new(|info| {
+        tracing::error!("Provider panicked: {info}")
+    }));
+    rustix::stdio::dup2_stdout(&null)?;
+    rustix::stdio::dup2_stderr(&null)?;
+    let result = waterfall::desktop::run(Options::default(), Ok(()));
+    rustix::stdio::dup2_stderr(&stderr)?;
+    result
 }

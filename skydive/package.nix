@@ -1,6 +1,7 @@
 { lib, rustPlatform, pkg-config, nasm, gettext, wrapGAppsHook4
 , gtk4, gtk4-layer-shell, libadwaita, libopus, pipewire, libxkbcommon, wayland
 , libx11, libxcb, libxcursor, libxi, libxrandr
+, dbus, glib, jq, python3, stdenv, xvfb-run
 , grim, wtype, pulseaudio, makeFontsConf, adwaita-fonts, adwaita-icon-theme, writeText }:
 let
   src = lib.fileset.toSource {
@@ -28,8 +29,20 @@ in rustPlatform.buildRustPackage {
       </fontconfig>
     '') ];
   };
+  nativeCheckInputs = [ dbus glib.bin jq python3 xvfb-run ];
   preCheck = ''
     export LD_LIBRARY_PATH="${lib.makeLibraryPath [ wayland ]}"
+  '';
+  postCheck = ''
+    # Ask Cargo for the test-only offline provider built by the check phase.
+    fixture=$(cargo test --offline --lib --no-run --message-format=json \
+      --target "${stdenv.hostPlatform.rust.rustcTarget}" --profile "$cargoCheckType" \
+      | jq -er 'select(.target.name == "waterfall" and .executable != null) | .executable')
+    export XDG_RUNTIME_DIR=$(mktemp -d)
+    export XDG_DATA_DIRS="$GSETTINGS_SCHEMAS_PATH:$XDG_DATA_DIRS"
+    export GSETTINGS_BACKEND=memory GSK_RENDERER=cairo GTK_A11Y=none
+    xvfb-run -a dbus-run-session --config-file=${dbus}/share/dbus-1/session.conf -- \
+      python3 tests/cli.py --private-bus "$(dirname "$fixture")/../waterfall" "$fixture"
   '';
   postInstall = ''
     cp -r packaging/share "$out/"

@@ -258,9 +258,7 @@ impl Accounts {
                 match existing {
                     Some(p) => Some(p.clone()),
                     None if login => Some(Profile::new(name.to_string())),
-                    None => bail!(
-                        "Unknown account '{name}'. Add it in Settings → Account or use --login --account NAME."
-                    ),
+                    None => bail!("Unknown account '{name}'. Add it in Settings → Account."),
                 }
             };
         }

@@ -28,7 +28,7 @@ mod wake;
 use crate::control::{
     Phase, Reason,
     authority::{Permission, Permissions},
-    bus,
+    bus, local,
 };
 use i18n::tr;
 
@@ -62,6 +62,7 @@ use view::{
 
 enum Msg {
     Remote(bus::Input),
+    Local(local::Request, local::Answer),
     Snapshot(u64, Result<String>),
     Action(Action),
     Submit(u64, Result<Submission>),
@@ -92,7 +93,6 @@ struct Desktop {
     auto_connect: bool,
     serial: u64,
     account_epoch: u64,
-    mic: bool,
     context: Option<String>,
     clear_context: bool,
     escape: Option<Instant>,
@@ -108,21 +108,58 @@ fn configure(opts: &mut Options) -> Result<()> {
     Ok(())
 }
 
+// Preserve structured provider logs without writing to the CLI streams.
+struct Journal(&'static str);
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Journal {
+    type Writer = Self;
+
+    fn make_writer(&'a self) -> Self {
+        Self(self.0)
+    }
+
+    fn make_writer_for(&'a self, meta: &tracing::Metadata<'_>) -> Self {
+        Self(match *meta.level() {
+            tracing::Level::ERROR => "3",
+            tracing::Level::WARN => "4",
+            tracing::Level::INFO => "6",
+            _ => "7",
+        })
+    }
+}
+
+impl std::io::Write for Journal {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        glib::log_writer_journald(
+            glib::LogLevel::Message,
+            &[
+                glib::LogField::new(glib::gstr!("MESSAGE"), bytes),
+                glib::LogField::new(glib::gstr!("PRIORITY"), self.0.as_bytes()),
+            ],
+        );
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 pub fn run(mut opts: Options, environment: Result<()>) -> Result<()> {
     tracing_subscriber::fmt()
         .json()
-        .with_writer(std::io::stderr)
+        .with_writer(Journal("6"))
         .with_env_filter("waterfall=warn,waterfall::desktop=info,waterfall::backend=info")
         .try_init()
         .map_err(anyhow::Error::from_boxed)
-        .context("Initializing structured logging")
-        .inspect_err(|_| eprintln!("waterfall: could not initialize structured logging"))?;
+        .context("Initializing structured logging")?;
     glib::set_application_name("Waterfall");
     i18n::initialize();
     if let Err(error) = environment.and_then(|_| configure(&mut opts)) {
         notifications::startup_failed(&error);
         return Err(error);
     }
+    gtk::init().context("Cannot open the desktop display")?;
     let app = adw::Application::builder().application_id(APP_ID).build();
     RelmApp::from_app(app)
         .with_args(vec!["waterfall".into()])
@@ -151,7 +188,6 @@ impl Component for Desktop {
         let app = relm4::main_application();
         let input = sender.input_sender();
         let state = AppState::Checking;
-        let mic = opts.mic();
         let account = Account::builder()
             .launch(opts.accounts.clone())
             .forward(input, Msg::Account);
@@ -178,7 +214,6 @@ impl Component for Desktop {
             alert: None,
             state,
             auto_connect: opts.loaded_config.auto_connect.unwrap_or(false),
-            mic,
             context: opts.session_context().map(str::to_owned),
             opts,
             serial: 0,
@@ -221,7 +256,10 @@ impl Component for Desktop {
     fn update_view(&self, widgets: &mut Self::Widgets, _: ComponentSender<Self>) {
         widgets.sync(self);
     }
-    fn shutdown(&mut self, _: &mut Self::Widgets, _: relm4::Sender<()>) {
+    fn shutdown(&mut self, widgets: &mut Self::Widgets, _: relm4::Sender<()>) {
+        if let Some((conn, id)) = widgets.local.take() {
+            let _ = conn.unregister_object(id);
+        }
         if let Some(run) = self.state.run() {
             run.cancel.cancel();
         }
@@ -250,8 +288,7 @@ impl Desktop {
                     | Msg::Settings(SettingsEvent::EditProfile(_))
                     | Msg::Account(AccountEvent::SigningIn)
                     | Msg::Action(
-                        Action::Mute
-                            | Action::Toggle
+                        Action::Toggle
                             | Action::Start
                             | Action::Disconnect
                             | Action::SignOut
@@ -261,7 +298,9 @@ impl Desktop {
             )
         {
             let active = self.state.run().is_some();
-            self.take_over();
+            // Revoking a controller already stops its session. Propagate a
+            // persistence failure to the caller and never toggle it back on.
+            self.interrupt(Reason::LocalTakeover)?;
             if active
                 && matches!(
                     msg,
@@ -274,13 +313,16 @@ impl Desktop {
             if active
                 && matches!(
                     msg,
-                    Msg::Action(Action::Toggle | Action::Start | Action::Disconnect | Action::Mute)
+                    Msg::Action(Action::Toggle | Action::Start | Action::Disconnect)
                 )
             {
                 return Ok(());
             }
         }
         match msg {
+            Msg::Local(request, answer) => {
+                let _ = answer.send(self.local(request, sender));
+            }
             Msg::Remote(input) => self.remote_input(input, sender)?,
             Msg::Settings(event) => self.settings_event(event, sender)?,
             Msg::DesktopChecked(epoch, status, support)
@@ -623,9 +665,6 @@ impl Desktop {
         let old = self.opts.clone();
         self.opts.loaded_config.clone_from(&cfg);
         apply_appearance(&self.opts);
-        if old.mic() != self.opts.mic() || old.loaded_config.mic != cfg.mic {
-            self.mic = self.opts.mic();
-        }
         if old.wake_config() != self.opts.wake_config()
             || old.mic_device() != self.opts.mic_device()
         {

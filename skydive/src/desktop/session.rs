@@ -73,6 +73,14 @@ async fn drive(
 }
 
 impl ActiveSession {
+    pub fn mic_status(&self) -> &'static str {
+        match self.mic {
+            None => "disabled",
+            Some(true) => "unmuted",
+            Some(false) => "muted",
+        }
+    }
+
     pub fn launch(opts: Options, id: u64, sender: &ComponentSender<Desktop>) -> Self {
         let (control, commands) = mpsc::channel(32);
         let (events, mut rx) = mpsc::unbounded_channel();
@@ -166,7 +174,8 @@ impl Desktop {
             tr("Sign in and wait for the previous session to finish")
         );
         let mut opts = self.opts.clone();
-        opts.session_mic = Some(self.mic);
+        // Resolve device discovery once so the worker and UI agree for this run.
+        opts.loaded_config.mic = Some(opts.mic());
         opts.session_context = self.context.clone();
         self.serial += 1;
         self.state

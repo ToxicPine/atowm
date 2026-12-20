@@ -11,7 +11,7 @@ use std::{
 use tokio::sync::mpsc as channel;
 
 pub fn bridge() -> Result<()> {
-    let conn = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)?;
+    let conn = super::local::connection()?;
     let owner = conn
         .call_sync(
             Some("org.freedesktop.DBus"),
@@ -24,7 +24,7 @@ pub fn bridge() -> Result<()> {
             3000,
             gio::Cancellable::NONE,
         )
-        .context("Open Waterfall before starting RPC")?
+        .map_err(|_| anyhow!(super::local::OFFLINE))?
         .child_get::<String>(0);
     let (out, lines) = mpsc::sync_channel::<Option<String>>(32);
     let (stop, mut stopped) = channel::channel::<anyhow::Error>(1);

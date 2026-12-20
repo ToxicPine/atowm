@@ -194,7 +194,6 @@ pub struct Options {
     pub share_shortcuts: bool,
     pub loaded_config: ConfigFile,
     defaults: Defaults,
-    pub(crate) session_mic: Option<bool>,
     pub(crate) session_context: Option<String>,
 }
 
@@ -223,8 +222,7 @@ impl Options {
     }
 
     pub fn mic(&self) -> bool {
-        self.session_mic
-            .unwrap_or_else(|| self.loaded_config.mic.unwrap_or_else(default_mic_available))
+        self.loaded_config.mic.unwrap_or_else(default_mic_available)
     }
 
     pub fn mic_device(&self) -> Option<String> {

@@ -1,4 +1,4 @@
-//! Driven by scripts/test-orchestration.py in a disposable X server and bus.
+//! Driven by tests/cli.py in a disposable desktop and bus.
 //! The application binary contains neither the peer nor the switch driver.
 use super::*;
 use crate::{
@@ -17,7 +17,7 @@ static DENY_NEXT: AtomicBool = AtomicBool::new(false);
 
 pub(super) static MOCK: std::sync::OnceLock<()> = std::sync::OnceLock::new();
 #[test]
-#[ignore = "run scripts/test-orchestration.py under isolated D-Bus and Xvfb"]
+#[ignore = "run tests/cli.py under isolated D-Bus and Xvfb"]
 fn desktop() -> Result<()> {
     MOCK.set(()).unwrap();
     run(Options::default(), crate::environment::initialize())
