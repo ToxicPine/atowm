@@ -28,6 +28,7 @@ from atowm.ui.widgets import box, label
 @dataclass(frozen=True, kw_only=True)
 class BarOptions:
     clock_enabled: bool = True
+    show_clock_date: bool = False
     battery_enabled: bool = True
     show_battery_percentage: bool = False
 
@@ -37,6 +38,7 @@ class BarOptions:
         battery = settings.get("battery", {})
         return cls(
             clock_enabled=clock.get("enable", True),
+            show_clock_date=clock.get("showDate", False),
             battery_enabled=battery.get("enable", True),
             show_battery_percentage=battery.get("showPercentage", False),
         )
@@ -131,6 +133,10 @@ class TopBar:
             BatteryIndicator(options.show_battery_percentage) if options.battery_enabled else None
         )
         self.clock = label("", "clock") if options.clock_enabled else None
+        self.clock_format = "%H:%M"
+        if self.clock is not None and options.show_clock_date:
+            self.clock_format = "%d %b  %H:%M"
+            self.clock.get_style_context().add_class("withDate")
 
         # The expanding network area separates the two ends of the bar.
         # On the right, each provider is a section and the capture icons share one.
@@ -195,7 +201,7 @@ class TopBar:
     def set_time(self, now: time.struct_time) -> None:
         if self.clock is None:
             return
-        stamp = time.strftime("%H:%M", now)
+        stamp = time.strftime(self.clock_format, now)
         if self.clock.get_text() != stamp:
             self.clock.set_text(stamp)
             self.clock.set_tooltip_text(time.strftime("%A, %d %B %Y · %Z", now))
