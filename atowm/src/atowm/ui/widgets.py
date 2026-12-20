@@ -49,12 +49,18 @@ def _show_truncated(text: Gtk.Label, _x: int, _y: int, _keyboard: bool, tooltip:
     return True
 
 
-def clipped_label(text: str, style: str, limit: int) -> Gtk.Label:
-    """Show the full text on hover only when the label is ellipsized."""
+def clipped_label(
+    text: str, style: str, limit: int, *, tooltip_target: Gtk.Widget | None = None
+) -> Gtk.Label:
+    """Offer the full text on the label or its focusable control when clipped."""
     widget = label(text, style, limit)
     widget.set_tooltip_text(None)
-    widget.set_has_tooltip(True)
-    widget.connect("query-tooltip", _show_truncated)
+    if tooltip_target is None:
+        widget.set_has_tooltip(True)
+        widget.connect("query-tooltip", _show_truncated)
+    else:
+        tooltip_target.set_has_tooltip(True)
+        tooltip_target.connect_object("query-tooltip", _show_truncated, widget)
     return widget
 
 

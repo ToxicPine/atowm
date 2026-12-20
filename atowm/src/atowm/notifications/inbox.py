@@ -64,6 +64,7 @@ class InboxRow(Gtk.Box):
             pane = VerticalScroll()
             pane.get_style_context().add_class("noticeBody")
             pane.set_propagate_natural_height(True)
+            # Reserve one line above the divider, with room for up to four.
             pane.set_min_content_height(22)
             pane.set_max_content_height(88)
             pane.set_can_focus(False)
@@ -92,16 +93,17 @@ class InboxRow(Gtk.Box):
             content = box(spacing=6)
             if key == "default":
                 action.get_style_context().add_class("defaultAction")
+                action.get_accessible().set_description("Default action")
                 content.add(optical_label("»", "actionCue"))
-            content.add(clipped_label(caption, "actionLabel", 32))
+            content.add(clipped_label(caption, "actionLabel", 32, tooltip_target=action))
             action.add(content)
             self.actions.add(action)
 
-        # Short lists share the available width. Longer lists scroll at their
-        # natural width, leaving the dismiss target outside the viewport.
+        # Let up to four labels ellipsize in place. With more choices, keep
+        # them legible by scrolling at natural width, independently of ×.
         if len(choices) > 4:
             scroll = Gtk.ScrolledWindow()
-            scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
+            scroll.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.NEVER)
             scroll.set_overlay_scrolling(False)
             scroll.set_propagate_natural_height(True)
             scroll.set_can_focus(False)
@@ -110,7 +112,18 @@ class InboxRow(Gtk.Box):
             viewport.set_hscroll_policy(Gtk.ScrollablePolicy.NATURAL)
             viewport.add(self.actions)
             scroll.add(viewport)
-            self.actions.set_focus_hadjustment(scroll.get_hadjustment())
+            adjustment = scroll.get_hadjustment()
+            self.actions.set_focus_hadjustment(adjustment)
+
+            def update_scrollbar(view: Gtk.Adjustment) -> None:
+                # AUTOMATIC reserves height even when all the buttons fit.
+                overflow = view.get_upper() > view.get_page_size()
+                scroll.set_policy(
+                    Gtk.PolicyType.ALWAYS if overflow else Gtk.PolicyType.EXTERNAL,
+                    Gtk.PolicyType.NEVER,
+                )
+
+            adjustment.connect("changed", update_scrollbar)
             strip.pack_start(scroll, True, True, 0)
         elif choices:
             strip.pack_start(self.actions, True, True, 0)
@@ -198,8 +211,7 @@ class Inbox(SearchOverlay):
     def select(self, index: int, *, refresh: bool = False) -> None:
         if self.closing or (not refresh and self.index == index):
             return
-        if self.window.get_focus() != self.entry and (not refresh or self.selected not in self.ids):
-            self.entry.grab_focus_without_selecting()
+        previous = self.by_id.get(self.selected)
         size = len(self.ids)
         self.set_position(index, size)
         self.selected = self.ids[index] if size else 0
@@ -207,6 +219,9 @@ class Inbox(SearchOverlay):
             self.populate()
         else:
             self.offset = None
+        # An app can replace a focused row while reusing its notification ID.
+        if self.by_id.get(self.selected) is not previous and self.window.get_focus() != self.entry:
+            self.entry.grab_focus_without_selecting()
         resize = refresh or self.scroll.resize_motion.tick is not None
         if size:
             item = self.center.feed.history[self.selected]

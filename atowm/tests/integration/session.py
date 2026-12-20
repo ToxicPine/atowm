@@ -2525,9 +2525,11 @@ def exercise_notifications() -> None:
     center.push(Notice("Builds", "Another job", "Details"))
     pump(lambda: adjustment.get_value() > before, "New arrival did not preserve the viewport")
     assert adjustment.get_value() < adjustment.get_page_size()
+    assert chosen.get_allocation().y >= adjustment.get_value() + adjustment.get_page_size()
     keys("-k", "Tab")
     assert inbox.window.get_focus() == chosen.dismiss
     rect = chosen.get_allocation()
+    assert rect.y >= adjustment.get_value() - 1
     assert rect.y + rect.height <= adjustment.get_value() + adjustment.get_page_size() + 1
     previous = inbox.index
     step = inbox.page_size
@@ -2560,6 +2562,7 @@ def exercise_notifications() -> None:
         assert not dialog.by_id[plain].reveal.get_reveal_child()
         buttons = row.actions.get_children()
         assert [b.get_accessible().get_name() for b in buttons] == [name for _, name in actions]
+        assert buttons[0].get_accessible().get_description() == "Default action"
         assert buttons[0].get_allocated_width() < buttons[1].get_allocated_width()
         first = buttons[0].translate_coordinates(row, 0, 0)
         last = row.dismiss.translate_coordinates(row, 0, 0)
@@ -2599,28 +2602,64 @@ def exercise_notifications() -> None:
         assert ident not in feed.history and shell.prompt is dialog
         dialog.dismiss()
         pump(lambda: shell.prompt is None, "Inbox did not close after dismissals")
-    # Focus must expose off-screen choices in both directions without moving ×.
-    many = tuple((str(i), f"Remind me in {i} minutes") for i in range(1, 7))
-    ident = center.push(Notice("Calendar", "Reminders", "", actions=many))
+    # Long labels should truncate within the existing frame.
+    long_names = tuple((str(i), f"Remind me at another time today ({i})") for i in range(3))
+    ident = center.push(Notice("Calendar", "Meeting", "", actions=long_names))
     center.open(ident)
     dialog = shell.prompt
     assert isinstance(dialog, Inbox)
+    keys("-k", "Tab")
+    row = dialog.by_id[ident]
+    assert dialog.body.get_allocated_width() == 588
+    last = row.dismiss.translate_coordinates(row, 0, 0)
+    assert last and last[0] + row.dismiss.get_allocated_width() == row.get_allocated_width()
+    focused = row.actions.get_children()[0]
+    assert isinstance(focused, Gtk.Button)
+    content = focused.get_child()
+    assert isinstance(content, Gtk.Box)
+    caption = content.get_children()[-1]
+    assert isinstance(caption, Gtk.Label) and caption.get_layout().is_ellipsized()
+    assert focused.get_has_tooltip() and focused.get_accessible().get_name() == long_names[0][1]
+    assert dialog.window.get_focus() == focused
+    other = center.push(Notice("Chat", "Update", ""))
+    assert dialog.window.get_focus() == focused
+    center.remove(other)
+
+    # Only replacing the focused notification should reset focus to search.
+    short = tuple((str(i), f"{i} min") for i in range(1, 6))
+    center.push(Notice("Calendar", "Reminders", "", actions=short), replace=ident)
+    assert dialog.window.get_focus() == dialog.entry
+    row = dialog.by_id[ident]
+    pump(lambda: row.actions.get_allocated_width() > 1, "Missing short actions")
+    assert row.actions.get_allocated_height() == row.dismiss.get_allocated_height() == 40
+
+    many = tuple((str(i), f"Remind me in {i} minutes") for i in range(1, 7))
+    center.push(Notice("Calendar", "Reminders", "", actions=many), replace=ident)
     row = dialog.by_id[ident]
     pump(lambda: row.actions.get_allocated_width() > 1, "Missing action strip")
     buttons = row.actions.get_children()
     assert row.actions.get_allocated_width() > row.get_allocated_width()
     dismiss_at = row.dismiss.translate_coordinates(row, 0, 0)
     assert dismiss_at
-    for button in buttons:
-        keys("-k", "Tab")
+    # Cross the entire strip in both directions without moving ×.
+    back = ("-M", "shift", "-k", "Tab", "-m", "shift")
+    keys(*back)
+    assert dialog.window.get_focus() == row.dismiss
+
+    def check_action_focus(button: Gtk.Widget) -> None:
         assert dialog.window.get_focus() == button
         pos = button.translate_coordinates(row, 0, 0)
-        assert pos and 0 <= pos[0] <= dismiss_at[0] - button.get_allocated_width()
+        assert pos and 9 <= pos[0] <= dismiss_at[0] - button.get_allocated_width()
         assert row.dismiss.translate_coordinates(row, 0, 0) == dismiss_at
-    keys("-k", "Tab", "-k", "Tab")
+
+    for button in reversed(buttons):
+        keys(*back)
+        check_action_focus(button)
+    keys(*back)
     assert dialog.window.get_focus() == dialog.entry
-    keys("-M", "shift", "-k", "Tab", "-k", "Tab", "-m", "shift")
-    assert dialog.window.get_focus() == buttons[-1]
+    for button in buttons:
+        keys("-k", "Tab")
+        check_action_focus(button)
     with patch.object(center, "invoke") as invoke:
         keys("-k", "Return")
         pump(lambda: shell.prompt is None, "Action did not close the inbox")
