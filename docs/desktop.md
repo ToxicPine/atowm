@@ -6,7 +6,7 @@ Press **Super+Shift+N** to open a terminal at Home immediately. **Super+N** foll
 
 For a project, press **Super+N** and type a name, abbreviation or directory path. Relative paths start at Home. Highlight a result with **↑ ↓**. Press **Ctrl+Enter** to open the current checkout with the default app and an automatic name, or **Enter** to review the options first. A successful launch registers the directory.
 
-Leave the name blank to use the initial app’s name. Additional unnamed workspaces in the same project get a number, such as **Terminal 2**. A new workspace starts idle in **Active**. The first terminal holds the [controller lock](controllers.md) and can rename the workspace with `atowmctl title "Fare checks"` and start its timer with `atowmctl working`.
+Leave the name blank to use the initial app’s name. Additional unnamed workspaces in the same project get a number, such as **Terminal 2**. A new workspace starts idle in **Active**. The first terminal holds the [controller lock](controllers.md) and can rename the workspace with `atowmctl title -- "Fare checks"` and start its timer with `atowmctl working`.
 
 | Checkout | What opens |
 | --- | --- |

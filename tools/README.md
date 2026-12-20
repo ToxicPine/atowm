@@ -3,13 +3,13 @@
 The first terminal in a workspace holds the controller lock. To take over, close that terminal or run `atowmctl unlock` there, then run `atowmctl lock` in another terminal in the same workspace.
 
 ```sh
-atowmctl title "Review sidebar"
+atowmctl title -- "Review sidebar"
 atowmctl working
 if make test; then
   atowmctl complete
 else
   atowmctl failed
-  atowmctl attention "Tests failed"
+  atowmctl attention -- "Tests failed"
 fi
 ```
 

@@ -33,15 +33,17 @@ Use foreground, Wayland-native commands. A GUI that reuses another process or st
 Use [atowmctl](../tools/README.md) in shell hooks or import `atowm_tools` from Python. Both use the workspace inherited from the launching app. The desktop package includes `atowmctl`. To build just the client, run `nix build .#tools` from the repository root.
 
 ```sh
-atowmctl title "Review index rebuild"
+atowmctl title -- "Review index rebuild"
 atowmctl working
 if make test; then
   atowmctl complete
 else
   atowmctl failed
-  atowmctl attention "Tests failed"
+  atowmctl attention -- "Tests failed"
 fi
 ```
+
+The `--` separator ends option parsing. Use it before free-form text in `title`, `attention` and `type` so a leading dash is treated literally. Quote shell variables as well, as in `atowmctl title -- "$title"`.
 
 Use `atowmctl ack` to clear an attention request. If the reporting controller exits while working, atowm marks the run stopped. The full `atowm` CLI accepts the same reports and prints the resulting sidebar section.
 
@@ -73,7 +75,9 @@ For a session-aware controller, pass its resume arguments after `--`, including 
 atowm remember --cwd "$PWD" --title "Review sidebar" -- kitty my-agent resume "$SESSION_ID"
 ```
 
-atowm passes arguments directly to the program. The controller is responsible for restoring its conversation or application state. Other windows and split layouts are not replayed. Commands are stored in plain text in the user-only catalogue, so keep credentials out of arguments. When the controller exits, its exit hook has five seconds for one final history write. Claiming the lock in another terminal ends that grace period immediately. Save history before an explicit unlock. Programs that exit abruptly may miss their hook. Run `atowm remember` as soon as a session ID is available if losing it would be costly.
+For `remember`, `tab` and `split`, put `--` immediately before the executable. atowm passes the following arguments directly to the program, including any further `--` separators.
+
+The controller is responsible for restoring its conversation or application state. Other windows and split layouts are not replayed. Commands are stored in plain text in the user-only catalogue, so keep credentials out of arguments. When the controller exits, its exit hook has five seconds for one final history write. Claiming the lock in another terminal ends that grace period immediately. Save history before an explicit unlock. Programs that exit abruptly may miss their hook. Run `atowm remember` as soon as a session ID is available if losing it would be costly.
 
 ## Background control
 
@@ -86,7 +90,7 @@ atowm windows
 window=42
 atowm capture "$window" > window.png
 atowm key "$window" Ctrl+l
-atowm type "$window" 'https://example.org'
+atowm type "$window" -- 'https://example.org'
 atowm key "$window" Return
 atowm click "$window" 180 96
 ```
@@ -107,9 +111,9 @@ Inside the agent window, use **Ctrl+Alt+T** for a terminal tab, **Ctrl+Alt+H/V**
 
 ```sh
 atowm tree                            # JSON layout inside the grant
-atowm tab kitty                        # open in the background, returns app and tile IDs
-atowm split horizontal kitty
-atowm tab --tile "$tile" kitty
+atowm tab -- kitty                    # open in the background, returns app and tile IDs
+atowm split horizontal -- kitty
+atowm tab --tile "$tile" -- kitty
 atowm windows --app "$app"            # Sway tree, including numeric window IDs
 atowm wm --app "$app" "$window" focus
 atowm display --app "$app"            # WAYLAND_DISPLAY and SWAYSOCK as JSON

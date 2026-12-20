@@ -28,7 +28,7 @@ export const Atowm = async () => {
       }
       if (!session || p.sessionID !== session) return
       if (type === "permission.asked") {
-        send("atowmctl", "attention", "OpenCode needs your approval.")
+        send("atowmctl", "attention", "--", "OpenCode needs your approval.")
       } else if (type === "permission.replied") {
         send("atowmctl", "ack")
       } else if (type === "session.status" && p.status.type === "busy" && !working) {

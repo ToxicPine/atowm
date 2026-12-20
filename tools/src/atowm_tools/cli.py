@@ -8,6 +8,8 @@ from typing import Literal, Never
 
 from . import RUN_ACTIONS, Report, ack, attention, lock, status, title, unlock
 
+TEXT_HELP = "use -- before text that starts with a dash"
+
 
 def fail(message: str, code: int = 1) -> Never:
     print(json.dumps({"error": message}), file=sys.stderr)
@@ -27,10 +29,10 @@ class Arguments(argparse.Namespace):
 def add_reports(add: Callable[[str], argparse.ArgumentParser]) -> None:
     add("lock")
     add("unlock")
-    add("title").add_argument("value", metavar="TITLE")
+    add("title").add_argument("value", metavar="TITLE", help=TEXT_HELP)
     for state in RUN_ACTIONS:
         add(state)
-    add("attention").add_argument("value", nargs="?", default="", metavar="MESSAGE")
+    add("attention").add_argument("value", nargs="?", default="", metavar="MESSAGE", help=TEXT_HELP)
     add("ack")
 
 

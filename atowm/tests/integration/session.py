@@ -357,7 +357,7 @@ def exercise_background(task: Task, visible: Task) -> None:
         run("click", target, "99999", "0", reject=True)
         first = run("capture", target)
         assert first.startswith(b"\x89PNG")
-        run("type", target, "discard")
+        run("type", target, "--", "--discard")
         run("key", target, "Ctrl+u")
         run("type", target, "echo Background > proof")
         run("key", target, "Return")
@@ -464,7 +464,7 @@ def exercise() -> None:
         cli(child, "lock", program="atowmctl")
         assert cli(child, "close", check=False).returncode != 0
         assert cli(child, "display", "--app", a.id, check=False).returncode != 0
-        cli(child, "title", "Verified", program="atowmctl")
+        cli(child, "title", "--", "Verified", program="atowmctl")
         cli(child, "unlock")
         cli(controller, "lock")
         cli(controller, "attention", "Check output", program="atowmctl")

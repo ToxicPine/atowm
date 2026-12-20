@@ -16,7 +16,9 @@ class Reports(unittest.TestCase):
     def test_shell_commands(self) -> None:
         for op, args in (
             ("title", ["Review #23"]),
+            ("title", ["--", "--help"]),
             ("attention", ["Ready?"]),
+            ("attention", ["--", "-urgent"]),
             ("attention", []),
             ("ack", []),
             *((state, []) for state in tools.RUN_ACTIONS),
@@ -24,7 +26,9 @@ class Reports(unittest.TestCase):
             with self.subTest(op=op), patch.object(sys, "argv", ["atowmctl", op, *args]):
                 with patch("atowm_tools._request", return_value="Active") as send:
                     main()
-                    send.assert_called_once_with({"op": op, "value": args[0] if args else ""}, timeout=3)
+                    send.assert_called_once_with(
+                        {"op": op, "value": args[-1] if args else ""}, timeout=3
+                    )
 
     def test_controller_commands(self) -> None:
         for op in ("lock", "unlock"):
