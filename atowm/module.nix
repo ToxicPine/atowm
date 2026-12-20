@@ -5,7 +5,7 @@ let
   pw = config.services.pipewire;
   userCameras = pw.enable && pw.wireplumber.enable && !pw.systemWide;
   settings = pkgs.writeText "atowm.json" (builtins.toJSON {
-    inherit (cfg) controllers notifications statusItems;
+    inherit (cfg) controllers notifications statusItems topBar;
   });
   hostSway = config.programs.sway.package.override {
     sway-unwrapped = pkgs.callPackage ./sway { };
@@ -52,6 +52,15 @@ in {
       default = { Terminal = [ "kitty" ]; };
       example = { Agent = [ "kitty" "codex" ]; Terminal = [ "kitty" ]; };
       description = "The selected application acquires the workspace controller lock at launch. The first name alphabetically is selected by default.";
+    };
+    topBar = {
+      clock = {
+        enable = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = "Whether to show the 24-hour clock in the top bar.";
+        };
+      };
     };
     notifications = {
       visible = lib.mkOption {

@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
 from math import pi, tau
 
 import cairo
@@ -21,6 +22,16 @@ from atowm.status.network import Link, connection
 from atowm.theme import BAR_HEIGHT
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.widgets import box, label
+
+
+@dataclass(frozen=True, kw_only=True)
+class BarOptions:
+    clock_enabled: bool = True
+
+    @classmethod
+    def from_settings(cls, settings: dict[str, dict[str, bool]]) -> BarOptions:
+        clock = settings.get("clock", {})
+        return cls(clock_enabled=clock.get("enable", True))
 
 
 class Network(Gtk.Box):
@@ -67,6 +78,8 @@ class TopBar:
         monitor: Gdk.Monitor,
         items: dict[str, StatusItem],
         controls: dict[Source, CaptureControl],
+        *,
+        options: BarOptions,
     ) -> None:
         self.count = 0
         self.quiet = False
@@ -106,12 +119,12 @@ class TopBar:
         self.lamps = {source: Lamp(source, catalogue, controls.get(source)) for source in Source}
         for lamp in self.lamps.values():
             indicators.add(lamp.button or lamp)
-        self.clock = label("", "clock")
+        self.clock = label("", "clock") if options.clock_enabled else None
 
         # The expanding network area separates the two ends of the bar.
         # On the right, each provider is a section and the capture icons share one.
         sections = (*self.items.values(), self.inbox, self.controls, indicators, self.clock)
-        for index, section in enumerate(sections):
+        for index, section in enumerate(s for s in sections if s is not None):
             if index:
                 bar.add(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
             bar.add(section)
@@ -165,6 +178,8 @@ class TopBar:
             cr.fill()
 
     def set_time(self, now: time.struct_time) -> None:
+        if self.clock is None:
+            return
         stamp = time.strftime("%H:%M", now)
         if self.clock.get_text() != stamp:
             self.clock.set_text(stamp)
@@ -183,7 +198,10 @@ class TopBars:
         pool: ThreadPoolExecutor,
         action: Callable[[str, Gdk.Monitor], None],
         status_items: list[str],
+        *,
+        options: BarOptions,
     ) -> None:
+        self.options = options
         self.catalogue = catalogue
         self.pool = pool
         self.action = action
@@ -211,7 +229,9 @@ class TopBars:
         for monitor in self.views.keys() - monitors:
             self.views.pop(monitor).window.destroy()
         for monitor in monitors - self.views.keys():
-            bar = self.views[monitor] = TopBar(self.catalogue, monitor, self.items, self.capture_controls)
+            bar = self.views[monitor] = TopBar(
+                self.catalogue, monitor, self.items, self.capture_controls, options=self.options
+            )
             bar.inbox.connect("clicked", lambda _, target: self.action("inbox", target), monitor)
             bar.controls.connect("clicked", lambda _, target: self.action("controls", target), monitor)
             bar.unread(self.count, self.quiet)
