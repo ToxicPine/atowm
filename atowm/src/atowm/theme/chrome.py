@@ -57,11 +57,11 @@ def rail(widget: Gtk.Widget, cr: cairo.Context) -> None:
 
 
 def _join(cr: cairo.Context, w: int, h: int, first: bool) -> None:
-    # Let the ribs disappear gradually into each shoulder. The outer keyline
-    # remains unbroken from the first chamfer to the grip.
+    # Fade the ribs to the same dark enamel as the ends of the band before
+    # the two angled bevels arrive. Keep the outer keyline continuous.
     shoulder = cairo.LinearGradient(0, -28, 0, h + 20)
-    for t, opacity in ((0, 0), (0.19, 0.8), (0.35, 1), (0.74, 1), (0.85, 0.74), (1, 0)):
-        shoulder.add_color_stop_rgba(t, *rgb("enamelRaised"), opacity)
+    for t, opacity in ((0, 0), (0.12, 0.18), (0.26, 1), (0.76, 1), (0.92, 0.2), (1, 0)):
+        shoulder.add_color_stop_rgba(t, *rgb("enamelDeep"), opacity)
     start = h if first else -28
     fill(cr, shoulder, w - RIM + 1, start, RIM - 3, h + 20 - start)
 
@@ -95,9 +95,11 @@ def band(cr: cairo.Context, w: int, h: int, *, first: bool, hover: bool) -> None
         path(cr, outline)
         cr.set_source_rgba(*rgb("primaryHighlight"), 0.12)
         cr.fill()
-    bevel(cr, "enamelLight", (0, 1.5), (turn, 1.5), (w - 1.5, tip + 1.5))
+    shoulder_light = cairo.LinearGradient(shoulder - 1, 0, w - 1.5, 0)
+    shoulder_light.add_color_stop_rgb(0, *rgb("enamelLight"))
+    shoulder_light.add_color_stop_rgb(1, *rgb("enamelEdge"))
+    bevel(cr, shoulder_light, (0, 1.5), (turn, 1.5), (w - 1.5, tip + 1.5))
     bevel(cr, "enamelEdge", (0, h - 1.5), (shoulder, h - 1.5), (w - 1.5, h + 5))
-    line(cr, "enamelEdge", (w - 1.5, tip + 1), (w - 1.5, h + 6))
     # Parallel mitres keep the cyan fillet a constant width through the turn.
     bend = turn - 2 if first else turn + 2
     end = 19 if first else -9
@@ -106,10 +108,12 @@ def band(cr: cairo.Context, w: int, h: int, *, first: bool, hover: bool) -> None
         inset += ((w - 4.5, h - 5), (w - 9, h - 0.5))
         bevel(cr, "glassLight", *inset)
     else:
-        glint = cairo.LinearGradient(w - 11, 0, w - 1, 0)
+        glint = cairo.LinearGradient(w - 13, 0, w - 1.5, 0)
         glint.add_color_stop_rgb(0, *rgb("glassLight"))
-        glint.add_color_stop_rgb(1, *rgb("enamelEdge"))
+        glint.add_color_stop_rgb(0.8, *rgb("enamelEdge"))
+        glint.add_color_stop_rgb(1, *rgb("enamelDeep"))
         bevel(cr, glint, *inset)
+    line(cr, "enamelEdge", (w - 1.5, tip + 1), (w - 1.5, h + 6))
     # Turn both the highlight and its dark backing around the count pocket.
     bevel(
         cr,
@@ -175,7 +179,7 @@ def grip(widget: Gtk.Widget, cr: cairo.Context, collapsed: bool) -> None:
     if collapsed:
         cr.translate(w, 0)
         cr.scale(-1, 1)
-    hot = widget.get_state_flags() & Gtk.StateFlags.PRELIGHT
+    hot = bool(widget.get_state_flags() & Gtk.StateFlags.PRELIGHT)
     plate(
         cr,
         "enamelRaised",
@@ -197,7 +201,21 @@ def grip(widget: Gtk.Widget, cr: cairo.Context, collapsed: bool) -> None:
     cr.clip()
     _ribs(cr, w, h, diagonal=False)
     cr.restore()
-    cr.translate(w - 6, h / 2)
-    plate(cr, "reflection" if hot else "accentHighlight", "glassDeep", (-10, 0), (0, -7), (0, 7))
-    line(cr, "reflection", (-9, 0), (-0.5, -6))
-    line(cr, "glassLight", (-9, 1), (-0.5, 7), (-0.5, -5))
+    cr.translate((w + 4) / 2, h / 2)
+    wedge(cr, hot)
+
+
+def wedge(cr: cairo.Context, hot: bool) -> None:
+    """Share vertices between the lit face, lower bevel and right facet."""
+    tip, top, bottom = (-5, 0), (4, -6.5), (4, 6.5)
+    left, upper, lower = (-2.6, 0), (2.5, -4), (2.5, 4)
+    plate(cr, "glassDeep", "shadow", tip, top, bottom)
+    for color, points in (
+        ("reflection", (tip, top, upper, left)),
+        ("glassEdge", (top, bottom, lower, upper)),
+        ("accentMuted", (tip, left, lower, bottom)),
+        ("reflection" if hot else "accentHighlight", (left, upper, lower)),
+    ):
+        path(cr, points)
+        cr.set_source_rgb(*rgb(color))
+        cr.fill()
