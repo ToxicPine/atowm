@@ -1,4 +1,4 @@
-"""Shared workspace picker geometry, selection and keyboard interaction."""
+"""Shared search picker geometry, selection and keyboard interaction."""
 
 from __future__ import annotations
 
@@ -7,13 +7,12 @@ from typing import TYPE_CHECKING
 from atowm.ui.bindings import Gdk, Gtk, Layer
 from atowm.ui.overlay import SearchOverlay
 from atowm.ui.widgets import label, selection_index
-from atowm.workspaces.activity import WorkspaceRow
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
 
 
-class WorkspacePicker[T](SearchOverlay):
+class Picker[T](SearchOverlay):
     def __init__(self, ui: Shell, title: str, namespace: str, placeholder: str, verb: str) -> None:
         hint = f"↑ ↓   Select      Enter   {verb}      Esc   Cancel"
         super().__init__(ui, title, namespace, placeholder, hint)
@@ -32,21 +31,23 @@ class WorkspacePicker[T](SearchOverlay):
         self.scroll.add(self.rows)
         self.fields.add(self.scroll)
 
-    def present(self) -> None:
+    def present(self, *, centered: bool = False) -> None:
         self.filter()
         self.show(self.entry)
         monitor = Layer.get_monitor(self.window)
         height = monitor.get_geometry().height if monitor else 720
-        # Reserve the same top edge for both pickers. History trades a row of
-        # list space for its command preview. Filtering only moves the footer.
         frame = self.body.get_preferred_height()[1] - self.scroll.get_preferred_height()[1]
         self.initial_height = max(80, min(624, height - 32) - frame)
         self.scroll.set_propagate_natural_height(True)
-        self.anchor_search()
         self.entry.connect("changed", self.filter)
-        self.entry.connect("changed", self.anchor_search)
+        if centered:
+            self.fit_rows()
+        else:
+            # Switching and history share a fixed search position as results shrink.
+            self.anchor_search()
+            self.entry.connect("changed", self.anchor_search)
 
-    def anchor_search(self, *_: object) -> None:
+    def fit_rows(self) -> None:
         # GTK's limit covers content only, excluding the two border pixels.
         # Stop at a complete row when the list initially overflows.
         limit = self.initial_height - 2
@@ -57,13 +58,16 @@ class WorkspacePicker[T](SearchOverlay):
                 break
             used += height
         self.scroll.set_max_content_height(used or limit)
+
+    def anchor_search(self, *_: object) -> None:
+        self.fit_rows()
         self.bottom_inset = max(0, self.initial_height - self.scroll.get_preferred_height()[1])
         self.pose(self.transition.value)
 
     def filter(self, *_: object) -> None:
         raise NotImplementedError
 
-    def content(self, item: T, /) -> WorkspaceRow:
+    def content(self, item: T, /) -> Gtk.Widget:
         raise NotImplementedError
 
     def accept(self) -> None:

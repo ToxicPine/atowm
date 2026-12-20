@@ -13,16 +13,16 @@ from atowm.model import Launch, Task
 from atowm.session.closing import focused
 from atowm.ui.bindings import Gdk, Gtk, Pango
 from atowm.ui.overlay import Overlay
+from atowm.ui.picker import Picker
 from atowm.ui.widgets import box, button, label
 from atowm.workspaces.activity import WorkspaceRow
-from atowm.workspaces.picker import WorkspacePicker
 from atowm.workspaces.selector import short_path
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
 
 
-class History(WorkspacePicker[Launch]):
+class History(Picker[Launch]):
     def __init__(self, ui: Shell) -> None:
         super().__init__(
             ui,

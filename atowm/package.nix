@@ -1,11 +1,12 @@
-{ lib, callPackage, stdenvNoCC, makeWrapper, python3, gtk3, gtk-vnc, gtk-layer-shell, wmenu
+{ lib, callPackage, stdenvNoCC, makeWrapper, python3, gtk3, gtk-vnc, gtk-layer-shell
 , gobject-introspection, sway-unwrapped, grim, wayvnc, pipewire, gitMinimal, iw, util-linux
 , kitty, adwaita-icon-theme, gsettings-desktop-schemas, wrapGAppsHook3
 , pythonSet }:
 let
   palette = callPackage ../common/palette.nix { };
   env = pythonSet.mkVirtualEnv "atowm-env" { atowm = [ ]; };
-  tools = [ sway-unwrapped grim wayvnc pipewire gitMinimal iw util-linux kitty wmenu ];
+  desktopData = lib.makeSearchPath "share" [ kitty adwaita-icon-theme ];
+  tools = [ sway-unwrapped grim wayvnc pipewire gitMinimal iw util-linux kitty ];
 in stdenvNoCC.mkDerivation {
   pname = "atowm";
   version = (builtins.fromTOML (builtins.readFile ./pyproject.toml)).project.version;
@@ -13,7 +14,7 @@ in stdenvNoCC.mkDerivation {
   nativeBuildInputs = [ makeWrapper gobject-introspection wrapGAppsHook3 gitMinimal ];
   buildInputs = [ gtk3 gtk-vnc gtk-layer-shell adwaita-icon-theme gsettings-desktop-schemas ];
   passthru = {
-    inherit env;
+    inherit env desktopData;
     runtimeTools = tools;
     devEnv = pythonSet.mkVirtualEnv "atowm-dev" {
       atowm = [ ];
@@ -33,7 +34,8 @@ in stdenvNoCC.mkDerivation {
   '';
   preFixup = ''
     makeWrapper ${env}/bin/atowm $out/bin/atowm \
-      "''${gappsWrapperArgs[@]}" --prefix PATH : "$out/bin:${lib.makeBinPath tools}"
+      "''${gappsWrapperArgs[@]}" --suffix XDG_DATA_DIRS : "${desktopData}" \
+      --prefix PATH : "$out/bin:${lib.makeBinPath tools}"
   '';
   meta = {
     mainProgram = "atowm";

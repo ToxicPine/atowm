@@ -8,15 +8,15 @@ from typing import TYPE_CHECKING
 from atowm.model import SECTIONS
 from atowm.session import sway
 from atowm.session.targets import Workspace, workspaces
+from atowm.ui.picker import Picker
 from atowm.ui.widgets import label
 from atowm.workspaces.activity import WorkspaceRow
-from atowm.workspaces.picker import WorkspacePicker
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
 
 
-class Switcher(WorkspacePicker[Workspace]):
+class Switcher(Picker[Workspace]):
     def __init__(self, ui: Shell) -> None:
         super().__init__(
             ui, "Switch workspace", "atowm-switch", "Search workspaces and projects…", "Switch"

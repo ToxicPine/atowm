@@ -7,7 +7,6 @@ import json
 import os
 import signal
 import subprocess
-import sys
 import tempfile
 import threading
 from collections.abc import Callable
@@ -26,6 +25,7 @@ from atowm.scopes.desktop import Desktop
 from atowm.scopes.protocol import Request
 from atowm.session import outputs, sway
 from atowm.session.closing import Closing
+from atowm.session.launcher import Launcher
 from atowm.session.targets import select_tab, tabs, workspaces
 from atowm.status.topbar import TopBars
 from atowm.theme import load_theme
@@ -57,7 +57,7 @@ class Shell:
         self.agents: dict[str, AgentWindow] = {}
         self.pending: dict[int, tuple[Task | None, int | None, subprocess.Popen[bytes]]] = {}
         self.closing: dict[str, Closing] = {}
-        self.prompt: History | ConfirmClose | Switcher | Inbox | None = None
+        self.prompt: History | ConfirmClose | Switcher | Launcher | Inbox | None = None
         self.guide: Guide | None = None
         self.current: Task | None = None
         self.monitors = rail.Monitors()
@@ -113,7 +113,7 @@ class Shell:
         display = self.window.get_display()
         monitors = outputs.monitors(display)
         if (
-            isinstance(self.prompt, (Switcher, Inbox))
+            isinstance(self.prompt, (Switcher, Launcher, Inbox))
             and Layer.get_monitor(self.prompt.window) not in monitors
         ):
             # An unmapped surface no longer gets frame ticks for a dismissal.
@@ -257,6 +257,7 @@ class Shell:
         if self.prompt:
             if (
                 (action == "history" and isinstance(self.prompt, History))
+                or (action == "apps" and isinstance(self.prompt, Launcher))
                 or (action == "switch" and isinstance(self.prompt, Switcher))
                 or (action == "inbox" and isinstance(self.prompt, Inbox))
             ):
@@ -270,7 +271,7 @@ class Shell:
         if action == "inbox":
             self.notifications.open(monitor=monitor)
             return
-        if action in ("new", "home", "switch", "history", "help", "close-workspace"):
+        if action in ("new", "home", "apps", "switch", "history", "help", "close-workspace"):
             self.notifications.previews.hide()
         if action == "help":
             self.help = Help(self)
@@ -279,6 +280,9 @@ class Shell:
             targets = workspaces(self, sway.query("get_tree"))
             if 1 <= int(action) <= len(targets):
                 targets[int(action) - 1].focus(self)
+            return
+        if action == "apps":
+            self.prompt = Launcher(self)
             return
         if action == "switch":
             self.prompt = Switcher(self)
@@ -310,10 +314,7 @@ class Shell:
             return
         if action in ("horizontal", "vertical"):
             sway.command({"horizontal": "split h", "vertical": "split v"}[action])
-        argv = (
-            [sys.executable, "-m", "atowm.session.launcher"] if action == "apps" else [DEFAULT_TERMINAL]
-        )
-        self.spawn(self.current, argv)
+        self.spawn(self.current, [DEFAULT_TERMINAL])
 
     def sidebar(self, *, changed: bool = False) -> None:
         if isinstance(self.prompt, Switcher):
@@ -441,12 +442,18 @@ class Shell:
             self.spawn(task, task.command, controller=True)
 
     def spawn(
-        self, task: Task | None, argv: list[str], *, tab: bool = False, controller: bool = False
+        self,
+        task: Task | None,
+        argv: list[str],
+        *,
+        tab: bool = False,
+        controller: bool = False,
+        cwd: str | None = None,
     ) -> int | None:
         if task and task.id in self.closing:
             return None
         anchor = sway.prepare_tab() if tab else None
-        cwd = task.cwd if task else str(Path.home())
+        cwd = cwd or (task.cwd if task else str(Path.home()))
         variables: dict[str, str] = {}
         try:
             if task:

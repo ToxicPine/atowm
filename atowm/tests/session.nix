@@ -1,15 +1,16 @@
 { runCommand, atowm, sway, makeFontsConf, dejavu_fonts, dbus, mesa
 , gdk-pixbuf, librsvg, orbitron, jetbrains-mono
-, gtk3, gtk-vnc, gtk-layer-shell, wmenu, gobject-introspection, wayvnc, grim, wtype, util-linux, kitty, gitMinimal, libnotify }:
+, gtk3, gtk-vnc, gtk-layer-shell, gobject-introspection, wayvnc, grim, wtype, util-linux, kitty, gitMinimal, libnotify }:
 runCommand "atowm-session-test" {
   nativeBuildInputs = [
-    atowm sway dbus libnotify wayvnc grim wtype util-linux kitty wmenu gitMinimal gobject-introspection
+    atowm sway dbus libnotify wayvnc grim wtype util-linux kitty gitMinimal gobject-introspection
     atowm.env
   ];
   buildInputs = [ gtk3 gtk-vnc gtk-layer-shell ];
   __EGL_VENDOR_LIBRARY_FILENAMES = "${mesa}/share/glvnd/egl_vendor.d/50_mesa.json";
   FONTCONFIG_FILE = makeFontsConf { fontDirectories = [ dejavu_fonts orbitron jetbrains-mono ]; };
 } ''
+  export XDG_DATA_DIRS="${atowm.desktopData}''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
   export HOME=$TMPDIR/home XDG_RUNTIME_DIR=$TMPDIR/run
   mkdir -m 700 "$HOME" "$XDG_RUNTIME_DIR"
   # Our --norc Bash fixtures lack prompt integration. Kitty otherwise treats
