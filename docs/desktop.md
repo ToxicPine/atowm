@@ -30,6 +30,25 @@ atowm runs the entry’s `Exec` command in the workspace directory unless the en
 
 [Browse applications](images/launcher.png) · [Filter by name](images/launcher-search.png)
 
+## System controls
+
+Press **Super+C** on the focused monitor or click the sliders beside the bell on any monitor. **Tab** and **Shift+Tab** move between available controls. Press **Space** to toggle or **← →** to adjust a slider. **Super+C**, the close button or an outside click closes the panel.
+
+Wi-Fi, Bluetooth and Mobile Data appear when their adapters are available. A cyan circle means the radio is on. Wi-Fi shows the current network name or “Not connected”. Bluetooth shows the connected device name or a count when several are connected. Mobile Data shows the carrier and network generation when available, or “Not connected” for an idle modem. Hover over a shortened name to read it in full.
+
+The icon pulses while a change is pending, with a steady highlight when motion is reduced. **Do Not Disturb** pauses previews for this session. Non-transient messages still reach the inbox. Errors from atowm remain visible.
+
+When there’s a choice, click the name beside a slider to see the devices. The checkmark on the left and the highlighted row show the current target. Scroll or use **↑ ↓** and **Page Up** or **Page Down** to move through longer lists. Press **Esc** to go back, then **Esc** again to close.
+
+Changes appear immediately. If a device rejects a change, the control returns to the reported setting and you get a system notification, even after closing the panel.
+
+- **Sound output** — Click a speaker icon to mute or unmute. Adjust any output independently, even before switching to it. Select its name to make it the WirePlumber default. Apps with their own output setting may keep using it.
+- **Brightness** — The main slider starts on the display where you opened the panel. Adjust another display directly in the list, or select its name to use it on the main slider until you close the panel. An unavailable display stays dimmed. If you unplug the selected display, choose another before using the main slider.
+
+Wi-Fi and Mobile Data use NetworkManager. Bluetooth uses the first BlueZ adapter. The built-in display needs a matching kernel backlight. External displays require DDC/CI enabled on the monitor, the Linux `i2c-dev` module and permission to access its I²C device. atowm includes `ddcutil` and leaves system permissions unchanged. A nested desktop can affect host audio and radios. Its virtual display does not control the host backlight.
+
+[System controls](images/system-controls.png) · [Mobile Data and mute](images/system-controls-muted.png) · [Sound output](images/system-controls-audio.png) · [Brightness](images/system-controls-brightness.png)
+
 ## Sidebar and monitors
 
 The sidebar starts hidden on the leftmost monitor. **Super+B** toggles it and saves your choice. **Super+Space** opens the workspace switcher on the focused monitor. Search by title, project, branch or status. Selecting a visible workspace moves focus to its monitor.

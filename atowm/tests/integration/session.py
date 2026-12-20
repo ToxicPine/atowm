@@ -9,24 +9,28 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from threading import Event
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from atowm.integrations.waterfall import NAME, PATH
 from atowm.model import App, Catalogue, Launch, Task, uid
 from atowm.notifications.feed import Notice
 from atowm.notifications.inbox import Inbox
-from atowm.notifications.widgets import NoticeScroll
 from atowm.scopes.desktop import Desktop
 from atowm.session import sway
 from atowm.session.launcher import Launcher
 from atowm.session.shell import Shell
 from atowm.session.targets import Pane, Tab, Workspace, panes, workspaces
+from atowm.status import displays, system
 from atowm.status import network as links
-from atowm.status.capture import Source
+from atowm.status.capture import Sink, Source
+from atowm.status.controls import Controls, tile_row_sizes
 from atowm.theme import load_theme
 from atowm.ui.bindings import Gdk, Gio, GLib, Gtk, GtkVnc, Layer
 from atowm.ui.guide_surface import application_icon
 from atowm.ui.overlay import Overlay
+from atowm.ui.widgets import Wheel
 from atowm.workspaces import rail
 from atowm.workspaces.activity import Branch, StatusIcon, WorkspaceRow
 from atowm.workspaces.create import Create
@@ -166,6 +170,336 @@ def exercise_topbar() -> None:
     shell.bars.changed(None)
     assert not any(lamp.active for lamp in bar.lamps.values())
     print("Status strip, reserved space, clock and indicators passed")
+
+
+def exercise_controls() -> None:
+    (bar,) = shell.bars.views.values()
+    speaker = Sink(11, 123, "Speakers", "Built-in")
+    with (
+        patch.object(shell.bars, "monitor", SimpleNamespace(sinks=(speaker,))),
+        patch.object(system, "default_sink", return_value=speaker.ident),
+        patch.object(system, "mobile", return_value=None),
+        patch.object(system, "wireless", return_value=system.RadioState(True, "Studio")) as wifi,
+        patch.object(system, "bluetooth", return_value=None),
+        patch.object(displays, "discover", return_value=()),
+        patch.object(system, "volume", return_value=system.Level(42)) as audio,
+    ):
+        keys("-M", "logo", "-k", "c", "-m", "logo")
+        panel = shell.prompt
+        assert isinstance(panel, Controls)
+        pump(
+            lambda: panel.transition.value == 1 and panel.volume.get_sensitive(), "Controls did not open"
+        )
+        check_centered(panel)
+        check_heading(panel.heading)
+        assert panel.wifi.get_active() and not panel.bluetooth.get_sensitive()
+        assert not panel.brightness.get_sensitive() and panel.volume.scale.get_value() == 42
+        assert panel.brightness.scale.get_allocation().x == panel.volume.scale.get_allocation().x
+        assert panel.visible_tiles == (panel.wifi, panel.quiet)
+        assert not panel.light.picker.get_visible() and not panel.audio.picker.get_visible()
+        assert panel.wifi.detail.get_text() == "Studio"
+        assert not panel.quiet.detail.get_text()
+        wifi.return_value = system.RadioState(False)
+        panel.wifi.clicked()
+        assert panel.wifi.get_style_context().has_class("pending")
+        assert panel.wifi.detail.get_text() == "Studio"
+        assert panel.wifi.get_accessible().get_name() == "Wi-Fi · Turning off… · Studio"
+        pump(lambda: panel.wifi.get_tooltip_text() == "Wi-Fi · Off", "Wireless did not turn off")
+        assert not panel.wifi.get_style_context().has_class("pending")
+        wifi.assert_any_call(False)
+
+        def refuse_write(on: bool | None = None) -> system.RadioState:
+            if on is not None:
+                raise PermissionError("Denied")
+            return system.RadioState(False)
+
+        wifi.side_effect = refuse_write
+        panel.wifi.clicked()
+        assert panel.wifi.get_active()
+        check_error(panel, "Could not change Wi-Fi")
+        pump(lambda: not panel.wifi.get_active(), "Failed change did not restore Wi-Fi state")
+        shell.notifications.remove(panel.error_id)
+        # Tab skips the unavailable backlight and lands on the speaker, then volume.
+        panel.quiet.grab_focus()
+        keys("-k", "Tab")
+        assert panel.window.get_focus() == panel.volume.mute
+        keys("-M", "shift", "-k", "Tab", "-m", "shift")
+        assert panel.window.get_focus() == panel.quiet
+        keys("-k", "Tab", "-k", "Tab")
+        assert panel.window.get_focus() == panel.volume.scale
+        audio.return_value = system.Level(43)
+        keys("-k", "Right")
+        audio.assert_any_call(speaker, 43, muted=None)
+        assert panel.volume.scale.get_value() == 43
+        audio.return_value = system.Level(42)
+        keys("-k", "Left")
+        audio.assert_any_call(speaker, 42, muted=None)
+        assert panel.volume.scale.get_value() == 42
+        mute = panel.volume.mute
+        assert mute
+        # The first write is in flight until GTK dispatches its callback. A
+        # mute during a drag must preserve the last position, skipping the rest.
+        audio.return_value = system.Level(60, True)
+        for percent in (45, 50, 60):
+            panel.volume.scale.set_value(percent)
+        mute.clicked()
+        assert mute.get_tooltip_text() == "Unmute"
+        assert panel.volume.scale.get_value() == 60
+        pump(lambda: not panel.audio.rows[speaker].device.running, "Mute state did not update")
+        assert mute.get_tooltip_text() == "Unmute"
+        audio.assert_any_call(speaker, None, muted=True)
+        audio.assert_any_call(speaker, 60, muted=None)
+        assert all(args.args != (speaker, 50) for args in audio.call_args_list)
+        panel.quiet.grab_focus()
+        keys("-k", "space")
+        pump(lambda: bar.quiet, "Space did not toggle Do Not Disturb")
+        # The notification must survive dismissal and Do Not Disturb.
+        release = Event()
+
+        def late_failure(target: Sink, percent: int | None, *, muted: bool | None) -> system.Level:
+            if percent is not None:
+                assert release.wait(5)
+                raise PermissionError("Output unavailable")
+            return system.Level(60, True)
+
+        audio.side_effect = late_failure
+        panel.volume.scale.set_value(33)
+        assert panel.volume.scale.get_value() == 33
+        keys("-M", "logo", "-k", "c", "-m", "logo")
+        pump(lambda: shell.prompt is None, "Super+C did not dismiss controls")
+        release.set()
+        check_error(panel, "Could not change volume on Speakers")
+        shell.notifications.remove(panel.error_id)
+        audio.side_effect = None
+        ident = shell.notifications.push(Notice("Mail", "New message", ""))
+        assert ident in shell.notifications.feed.history and ident not in shell.notifications.feed.queue
+        shell.notifications.remove(ident)
+        bar.controls.clicked()
+        reopened = shell.prompt
+        assert isinstance(reopened, Controls) and reopened.quiet.get_active()
+        reopened.quiet.clicked()
+        assert not bar.quiet
+        keys("-k", "Escape")
+        pump(lambda: shell.prompt is None, "Esc did not close controls")
+    print("System controls, keyboard, missing devices, failed writes and Do Not Disturb passed")
+
+
+def exercise_targets() -> None:
+    assert [tile_row_sizes(n) for n in range(1, 7)] == [(1,), (2,), (3,), (2, 2), (3, 2), (3, 3)]
+    sinks = tuple(Sink(i, i + 100, f"Output {i}", "USB") for i in range(7))
+    monitor = SimpleNamespace(sinks=sinks)
+    laptop = displays.Display("eDP-1", "Built-in", "Laptop panel", False)
+    screen = displays.Display("DP-1", "Studio", "This display", True)
+    projector = displays.Display("HDMI-A-1", "Projector", "HDMI", False)
+    default = sinks[0]
+    switch = Event()
+
+    def select(target: Sink | None = None) -> int:
+        nonlocal default
+        if target:
+            assert switch.wait(5)
+            if target == sinks[4]:
+                raise PermissionError("Output rejected")
+            default = target
+        return default.ident
+
+    def light(target: displays.Display, percent: int | None = None) -> system.Level:
+        if target == projector:
+            raise OSError("Not supported")
+        if percent == 36:
+            raise PermissionError("Backlight rejected")
+        if target == laptop:
+            native = round((percent or 75) * 16 / 100)
+            return system.Level(round(native * 100 / 16), maximum=16)
+        return system.Level(percent or 41)
+
+    with (
+        patch.object(system, "wireless", return_value=system.RadioState(True, "Studio")) as wifi,
+        patch.object(system, "mobile", return_value=system.RadioState(False)) as mobile,
+        patch.object(
+            system, "bluetooth", return_value=system.RadioState(True, "Headphones")
+        ) as bluetooth,
+        patch.object(shell.bars, "monitor", monitor),
+        patch.object(system, "default_sink", side_effect=select),
+        patch.object(system, "select_sink", side_effect=select),
+        patch.object(system, "volume", return_value=system.Level(43)) as volume,
+        patch.object(displays, "discover", return_value=(laptop, screen, projector)) as outputs,
+        patch.object(displays, "brightness", side_effect=light) as brightness,
+    ):
+        shell.action("controls")
+        panel = shell.prompt
+        assert isinstance(panel, Controls)
+        audio, light_group = panel.audio, panel.light
+        pump(
+            lambda: (
+                panel.transition.value == 1
+                and len(panel.visible_tiles) == 4
+                and panel.brightness.is_sensitive()
+                and panel.volume.is_sensitive()
+                and all(r.level for r in audio.rows.values())
+            ),
+            "No targets",
+        )
+        assert len(panel.tiles.get_children()) == 2
+        assert panel.bluetooth.detail.get_text() == "Headphones"
+        assert panel.mobile.single.get_mapped() and not panel.mobile.detail.get_mapped()
+        width = panel.body.get_allocated_width()
+        height = panel.mobile.get_allocated_height()
+        assert light_group.selected == screen and panel.brightness.scale.get_value() == 41
+        with patch.dict(shell.catalogue.appearance, motion=False):
+            panel.mobile.clicked()
+            assert not panel.mobile.get_style_context().has_class("pulse")
+        assert panel.mobile.pending is True
+        pump(lambda: mobile.call_count >= 2, "Mobile data toggle was not submitted")
+        assert panel.mobile.get_style_context().has_class("pending")
+        mobile.return_value = system.RadioState(True, "Vodafone · 5G")
+        pump(lambda: panel.mobile.pending is None, "Mobile toggle did not settle")
+        assert panel.mobile.get_active()
+        assert panel.mobile.detail.get_text() == "Vodafone · 5G"
+        assert panel.mobile.get_allocated_height() == height
+        long_name = "Studio wireless noise cancelling headphones, second floor"
+        bluetooth.return_value = system.RadioState(True, long_name.replace(" ", "\n", 1))
+        wifi.return_value = system.RadioState(True, "Not connected")
+        panel.refresh()
+        pump(
+            lambda: (
+                panel.bluetooth.detail.get_layout().is_ellipsized()
+                and panel.wifi.detail.get_text() == "Not connected"
+            ),
+            "Long names were not truncated",
+        )
+        assert panel.bluetooth.get_tooltip_text() == f"Bluetooth · On · {long_name}"
+        assert panel.bluetooth.get_accessible().get_name() == panel.bluetooth.get_tooltip_text()
+        assert panel.body.get_allocated_width() == width
+        assert panel.wifi.get_active()
+        mobile.return_value = None
+        panel.refresh()
+        pump(lambda: len(panel.visible_tiles) == 3, "Absent modem did not disappear")
+        assert len(panel.tiles.get_children()) == 1
+        pump(
+            lambda: (
+                panel.bluetooth.get_allocated_height() > height
+                and panel.bluetooth.detail.get_layout().is_ellipsized()
+            ),
+            "Wide name resized the three-tile grid",
+        )
+        assert panel.body.get_allocated_width() == width
+        audio.picker.clicked()
+        pump(lambda: audio.scroll.get_mapped(), "Sound chooser did not open")
+        assert panel.window.get_focus() == audio.rows[sinks[0]].choose
+        assert audio.rows[sinks[0]].widget.get_style_context().has_class("chosen")
+        keys("-M", "shift", "-k", "Tab", "-m", "shift")
+        assert panel.window.get_focus() == audio.back
+        keys("-k", "Down")
+        assert panel.window.get_focus() == audio.rows[sinks[0]].choose
+        wheel = Gdk.EventScroll()
+        wheel.direction, wheel.time = Gdk.ScrollDirection.DOWN, 81
+        assert audio.on_scroll(audio.scroll, wheel)
+        assert panel.window.get_focus() == audio.rows[sinks[1]].choose
+        assert default == sinks[0]
+        keys("-k", "Up", "-k", "Page_Down")
+        assert panel.window.get_focus() == audio.rows[sinks[3]].choose
+        assert audio.scroll.get_vadjustment().get_value() > 0
+        keys("-k", "Page_Up", "-k", "Up")
+        assert panel.window.get_focus() == audio.rows[sinks[-1]].choose
+        keys("-k", "Down", "-k", "Down")
+        headphones = audio.rows[sinks[1]]
+        headphones.slider.scale.set_value(21)
+        pump(lambda: not headphones.device.running, "Output volume did not settle")
+        volume.assert_any_call(sinks[1], 21, muted=None)
+        assert default == sinks[0] and panel.volume.scale.get_value() == 43
+        keys("-k", "Return")
+        assert panel.page is None and audio.selected == sinks[1] and default == sinks[0]
+        switch.set()
+        pump(lambda: not audio.inventory.running, "Output selection did not return")
+        assert audio.selected == default == sinks[1]
+        assert panel.window.get_focus() == audio.picker
+        assert audio.rows[sinks[1]].widget.get_style_context().has_class("chosen")
+        audio.picker.clicked()
+        audio.rows[sinks[4]].choose.clicked()
+        assert panel.page is None and audio.selected == sinks[4]
+        check_error(panel, "Could not change sound output")
+        pump(
+            lambda: audio.selected == sinks[1] and not audio.inventory.running,
+            "Default output was not restored",
+        )
+        shell.notifications.remove(panel.error_id)
+
+        # A failed volume change must never route sound to the louder device.
+        def deny_level(target: Sink, percent: int | None, *, muted: bool | None) -> system.Level:
+            if percent is not None:
+                raise PermissionError("Cannot lower the volume")
+            return system.Level(43)
+
+        volume.side_effect = deny_level
+        audio.picker.clicked()
+        other = audio.rows[sinks[3]]
+        other.slider.scale.set_value(12)
+        other.choose.clicked()
+        assert audio.selected == sinks[3] and panel.volume.scale.get_value() == 12
+        check_error(panel, "Could not change volume on Output 3")
+        pump(lambda: audio.selected == sinks[1], "Rejected level switched the output")
+        assert default == sinks[1]
+        shell.notifications.remove(panel.error_id)
+        volume.side_effect = None
+        audio.start_drag()
+        default = sinks[2]
+        audio.refresh()
+        pump(lambda: audio.selected == sinks[2], "External output change did not arrive")
+        panel.volume.scale.set_value(92)
+        audio.end_drag()
+        assert all(args.args != (sinks[2], 92) for args in volume.call_args_list)
+        assert panel.volume.scale.get_value() == 43
+        panel.brightness.scale.set_value(36)
+        assert panel.brightness.scale.get_value() == 36
+        assert light_group.rows[screen].percent.get_text() == "36%"
+        check_error(panel, "Could not change brightness on Studio")
+        pump(lambda: panel.brightness.scale.get_value() == 41, "Rejected brightness did not roll back")
+        shell.notifications.remove(panel.error_id)
+        light_group.picker.clicked()
+        assert not light_group.rows[projector].choose.is_sensitive()
+        assert light_group.rows[projector].reason.get_visible()
+        # A single keypress must cross an actual tick on a 16-step panel.
+        keys("-k", "Up", "-k", "Tab", "-k", "Right")
+        assert panel.window.get_focus() == light_group.rows[laptop].slider.scale
+        pump(lambda: not light_group.rows[laptop].device.running, "Coarse brightness did not settle")
+        assert light_group.rows[laptop].slider.scale.get_value() == 81
+        keys("-k", "Left")
+        pump(lambda: not light_group.rows[laptop].device.running, "Brightness write did not settle")
+        brightness.assert_any_call(laptop, 81)
+        brightness.assert_any_call(laptop, 75)
+        assert light_group.selected == screen
+        assert light_group.rows[screen].widget.get_style_context().has_class("chosen")
+        light_group.rows[laptop].choose.clicked()
+        assert panel.brightness.scale.get_value() == 75
+        keys("-M", "shift", "-k", "Tab", "-m", "shift", "-k", "Left")
+        assert panel.brightness.scale.get_value() == 69
+        keys("-k", "Right")
+        assert panel.brightness.scale.get_value() == 75
+        light_group.picker.clicked()
+        keys("-k", "Escape")
+        assert panel.page is None and panel.window.get_focus() == light_group.picker
+        outputs.return_value = (screen,)
+        monitor.sinks = (sinks[0],)
+        panel.refresh()
+        pump(lambda: laptop not in light_group.rows and len(audio.rows) == 1, "Removed target retained")
+        assert not panel.brightness.is_sensitive() and light_group.picker.get_visible()
+        assert not panel.volume.is_sensitive()
+        # Exercise the dense grid with future controls and long device names.
+        for name, sizes in (("Hotspot", [2, 2]), ("Airplane", [3, 2]), ("VPN", [3, 3])):
+            tile = panel.radio(name, "wifi", lambda _: system.RadioState(True, long_name))
+            panel.refresh()
+            pump(
+                lambda: tile.get_allocated_width() > 1 and tile.detail.get_layout().is_ellipsized(),
+                "New tile did not fit",
+            )
+            assert [
+                len(row.get_children()) for row in panel.tiles.get_children() if isinstance(row, Gtk.Box)
+            ] == sizes
+            assert panel.body.get_allocated_width() == width
+        keys("-k", "Escape")
+        pump(lambda: shell.prompt is None, "Controls did not close")
+    print("Hardware grid, pending state, paging, independent levels, selection and unplug passed")
 
 
 def exercise_status_icons() -> None:
@@ -1505,6 +1839,11 @@ def exercise_displays() -> None:
     pump(lambda: Layer.get_monitor(shell.window) == second, "Rail did not follow leftmost output")
     check_bars(1440, 1280 - rail.WIDTH)
     sway.command("focus output HEADLESS-1")
+    secondary.controls.clicked()
+    controls = shell.prompt
+    assert isinstance(controls, Controls) and Layer.get_monitor(controls.window) == second
+    controls.dismiss()
+    pump(lambda: shell.prompt is None, "Second monitor's controls did not dismiss")
     secondary.inbox.clicked()
     inbox = shell.prompt
     assert isinstance(inbox, Inbox) and Layer.get_monitor(inbox.window) == second
@@ -1754,7 +2093,7 @@ def exercise_pickers() -> None:
 
 
 def exercise_notifications() -> None:
-    wheel = NoticeScroll()
+    wheel = Wheel()
     event = Gdk.EventScroll()
     event.direction, event.time = Gdk.ScrollDirection.DOWN, 42
     assert wheel.step(event) == 1
@@ -1939,6 +2278,8 @@ try:
     pump(lambda: all(w.get_opacity() == 1 for w in surfaces), "login fade did not complete")
     exercise_network()
     exercise_topbar()
+    exercise_controls()
+    exercise_targets()
     exercise_status_icons()
     exercise_sections()
     exercise()

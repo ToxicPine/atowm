@@ -57,7 +57,14 @@ def local_interface() -> tuple[str, str] | None:
 
 
 def read(
-    service: str, path: str, interface: str, method: str, args: GLib.Variant | None, reply: str
+    service: str,
+    path: str,
+    interface: str,
+    method: str,
+    args: GLib.Variant | None,
+    reply: str,
+    *,
+    timeout_ms: int = 600,
 ) -> GLib.Variant:
     bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
     return bus.call_sync(
@@ -68,7 +75,7 @@ def read(
         args,
         GLib.VariantType.new(reply),
         Gio.DBusCallFlags.NO_AUTO_START,
-        600,
+        timeout_ms,
     )
 
 
@@ -77,6 +84,40 @@ def ssid_name(raw: bytes) -> str:
         "".join(c if c.isprintable() else "�" for c in raw.strip(b"\x00").decode(errors="replace"))
         or "Wi-Fi"
     )
+
+
+def active_wifi(device: str, *, hidden_name: str = "Wi-Fi") -> Link | None:
+    (ap,) = read(
+        NM,
+        device,
+        PROPERTIES,
+        "Get",
+        GLib.Variant("(ss)", (NM + ".Device.Wireless", "ActiveAccessPoint")),
+        "(v)",
+    ).unpack()
+    if ap == "/":
+        return None
+    (props,) = read(
+        NM,
+        ap,
+        PROPERTIES,
+        "GetAll",
+        GLib.Variant("(s)", (NM + ".AccessPoint",)),
+        "(a{sv})",
+    ).unpack()
+    raw = bytes(props.get("Ssid", []))
+    return Link(ssid_name(raw) if raw.strip(b"\x00") else hidden_name, props.get("Strength"))
+
+
+def wifi_detail(devices: list[str]) -> str:
+    # NetworkManager can populate ActiveAccessPoint before authentication finishes.
+    args = GLib.Variant("(ss)", (NM + ".Device", "State"))
+    for device in devices:
+        (state,) = read(NM, device, PROPERTIES, "Get", args, "(v)").unpack()
+        if state == 100:  # NM_DEVICE_STATE_ACTIVATED
+            if link := active_wifi(device, hidden_name="Connected"):
+                return link.label
+    return "Not connected"
 
 
 def wifi(name: str) -> Link:
@@ -89,24 +130,8 @@ def wifi(name: str) -> Link:
             GLib.Variant("(s)", (name,)),
             "(o)",
         ).unpack()
-        (ap,) = read(
-            NM,
-            device,
-            PROPERTIES,
-            "Get",
-            GLib.Variant("(ss)", (NM + ".Device.Wireless", "ActiveAccessPoint")),
-            "(v)",
-        ).unpack()
-        if ap != "/":
-            (props,) = read(
-                NM,
-                ap,
-                PROPERTIES,
-                "GetAll",
-                GLib.Variant("(s)", (NM + ".AccessPoint",)),
-                "(a{sv})",
-            ).unpack()
-            return Link(ssid_name(bytes(props.get("Ssid", []))), props.get("Strength"))
+        if link := active_wifi(device):
+            return link
     except GLib.Error:
         pass
     # iwd and wpa_supplicant can manage the link without NetworkManager.
@@ -129,6 +154,8 @@ def wifi(name: str) -> Link:
 
 
 class ModemProperties(TypedDict, total=False):
+    OperatorName: str
+    State: int
     Ports: list[tuple[str, int]]
     Bearers: list[str]
     Interface: str
@@ -149,16 +176,34 @@ def generation(flags: int) -> str:
     return "Cellular"
 
 
+def modem_objects() -> dict[str, dict[str, ModemProperties]]:
+    return read(
+        MM,
+        "/org/freedesktop/ModemManager1",
+        "org.freedesktop.DBus.ObjectManager",
+        "GetManagedObjects",
+        None,
+        "(a{oa{sa{sv}}})",
+    ).unpack()[0]
+
+
+def mobile_detail() -> str:
+    objects = modem_objects()
+    for interfaces in objects.values():
+        modem = interfaces.get(MM + ".Modem")
+        if not modem or modem.get("State") != 11:  # MM_MODEM_STATE_CONNECTED
+            continue
+        carrier = interfaces.get(MM + ".Modem.Modem3gpp", {}).get("OperatorName", "").strip()
+        technology = generation(modem.get("AccessTechnologies", 0))
+        if technology == "Cellular":
+            return carrier or "Connected"
+        return f"{carrier} · {technology}" if carrier else technology
+    return "Not connected" if any(MM + ".Modem" in obj for obj in objects.values()) else ""
+
+
 def cellular(name: str) -> Link | None:
     try:
-        objects: dict[str, dict[str, ModemProperties]] = read(
-            MM,
-            "/org/freedesktop/ModemManager1",
-            "org.freedesktop.DBus.ObjectManager",
-            "GetManagedObjects",
-            None,
-            "(a{oa{sa{sv}}})",
-        ).unpack()[0]
+        objects = modem_objects()
     except GLib.Error:
         return None
     for interfaces in objects.values():

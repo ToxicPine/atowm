@@ -28,6 +28,7 @@ from atowm.session.closing import Closing
 from atowm.session.launcher import Launcher
 from atowm.session.placement import Placement
 from atowm.session.targets import select_tab, tabs, workspaces
+from atowm.status.controls import Controls
 from atowm.status.topbar import TopBars
 from atowm.theme import load_theme
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
@@ -99,9 +100,7 @@ class Shell:
         self.rail.show_all()
         self.rail.collapse(self.catalogue.appearance.get("collapsed", True))
         win.show()
-        self.bars = TopBars(
-            self.catalogue, self.pool, lambda monitor: self.action("inbox", monitor), status_items or []
-        )
+        self.bars = TopBars(self.catalogue, self.pool, self.action, status_items or [])
         self.bars.sync(outputs.monitors(win.get_display()))
         if os.environ.pop("ATOWM_LOGIN_ANIMATION", "") == "1" and enabled(self.catalogue):
             # Reserve the final geometry immediately, then reveal the chrome.
@@ -221,6 +220,8 @@ class Shell:
         self.sidebar(changed=changed)
 
     def action(self, action: str, monitor: Gdk.Monitor | None = None) -> None:
+        if action == "controls" and self.form:
+            return
         if action == "super-release":
             if self.guide:
                 self.guide.release()
@@ -272,6 +273,7 @@ class Shell:
         if self.prompt:
             if (
                 (action == "history" and isinstance(self.prompt, History))
+                or (action == "controls" and isinstance(self.prompt, Controls))
                 or (action == "apps" and isinstance(self.prompt, Launcher))
                 or (action == "switch" and isinstance(self.prompt, Switcher))
                 or (action == "inbox" and isinstance(self.prompt, Inbox))
@@ -286,8 +288,11 @@ class Shell:
         if action == "inbox":
             self.notifications.open(monitor=monitor)
             return
-        if action in ("new", "home", "apps", "switch", "history", "help", "close-workspace"):
+        if action in ("new", "home", "controls", "apps", "switch", "history", "help", "close-workspace"):
             self.notifications.previews.hide()
+        if action == "controls":
+            self.prompt = Controls(self, monitor)
+            return
         if action == "help":
             self.help = Help(self)
             return

@@ -41,6 +41,7 @@ Press **Super+N** and type a project name or directory. Press **Enter** to choos
 | Hold Super | Browse with ↑/↓, release to switch, Esc to cancel |
 | Super+Space | Search workspaces |
 | Super+B | Show or hide the sidebar |
+| Super+C | Open system controls |
 | Super+Shift+Q | Close the workspace |
 | Super+R | Reopen from history |
 | Super+/ | Show all shortcuts |

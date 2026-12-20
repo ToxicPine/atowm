@@ -6,11 +6,11 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from atowm.notifications.feed import Notice
-from atowm.notifications.widgets import NoticeHeader, NoticeScroll, one_line
+from atowm.notifications.widgets import NoticeHeader, one_line
 from atowm.ui.bindings import Gdk, Gtk, Layer, Pango
 from atowm.ui.motion import enabled
 from atowm.ui.overlay import SearchOverlay
-from atowm.ui.widgets import PAGE_SIZE, box, clipped_label, label, optical_label, selection_index
+from atowm.ui.widgets import PAGE_SIZE, Wheel, box, clipped_label, label, optical_label, selection_index
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -139,7 +139,7 @@ class Inbox(SearchOverlay):
         self.scroll.add(self.rows)
         self.window.add_events(Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK)
         self.window.connect("scroll-event", self.on_scroll)
-        self.wheel = NoticeScroll()
+        self.wheel = Wheel()
         self.filter(preserve=True)
         self.entry.connect("changed", self.filter)
         self.show(self.entry)

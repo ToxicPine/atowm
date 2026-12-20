@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from atowm.status.capture import Source, changes, direct_recorder
+from atowm.status.capture import Sink, Source, changes, direct_recorder
 
 
 class Capture(unittest.TestCase):
@@ -26,7 +26,7 @@ class Capture(unittest.TestCase):
         ]
         stream = "\n".join(json.dumps(batch, indent=2) for batch in batches)
         self.assertEqual(
-            list(changes(stream.splitlines(keepends=True))),
+            [state.sources for state in changes(stream.splitlines(keepends=True), 0)],
             [
                 set(),
                 {Source.SCREEN},
@@ -36,6 +36,21 @@ class Capture(unittest.TestCase):
                 set(),
             ],
         )
+
+    def test_sink_lifetime_and_service_restart(self) -> None:
+        props = {
+            "media.class": "Audio/Sink",
+            "node.description": "Headphones",
+            "device.api": "bluez5",
+            "object.serial": 94,
+        }
+        node = {"id": 7, "type": "PipeWire:Interface:Node", "info": {"state": "idle", "props": props}}
+        error = {**node, "info": {"state": "error", "props": props}}
+        batches = [[node], [node], [error], [node], [{"id": 7, "info": None}]]
+        lines = "\n".join(json.dumps(batch, indent=2) for batch in batches).splitlines(keepends=True)
+        sink = Sink(7, 94, "Headphones", "Bluetooth", 1)
+        self.assertEqual([s.sinks for s in changes(lines, 1)], [(sink,), (), (sink,), ()])
+        self.assertNotEqual(next(changes(lines, 2)).sinks, (sink,))
 
     def test_direct_recording(self) -> None:
         with tempfile.TemporaryDirectory() as d:

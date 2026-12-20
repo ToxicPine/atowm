@@ -66,6 +66,7 @@ RIGHT = (
         "Session",
         (
             HELP,
+            ("Super+C", "System controls"),
             ("Super+I", "Notifications"),
             ("Super+Esc", "Hide previews"),
             ("Super+B", "Toggle sidebar"),

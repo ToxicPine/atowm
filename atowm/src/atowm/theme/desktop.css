@@ -109,7 +109,8 @@ button#railEdge:hover {
 .topbar .statusItem.live label { text-shadow: 0 0 5px @primaryStrong; }
 .topbar button:hover { background-color: @surfaceHover; }
 .topbar button:active { background-color: @surfacePressed; }
-.topbar #inboxButton { padding: 0 2px; margin: 3px 0; }
+.topbar #controlsButton, .topbar #inboxButton { padding: 0 2px; margin: 3px 0; }
+.topbar #controlsButton.open { background: @selection; }
 .topbar separator {
   min-width: 1px;
   margin: 6px 0;

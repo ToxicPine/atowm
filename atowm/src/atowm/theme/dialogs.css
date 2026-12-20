@@ -118,3 +118,104 @@
 #pickerRows .savedTime { color: @textMuted; }
 #pickerRows row:selected .group, #pickerRows row:selected .project,
 #pickerRows row:selected .savedTime, #pickerRows row:selected .branch { color: @textOnFillMuted; }
+
+/* System controls. The disc shows state, the tile shows keyboard focus. */
+.workspace .controlTile {
+  padding: 18px 16px 16px;
+  background: linear-gradient(to bottom right, @surfaceHigh, @surface);
+  border: 1px solid @border;
+  box-shadow: inset 0 1px alpha(@reflection, .055), 0 1px @shadow;
+}
+.controlTile label { font-size: 13px; color: @textSecondary; }
+.controlTile .disc {
+  padding: 16px;
+  border-radius: 50%;
+  background: @surfaceInset;
+  box-shadow: inset 0 0 0 1px @border;
+}
+.controlTile .disc * { color: @textSecondary; }
+.controlTile:disabled .disc { background: transparent; box-shadow: none; }
+.controlTile:checked .disc { background: @info; box-shadow: none; }
+.controlTile:checked .disc * { color: @accentSurface; }
+.controlTile:checked label { color: @textStrong; }
+.workspace .controlTile:hover { border-color: @borderHover; }
+.workspace .controlTile:focus {
+  outline: none;
+  background: linear-gradient(to right, @selectionMuted, @surfaceHigh);
+  border-color: @focus;
+}
+.workspace .controlTile:active { background: @surfacePressed; }
+.controlLevel {
+  background: @surfaceInset;
+  border: 1px solid @border;
+}
+.controlLevel button, .controlLevel .levelIcon {
+  padding: 5px 11px;
+  background: @accentMuted;
+  border: 0;
+}
+.controlLevel button:hover { background: @accent; }
+.controlLevel button:focus { outline: none; box-shadow: inset 0 0 0 2px @focus; }
+.controlLevel scale { padding: 0; }
+.controlLevel scale trough {
+  min-height: 42px;
+  border: none;
+  border-radius: 0;
+  background: @surface;
+}
+.controlLevel scale highlight {
+  margin: 0;
+  background: @accentMuted;
+  border: none;
+  border-radius: 0;
+}
+.controlLevel scale slider {
+  min-width: 2px;
+  min-height: 40px;
+  margin: 0;
+  border-radius: 0;
+  border: none;
+  background: @info;
+}
+.controlLevel scale:focus, .controlLevel scale:focus trough { outline: none; }
+.controlLevel.adjusting { border-color: @focus; }
+.controlLevel:disabled { opacity: .55; }
+.controlLevel:disabled button, .controlLevel:disabled .levelIcon { background: transparent; opacity: 1; }
+.controlLevel.muted scale highlight, .controlLevel.muted button { background: @accentSurface; }
+.controlLevel:disabled scale slider, .controlLevel:disabled scale highlight { background: transparent; }
+
+.workspace .controlTile.compact { padding: 10px 10px 10px 12px; }
+.controlTile.compact .disc { padding: 10px; }
+.controlTile.compact .tileDetail { margin-right: 6px; }
+@keyframes controlPulse {
+  from { opacity: .42; }
+  to { opacity: 1; }
+}
+.controlTile.pending .disc { box-shadow: inset 0 0 0 2px @info; }
+.controlTile.pulse .disc, .controlLevel.pulse .controlIcon { animation: controlPulse 580ms ease-in-out infinite alternate; }
+
+.workspace .levelPicker {
+  padding: 0 12px 0 14px;
+  border: 1px solid @border;
+  border-left: none;
+  background: @surfaceHigh;
+}
+.levelPicker label { font-size: 12px; color: @textSecondary; }
+.levelPicker .controlIcon, .levelBack .controlIcon, .levelChoice .controlIcon { color: @info; }
+.workspace .levelBack { padding: 0 8px 0 3px; border: none; }
+.levelBack label { font-weight: bold; }
+.workspace .levelRow { background: @surfaceInset; border-bottom: 1px solid @divider; padding-right: 12px; }
+.workspace .levelChoice { border: 0; padding: 0 10px; }
+.workspace .levelRow.chosen { background: @selectionMuted; }
+.workspace .levelChoice:hover { background: alpha(@reflection, .065); }
+.workspace .levelPicker:hover, .workspace .levelBack:hover {
+  background: @surfaceHover;
+}
+.workspace .levelChoice:focus { outline: none; }
+.workspace .levelPicker:focus, .workspace .levelRow.focused, .workspace .levelBack:focus,
+.workspace .levelRow:focus { outline: none; box-shadow: inset 0 0 0 1px @focus; }
+.workspace .controlTile label.tileDetail, .workspace .targetDetail { color: @textMuted; font-size: 11px; }
+.workspace .levelPercent { font: 12px "JetBrains Mono", monospace; color: @accentHighlight; }
+.levelRow .controlLevel button, .levelRow .controlLevel .levelIcon { padding: 4px 7px; }
+.levelRow .controlLevel scale trough { min-height: 32px; }
+.levelRow .controlLevel scale slider { min-height: 30px; }
