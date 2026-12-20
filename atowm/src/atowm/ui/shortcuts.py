@@ -6,9 +6,9 @@ from typing import TYPE_CHECKING
 
 from atowm.session import outputs
 from atowm.status.capture import Source
-from atowm.ui.bindings import Gdk, Gtk
+from atowm.ui.bindings import Gdk, Gtk, Pango
 from atowm.ui.overlay import Overlay
-from atowm.ui.widgets import box, label
+from atowm.ui.widgets import box, clipped_label, label
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -137,17 +137,20 @@ def section(shortcuts: Shortcuts) -> Gtk.Box:
     name, bindings = shortcuts
     group = box(True)
     heading = box(spacing=10, style="shortcutHeading")
-    heading.add(label(name.upper(), "field"))
+    heading.add(clipped_label(name.upper(), "field", 30))
     rule = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
     rule.set_valign(Gtk.Align.CENTER)
     heading.pack_start(rule, True, True, 0)
     group.add(heading)
     for keys, description in bindings:
         row = box(spacing=8, style="binding")
-        action = label(description)
+        action = clipped_label(" ".join(description.splitlines()), "description", 1)
+        action.set_single_line_mode(False)
         action.set_line_wrap(True)
+        action.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        action.set_lines(2)
         row.pack_start(action, True, True, 0)
-        combo = label(keys, "combo")
+        combo = clipped_label(keys, "combo", 22)
         combo.set_valign(Gtk.Align.CENTER)
         row.add(combo)
         group.add(row)
@@ -180,12 +183,12 @@ class Help(Overlay):
             columns.pack_start(column, True, True, 0)
         self.scroll.add(columns)
         self.body.add(self.scroll)
-        footer = box(style="actions")
-        hint = label("", "keys")
+        footer = box(spacing=8, style="actions")
+        hint = clipped_label("", "keys", 1)
 
         def update_hint(scroll: Gtk.Adjustment) -> None:
             if scroll.get_upper() > scroll.get_page_size():
-                hint.set_text("↑ ↓  Scroll    PgUp/Dn  Page    Home/End  Jump")
+                hint.set_text("↑ ↓ Scroll   PgUp/Dn Page   Home/End Jump")
             else:
                 hint.set_text("Super is the Windows or Command key.")
 
