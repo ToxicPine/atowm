@@ -1,6 +1,7 @@
 """Run against Waterfall's offline desktop on a disposable session bus and display."""
 
 import concurrent.futures
+import contextlib
 import json
 import os
 import select
@@ -38,14 +39,14 @@ def check(command: str, output: str = "", *, error: str = "") -> None:
         assert result.stdout == (output + "\n" if output else "").encode(), result
 
 
-def wait_for(phase: str) -> None:
-    deadline = time.monotonic() + 6
+def wait_for(phase: str, timeout: float = 6) -> None:
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         result = run("status")
         if result.stdout == f"{phase}\n".encode():
             assert not result.stderr and result.returncode == 0
             return
-        time.sleep(0.03)
+        time.sleep(0.25 if timeout > 6 else 0.03)
     raise AssertionError(f"Expected {phase}, last status was {result}")
 
 
@@ -98,12 +99,60 @@ def exercise_controller() -> None:
         assert rpc.wait(timeout=5) == 0 and rpc.stderr.read() == b""
 
 
-def exercise(enabled: bool) -> None:
-    config = Path(os.environ["XDG_CONFIG_HOME"]) / "waterfall/config.toml"
-    config.parent.mkdir(parents=True, exist_ok=True)
-    config.write_text(f"mic = {str(enabled).lower()}\n")
+@contextlib.contextmanager
+def desktop(config: str):
+    path = Path(os.environ["XDG_CONFIG_HOME"]) / "waterfall/config.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(config)
     provider = subprocess.Popen([FIXTURE, "--ignored", "--exact", "desktop::offline::desktop"])
     try:
+        yield
+        assert path.read_text() == config
+    finally:
+        provider.terminate()
+        provider.wait(timeout=5)
+
+
+def exercise_auth(home: Path) -> None:
+    codex = home / "auth.json"
+    login = '{"tokens":{"access_token":"fixture","account_id":"demo"}}'
+    with desktop("auto_connect = true\n"):
+        wait_for("signed-out")
+        # Exercise the real timer. No manual request may be needed to discover
+        # the first login, and Connect on Launch must already be consumed.
+        codex.write_text(login)
+        wait_for("idle", timeout=21)
+        check("start")
+        wait_for("sharing")
+        codex.write_text(login.replace("demo", "other"))
+        check("recheck-auth")
+        wait_for("idle")
+        check("mic status", error=NO_SESSION)
+
+        codex.unlink()
+        action("Activate", "recheck-auth", "[]", "{}")
+        wait_for("signed-out")
+        codex.write_text("{broken")
+        check("recheck-auth")
+        wait_for("unavailable")
+        codex.write_text(login)
+        check("recheck-auth")
+        wait_for("idle")
+
+    # Waterfall's own sign-out must not silently adopt the remaining Codex login.
+    local = home / "waterfall/auth.json"
+    local.write_text('{"access_token":"local","account_id":"local"}')
+    local.chmod(0o600)
+    with desktop("auto_connect = false\n"):
+        wait_for("idle")
+        action("Activate", "signout", "[]", "{}")
+        wait_for("signed-out")
+        check("recheck-auth", error="Command unavailable while Skydive is signed-out")
+        assert codex.read_text() == login
+
+
+def exercise(enabled: bool) -> None:
+    with desktop(f"mic = {str(enabled).lower()}\n"):
         wait_for("idle")
         for command in MIC:
             check(command, error=NO_SESSION)
@@ -148,10 +197,6 @@ def exercise(enabled: bool) -> None:
             wait_for("sharing")
         check("force-stop")
         wait_for("idle")
-        assert config.read_text() == f"mic = {str(enabled).lower()}\n"
-    finally:
-        provider.terminate()
-        provider.wait(timeout=5)
 
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -161,8 +206,8 @@ with tempfile.TemporaryDirectory() as tmp:
     )
     os.environ.pop("WATERFALL_ACCESS_TOKEN", None)
     os.environ.pop("WATERFALL_ACCOUNT_ID", None)
-    (home / "auth.json").write_text('{"tokens":{"access_token":"fixture","account_id":"demo"}}')
     for command in (*MIC, "status", "rpc"):
         check(command, error=OFFLINE)
+    exercise_auth(home)
     exercise(True)
     exercise(False)
