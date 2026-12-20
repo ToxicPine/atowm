@@ -130,12 +130,12 @@ Item {
             }
         }
         Rectangle {
-            x: 1; y: parent.height - 4
-            width: parent.width - 2
+            anchors.bottom: parent.bottom
+            width: parent.width
             height: 3
-            color: Theme.colors.surfaceTinted
-            visible: notice.motion
+            color: parent.border.color
             Rectangle {
+                visible: notice.motion
                 width: Math.round(parent.width * notice.progress)
                 height: parent.height
                 gradient: Gradient {

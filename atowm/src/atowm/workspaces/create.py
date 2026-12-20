@@ -26,7 +26,6 @@ class Create(Overlay):
         self.back.set_sensitive(False)
         self.back.connect("clicked", self.show_picker)
         super().__init__(ui, "Workspace", "atowm-create", 528, ui.clear_form, title_button=self.back)
-        frame = self.body
         ui.form = self
         self.picking = True
         self.revision = 0
@@ -46,12 +45,12 @@ class Create(Overlay):
         self.path_label.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         self.folder.add(self.path_label)
         self.caption.pack_start(self.folder, True, True, 0)
-        frame.add(self.pages)
+        self.body.add(self.pages)
         projects = ui.catalogue.projects.copy()
         if ui.current and ui.current.project in projects:
             projects.remove(ui.current.project)
             projects.insert(0, ui.current.project)
-        self.selector = Selector(projects, self.choose)
+        self.selector = Selector(ui.catalogue, projects, self.choose)
         self.pages.add_named(self.selector.page, "pick")
         details = box(True)
         self.pages.add_named(details, "details")
@@ -125,19 +124,7 @@ class Create(Overlay):
             self.submit,
         ]
         self.window.connect("set-focus", self.focus_changed)
-        # Center the taller page once. Search and Git discovery can then change
-        # the visible height without moving the title bar under the pointer.
-        anchor = box(True)
-        anchor.set_valign(Gtk.Align.CENTER)
-        self.outer.remove(frame)
-        self.outer.pack_start(anchor, True, True, 0)
-        anchor.add(frame)
         self.show(self.selector.entry)
-        picker_height = self.selector.page.get_preferred_height()[1]
-        options_height = details.get_preferred_height()[1] + self.git.get_preferred_height()[1]
-        anchor.set_size_request(
-            -1, frame.get_preferred_height()[1] + max(0, options_height - picker_height)
-        )
 
     def show_picker(self, *_: object) -> None:
         if self.busy or self.closing:
@@ -257,8 +244,7 @@ class Create(Overlay):
             return True
         return False
 
-    def report(self, message: str, detail: str, *, error: bool = False) -> None:
-        self.status.set_name("error" if error else "summary-title")
+    def report(self, message: str, detail: str) -> None:
         detail = " ".join(detail.splitlines())
         for line, value in ((self.status, message), (self.detail, detail)):
             line.set_text(value)
@@ -271,9 +257,8 @@ class Create(Overlay):
         try:
             project = future.result()
         except (ValueError, OSError, RuntimeError) as exc:
-            self.reveal.set_reveal_child(False)
-            self.report("Cannot open project", str(exc), error=True)
-            self.pending_submit = False
+            self.show_picker()
+            self.notify_error("Cannot open project", str(exc))
             return
         self.mode.remove_all()
         self.mode.append("current", "Current checkout")
@@ -374,6 +359,7 @@ class Create(Overlay):
         )
         for control in controls:
             control.set_sensitive(False)
+        hint = self.selector.hint.get_text()
         if self.picking:
             self.selector.hint.set_text("Opening workspace…")
         else:
@@ -398,11 +384,12 @@ class Create(Overlay):
                 for control in controls:
                     control.set_sensitive(True)
                 if self.picking:
-                    self.selector.hint.set_text("Could not open directory")
+                    self.selector.hint.set_text(hint)
                     self.selector.entry.grab_focus()
                 else:
-                    self.report("Could not create workspace", str(exc), error=True)
+                    self.preview()
                     self.title.grab_focus()
+                self.notify_error("Could not create workspace", str(exc))
                 return
             self.dismiss(after=lambda: self.ui.open(task))
 

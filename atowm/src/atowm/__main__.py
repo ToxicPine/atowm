@@ -3,7 +3,7 @@ import json
 import os
 from pathlib import Path
 
-from atowm_tools.cli import Parser, add_reports, fail
+from atowm_tools.cli import TEXT_HELP, Parser, add_reports, fail
 from atowm_tools.ipc import request
 
 from atowm.scopes.desktop import WINDOW_OPERATIONS
@@ -19,13 +19,13 @@ def main() -> None:
     remember = sub.add_parser("remember", help="save a launch command in workspace history")
     remember.add_argument("--cwd", default=".", help="resume here (default: current directory)")
     remember.add_argument("--title", default="", help="suggest a workspace title")
-    remember.add_argument("command", nargs=argparse.REMAINDER, help="-- executable [arguments...]")
-    for op in ("tab", "split"):
-        p = sub.add_parser(op)
+    tab = sub.add_parser("tab")
+    split = sub.add_parser("split")
+    for p in (tab, split):
         p.add_argument("--tile", help="descendant tile ID (default: scope root)")
-        if op == "split":
-            p.add_argument("axis", choices=["horizontal", "vertical"])
-        p.add_argument("command", nargs=argparse.REMAINDER)
+    split.add_argument("axis", choices=["horizontal", "vertical"])
+    for p in (remember, tab, split):
+        p.add_argument("command", nargs=argparse.REMAINDER, help="-- executable [arguments...]")
     for op in ("display", "windows", "wm"):
         p = sub.add_parser(op)
         p.add_argument("--app", help="application ID from tree (default: own display)")
@@ -41,7 +41,7 @@ def main() -> None:
         p = sub.add_parser(op, help=help_text)
         p.add_argument("window", type=int)
         if op == "type":
-            p.add_argument("value", metavar="TEXT")
+            p.add_argument("value", metavar="TEXT", help=TEXT_HELP)
         elif op == "key":
             p.add_argument("command", metavar="KEY", nargs="+")
         elif op == "click":
@@ -52,7 +52,9 @@ def main() -> None:
         from atowm.session.shell import run
 
         return run(args.config)
-    if getattr(args, "command", [])[:1] == ["--"]:
+    # REMAINDER keeps the separator only when it is the first positional.
+    # For split, argparse already consumes it after the axis.
+    if args.op in ("remember", "tab") and args.command[:1] == ["--"]:
         args.command.pop(0)
     if args.op == "remember":
         args.cwd = str(Path(args.cwd).expanduser().resolve())

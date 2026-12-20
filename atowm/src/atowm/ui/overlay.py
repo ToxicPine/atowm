@@ -10,10 +10,11 @@ from atowm_common.colors import rgb
 
 from atowm.session import outputs
 from atowm.ui.bindings import Gdk, Gtk, Layer
-from atowm.ui.motion import Transition, ease_in, enabled, phase
+from atowm.ui.motion import Transition, ease_in, ease_in_out, enabled, phase
 from atowm.ui.widgets import box, label, optical_label
 
 if TYPE_CHECKING:
+    from atowm.model import Catalogue
     from atowm.session.shell import Shell
 
 
@@ -31,8 +32,8 @@ class Overlay:
     ) -> None:
         self.ui = ui
         self.on_close = on_close
+        self.error_id = 0
         self.busy = self.closing = False
-        self.top_inset = self.bottom_inset = 0
         win = self.window = Gtk.Window(title=title, modal=True, decorated=False)
         win.set_visual(win.get_screen().get_rgba_visual())
         win.set_name("overlay")
@@ -93,6 +94,9 @@ class Overlay:
             return True
         return False
 
+    def notify_error(self, title: str, detail: str) -> None:
+        self.error_id = self.ui.notifications.error(title, detail, self.error_id)
+
     def draw_edge(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
         # One pass along the title bar, on the same clock as the modal.
         width = widget.get_allocated_width()
@@ -114,8 +118,8 @@ class Overlay:
         self.body.set_opacity(phase(progress, 0.08, 0.88))
         self.edge.queue_draw()
         lift = round(8 * (1 - phase(progress, 0.04, 0.92)))
-        self.body.set_margin_top(10 + lift + self.top_inset)
-        self.body.set_margin_bottom(10 - lift + self.bottom_inset)
+        self.body.set_margin_top(10 + lift)
+        self.body.set_margin_bottom(10 - lift)
 
     def outside(self, win: Gtk.Window, event: Gdk.EventButton) -> bool:
         if event.window == win.get_window():
@@ -140,6 +144,51 @@ class Overlay:
         self.transition.play(0, 135 if enabled(self.ui.catalogue) else 0, finish, curve=ease_in)
 
 
+class Results(Gtk.ScrolledWindow):
+    """Clip changing rows while the centered dialog eases to its new height."""
+
+    def __init__(self, catalogue: Catalogue) -> None:
+        super().__init__()
+        self.catalogue = catalogue
+        self.get_style_context().add_class("results")
+        self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.EXTERNAL)
+        self.set_propagate_natural_height(True)
+        self.resize_motion = Transition(self, lambda height: self.set_size_request(-1, round(height)))
+        self.target = 0
+        self.connect("unmap", self.reset_size)
+
+    def reset_size(self, *_: object) -> None:
+        # A hidden stack page stops receiving ticks. Don't resume a stale
+        # resize when the user returns from the project details.
+        self.resize_motion.stop()
+        self.natural_size()
+
+    def natural_size(self) -> None:
+        self.set_size_request(-1, -1)
+        self.set_propagate_natural_height(True)
+
+    def fit(self) -> None:
+        # Measure without the previous request, then start from the last painted
+        # height. A second keystroke can reverse a resize before it finishes.
+        current = self.get_allocated_height()
+        self.natural_size()
+        if not self.get_mapped() or current <= 1 or not enabled(self.catalogue):
+            self.resize_motion.stop()
+            return
+        target = self.get_preferred_height_for_width(self.get_allocated_width())[1]
+        # A one-pixel rounding difference can disappear on the next allocation.
+        if abs(target - current) <= 1:
+            self.resize_motion.stop()
+            return
+        self.set_propagate_natural_height(False)
+        self.set_size_request(-1, current)
+        if self.resize_motion.tick is not None and target == self.target:
+            return
+        self.target = target
+        self.resize_motion.value = current
+        self.resize_motion.play(target, 165, self.natural_size, curve=ease_in_out)
+
+
 class SearchOverlay(Overlay):
     """Shared search field, results area and keyboard hints for list dialogs."""
 
@@ -158,6 +207,8 @@ class SearchOverlay(Overlay):
         self.entry = Gtk.Entry(placeholder_text=placeholder)
         self.entry.get_accessible().set_name(placeholder.removesuffix("…"))
         self.fields.add(self.entry)
+        self.scroll = Results(ui.catalogue)
+        self.fields.add(self.scroll)
         self.body.add(self.fields)
         self.details = box(spacing=12)
         self.body.add(self.details)

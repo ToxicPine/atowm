@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 import gi
 
+gi.require_version("GioUnix", "2.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("GtkVnc", "2.0")

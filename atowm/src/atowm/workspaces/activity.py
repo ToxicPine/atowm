@@ -221,7 +221,7 @@ class Activity:
             self.timer = None
         self.worktrees.stop()
 
-    def status(self, task: Task) -> Gtk.Box:
+    def status(self, task: Task, *, show_time: bool = True) -> Gtk.Box:
         state = box(spacing=6)
         if task.attention:
             kind = "attention"
@@ -244,7 +244,7 @@ class Activity:
         icon.get_accessible().set_name(STATUS_NAMES[kind])
         state.set_tooltip_text(task.attention or STATUS_NAMES[kind])
         state.add(icon)
-        if kind == "running":
+        if kind == "running" and show_time:
             clock = label(task.elapsed, "elapsed")
             state.add(clock)
             clock.connect("map", lambda w: self.add_clock(w, task))

@@ -128,16 +128,19 @@ button#railEdge:hover {
 #guide .band { padding: 0 9px 0 29px; }
 #guide .target { padding: 8px 13px 9px; }
 #guide .compact .target { padding: 4px 13px; }
-#guide .hint, #guide .page {
+#guide .page {
   background: linear-gradient(@surfaceHigh, @surface);
   border: 1px solid @borderStrong;
   box-shadow: inset 0 1px @borderSubtle, 0 2px 6px alpha(@scrim, .48);
   padding: 8px 13px;
 }
-#guide .hint { margin-bottom: 16px; }
-#guide .hint.inline { background: transparent; border: 0; padding: 0; margin: 0; box-shadow: none; }
-#guide .hint label { color: @textSecondary; font-size: 11px; }
-#guide .hint .combo { font-family: "JetBrains Mono", monospace; color: @accentHighlight; font-weight: bold; }
+.guideTitle .taskTitle { font-size: 12px; color: @textStrong; }
+.guideTitle .workspaceNumber {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 14px;
+  font-weight: bold;
+  color: @focus;
+}
 #guide .digit {
   color: @text;
   font-family: "JetBrains Mono", monospace;
@@ -146,9 +149,15 @@ button#railEdge:hover {
   text-shadow: 0 1px 2px @shadow;
 }
 #guide .digit.large { font-size: 20px; }
+#guide .cursor .row { background-color: @surfaceHover; }
+#guide .cursor .taskTitle { color: @focus; }
 #guide .cursor .digit {
   color: @focus;
   text-shadow: 0 0 4px alpha(@focus, .32), 0 1px 2px @shadow;
 }
 
-#guide .shade { background: alpha(@scrim, .30); }
+#guide .shade { background: alpha(@scrim, .62); }
+#guide .shade image {
+  color: @textStrong;
+  -gtk-icon-shadow: 0 2px 6px alpha(@shadow, .72);
+}

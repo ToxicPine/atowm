@@ -41,6 +41,16 @@ class Notifications:
         self.changed()
         return ident
 
+    def error(self, title: str, detail: str, replace: int = 0) -> int:
+        # Feedback for the active dialog must be visible even while ordinary
+        # application previews are paused. Keep the full detail in the inbox.
+        item = Notice("atowm", title, detail, urgent=True, internal=True)
+        ident = self.feed.push(item, replace)
+        if ident not in self.feed.visible:
+            self.feed.scroll(self.feed.queue.index(ident) - self.feed.offset)
+        self.changed()
+        return ident
+
     def attention(self, task: Task) -> None:
         previous = next((n.id for n in self.feed.history.values() if n.task == task.id), 0)
         self.push(Notice("Workspace", task.title, task.attention, task=task.id, urgent=True), previous)
@@ -67,7 +77,7 @@ class Notifications:
 
     def withdraw(self, ident: int) -> bool:
         item = self.feed.history.get(ident)
-        if not item or item.task:
+        if not item or item.task or item.internal:
             return False
         self.feed.remove(ident, 3)
         self.changed()

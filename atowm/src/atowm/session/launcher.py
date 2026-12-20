@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from atowm.model import DEFAULT_TERMINAL
-from atowm.ui.bindings import Gdk, Gio, GioUnix, GLib, Gtk
+from atowm.ui.bindings import Gio, GioUnix, GLib, Gtk
 from atowm.ui.picker import Picker
 from atowm.ui.widgets import box, clipped_label
 
@@ -59,32 +59,7 @@ class Launcher(Picker[GioUnix.DesktopAppInfo]):
             key=lambda a: a.get_display_name().casefold(),
         )
         self.rows.set_activate_on_single_click(True)
-        self.present(centered=True)
-
-    def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
-        key = event.keyval
-        shortcuts = (
-            Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK | Gdk.ModifierType.SUPER_MASK
-        )
-        if not event.state & shortcuts:
-            if key in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
-                if win.get_focus() == self.entry:
-                    self.close.grab_focus()
-                else:
-                    self.entry.grab_focus_without_selecting()
-                return True
-            if win.get_focus() == self.close and key in (
-                Gdk.KEY_Return,
-                Gdk.KEY_KP_Enter,
-                Gdk.KEY_space,
-                Gdk.KEY_KP_Space,
-            ):
-                self.dismiss()
-                return True
-            if win.get_focus() != self.entry and chr(Gdk.keyval_to_unicode(key)).isprintable():
-                # Let GTK deliver the first character without replacing the existing query.
-                self.entry.grab_focus_without_selecting()
-        return super().key(win, event)
+        self.present()
 
     def filter(self, *_: object) -> None:
         query = self.entry.get_text().strip().casefold()
@@ -137,4 +112,4 @@ class Launcher(Picker[GioUnix.DesktopAppInfo]):
                 # Some D-Bus activatable applications have no Exec line.
                 app.launch([], self.ui.window.get_display().get_app_launch_context())
         except (GLib.Error, ValueError) as exc:
-            self.ui.dialog(f"Could not launch {app.get_display_name()}\n{exc}")
+            self.notify_error(f"Could not launch {app.get_display_name()}", str(exc))

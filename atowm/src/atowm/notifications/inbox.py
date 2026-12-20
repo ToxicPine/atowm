@@ -136,18 +136,14 @@ class Inbox(SearchOverlay):
         monitor = Layer.get_monitor(self.window)
         height = monitor.get_geometry().height if monitor else 720
         self.page = max(1, min(PAGE_SIZE, (height - 380) // 62))
-        self.rows = box(True, style="results")
-        self.fields.add(self.rows)
+        self.rows = box(True)
+        self.scroll.add(self.rows)
         self.window.add_events(Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK)
-        self.window.connect("scroll-event", self.scroll)
+        self.window.connect("scroll-event", self.on_scroll)
         self.wheel = NoticeScroll()
         self.filter(preserve=True)
         self.entry.connect("changed", self.filter)
         self.show(self.entry)
-        # Keep the query stationary as messages of different heights unfold.
-        self.body.set_valign(Gtk.Align.START)
-        self.top_inset = max(0, (height - self.body.get_preferred_height()[1]) // 2)
-        self.pose(self.transition.value)
 
     def refresh(self) -> None:
         if not self.closing:
@@ -176,16 +172,22 @@ class Inbox(SearchOverlay):
         # Shift only at page boundaries. Hovering the last row must not recenter it.
         last_start = max(0, size - self.page)
         self.first = min(last_start, index, max(self.first, index - self.page + 1))
-        if refresh or self.selected not in self.visible:
+        rebuild = refresh or self.selected not in self.visible
+        if rebuild:
             self.populate()
+        # When the old row disappears, resize the viewport once instead of
+        # collapsing its details instantly and then expanding the new row.
+        resize = rebuild or self.scroll.resize_motion.tick is not None
         if size:
             item = self.center.feed.history[self.selected]
             if not item.read:
                 item.read = True
                 self.center.update_count()
-            animate = not refresh and enabled(self.ui.catalogue)
+            animate = not resize and enabled(self.ui.catalogue)
             for ident, row in self.visible.items():
                 row.choose(ident == self.selected, animate)
+        if resize:
+            self.scroll.fit()
 
     def populate(self) -> None:
         items = self.center.feed.history
@@ -234,7 +236,7 @@ class Inbox(SearchOverlay):
 
         self.dismiss(after=activate)
 
-    def scroll(self, _: Gtk.Window, event: Gdk.EventScroll) -> bool:
+    def on_scroll(self, _: Gtk.Window, event: Gdk.EventScroll) -> bool:
         if not self.ids:
             return False
         if step := self.wheel.step(event):

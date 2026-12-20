@@ -43,14 +43,13 @@ class History(Picker[Launch]):
         self.submit = button("Resume   ↵", lambda _: self.accept(), style="primary")
         self.submit.set_valign(Gtk.Align.CENTER)
         self.details.add(self.submit)
-        self.present()
+        self.present(self.submit)
 
     def refresh(self) -> None:
         if self.closing:
             return
         origin = self.matches[self.index].origin if self.matches else None
         self.filter(origin=origin)
-        self.anchor_search()
 
     def filter(self, *_: object, origin: str | None = None) -> None:
         words = self.entry.get_text().casefold().split()
@@ -79,7 +78,6 @@ class History(Picker[Launch]):
     def selected(self, listing: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
         super().selected(listing, row)
         self.submit.set_sensitive(row is not None)
-        self.command.set_name("command")
         if row:
             entry = self.matches[self.index]
             self.location.set_text(short_path(entry.cwd))
@@ -108,9 +106,7 @@ class History(Picker[Launch]):
                 raise ValueError(f"Command unavailable · {exe}")
             self.ui.catalogue.add(task)
         except (OSError, ValueError) as exc:
-            self.command.set_name("error")
-            self.command.set_text(str(exc))
-            self.command.set_tooltip_text(str(exc))
+            self.notify_error("Could not resume workspace", str(exc))
             return
         self.dismiss(after=lambda: self.ui.open(task))
 

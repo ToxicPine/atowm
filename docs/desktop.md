@@ -6,7 +6,7 @@ Press **Super+Shift+N** to open a terminal at Home immediately. **Super+N** foll
 
 For a project, press **Super+N** and type a name, abbreviation or directory path. Relative paths start at Home. Highlight a result with **↑ ↓**. Press **Ctrl+Enter** to open the current checkout with the default app and an automatic name, or **Enter** to review the options first. A successful launch registers the directory.
 
-Leave the name blank to use the initial app’s name. Additional unnamed workspaces in the same project get a number, such as **Terminal 2**. A new workspace starts idle in **Active**. The first terminal holds the [controller lock](controllers.md) and can rename the workspace with `atowmctl title "Fare checks"` and start its timer with `atowmctl working`.
+Leave the name blank to use the initial app’s name. Additional unnamed workspaces in the same project get a number, such as **Terminal 2**. A new workspace starts idle in **Active**. The first terminal holds the [controller lock](controllers.md) and can rename the workspace with `atowmctl title -- "Fare checks"` and start its timer with `atowmctl working`.
 
 | Checkout | What opens |
 | --- | --- |
@@ -32,7 +32,7 @@ atowm runs the entry’s `Exec` command in the workspace directory unless the en
 
 ## Sidebar and monitors
 
-The sidebar stays on the leftmost monitor. **Super+B** collapses it to a narrow strip. **Super+J** opens the workspace switcher on the focused monitor. Search by title, project, branch or status. Selecting a visible workspace moves focus to its monitor.
+The sidebar starts hidden on the leftmost monitor. **Super+B** toggles it and saves your choice. **Super+Space** opens the workspace switcher on the focused monitor. Search by title, project, branch or status. Selecting a visible workspace moves focus to its monitor.
 
 **Active** starts open. Pinned tasks appear above it. Working and snoozed tasks appear near the bottom. Folding a section keeps every on-screen workspace visible, with a colored stripe for each monitor. The spinner shows elapsed work time. An amber mark means an app needs input.
 
@@ -66,18 +66,22 @@ Scripts can use `waterfall start`, `waterfall stop` and `waterfall status`. A su
 
 ## Window controls
 
-Hold **Super+G**, **Super+P** or **Super+Backtick** to number workspaces, visible panes or tabs. **1–9** selects a target and **0** moves to the next page. The arrows move the highlight. **Enter** confirms and releasing **Super** cancels. **Super+1–9** goes straight to a workspace on the first page.
+Hold **Super** for 300 ms to reveal numbered workspaces, even with the sidebar hidden. Press **↑/↓** to browse. You can start moving immediately with **Super+↑/↓**. Release **Super** to switch, or press **Esc** while holding it to cancel. A hold without movement leaves the current workspace alone.
+
+While the guide is open, windows dim and stop taking input. Each shows its app icon in the center. The top bar shows the highlighted workspace’s status, name, project and linked worktree branch on the left. Its number replaces the clock and indicators on the right.
+
+**Super+G**, **Super+P** and **Super+Backtick** open the workspace, pane and tab guides immediately. Keep **Super** down to browse. **1–9** selects a target and **0** moves to the next page. Outside the guide, **Super+1–9** goes straight to a workspace on the first page.
 
 | Shortcut | Action |
 | --- | --- |
 | Super+Return / Super+D | Open a terminal or the app launcher |
-| Super+H / Super+V / Super+T | Add a terminal beside, below or in a tab |
-| Super+[ / Super+] | Previous or next tab |
+| `Super+\` / Super+− / Super+T | Add a terminal beside, below or in a tab |
+| Super+← / → or Super+[ / ] | Previous or next tab |
 | Super+W / Super+S / Super+E | Tabbed, stacked or split layout |
-| Super+Arrow | Focus a window |
+| Super+H / J / K / L | Focus left, down, up or right |
 | Super+Shift+Arrow / Super+Ctrl+Arrow | Move or resize a window |
 | Super+A / Super+Z | Focus the parent or child container |
-| Super+Space / Super+F | Toggle floating or fullscreen |
+| Super+Shift+Space / Super+F | Toggle floating or fullscreen |
 | Super+Q | Close the focused window |
 | Super+Tab | Return to the previous Sway workspace |
 | Super+/ | Show keyboard help |
@@ -97,7 +101,7 @@ Projects, tasks and history live in `$XDG_STATE_HOME/atowm/tasks.json`. The defa
 
 Hover to pause the preview timers. Scroll to browse the stack. **Super+Esc** hides previews and **Super+I** opens the inbox. Search or use **↑ ↓** to select a message, **Tab** to choose an action and **Enter** to run it. **Delete** dismisses the message.
 
-The inbox keeps messages in memory until dismissal, withdrawal, eviction or logout. Transient messages skip history. If another service owns desktop notifications, atowm shows only workspace requests.
+The inbox keeps messages in memory until dismissal, withdrawal, eviction or logout. Transient messages skip history. If another service owns desktop notifications, atowm still shows workspace requests and errors. Errors appear in the preview stack even while a dialog is open.
 
 These are the NixOS defaults. An app can override the preview timeout.
 

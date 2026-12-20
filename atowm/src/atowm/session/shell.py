@@ -32,6 +32,7 @@ from atowm.theme import load_theme
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.guide import Guide
 from atowm.ui.motion import Transition, enabled
+from atowm.ui.overlay import Overlay
 from atowm.ui.shortcuts import LEGEND, Help
 from atowm.ui.widgets import box, button, label, menu
 from atowm.workspaces import rail
@@ -57,7 +58,7 @@ class Shell:
         self.agents: dict[str, AgentWindow] = {}
         self.pending: dict[int, tuple[Task | None, int | None, subprocess.Popen[bytes]]] = {}
         self.closing: dict[str, Closing] = {}
-        self.prompt: History | ConfirmClose | Switcher | Launcher | Inbox | None = None
+        self.prompt: Overlay | None = None
         self.guide: Guide | None = None
         self.current: Task | None = None
         self.monitors = rail.Monitors()
@@ -94,7 +95,7 @@ class Shell:
         rail_body.add(legend)
         self.events = sway.Events(GLib.idle_add, self.event)
         self.rail.show_all()
-        self.rail.collapse(self.catalogue.appearance.get("collapsed", False))
+        self.rail.collapse(self.catalogue.appearance.get("collapsed", True))
         win.show()
         self.bars = TopBars(
             self.catalogue, self.pool, lambda monitor: self.action("inbox", monitor), status_items or []
@@ -112,10 +113,7 @@ class Shell:
     def reposition(self, *_: object) -> None:
         display = self.window.get_display()
         monitors = outputs.monitors(display)
-        if (
-            isinstance(self.prompt, (Switcher, Launcher, Inbox))
-            and Layer.get_monitor(self.prompt.window) not in monitors
-        ):
+        if self.prompt and Layer.get_monitor(self.prompt.window) not in monitors:
             # An unmapped surface no longer gets frame ticks for a dismissal.
             if isinstance(self.prompt, Inbox):
                 self.notifications.end_review()
@@ -218,19 +216,31 @@ class Shell:
         self.sidebar(changed=changed)
 
     def action(self, action: str, monitor: Gdk.Monitor | None = None) -> None:
+        if action == "super-release":
+            if self.guide:
+                self.guide.release()
+            return
+        if action == "super-hold":
+            if self.prompt or self.help or self.form or self.guide:
+                return
+            action = "workspaces"
+        if action in ("workspace-previous", "workspace-next"):
+            if not self.guide:
+                self.action("workspaces")
+            action = "guide-previous" if action == "workspace-previous" else "guide-next"
         if guide := self.guide:
             if action.isdigit():
                 return guide.select(int(action))
-            if action in ("guide-previous", "previous-tab"):
+            if action == "guide-previous":
                 return guide.browse(guide.index - 1)
-            if action in ("guide-next", "next-tab"):
+            if action == "guide-next":
                 return guide.browse(guide.index + 1)
             if action == "guide-accept":
                 return guide.confirm()
             guide.close()
             if action == "hide-notifications":
                 return
-        if action == "hide" or action.startswith("guide-"):
+        if action.startswith("guide-"):
             return
         if action == "hide-notifications":
             if isinstance(self.prompt, Inbox):
@@ -426,7 +436,7 @@ class Shell:
         try:
             directory(task.cwd)
         except ValueError:
-            self.dialog(f"Directory unavailable\n{task.cwd}")
+            self.notifications.error("Directory unavailable", task.cwd)
             return
         self.activate(task)
         sway.command("workspace --no-auto-back-and-forth " + sway.workspace(task))
@@ -464,7 +474,7 @@ class Shell:
         except (OSError, ValueError) as e:
             if task and variables:
                 self.control.ended(task, variables["ATOWM_TOKEN"], launched=False)
-            self.dialog(str(e))
+            self.notifications.error("Could not launch application", str(e))
             return
         if task or anchor:
             self.pending[process.pid] = (task, anchor, process)
@@ -501,11 +511,6 @@ class Shell:
         self, task: Task, tile: Tile, argv: list[str], axis: str | None, *, background: bool = False
     ) -> dict[str, str]:
         return self.agents[task.id].launch(task, tile, argv, axis, background=background)
-
-    def dialog(self, text: str) -> None:
-        d = Gtk.MessageDialog(modal=True, text=text, buttons=Gtk.ButtonsType.OK)
-        d.run()
-        d.destroy()
 
     def shutdown(self) -> None:
         if self.guide:

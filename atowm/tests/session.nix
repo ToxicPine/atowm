@@ -10,7 +10,6 @@ runCommand "atowm-session-test" {
   __EGL_VENDOR_LIBRARY_FILENAMES = "${mesa}/share/glvnd/egl_vendor.d/50_mesa.json";
   FONTCONFIG_FILE = makeFontsConf { fontDirectories = [ dejavu_fonts orbitron jetbrains-mono ]; };
 } ''
-  export XDG_DATA_DIRS="${atowm.desktopData}''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
   export HOME=$TMPDIR/home XDG_RUNTIME_DIR=$TMPDIR/run
   mkdir -m 700 "$HOME" "$XDG_RUNTIME_DIR"
   # Our --norc Bash fixtures lack prompt integration. Kitty otherwise treats
@@ -20,6 +19,7 @@ runCommand "atowm-session-test" {
   export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1
   export GSETTINGS_BACKEND=memory LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe LP_NUM_THREADS=2
   # This test imports the shell directly, outside the GTK application wrapper.
+  export XDG_DATA_DIRS="${atowm.desktopData}''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
   export GDK_PIXBUF_MODULE_FILE="$TMPDIR/loaders.cache"
   ${gdk-pixbuf.dev}/bin/gdk-pixbuf-query-loaders \
     ${librsvg}/lib/gdk-pixbuf-2.0/*/loaders/*.so > "$GDK_PIXBUF_MODULE_FILE"

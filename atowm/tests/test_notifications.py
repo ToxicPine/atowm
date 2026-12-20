@@ -40,6 +40,18 @@ class Notifications(unittest.TestCase):
         closed.assert_called_with(a, 2)
         self.assertFalse(feed.history)
 
+    def test_dialog_errors_replace_only_internal_notices(self) -> None:
+        closed = Mock()
+        feed = Feed(Policy(), closed)
+        ident = feed.push(Notice("atowm", "Launch failed", "Missing command", internal=True))
+        other = feed.push(Notice("App", "Update", ""), ident, preview=False)
+        self.assertNotEqual(other, ident)
+        update = Notice("atowm", "Launch failed", "Invalid command", internal=True)
+        self.assertEqual(feed.push(update, ident), ident)
+        self.assertEqual(feed.visible, [ident])
+        feed.remove(ident)
+        closed.assert_not_called()
+
     def test_workspace_notices_are_separate_from_dbus(self) -> None:
         closed = Mock()
         feed = Feed(Policy(), closed)

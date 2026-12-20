@@ -3,16 +3,19 @@
 #previews .notice {
   border-radius: 0;
   padding: 0;
-  border: 1px solid @borderEmphasis;
+  border: 0;
   background-color: @surfaceInset;
   background-image:
     linear-gradient(to right, alpha(@surface, .92), alpha(@surfaceInset, .83) 62%, alpha(@surfaceHigh, .52)),
     repeating-linear-gradient(to bottom, transparent, transparent 2px, alpha(@scrim, .19) 2px, alpha(@scrim, .19) 3px),
     linear-gradient(to bottom, @surfaceTinted, @surfaceRaised 46%, @surface);
-  box-shadow: inset 0 1px @primaryBright, 0 3px 14px alpha(@scrim, .6);
+  /* An inset frame lets the countdown cover the entire bottom edge. */
+  box-shadow: inset 0 0 0 1px @borderEmphasis, inset 0 2px @primaryBright, 0 3px 14px alpha(@scrim, .6);
 }
-#previews .notice:hover { border-color: @borderHover; box-shadow: inset 0 1px @primaryHighlight, 0 3px 14px alpha(@scrim, .7); }
-.noticeText { padding: 6px 13px 7px; }
+#previews .notice:hover {
+  box-shadow: inset 0 0 0 1px @borderHover, inset 0 2px @primaryHighlight, 0 3px 14px alpha(@scrim, .7);
+}
+.noticeText { padding: 7px 14px; }
 .notice .prompt, .notice .source, .inboxRow .source, .inboxRow .time, .notice .time {
   font-family: "JetBrains Mono", monospace;
   font-size: 11px;
@@ -29,8 +32,9 @@
   border-radius: 0;
   min-width: 0;
   min-height: 3px;
-  background: @surfaceTinted;
+  background: @borderEmphasis;
 }
+.notice:hover progressbar trough { background: @borderHover; }
 .notice progressbar progress { background: linear-gradient(to right, @signalInfo, @info); }
 .urgent .source, .urgent .prompt { color: @warning; }
 .urgent progressbar progress { background: linear-gradient(to right, @signalWarning, @warning); }

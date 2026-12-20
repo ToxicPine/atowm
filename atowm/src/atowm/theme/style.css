@@ -55,7 +55,6 @@ entry, combobox button {
 entry { caret-color: @focus; }
 selection { background: @selection; color: @textOnFill; }
 combobox arrow { color: @accentHighlight; min-width: 12px; min-height: 12px; }
-.form { padding: 20px; background: @surface; border: 1px solid @borderStrong; }
 .heading { color: @textStrong; font-weight: bold; font-size: 17px; margin-bottom: 4px; }
 
 menu {

@@ -17,11 +17,9 @@ class Picker[T](SearchOverlay):
         hint = f"↑ ↓   Select      Enter   {verb}      Esc   Cancel"
         super().__init__(ui, title, namespace, placeholder, hint)
         self.matches: list[T] = []
-        self.scroll = Gtk.ScrolledWindow()
         self.scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        self.scroll.get_style_context().add_class("results")
         self.rows = Gtk.ListBox()
-        self.rows.set_name("workspaceRows")
+        self.rows.set_name("pickerRows")
         self.rows.connect("row-selected", self.selected)
         self.rows.connect("row-activated", lambda *_: self.accept())
         self.rows.connect("size-allocate", self.reveal)
@@ -29,40 +27,29 @@ class Picker[T](SearchOverlay):
         self.empty.set_valign(Gtk.Align.START)
         self.rows.set_placeholder(self.empty)
         self.scroll.add(self.rows)
-        self.fields.add(self.scroll)
 
-    def present(self, *, centered: bool = False) -> None:
-        self.filter()
-        self.show(self.entry)
+    def present(self, *actions: Gtk.Button) -> None:
+        self.focus_order = (self.entry, *actions, self.close)
+        self.outer.show_all()
         monitor = Layer.get_monitor(self.window)
         height = monitor.get_geometry().height if monitor else 720
         frame = self.body.get_preferred_height()[1] - self.scroll.get_preferred_height()[1]
-        self.initial_height = max(80, min(624, height - 32) - frame)
-        self.scroll.set_propagate_natural_height(True)
+        # The content limit excludes the two border pixels.
+        self.limit = max(80, min(624, height - 32) - frame) - 2
+        self.filter()
         self.entry.connect("changed", self.filter)
-        if centered:
-            self.fit_rows()
-        else:
-            # Switching and history share a fixed search position as results shrink.
-            self.anchor_search()
-            self.entry.connect("changed", self.anchor_search)
+        self.show(self.entry)
 
     def fit_rows(self) -> None:
-        # GTK's limit covers content only, excluding the two border pixels.
-        # Stop at a complete row when the list initially overflows.
-        limit = self.initial_height - 2
+        # Leave the last visible row intact when more results require scrolling.
         used = 0
         for row in self.rows.get_children():
             height = row.get_preferred_height()[1]
-            if used + height > limit:
+            if used + height > self.limit:
                 break
             used += height
-        self.scroll.set_max_content_height(used or limit)
-
-    def anchor_search(self, *_: object) -> None:
-        self.fit_rows()
-        self.bottom_inset = max(0, self.initial_height - self.scroll.get_preferred_height()[1])
-        self.pose(self.transition.value)
+        self.scroll.set_max_content_height(used or self.limit)
+        self.scroll.fit()
 
     def filter(self, *_: object) -> None:
         raise NotImplementedError
@@ -86,6 +73,7 @@ class Picker[T](SearchOverlay):
         self.empty.show()
         self.rows.show_all()
         self.select(index)
+        self.fit_rows()
 
     def select(self, index: int) -> None:
         if self.matches:
@@ -102,14 +90,43 @@ class Picker[T](SearchOverlay):
             rect = row.get_allocation()
             self.scroll.get_vadjustment().clamp_page(rect.y, rect.y + rect.height)
 
+    def cycle_focus(self, backward: bool) -> None:
+        order: list[Gtk.Widget] = [w for w in self.focus_order if w.is_sensitive()]
+        focus = self.window.get_focus()
+        index = order.index(focus) if focus in order else 0
+        target = order[(index + (-1 if backward else 1)) % len(order)]
+        if target == self.entry:
+            self.entry.grab_focus_without_selecting()
+        else:
+            target.grab_focus()
+
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
         key = event.keyval
+        focus = win.get_focus()
         if (index := selection_index(key, self.index, len(self.matches))) is not None:
             self.select(index)
-            if win.get_focus() == self.close:
+            if focus != self.entry:
                 self.entry.grab_focus_without_selecting()
             return True
-        if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and win.get_focus() != self.close:
-            self.accept()
+        if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            if isinstance(focus, Gtk.Button):
+                focus.clicked()
+            else:
+                self.accept()
             return True
+        shortcuts = (
+            Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK | Gdk.ModifierType.SUPER_MASK
+        )
+        if not event.state & shortcuts:
+            if key in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
+                self.cycle_focus(
+                    bool(event.state & Gdk.ModifierType.SHIFT_MASK) or key == Gdk.KEY_ISO_Left_Tab
+                )
+                return True
+            if isinstance(focus, Gtk.Button) and key in (Gdk.KEY_space, Gdk.KEY_KP_Space):
+                focus.clicked()
+                return True
+            if focus != self.entry and chr(Gdk.keyval_to_unicode(key)).isprintable():
+                # Let GTK deliver the first typed character without replacing the query.
+                self.entry.grab_focus_without_selecting()
         return super().key(win, event)

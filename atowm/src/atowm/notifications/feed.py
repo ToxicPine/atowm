@@ -26,6 +26,7 @@ class Notice:
     task: str = ""
     actions: tuple[tuple[str, str], ...] = ()
     urgent: bool = False
+    internal: bool = False
     resident: bool = False
     transient: bool = False
     timeout_ms: int = -1
@@ -60,7 +61,7 @@ class Feed:
 
     def push(self, item: Notice, replace: int = 0, preview: bool = True) -> int:
         old = self.history.get(replace)
-        if old is not None and old.task == item.task:
+        if old is not None and old.task == item.task and old.internal == item.internal:
             item.id = replace
             del self.history[replace]
         else:
@@ -87,7 +88,7 @@ class Feed:
     def remove(self, ident: int, reason: int = 2) -> None:
         self.hide(ident)
         item = self.history.pop(ident, None)
-        if item and not item.task:
+        if item and not item.task and not item.internal:
             self.closed(ident, reason)
 
     def tick(self, elapsed: float) -> bool:
