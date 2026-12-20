@@ -86,8 +86,6 @@ class TopBar:
         self.network = Network()
         bar.pack_start(self.network, True, True, 0)
         self.items = {name: StatusButton(item) for name, item in items.items()}
-        for button in self.items.values():
-            bar.add(button)
         self.controls = Gtk.Button()
         self.controls.set_name("controlsButton")
         self.controls.set_can_focus(False)
@@ -97,25 +95,26 @@ class TopBar:
         sliders.set_size_request(26, 24)
         sliders.connect("draw", self.draw_controls)
         self.controls.add(sliders)
-        bar.add(self.controls)
         self.inbox = Gtk.Button()
         self.inbox.set_name("inboxButton")
         self.inbox.set_can_focus(False)
-        self.inbox.set_margin_end(9)
         self.bell = Gtk.DrawingArea()
         self.bell.set_size_request(26, 24)
         self.bell.connect("draw", self.draw_bell)
         self.inbox.add(self.bell)
-        bar.add(self.inbox)
-        bar.add(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
         indicators = box(style="indicators")
         self.lamps = {source: Lamp(source, catalogue, controls.get(source)) for source in Source}
         for lamp in self.lamps.values():
             indicators.add(lamp.button or lamp)
-        bar.add(indicators)
-        bar.add(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
         self.clock = label("", "clock")
-        bar.add(self.clock)
+
+        # The expanding network area separates the two ends of the bar.
+        # On the right, each provider is a section and the capture icons share one.
+        sections = (*self.items.values(), self.inbox, self.controls, indicators, self.clock)
+        for index, section in enumerate(sections):
+            if index:
+                bar.add(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+            bar.add(section)
 
     def draw_controls(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
         cr.translate(widget.get_allocated_width() // 2, widget.get_allocated_height() // 2)
