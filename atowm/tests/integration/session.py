@@ -188,7 +188,10 @@ def exercise_capture_controls() -> None:
             assert not first.button.get_sensitive() and not second.button.get_sensitive()
             assert "Super+" not in (first.button.get_tooltip_text() or "")
             assert not first.off and not second.off
-    bars.changed(None)
+            for button in (first.button, second.button):
+                assert button.get_style_context().has_class("live")
+            bars.changed(None)
+            assert not first.button.get_style_context().has_class("live")
     print("Microphone and camera actions, external changes and cross-output state passed")
 
 
@@ -2161,9 +2164,12 @@ def exercise_displays() -> None:
         assert primary.clock.get_text() == secondary.clock.get_text() == "23:59"
     bars.refresh_clocks()
     assert primary.network.name.get_text() == secondary.network.name.get_text()
-    exercise_capture_controls()
-    exercise_battery()
-    exercise_waterfall()
+    # The headless PipeWire reconnect loop must not clear simulated capture
+    # while these checks pump GTK for device changes and Waterfall events.
+    with patch.object(bars.monitor, "notify"):
+        exercise_capture_controls()
+        exercise_battery()
+        exercise_waterfall()
 
     def check_bars(first_width: int, second_width: int) -> None:
         pump(

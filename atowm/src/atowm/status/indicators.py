@@ -39,8 +39,12 @@ class CaptureControl:
         if self.pending is None:
             self.request(None)
 
+    @property
+    def ready(self) -> bool:
+        return self.enabled is not None and not self.busy
+
     def toggle(self) -> None:
-        if self.enabled is not None and not self.busy:
+        if self.ready:
             self.busy = True
             self.request(not self.enabled)
             self.changed()
@@ -94,10 +98,9 @@ class Lamp(Gtk.DrawingArea):
         target = self.button or self
         if self.button and self.control:
             # A different input can keep recording while the default is muted.
-            ready = self.control.enabled is not None and not self.control.busy
-            self.button.set_sensitive(ready)
+            self.button.set_sensitive(self.control.ready)
             action = self.control.action()
-            if ready:
+            if self.control.ready:
                 action += f"  ·  {DEVICES[self.source][0]}"
             description = f"{action}\n{description}"
             off = self.control.enabled is False
@@ -109,6 +112,11 @@ class Lamp(Gtk.DrawingArea):
             target.get_accessible().set_name(description)
         if active != self.active:
             self.active = active
+            context = target.get_style_context()
+            if active:
+                context.add_class("live")
+            else:
+                context.remove_class("live")
             self.transition.play(float(active), 150 if enabled(self.catalogue) else 0)
 
     def draw_icon(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> None:

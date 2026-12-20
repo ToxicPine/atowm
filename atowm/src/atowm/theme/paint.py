@@ -36,6 +36,12 @@ def line(cr: cairo.Context, paint: Paint, *points: Point, width: float = 1) -> N
     cr.stroke()
 
 
+def bevel(cr: cairo.Context, highlight: Paint, *points: Point) -> None:
+    """Face a continuous dark cut with one pixel of reflected light."""
+    line(cr, "shadow", *points, width=3)
+    line(cr, highlight, *points)
+
+
 def plate(cr: cairo.Context, face: Paint, edge: Paint, *points: Point, outline: bool = False) -> None:
     path(cr, points)
     cr.close_path()

@@ -6,7 +6,7 @@ import cairo
 from atowm_common.colors import rgb
 
 from atowm.theme import BAR_HEIGHT
-from atowm.theme.paint import Point, fill, line, path, plate, ramp
+from atowm.theme.paint import Point, bevel, fill, line, path, plate, ramp
 from atowm.ui.bindings import Gtk
 
 RIM = 8
@@ -95,8 +95,8 @@ def band(cr: cairo.Context, w: int, h: int, *, first: bool, hover: bool) -> None
         path(cr, outline)
         cr.set_source_rgba(*rgb("primaryHighlight"), 0.12)
         cr.fill()
-    line(cr, "enamelLight", (0, 1.5), (turn, 1.5), (w - 1.5, tip + 1.5))
-    line(cr, "enamelEdge", (0, h - 1.5), (shoulder, h - 1.5), (w - 1.5, h + 5))
+    bevel(cr, "enamelLight", (0, 1.5), (turn, 1.5), (w - 1.5, tip + 1.5))
+    bevel(cr, "enamelEdge", (0, h - 1.5), (shoulder, h - 1.5), (w - 1.5, h + 5))
     line(cr, "enamelEdge", (w - 1.5, tip + 1), (w - 1.5, h + 6))
     # Parallel mitres keep the cyan fillet a constant width through the turn.
     bend = turn - 2 if first else turn + 2
@@ -104,15 +104,23 @@ def band(cr: cairo.Context, w: int, h: int, *, first: bool, hover: bool) -> None
     inset: tuple[Point, ...] = ((0, 4.5), (bend, 4.5), (w - 4.5 if first else w - 1.5, end))
     if first:
         inset += ((w - 4.5, h - 5), (w - 9, h - 0.5))
-    line(cr, "shadow", *inset, width=3)
-    if first:
-        line(cr, "glassLight", *inset)
+        bevel(cr, "glassLight", *inset)
     else:
         glint = cairo.LinearGradient(w - 11, 0, w - 1, 0)
         glint.add_color_stop_rgb(0, *rgb("glassLight"))
         glint.add_color_stop_rgb(1, *rgb("enamelEdge"))
-        line(cr, glint, *inset)
-    line(cr, "enamelEdge", (0, 7.5), (w - 60, 7.5), (w - 56.5, 11), (w - 56.5, h - 7), (w - 51, h - 1.5))
+        bevel(cr, glint, *inset)
+    # Turn both the highlight and its dark backing around the count pocket.
+    bevel(
+        cr,
+        "enamelEdge",
+        (0, 7.5),
+        (w - 60, 7.5),
+        (w - 56.5, 11),
+        (w - 56.5, h - 7),
+        (w - 51, h - 1.5),
+        (shoulder, h - 1.5),
+    )
     plate(
         cr,
         "canvasInset",
@@ -124,6 +132,7 @@ def band(cr: cairo.Context, w: int, h: int, *, first: bool, hover: bool) -> None
         (w - 49, h - 4.5),
         (w - 52.5, h - 8),
         (w - 52.5, 13),
+        outline=True,
     )
 
 
