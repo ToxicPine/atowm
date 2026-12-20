@@ -59,7 +59,7 @@ Hover a row and open **⋯** to pin, snooze, wake or close a workspace. Snoozing
 
 Each monitor shows network status and capture indicators. Red indicates screen capture, amber indicates microphone use and green indicates camera use. Detection uses PipeWire plus checks for `wf-recorder` and `wl-screenrec`. Apps that bypass these sources may go undetected.
 
-The [24-hour clock](images/topbar-clock.png) shows the full date and time zone on hover. To [hide the clock](images/topbar-no-clock.png), set `programs.atowm.topBar.clock.enable = false;`.
+The [24-hour clock](images/topbar-clock.png) and [laptop battery](images/battery.png) are on by default. Hover for the full date and time zone or the battery’s charge and status. Under `programs.atowm.topBar`, set `clock.enable` or `battery.enable` to `false` to hide either. Set `battery.showPercentage = true;` to keep the [charge percentage](images/battery-percentage.png) visible.
 
 Click the microphone (**Super+M**) to mute the default input or the camera (**Super+V**) to disable WirePlumber cameras. Click again to restore them. A slash shows what’s off. The glow tracks activity independently, including other inputs.
 
