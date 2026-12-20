@@ -741,3 +741,6 @@ msgstr "Versuchen Sie es erneut, aktivieren Sie „Fernsteuerung erlauben“ und
 
 msgid "Model ID (blank for default)"
 msgstr "Modell-ID (leer für Standard)"
+
+msgid "Recheck Authentication"
+msgstr "Authentifizierung erneut prüfen"

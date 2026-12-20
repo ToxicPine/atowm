@@ -6,6 +6,7 @@ impl Preferences {
         g.add(&self.account);
 
         g.add(login);
+        action(&g, tr("Recheck Authentication"), "recheck-auth");
         g.add(&self.signout);
         let g = group(
             &page,
