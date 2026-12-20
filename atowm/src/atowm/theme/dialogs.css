@@ -56,7 +56,6 @@
 }
 .workspace entry:focus, .workspace entry.current-field { border-color: @glassLight; }
 .workspace entry image { color: @glassText; margin-right: 8px; }
-.workspace entry placeholder { color: @textMuted; }
 .workspace .field {
   color: @text;
   font-weight: 700;

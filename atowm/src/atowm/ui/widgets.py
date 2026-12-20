@@ -30,6 +30,15 @@ def box(vertical: bool = False, spacing: int = 0, style: str | None = None) -> G
     return widget
 
 
+def search_entry(placeholder: str) -> Gtk.Entry:
+    entry = Gtk.Entry(placeholder_text=placeholder)
+    # Scope GTK 3's named placeholder color to search fields.
+    provider = Gtk.CssProvider()
+    provider.load_from_data(b"@define-color placeholder_text_color @glassText;")
+    entry.get_style_context().add_provider(provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    return entry
+
+
 def label(text: str, style: str | None = None, limit: int | None = None) -> Gtk.Label:
     widget = Gtk.Label(label=text, xalign=0)
     if style:

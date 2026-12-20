@@ -80,12 +80,6 @@
   text-shadow: 0 1px @glassDeep;
 }
 .inboxRow .noticeChoices .defaultAction .actionLabel { color: @glassHighlight; }
-.inboxRow .noticeChoices .actionCue {
-  font-size: 16px;
-  font-weight: bold;
-  color: @accentHighlight;
-  text-shadow: 0 0 4px alpha(@accent, .8);
-}
 .inboxRow .noticeChoices button:hover {
   background: linear-gradient(@primaryBright, @primaryStrong 48%, @primary 51%, @primaryShade);
   border-color: @borderHover;

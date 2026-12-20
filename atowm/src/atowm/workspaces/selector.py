@@ -10,7 +10,15 @@ from atowm.projects import matches
 from atowm.ui.bindings import Gtk, Pango
 from atowm.ui.overlay import Results
 from atowm.ui.picker import PickerRows
-from atowm.ui.widgets import box, button, label, optical_label, position_text, selection_index
+from atowm.ui.widgets import (
+    box,
+    button,
+    label,
+    optical_label,
+    position_text,
+    search_entry,
+    selection_index,
+)
 
 
 def short_path(path: str) -> str:
@@ -31,7 +39,7 @@ class Selector:
         self.body = box(True, 10, "fields")
         self.body.add(label("SEARCH PROJECTS OR ENTER A DIRECTORY", "field"))
         search = box(spacing=8)
-        self.entry = Gtk.Entry(placeholder_text="Project name or path…")
+        self.entry = search_entry("Project name or path…")
         self.entry.get_accessible().set_name("Project search or directory")
         search.pack_start(self.entry, True, True, 0)
         self.browse_button = button("Browse…", self.browse, style="secondary")

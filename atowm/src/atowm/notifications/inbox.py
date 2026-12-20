@@ -10,7 +10,7 @@ from atowm.notifications.widgets import NoticeHeader, one_line
 from atowm.ui.bindings import Gdk, Gtk, Pango
 from atowm.ui.motion import enabled
 from atowm.ui.overlay import SearchOverlay, VerticalScroll
-from atowm.ui.widgets import box, clipped_label, draw_cross, label, optical_label, selection_index
+from atowm.ui.widgets import box, clipped_label, draw_cross, label, selection_index
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -76,13 +76,10 @@ class InboxRow(Gtk.Box):
             action = Gtk.Button()
             action.get_accessible().set_name(caption)
             action.connect("clicked", lambda _, k=key: inbox.invoke(item.id, k))
-            content = box(spacing=6)
             if key == "default":
                 action.get_style_context().add_class("defaultAction")
                 action.get_accessible().set_description("Default action")
-                content.add(optical_label("»", "actionCue"))
-            content.add(clipped_label(caption, "actionLabel", 32, tooltip_target=action))
-            action.add(content)
+            action.add(clipped_label(caption, "actionLabel", 32, tooltip_target=action))
             self.actions.add(action)
 
         # Let up to four labels ellipsize in place. With more choices, keep

@@ -2612,9 +2612,7 @@ def exercise_notifications() -> None:
         for control in buttons:
             assert isinstance(control, Gtk.Button)
             assert control.get_allocated_height() == row.dismiss.get_allocated_height()
-            content = control.get_child()
-            assert isinstance(content, Gtk.Box)
-            caption = content.get_children()[-1]
+            caption = control.get_child()
             assert isinstance(caption, Gtk.Label)
             _, y = caption.get_layout_offsets()
             baselines.add(y + caption.get_layout().get_baseline() / 1024)
@@ -2648,9 +2646,7 @@ def exercise_notifications() -> None:
     assert last and last[0] + row.dismiss.get_allocated_width() == row.get_allocated_width()
     focused = row.actions.get_children()[0]
     assert isinstance(focused, Gtk.Button)
-    content = focused.get_child()
-    assert isinstance(content, Gtk.Box)
-    caption = content.get_children()[-1]
+    caption = focused.get_child()
     assert isinstance(caption, Gtk.Label) and caption.get_layout().is_ellipsized()
     assert focused.get_has_tooltip() and focused.get_accessible().get_name() == long_names[0][1]
     assert dialog.window.get_focus() == focused

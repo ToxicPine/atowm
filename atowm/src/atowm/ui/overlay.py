@@ -11,7 +11,7 @@ from atowm.session import outputs
 from atowm.theme.paint import bevel, fill
 from atowm.ui.bindings import Gdk, Gtk, Layer
 from atowm.ui.motion import Transition, ease_in, ease_in_out, enabled, phase
-from atowm.ui.widgets import box, draw_cross, label, optical_label, position_text
+from atowm.ui.widgets import box, draw_cross, label, optical_label, position_text, search_entry
 
 if TYPE_CHECKING:
     from atowm.model import Catalogue
@@ -214,7 +214,7 @@ class SearchOverlay(Overlay):
         super().__init__(ui, title, namespace, 588, ui.clear_prompt, monitor)
         self.index = 0
         self.fields = box(True, 10, "fields")
-        self.entry = Gtk.Entry(placeholder_text=placeholder)
+        self.entry = search_entry(placeholder)
         self.entry.set_icon_from_icon_name(Gtk.EntryIconPosition.PRIMARY, "edit-find-symbolic")
         self.entry.set_icon_activatable(Gtk.EntryIconPosition.PRIMARY, False)
         self.entry.get_accessible().set_name(placeholder.removesuffix("…"))
