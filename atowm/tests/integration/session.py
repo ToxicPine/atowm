@@ -1163,6 +1163,15 @@ def exercise_waterfall() -> None:
             )
         # Losing Skydive must not extinguish a separate PipeWire recording.
         bars.changed(frozenset([Source.SCREEN]))
+        mic = Gio.SimpleAction.new_stateful("mic", None, GLib.Variant("s", "unmuted"))
+        actions.add_action(mic)
+        for value in ("unmuted", "muted", "disabled"):
+            mic.set_state(GLib.Variant("s", value))
+            hint = f"Skydive microphone  ·  {value.capitalize()}"
+            pump(lambda: hint in provider.status.tooltip, "Stale Skydive microphone state")
+            assert provider.status.sources == {Source.SCREEN}
+        actions.remove_action("mic")
+        pump(lambda: "Skydive microphone" not in provider.status.tooltip, "Stale microphone hint")
     finally:
         Gio.bus_unown_name(owner)
         bus.unexport_action_group(registration)

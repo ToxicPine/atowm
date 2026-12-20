@@ -76,6 +76,7 @@ class Waterfall(StatusItem):
         actions.connect("action-added", self.refresh)
         actions.connect("action-enabled-changed", self.refresh)
         actions.connect("action-state-changed::status", self.refresh)
+        actions.connect("action-state-changed::mic", self.refresh)
         actions.connect("action-removed", self.refresh)
         self.refresh(actions)
         actions.connect("action-added::command-shortcut", self.shortcut_changed)
@@ -138,6 +139,11 @@ class Waterfall(StatusItem):
                 detail = "Open Waterfall sign-in"
         if attached:
             detail += "  ·  RPC client attached"
+        if sharing:
+            state = actions.get_action_state("mic")
+            mic = state.unpack() if state is not None and state.get_type_string() == "s" else None
+            if mic in ("muted", "unmuted", "disabled"):
+                detail += f"\nSkydive microphone  ·  {mic.capitalize()}"
         self.publish(
             Status(
                 label,
