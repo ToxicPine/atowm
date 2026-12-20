@@ -7,6 +7,7 @@ import socket
 import subprocess
 import time
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -35,8 +36,8 @@ from atowm.workspaces.switcher import Switcher
 from atowm import integrations
 
 
-def pump(until: Callable[[], object], message: str) -> None:
-    end = time.monotonic() + 10
+def pump(until: Callable[[], object], message: str, *, timeout: float = 10) -> None:
+    end = time.monotonic() + timeout
     while time.monotonic() < end:
         while Gtk.events_pending():
             Gtk.main_iteration_do(False)
@@ -369,6 +370,215 @@ def keys(*args: str) -> None:
         assert keyboard.wait() == 0
 
 
+@contextmanager
+def no_focus_change() -> Iterator[None]:
+    # A tick on each side catches even a focus-and-restore in one IPC turn.
+    before = sway.focus_path(sway.query("get_tree"))[-1]["id"]
+    with subprocess.Popen(
+        ["swaymsg", "-r", "-m", "-t", "subscribe", '["workspace","window","tick"]'],
+        stdout=subprocess.PIPE,
+    ) as events:
+        assert events.stdout
+        try:
+            assert json.loads(events.stdout.readline())["first"]
+            yield
+            subprocess.run(["swaymsg", "-q", "-t", "send_tick", "done"], check=True)
+            for line in events.stdout:
+                event = json.loads(line)
+                if event.get("payload") == "done":
+                    break
+                assert event.get("change") not in ("focus", "move"), event
+            else:
+                raise AssertionError("Lost event subscription")
+            assert sway.focus_path(sway.query("get_tree"))[-1]["id"] == before
+        finally:
+            events.terminate()
+
+
+class Native:
+    def __init__(self, task: Task) -> None:
+        self.task = task
+        self.env = dict(
+            os.environ, ATOWM_SOCKET=shell.control.path, ATOWM_TOKEN=shell.control.owners[task.id]
+        )
+
+    def start(self, *args: str) -> concurrent.futures.Future[subprocess.CompletedProcess[bytes]]:
+        return shell.pool.submit(
+            lambda: subprocess.run(["atowm", *args], env=self.env, capture_output=True, timeout=20)
+        )
+
+    def finish(
+        self,
+        future: concurrent.futures.Future[subprocess.CompletedProcess[bytes]],
+        *,
+        reject: bool = False,
+    ) -> bytes:
+        pump(future.done, "Native request hung", timeout=18)
+        result = future.result()
+        assert bool(result.returncode) == reject, (result.args, result.stderr, result.stdout)
+        return result.stderr if reject else result.stdout
+
+    def run(self, *args: str, reject: bool = False) -> bytes:
+        return self.finish(self.start(*args), reject=reject)
+
+    def windows(self) -> dict[int, sway.Node]:
+        return {w["id"]: w for w in sway.windows(sway.subtree(self.task))}
+
+    def group(self, ident: int) -> sway.Node:
+        return next(
+            n
+            for n in sway.nodes(sway.subtree(self.task))
+            if ident in [w["id"] for w in n.get("nodes", [])]
+        )
+
+    def placed(self, data: bytes) -> int:
+        result = json.loads(data)
+        ident = int(result["window"])
+        assert self.windows()[ident]["pid"] == result["pid"]
+        return ident
+
+    def close(self, ident: int) -> None:
+        self.run("wm", str(ident), "kill")
+        pump(lambda: ident not in self.windows(), "Placed client did not exit")
+
+
+def exercise_placement(task: Task, *, visible: bool) -> None:
+    client = Native(task)
+    run, windows, group = client.run, client.windows, client.group
+    cwd = Path(task.cwd)
+    runtime = Path(os.environ["XDG_RUNTIME_DIR"])
+
+    def sockets() -> set[Path]:
+        return set(runtime.glob("atowm-" + "?" * 32 + "*"))
+
+    initial = sockets()
+    original = windows()
+    anchor = next(iter(original))
+    target = str(anchor)
+    foreign = sway.focus_path(sway.query("get_tree"))[-1]["id"]
+    assert not sway.focus_path(sway.subtree(task))
+    at = ("tab", "--anchor", target)
+    probe = "placement-probe"
+    with no_focus_change():
+        run("tab", "--anchor", str(foreign), "--", "kitty", reject=True)
+        run("tab", "kitty", reject=True)
+        before = [n["id"] for n in sway.nodes(sway.subtree(task))]
+        run(*at, "--", probe, "floating-log", "floating", reject=True)
+        assert "requested activation" in (cwd / "floating-log").read_text()
+        if not visible:
+            error = run(*at, "--", "xmessage", "X11 only", reject=True)
+            assert json.loads(error)["outcome"] == "not_placed"
+            # Successful launcher exit alone cannot claim an existing window.
+            expired = run(*at, "--fork", "--", "true", reject=True)
+            assert json.loads(expired)["outcome"] == "not_placed" and b"Timed out" in expired
+        assert [n["id"] for n in sway.nodes(sway.subtree(task))] == before
+
+        if visible:
+            # A helper disconnects, then a detached child maps a startup dialog
+            # before the tiled window. Its grant lasts until it disconnects.
+            launch = (
+                'echo "$ATOWM_TOKEN" > fork-token; echo $$ > leader; '
+                "placement-probe helper-log connect || exit 1; "
+                'setsid bash -c "sleep .2; exec placement-probe startup-log startup" & exit 0'
+            )
+            main = client.placed(run(*at, "--fork", "--wait-for-tiled", "--", "bash", "-c", launch))
+            assert windows()[main]["pid"] != int((cwd / "leader").read_text())
+            grant = (cwd / "fork-token").read_text().strip()
+            assert shell.control.native[grant] is task and grant != client.env["ATOWM_TOKEN"]
+            (dialog,) = windows().keys() - original.keys() - {main}
+            assert dialog in [w["id"] for w in sway.subtree(task)["floating_nodes"]]
+            assert group(main)["layout"] == "tabbed"
+            client.close(main)
+            pump(
+                lambda: grant not in shell.control.native and windows().keys() == original.keys(),
+                "Leaked detached client",
+            )
+            assert not any(
+                k in (cwd / "startup-log").read_text()
+                for k in ("activated", "wl_keyboard enter", "HEADLESS-1")
+            )
+
+            log = cwd / "probe-events"
+            args = ("split", "--anchor", target, "horizontal", "--", probe, log.name, "fullscreen")
+            first = client.placed(run(*args))
+            pump(lambda: len(windows()) == len(original) + 3, "Lost second toplevel or dialog")
+            pump(lambda: "surface enter HEADLESS-2" in log.read_text(), "No output enter")
+            assert "requested activation" in log.read_text()
+            assert not any(
+                key in log.read_text()
+                for key in ("HEADLESS-1", "activated", "fullscreen", "wl_keyboard enter", "privileged")
+            )
+            client.close(first)
+            pump(lambda: windows().keys() == original.keys(), "Probe left a window behind")
+
+        # A terminal's child must inherit the scoped display and a non-owner token.
+        child = (
+            'test -z "${DISPLAY+x}${XAUTHORITY+x}${WAYLAND_SOCKET+x}" || exit 1; '
+            'atowm windows 2> child-error; grep -q "Controller lock required" child-error || exit 1; '
+            "placement-probe child-log parallel; exec bash --norc"
+        )
+        with patch.dict(os.environ, DISPLAY=":99", XAUTHORITY="/invalid"):
+            tab = client.placed(run(*at, "--", "kitty", "bash", "-c", child))
+        pump(lambda: len(windows()) == len(original) + 2, "Child mapped outside the task")
+        (child_id,) = windows().keys() - original.keys() - {tab}
+        child_log = (cwd / "child-log").read_text()
+        assert not any(
+            k in child_log for k in ("activated", "wl_keyboard enter", "privileged", "HEADLESS-1")
+        )
+        client.close(child_id)
+        assert group(tab)["layout"] == "tabbed" and group(tab)["focus"][0] == anchor
+        pane = client.placed(run("split", "--anchor", target, "vertical", "--", "kitty"))
+        assert group(pane)["layout"] == "splitv"
+        assert group(tab)["focus"][0] == group(pane)["id"]
+        assert windows()[anchor]["visible"] == visible and not windows()[tab]["visible"]
+        client.close(pane)
+
+        gate = cwd / "release-client"
+        delayed = (
+            "bash",
+            "-c",
+            "until test -e release-client; do sleep .02; done; exec placement-probe delayed-log",
+        )
+        slow = client.start("tab", "--anchor", str(tab), "--", *delayed)
+        pump(lambda: shell.launching(task), "No reservation")
+        run("tab", "--anchor", str(tab), "kitty", reject=True)
+        fast = client.placed(run(*at, "--", probe, "fast-log"))
+        assert group(fast)["id"] == group(anchor)["id"]
+        client.close(fast)
+        client.close(tab)
+        gate.touch()
+        client.finish(slow, reject=True)
+        pump(lambda: not shell.launching(task), "Stale reservation")
+        assert windows().keys() == original.keys()
+        gate.unlink()
+        if not visible:
+            pending = client.start(*at, "--wait-for-tiled", "--", probe, "cancel-log", "floating")
+            pump(lambda: len(windows()) > len(original), "Missing startup dialog")
+            assert shell.launching(task) and not pending.done()
+            run("unlock")
+            client.finish(pending, reject=True)
+            run("lock")
+            pump(lambda: not shell.launching(task), "Unlock leaked a reservation")
+            assert windows().keys() == original.keys()
+
+    if visible:
+        # A user focus change during startup must survive the map.
+        slow = client.start("split", "--anchor", target, "horizontal", "--", *delayed)
+        pump(lambda: shell.launching(task), "Missing delayed launch")
+        sway.command(f"[con_id={anchor}] focus")
+        pump(lambda: shell.current is task, "User focus did not reach anchor")
+        with no_focus_change():
+            gate.touch()
+            new = client.placed(client.finish(slow))
+            assert windows()[anchor]["focused"]
+            assert "activated" not in (cwd / "delayed-log").read_text()
+            client.close(new)
+        gate.unlink()
+        sway.command(f"[con_id={foreign}] focus")
+        pump(lambda: shell.current is not task, "User focus did not return")
+    pump(lambda: sockets() == initial, "Placement left private sockets behind")
+
+
 def exercise_background(task: Task, visible: Task) -> None:
     # Headless wlroots has no input devices. Attach a test keyboard and pointer.
     path = shell.runtime / "input.rfb"
@@ -383,21 +593,9 @@ def exercise_background(task: Task, visible: Task) -> None:
             sock.connect(str(path))
             assert screen.open_fd(sock.detach())
         pump(screen.get_connection().is_initialized, "No keyboard")
-        env = dict(
-            os.environ, ATOWM_SOCKET=shell.control.path, ATOWM_TOKEN=shell.control.owners[task.id]
-        )
+        run = Native(task).run
         window, second = sway.windows(sway.subtree(task))
         target = str(second["id"])
-
-        def run(*args: str, reject: bool = False) -> bytes:
-            future = shell.pool.submit(
-                lambda: subprocess.run(["atowm", *args], env=env, capture_output=True, timeout=6)
-            )
-            pump(future.done, "Native request hung")
-            result = future.result()
-            assert bool(result.returncode) == reject, (args, result.stderr)
-            return result.stdout
-
         focused = next(w for w in (window, second) if w["focused"])
         run("key", str(focused["id"]), "Return", reject=True)
         shell.open(visible)
@@ -436,6 +634,24 @@ def exercise_background(task: Task, visible: Task) -> None:
         run("wm", target, "layout toggle split")
         assert sway.focus_path(sway.query("get_tree"))[-1]["id"] == focus
         assert shell.current is visible
+        log = Path(task.cwd) / "foreground-events"
+        with subprocess.Popen(["placement-probe", str(log)]) as sentinel:
+            try:
+                pump(
+                    lambda: log.exists() and "activated" in log.read_text(), "Missing foreground client"
+                )
+                rect = sway.focus_path(sway.query("get_tree"))[-1]["rect"]
+                # The probe draws a 160x120 buffer at the top left of its tile.
+                pump(lambda: "surface enter" in log.read_text(), "No foreground output")
+                x, y = rect["x"] + 65, rect["y"] + 75
+                sway.command(f"seat seat0 cursor set {x} {y}")
+                pump(lambda: "wl_pointer enter" in log.read_text(), "No pointer focus")
+                before = log.read_text()
+                exercise_placement(task, visible=False)
+                changes = log.read_text()[len(before) :]
+                assert "wl_pointer" not in changes and "wl_keyboard leave" not in changes, changes
+            finally:
+                sentinel.terminate()
         print("Native background keyboard, pointer, capture and workspace boundaries passed")
     finally:
         screen.close()
@@ -1340,6 +1556,7 @@ def exercise_displays() -> None:
         assert [row.get_style_context().has_class("secondary-output") for row in rows] == secondary
 
     check_selection([False, True])
+    exercise_placement(task, visible=True)
     sway.command("focus output HEADLESS-2")
     pump(lambda: shell.current == task, "Keyboard focus did not move")
     check_selection([True, False])
@@ -1362,8 +1579,19 @@ def exercise_displays() -> None:
         "HEADLESS-2",
     }
     assert [target.task for target in shell.prompt.targets if target.selected] == [task]
+    # The workspace will migrate to the remaining output before this app maps.
+    # No late fallback to either workspace on that output is allowed.
+    anchor = sway.windows(sway.subtree(task))[0]["id"]
+    delayed = "until test -e unplugged; do sleep .02; done; exec placement-probe unplug-log"
+    pending = shell.native_request(
+        task, {"op": "tab", "anchor": anchor, "command": ["bash", "-c", delayed]}
+    )
+    assert isinstance(pending, concurrent.futures.Future)
     sway.command("output HEADLESS-2 disable")
     pump(lambda: display.get_n_monitors() == 1, "Output removal missed")
+    (Path(task.cwd) / "unplugged").touch()
+    pump(pending.done, "Unplugged launch did not finish")
+    assert isinstance(pending.exception(), ValueError)
     pump(lambda: Layer.get_monitor(shell.window) == first, "Rail did not survive unplug")
     pump(lambda: shell.prompt is None, "Disconnected output kept keyboard focus")
     assert bars.views == {first: primary}

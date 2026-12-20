@@ -1,0 +1,184 @@
+// A native client that records protocol events even between two IPC snapshots.
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#include <wayland-client.h>
+#include "xdg-shell.h"
+#include "xdg-activation.h"
+
+static struct wl_compositor *compositor;
+static struct wl_shm *shm;
+static struct xdg_wm_base *wm;
+static struct wl_output *other;
+static struct wl_buffer *buffer;
+static struct xdg_activation_v1 *activation;
+static char *activation_token;
+
+static void token_done(void *data, struct xdg_activation_token_v1 *token, const char *name) {
+	activation_token = strdup(name);
+	xdg_activation_token_v1_destroy(token);
+}
+
+static int record(const void *data, void *object, uint32_t opcode,
+		const struct wl_message *event, union wl_argument *args) {
+	const char *type = wl_proxy_get_class(object);
+	if (!strcmp(type, "wl_output") && !strcmp(event->name, "name")) {
+		wl_proxy_set_user_data(object, strdup(args[0].s));
+		if (!strcmp(args[0].s, "HEADLESS-1")) {
+			other = object;
+		}
+	} else if (!strcmp(type, "wl_surface")) {
+		if (!strcmp(event->name, "enter") || !strcmp(event->name, "leave")) {
+			printf("surface %s %s\n", event->name,
+				(char *)wl_proxy_get_user_data((struct wl_proxy *)args[0].o));
+		}
+	} else if (!strcmp(type, "wl_keyboard") && !strcmp(event->name, "keymap")) {
+		close(args[1].h);
+	} else if (!strcmp(type, "wl_seat") && !strcmp(event->name, "capabilities")) {
+		static uint32_t bound;
+		uint32_t added = args[0].u & ~bound;
+		bound = args[0].u;
+		if (added & WL_SEAT_CAPABILITY_KEYBOARD) {
+			wl_proxy_add_dispatcher((struct wl_proxy *)wl_seat_get_keyboard(object),
+				record, NULL, NULL);
+		}
+		if (added & WL_SEAT_CAPABILITY_POINTER) {
+			wl_proxy_add_dispatcher((struct wl_proxy *)wl_seat_get_pointer(object),
+				record, NULL, NULL);
+		}
+	} else if (!strcmp(event->name, "enter") || !strcmp(event->name, "leave") ||
+			!strcmp(event->name, "motion")) {
+		printf("%s %s\n", type, event->name);
+	}
+	return 0;
+}
+
+static void ping(void *data, struct xdg_wm_base *base, uint32_t serial) {
+	xdg_wm_base_pong(base, serial);
+}
+
+static void global(void *data, struct wl_registry *reg, uint32_t name,
+		const char *type, uint32_t version) {
+	if (!strcmp(type, "zwlr_layer_shell_v1") || !strcmp(type, "ext_session_lock_manager_v1") ||
+			!strcmp(type, "zwlr_virtual_pointer_manager_v1") ||
+			!strcmp(type, "zwp_input_method_manager_v2") ||
+			!strcmp(type, "wp_transient_seat_manager_v1") ||
+			!strcmp(type, "zwp_keyboard_shortcuts_inhibit_manager_v1") ||
+			!strcmp(type, "zwp_virtual_keyboard_manager_v1")) {
+		printf("privileged %s\n", type);
+	}
+	if (!strcmp(type, "wl_compositor")) {
+		compositor = wl_registry_bind(reg, name, &wl_compositor_interface, 4);
+	} else if (!strcmp(type, "wl_shm")) {
+		shm = wl_registry_bind(reg, name, &wl_shm_interface, 1);
+	} else if (!strcmp(type, "wl_seat")) {
+		wl_proxy_add_dispatcher(wl_registry_bind(reg, name, &wl_seat_interface, 5), record, NULL, NULL);
+	} else if (!strcmp(type, "wl_output")) {
+		wl_proxy_add_dispatcher(wl_registry_bind(reg, name, &wl_output_interface, 4), record, NULL, NULL);
+	} else if (!strcmp(type, "xdg_activation_v1")) {
+		activation = wl_registry_bind(reg, name, &xdg_activation_v1_interface, 1);
+	} else if (!strcmp(type, "xdg_wm_base")) {
+		wm = wl_registry_bind(reg, name, &xdg_wm_base_interface, 1);
+		static const struct xdg_wm_base_listener listener = { ping };
+		xdg_wm_base_add_listener(wm, &listener, NULL);
+	}
+}
+
+static void configure(void *data, struct xdg_surface *xdg, uint32_t serial) {
+	struct wl_surface *surface = data;
+	xdg_surface_ack_configure(xdg, serial);
+	wl_surface_attach(surface, buffer, 0, 0);
+	wl_surface_damage(surface, 0, 0, 160, 120);
+	wl_surface_commit(surface);
+	if (activation_token) {
+		// Queue activation immediately after the initial buffer commit.
+		xdg_activation_v1_activate(activation, activation_token, surface);
+		free(activation_token);
+		activation_token = NULL;
+		puts("requested activation");
+	}
+}
+
+static void state(void *data, struct xdg_toplevel *top, int32_t w, int32_t h, struct wl_array *states) {
+	printf("configure %d %d\n", w, h);
+	uint32_t *s;
+	wl_array_for_each(s, states) {
+		if (*s == XDG_TOPLEVEL_STATE_ACTIVATED) puts("activated");
+		if (*s == XDG_TOPLEVEL_STATE_FULLSCREEN) puts("fullscreen");
+	}
+}
+
+static void quit(void *data, struct xdg_toplevel *top) {
+	exit(0);
+}
+
+static struct xdg_toplevel *open_window(struct xdg_toplevel *parent, const char *mode) {
+	struct wl_surface *surface = wl_compositor_create_surface(compositor);
+	wl_proxy_add_dispatcher((struct wl_proxy *)surface, record, NULL, NULL);
+	struct xdg_surface *xdg = xdg_wm_base_get_xdg_surface(wm, surface);
+	static const struct xdg_surface_listener surface_listener = { configure };
+	xdg_surface_add_listener(xdg, &surface_listener, surface);
+	struct xdg_toplevel *top = xdg_surface_get_toplevel(xdg);
+	static const struct xdg_toplevel_listener listener = { state, quit };
+	xdg_toplevel_add_listener(top, &listener, NULL);
+	xdg_toplevel_set_title(top, "Placement probe");
+	if (parent) xdg_toplevel_set_parent(top, parent);
+	if (!strcmp(mode, "fullscreen")) xdg_toplevel_set_fullscreen(top, other);
+	if (!strcmp(mode, "floating")) {
+		xdg_toplevel_set_min_size(top, 160, 120);
+		xdg_toplevel_set_max_size(top, 160, 120);
+	}
+	wl_surface_commit(surface);
+	return top;
+}
+
+int main(int argc, char **argv) {
+	if (!freopen(argv[1], "w", stdout)) return 1;
+	setbuf(stdout, NULL);
+	// Exercise a helper connection that stays open while the real window maps.
+	struct wl_display *helper = NULL;
+	if (argc > 2 && !strcmp(argv[2], "parallel")) {
+		helper = wl_display_connect(NULL);
+		if (!helper || wl_display_roundtrip(helper) < 0) return 1;
+	}
+	struct wl_display *display = wl_display_connect(NULL);
+	if (!display) return 1;
+	struct wl_registry *reg = wl_display_get_registry(display);
+	static const struct wl_registry_listener listener = { global };
+	wl_registry_add_listener(reg, &listener, NULL);
+	wl_display_roundtrip(display);
+	wl_display_roundtrip(display);
+	if (!other) return 1;
+	const char *mode = argc > 2 ? argv[2] : "";
+	if (!strcmp(mode, "connect")) return 0;
+	int fd = memfd_create("probe", MFD_CLOEXEC);
+	if (fd < 0 || ftruncate(fd, 160 * 120 * 4)) return 1;
+	struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, 160 * 120 * 4);
+	buffer = wl_shm_pool_create_buffer(pool, 0, 160, 120, 160 * 4, WL_SHM_FORMAT_XRGB8888);
+	close(fd);
+	if (!strcmp(mode, "floating") || !strcmp(mode, "fullscreen")) {
+		if (!activation) return 1;
+		struct xdg_activation_token_v1 *token = xdg_activation_v1_get_activation_token(activation);
+		static const struct xdg_activation_token_v1_listener activation_listener = { token_done };
+		xdg_activation_token_v1_add_listener(token, &activation_listener, NULL);
+		xdg_activation_token_v1_commit(token);
+		if (wl_display_roundtrip(display) < 0 || !activation_token) return 1;
+	}
+	if (!strcmp(mode, "startup")) {
+		open_window(NULL, "floating");
+		if (wl_display_roundtrip(display) < 0 || wl_display_roundtrip(display) < 0) return 1;
+	}
+	struct xdg_toplevel *first = open_window(NULL, mode);
+	if (!strcmp(mode, "fullscreen")) {
+		wl_display_roundtrip(display);
+		wl_display_roundtrip(display);
+		xdg_toplevel_set_fullscreen(first, other);
+		open_window(NULL, "");
+		open_window(first, "");
+	}
+	while (wl_display_dispatch(display) != -1) {}
+	return 1;
+}

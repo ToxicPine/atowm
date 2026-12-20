@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 
+from atowm_common.protocol import NotPlaced, OutcomeUnknown
 from atowm_tools.cli import TEXT_HELP, Parser, add_reports, fail
 from atowm_tools.ipc import request
 
@@ -22,7 +23,26 @@ def main() -> None:
     tab = sub.add_parser("tab")
     split = sub.add_parser("split")
     for p in (tab, split):
-        p.add_argument("--tile", help="descendant tile ID (default: scope root)")
+        target = p.add_mutually_exclusive_group()
+        target.add_argument("--tile", help="descendant tile ID (default: scope root)")
+        target.add_argument(
+            "--anchor",
+            type=int,
+            default=argparse.SUPPRESS,
+            help="open beside this native window without taking focus",
+        )
+        p.add_argument(
+            "--fork",
+            action="store_true",
+            default=argparse.SUPPRESS,
+            help="keep an anchored reservation after the launcher exits",
+        )
+        p.add_argument(
+            "--wait-for-tiled",
+            action="store_true",
+            default=argparse.SUPPRESS,
+            help="allow startup dialogs while waiting for the first tiled window",
+        )
     split.add_argument("axis", choices=["horizontal", "vertical"])
     for p in (remember, tab, split):
         p.add_argument("command", nargs=argparse.REMAINDER, help="-- executable [arguments...]")
@@ -70,6 +90,10 @@ def main() -> None:
 def cli() -> None:
     try:
         main()
+    except OutcomeUnknown as e:
+        fail(str(e), outcome="unknown")
+    except NotPlaced as e:
+        fail(str(e), outcome="not_placed")
     except (OSError, ValueError) as e:
         fail(str(e))
 

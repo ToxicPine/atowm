@@ -268,6 +268,8 @@ class Tasks(unittest.TestCase):
                         request({"op": "tree"})
                     self.assertIsNone(request({"op": "lock"}))
                     self.assertEqual(request({"op": "tree"}), child.describe())
+                    with self.assertRaisesRegex(ValueError, "native"):
+                        request({"op": "tab", "anchor": 1, "command": ["kitty"]})
                     with self.assertRaisesRegex(ValueError, "workspace"):
                         request({"op": "close"})
                     ctl.revoke(a)

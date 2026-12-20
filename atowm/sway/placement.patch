@@ -1,0 +1,243 @@
+--- a/sway/desktop/xdg_shell.c
++++ b/sway/desktop/xdg_shell.c
+@@ -13,6 +13,7 @@
+ #include "sway/input/input-manager.h"
+ #include "sway/input/seat.h"
+ #include "sway/output.h"
++#include "sway/placement.h"
+ #include "sway/tree/arrange.h"
+ #include "sway/tree/container.h"
+ #include "sway/tree/view.h"
+@@ -306,7 +307,7 @@
+ 		return;
+ 	}
+ 
+-	if (!xdg_surface->surface->mapped) {
++	if (!xdg_surface->surface->mapped || !view->surface) {
+ 		return;
+ 	}
+ 
+@@ -404,6 +405,12 @@
+ 
+ 	struct sway_container *container = view->container;
+ 	struct wlr_xdg_toplevel_requested *req = &toplevel->requested;
+-	if (req->fullscreen && req->fullscreen_output && req->fullscreen_output->data) {
++	if (view->atowm_bound && req->fullscreen &&
++			seat_get_focused_container(input_manager_current_seat()) != container) {
++		wlr_xdg_surface_schedule_configure(toplevel->base);
++		return;
++	}
++	if (!view->atowm_bound && req->fullscreen &&
++			req->fullscreen_output && req->fullscreen_output->data) {
+ 		struct sway_output *output = req->fullscreen_output->data;
+ 		struct sway_workspace *ws = output_get_active_workspace(output);
+@@ -457,7 +464,7 @@
+ 		wl_container_of(listener, xdg_shell_view, unmap);
+ 	struct sway_view *view = &xdg_shell_view->view;
+ 
+-	if (!sway_assert(view->surface, "Cannot unmap unmapped view")) {
++	if (!view->surface) { // placement was rejected before insertion
+ 		return;
+ 	}
+ 
+@@ -494,12 +501,22 @@
+ 			WLR_SERVER_DECORATION_MANAGER_MODE_CLIENT;
+ 	}
+ 
+-	view_map(view, toplevel->base->surface,
+-		toplevel->requested.fullscreen,
+-		toplevel->requested.fullscreen_output,
+-		csd);
++	struct sway_placement placement = {0};
++	if (!atowm_prepare(toplevel->base->surface, wants_floating(view), &placement)) {
++		wlr_xdg_toplevel_send_close(toplevel);
++		return;
++	}
++	if (placement.workspace) {
++		view_map(view, toplevel->base->surface, false, NULL, csd, &placement);
++	} else {
++		view_map(view, toplevel->base->surface, toplevel->requested.fullscreen,
++			toplevel->requested.fullscreen_output, csd, NULL);
++	}
+ 
+ 	transaction_commit_dirty();
++	if (placement.sibling) {
++		atowm_placed(view);
++	}
+ 
+ 	xdg_shell_view->new_popup.notify = handle_new_popup;
+ 	wl_signal_add(&toplevel->base->events.new_popup,
+--- a/sway/tree/view.c
++++ b/sway/tree/view.c
+@@ -26,6 +26,7 @@
+ #include "sway/input/cursor.h"
+ #include "sway/ipc-server.h"
+ #include "sway/output.h"
++#include "sway/placement.h"
+ #include "sway/input/seat.h"
+ #include "sway/scene_descriptor.h"
+ #include "sway/server.h"
+@@ -475,6 +476,10 @@
+ }
+ 
+ void view_request_activate(struct sway_view *view, struct sway_seat *seat) {
++	if (view->atowm_bound) {
++		view_request_urgent(view);
++		return;
++	}
+ 	struct sway_workspace *ws = view->container->pending.workspace;
+ 	if (!seat) {
+ 		seat = input_manager_current_seat();
+@@ -568,6 +573,10 @@
+ }
+ 
+ void view_execute_criteria(struct sway_view *view) {
++	// for_window can focus or move the view on later title changes too.
++	if (view->atowm_bound) {
++		return;
++	}
+ 	list_t *criterias = criteria_for_view(view, CT_COMMAND);
+ 	for (int i = 0; i < criterias->length; i++) {
+ 		struct criteria *criteria = criterias->items[i];
+@@ -811,15 +820,16 @@
+ 
+ void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
+ 			  bool fullscreen, struct wlr_output *fullscreen_output,
+-			  bool decoration) {
++			  bool decoration, const struct sway_placement *placement) {
+ 	if (!sway_assert(view->surface == NULL, "cannot map mapped view")) {
+ 		return;
+ 	}
++	view->atowm_bound = placement != NULL;
+ 	view->surface = wlr_surface;
+ 	view_populate_pid(view);
+ 	view->container = container_create(view);
+ 
+-	if (view->ctx == NULL) {
++	if (!placement && view->ctx == NULL) {
+ 		struct launcher_ctx *ctx = launcher_ctx_find_pid(view->pid);
+ 		if (ctx != NULL) {
+ 			view_assign_ctx(view, ctx);
+@@ -829,7 +839,7 @@
+ 	// If there is a request to be opened fullscreen on a specific output, try
+ 	// to honor that request. Otherwise, fallback to assigns, pid mappings,
+ 	// focused workspace, etc
+-	struct sway_workspace *ws = NULL;
++	struct sway_workspace *ws = placement ? placement->workspace : NULL;
+ 	if (fullscreen_output && fullscreen_output->data) {
+ 		struct sway_output *output = fullscreen_output->data;
+ 		ws = output_get_active_workspace(output);
+@@ -849,8 +859,8 @@
+ 	struct sway_seat *seat = input_manager_current_seat();
+ 	struct sway_node *node =
+ 		seat_get_focus_inactive(seat, ws ? &ws->node : &root->node);
+-	struct sway_container *target_sibling = NULL;
+-	if (node && node->type == N_CONTAINER) {
++	struct sway_container *target_sibling = placement ? placement->sibling : NULL;
++	if (!target_sibling && node && node->type == N_CONTAINER) {
+ 		if (container_is_floating(node->sway_container)) {
+ 			// If we're about to launch the view into the floating container, then
+ 			// launch it as a tiled view instead.
+@@ -916,7 +926,7 @@
+ 		view_set_tiled(view, true);
+ 	}
+ 
+-	if (config->popup_during_fullscreen == POPUP_LEAVE &&
++	if (!placement && config->popup_during_fullscreen == POPUP_LEAVE &&
+ 			container->pending.workspace &&
+ 			container->pending.workspace->fullscreen &&
+ 			container->pending.workspace->fullscreen->view) {
+@@ -942,7 +952,7 @@
+ 
+ 	view_execute_criteria(view);
+ 
+-	bool set_focus = should_focus(view);
++	bool set_focus = !placement && should_focus(view);
+ 
+ #if WLR_HAS_XWAYLAND
+ 	struct wlr_xwayland_surface *xsurface;
+--- a/sway/server.c
++++ b/sway/server.c
+@@ -60,6 +60,7 @@
+ #include "sway/desktop/idle_inhibit_v1.h"
+ #include "sway/input/input-manager.h"
+ #include "sway/output.h"
++#include "sway/placement.h"
+ #include "sway/server.h"
+ #include "sway/input/cursor.h"
+ #include "sway/tree/root.h"
+@@ -145,6 +146,21 @@
+ 		wlr_security_context_manager_v1_lookup_client(
+ 		server.security_context_manager_v1, (struct wl_client *)client);
+ 	if (is_privileged(global)) {
++		// Scoped launches may capture windows and use the clipboard, but
++		// must not take an exclusive seat or manage outputs via Wayland.
++		if (atowm_is_bound(client) && (global == server.layer_shell->global ||
++				global == server.session_lock.manager->global ||
++				global == server.output_manager_v1->global ||
++				global == server.output_power_manager_v1->global ||
++				global == server.foreign_toplevel_manager->global ||
++				global == server.input_method->global ||
++				global == server.input->keyboard_shortcuts_inhibit->global ||
++				global == server.input->transient_seat_manager->global ||
++				global == server.input->virtual_keyboard->global ||
++				global == server.input->virtual_pointer->global ||
++				global == server.workspace_manager_v1->global)) {
++			return false;
++		}
+ 		return security_context == NULL;
+ 	}
+ 
+--- a/include/sway/tree/view.h
++++ b/include/sway/tree/view.h
+@@ -13,6 +13,7 @@
+ #include "sway/input/seat.h"
+ 
+ struct sway_container;
++struct sway_placement;
+ struct sway_xdg_decoration;
+ 
+ enum sway_view_type {
+@@ -88,6 +89,7 @@
+ 	int natural_width, natural_height;
+ 
+ 	bool using_csd;
++	bool atowm_bound;
+ 
+ 	struct timespec urgent;
+ 	bool allow_request_urgent;
+@@ -315,7 +317,8 @@
+  * preference may be ignored.
+  */
+ void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
+-	bool fullscreen, struct wlr_output *fullscreen_output, bool decoration);
++	bool fullscreen, struct wlr_output *fullscreen_output, bool decoration,
++	const struct sway_placement *placement);
+ 
+ void view_unmap(struct sway_view *view);
+ 
+--- a/sway/desktop/xwayland.c
++++ b/sway/desktop/xwayland.c
+@@ -529,7 +529,7 @@
+ 	xwayland_view->commit.notify = handle_commit;
+ 
+ 	// Put it back into the tree
+-	view_map(view, xsurface->surface, xsurface->fullscreen, NULL, false);
++	view_map(view, xsurface->surface, xsurface->fullscreen, NULL, false, NULL);
+ 
+ 	xwayland_view->surface_tree = wlr_scene_subsurface_tree_create(
+ 		xwayland_view->view.content_tree, xsurface->surface);
+--- a/sway/xdg_activation_v1.c
++++ b/sway/xdg_activation_v1.c
+@@ -37,6 +37,11 @@
+ 		return;
+ 	}
+ 
++	// A rejected xdg map has a mapped surface but no managed window.
++	if (!view->surface || !view->container) {
++		return;
++	}
++
+ 	// This is an activation request. If this context is internal we have ctx->seat.
+ 	if (ctx->seat) {
+ 		view_request_activate(view, ctx->seat);

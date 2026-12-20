@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from atowm_common.protocol import MAX_REQUEST_BYTES
+from atowm_common.protocol import MAX_REQUEST_BYTES, NotPlaced, OutcomeUnknown
 
 from atowm.model import TASK_ACTIONS, App, Launch, Task, Tile, View
 from atowm.scopes.protocol import Request, parse_request
@@ -65,6 +65,7 @@ class Control:
         self.departed = {k: v for k, v in self.departed.items() if v[1] is not task}
 
     def unlock(self, task: Task) -> None:
+        self.ui.cancel_placements(task)
         self.lock_path(task).unlink(missing_ok=True)
         del self.owners[task.id]
         if task.working:
@@ -156,6 +157,8 @@ class Control:
             return task.section, None
         if grant is None:
             return self.ui.native_request(task, req), None
+        if "anchor" in req:
+            raise ValueError("This operation requires native workspace control")
         scope = grant.tile
         if op == "tree":
             return scope.describe(), None
@@ -183,8 +186,18 @@ class Control:
             result, desktop = future.result(timeout=30)
         except TimeoutError:
             # A stalled GTK loop must not execute a queued close after the caller gave up.
-            future.cancel()
-            raise
+            if future.cancel():
+                raise ValueError("Broker timed out before dispatch") from None
+            raise OutcomeUnknown("Request still running. Inspect state before retrying.") from None
+        if isinstance(result, Future):
+            # Only this connection waits for the client to map. GTK must keep
+            # dispatching window events, close requests and lock handoffs.
+            try:
+                return result.result(timeout=25)
+            except TimeoutError:
+                raise OutcomeUnknown(
+                    "Placement reply timed out. Inspect windows before retrying."
+                ) from None
         return desktop.operate(req) if desktop else result
 
     def start(self) -> None:
@@ -196,6 +209,10 @@ class Control:
                     if len(line) > MAX_REQUEST_BYTES:
                         raise ValueError("Request too large")
                     reply = {"result": self.handle(parse_request(json.loads(line)))}
+                except OutcomeUnknown as e:
+                    reply = {"error": str(e), "outcome": "unknown"}
+                except NotPlaced as e:
+                    reply = {"error": str(e), "outcome": "not_placed"}
                 except Exception as e:
                     reply = {"error": str(e)}
                 try:
