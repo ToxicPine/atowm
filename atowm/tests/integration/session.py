@@ -26,6 +26,7 @@ from atowm.status import displays, system
 from atowm.status import network as links
 from atowm.status.capture import Sink, Source
 from atowm.status.controls import Controls, tile_row_sizes
+from atowm.status.topbar import TopBar
 from atowm.theme import load_theme
 from atowm.ui.bindings import Gdk, Gio, GLib, Gtk, GtkVnc, Layer
 from atowm.ui.guide_surface import application_icon
@@ -191,8 +192,29 @@ def exercise_capture_controls() -> None:
     print("Microphone and camera actions, external changes and cross-output state passed")
 
 
+def check_dividers(bar: TopBar) -> None:
+    row = bar.window.get_child()
+    assert isinstance(row, Gtk.Box)
+    network, *right = row.get_children()
+    assert network == bar.network
+    indicators = bar.lamps[Source.SCREEN].get_parent()
+    assert right[::2] == [*bar.items.values(), bar.inbox, bar.controls, indicators, bar.clock]
+    for divider in right[1::2]:
+        assert isinstance(divider, Gtk.Separator)
+        assert divider.get_orientation() == Gtk.Orientation.VERTICAL
+        margin = divider.get_style_context().get_margin(divider.get_state_flags())
+        assert margin.left == margin.right > 0
+
+
 def exercise_topbar() -> None:
-    (bar,) = shell.bars.views.values()
+    ((monitor, bar),) = shell.bars.views.items()
+    check_dividers(bar)
+    # Unmapped bars exercise both extremes without reserving extra screen space.
+    provider = shell.bars.items["waterfall"]
+    for items in ({}, {"first": provider, "second": provider}):
+        other = TopBar(shell.catalogue, monitor, items, shell.bars.capture_controls)
+        check_dividers(other)
+        other.window.destroy()
     pump(lambda: bar.window.get_allocated_width() == 1440 - rail.EDGE, "Sidebar did not start collapsed")
     assert shell.window.get_allocated_width() == rail.EDGE
     keys("-M", "logo", "-k", "b", "-m", "logo")
