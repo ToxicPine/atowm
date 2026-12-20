@@ -96,12 +96,12 @@ Rectangle {
         width: parent.width - 2
         height: 36
         gradient: Gradient {
-            GradientStop { position: 0; color: "#ab3947" }
-            GradientStop { position: .48; color: "#731529" }
-            GradientStop { position: .5; color: "#5e0d1b" }
-            GradientStop { position: 1; color: "#3b0712" }
+            GradientStop { position: 0; color: Theme.colors.frameBright }
+            GradientStop { position: .48; color: Theme.colors.primaryDark }
+            GradientStop { position: .5; color: Theme.colors.primaryBase }
+            GradientStop { position: 1; color: Theme.colors.bandShadow }
         }
-        Rectangle { width: parent.width; height: 1; color: "#e88993" }
+        Rectangle { width: parent.width; height: 1; color: Theme.colors.hover }
         CenteredText {
             x: 17
             opticalOffset: 1
@@ -127,7 +127,7 @@ Rectangle {
             color: Theme.colors.text
             font { family: "JetBrains Mono"; pixelSize: 14; bold: true }
         }
-        Rectangle { y: parent.height; width: parent.width; height: 1; color: "#68a6ad" }
+        Rectangle { y: parent.height; width: parent.width; height: 1; color: Theme.colors.accentDark }
     }
     Column {
         id: fields
@@ -165,7 +165,7 @@ Rectangle {
                 selectedTextColor: Theme.colors.text
                 background: Rectangle {
                     color: Theme.colors.field
-                    border.color: parent.activeFocus ? Theme.colors.focus : "#90505c"
+                    border.color: parent.activeFocus ? Theme.colors.focus : Theme.colors.frame
                 }
                 onAccepted: form.submit()
             }

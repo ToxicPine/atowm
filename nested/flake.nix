@@ -9,7 +9,7 @@
     in {
       packages = each (system: {
         default = nixpkgs.legacyPackages.${system}.callPackage ./package.nix {
-          inherit (atowm.packages.${system}) sway;
+          inherit (atowm.packages.${system}) sway palette;
           atowm = atowm.packages.${system}.default;
         };
       });

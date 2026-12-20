@@ -6,7 +6,7 @@
   -gtk-icon-shadow: none;
   box-shadow: none;
 }
-window, viewport, dialog, menu, popover, scrolledwindow { background: #151518; }
+window, viewport, dialog, menu, popover, scrolledwindow { background: @canvas; }
 #overlay { background: transparent; }
 #overlay > box { background: rgba(0, 0, 0, .59); }
 button, menuitem {
@@ -26,9 +26,9 @@ button:disabled { opacity: .55; }
 
 entry, combobox button {
   border-radius: 0;
-  background: linear-gradient(@field, #1b1117);
-  border: 1px solid #78404d;
-  box-shadow: inset 0 2px 3px rgba(0,0,0,.7), 0 1px #401b27;
+  background: linear-gradient(@field, @panel);
+  border: 1px solid @frame;
+  box-shadow: inset 0 2px 3px rgba(0,0,0,.7), 0 1px @divider;
   min-height: 20px;
   padding: 7px 10px;
 }
@@ -38,7 +38,7 @@ entry, combobox button {
   min-height: 20px;
   padding: 7px 15px;
   border: 1px solid @control;
-  background: linear-gradient(@secondaryTop, @secondaryLight 48%, @secondaryDark 51%, @secondaryBase);
+  background: linear-gradient(@secondaryTop, @secondaryLight 48%, @raised 51%, @secondaryBase);
 }
 .primary, .dismiss {
   background: linear-gradient(@primaryTop, @primaryLight 48%, @primaryDark 51%, @primaryBase);
@@ -50,7 +50,7 @@ entry, combobox button {
 .workspace .current-field, .workspace combobox.current-field button {
   outline: none;
   border-color: @focus;
-  box-shadow: 0 0 4px rgba(97,200,210,.32);
+  box-shadow: 0 0 4px alpha(@accent, .32);
 }
 entry { caret-color: @focus; }
 selection { background: @selection; color: @text; }
@@ -60,14 +60,14 @@ combobox arrow { color: @hint; min-width: 12px; min-height: 12px; }
 
 menu {
   padding: 3px;
-  background: #230f18;
+  background: @surface;
   border: 1px solid @frame;
   border-radius: 0;
-  box-shadow: inset 0 1px #b45060;
+  box-shadow: inset 0 1px @frameBright;
 }
 menuitem { border-radius: 0; border-left: 2px solid transparent; }
 menuitem:hover {
-  background: linear-gradient(#8d1c30, #610e20);
+  background: linear-gradient(@selection, @primaryBase);
   border-left-color: @focus;
 }
 .tabs { background: @panel; }

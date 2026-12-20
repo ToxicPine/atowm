@@ -1,9 +1,20 @@
 import unittest
+from unittest.mock import patch
 
-from atowm_common.colors import HUES, accent, oklch, palette
+from atowm_common import colors
+from atowm_common.colors import HUES, accent, oklch, palette, ui_colors
 
 
-class TerminalPalette(unittest.TestCase):
+class SharedPalette(unittest.TestCase):
+    def test_desktop_and_terminal_share_one_palette(self) -> None:
+        colors._load.cache_clear()
+        with patch.object(colors, "_build", wraps=colors._build) as build:
+            terminal = palette()
+            terminal.clear()
+            self.assertIn("focus", ui_colors())
+            self.assertIn("cyan", palette())
+            self.assertEqual(build.call_count, 0 if colors.PALETTE_PATH.is_file() else 1)
+
     @staticmethod
     def luminance(color: str) -> float:
         def linear(byte: int) -> float:
@@ -26,6 +37,18 @@ class TerminalPalette(unittest.TestCase):
     def test_neutral_endpoints(self) -> None:
         self.assertEqual(oklch(0, 0, 0), "#000000")
         self.assertEqual(oklch(1, 0, 0), "#ffffff")
+
+    def test_desktop_contrast_and_frame_hierarchy(self) -> None:
+        light = {key: self.luminance(color) + 0.05 for key, color in ui_colors().items()}
+        for surface in ("panel", "selection", "primaryLight", "barTop"):
+            self.assertGreaterEqual(light["text"] / light[surface], 4.5, surface)
+        for lower, upper in (
+            ("divider", "desktopEdge"),
+            ("desktopEdge", "activeFrame"),
+            ("idleFrame", "inactiveFrame"),
+            ("inactiveFrame", "activeFrame"),
+        ):
+            self.assertLess(light[lower], light[upper])
 
 
 class MonitorAccents(unittest.TestCase):

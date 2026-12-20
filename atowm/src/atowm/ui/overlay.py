@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import cairo
+from atowm_common.colors import rgb
 
 from atowm.session import outputs
 from atowm.ui.bindings import Gdk, Gtk, Layer
@@ -96,13 +97,13 @@ class Overlay:
         # One pass along the title bar, on the same clock as the modal.
         width = widget.get_allocated_width()
         end = width * self.transition.value
-        cr.set_source_rgb(0.22, 0.035, 0.07)
+        cr.set_source_rgb(*rgb("bandShadow"))
         cr.paint()
-        cr.set_source_rgb(0.40, 0.78, 0.81)
+        cr.set_source_rgb(*rgb("accent"))
         cr.rectangle(0, 0, end, 1)
         cr.fill()
         if end < width:
-            cr.set_source_rgb(0.85, 1, 1)
+            cr.set_source_rgb(*rgb("glint"))
             cr.rectangle(end - 24, 0, 24, 2)
             cr.fill()
 

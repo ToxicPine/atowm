@@ -56,6 +56,7 @@
 
       packages = each (system: let pkgs = nixpkgs.legacyPackages.${system}; in {
         tools = toolsFor pkgs;
+        palette = pkgs.callPackage ./common/palette.nix { };
         kitty-theme = kittyThemeFor pkgs;
         nushell-theme = nushellThemeFor pkgs;
         theme = pkgs.symlinkJoin {
@@ -95,6 +96,7 @@
             ((workspaceFor pkgs).mkVirtualEnv "atowm-common-env" { atowm-common = [ ]; })
           ];
         } ''
+          cmp ${packages.palette} "$(python -I -c 'from atowm_common.colors import PALETTE_PATH; print(PALETTE_PATH)')"
           python -I -m unittest discover -s ${./common/tests} -v
           touch "$out"
         '';

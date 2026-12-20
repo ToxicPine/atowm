@@ -29,14 +29,14 @@
 +static const size_t BUTTON_WIDTH = 36;
 +static const size_t SYM_DIM = 10;
 +
-+static const uint32_t COL_TITLE = 0xFF801528;
-+static const uint32_t COL_TITLE_INACT = 0xFF301520;
-+static const uint32_t COL_BUTTON_HOVER = 0xFFA32B42;
-+static const uint32_t COL_BUTTON_CLOSE = 0xFFC43147;
-+static const uint32_t COL_BUTTON_INACT = 0xFF582330;
-+static const uint32_t COL_SYM = 0xFFFFF4EF;
-+static const uint32_t COL_SYM_ACT = 0xFFFFFFFF;
-+static const uint32_t COL_SYM_INACT = 0xFFD2ACB6;
++static const uint32_t COL_TITLE = 0xFF$hex_primaryDark;
++static const uint32_t COL_TITLE_INACT = 0xFF$hex_texture;
++static const uint32_t COL_BUTTON_HOVER = 0xFF$hex_primaryLight;
++static const uint32_t COL_BUTTON_CLOSE = 0xFF$hex_primaryTop;
++static const uint32_t COL_BUTTON_INACT = 0xFF$hex_idleFrame;
++static const uint32_t COL_SYM = 0xFF$hex_text;
++static const uint32_t COL_SYM_ACT = 0xFF$hex_heading;
++static const uint32_t COL_SYM_INACT = 0xFF$hex_muted;
  
  static const uint32_t DOUBLE_CLICK_TIME_MS = 400;
 @@ -280,4 +279,5 @@

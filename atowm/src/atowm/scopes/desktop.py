@@ -9,13 +9,15 @@ import threading
 import time
 from pathlib import Path
 
+from atowm_common.colors import ui_colors
+
 from atowm.scopes.protocol import Request
 
-CONFIG = """xwayland disable
+CONFIG = f"""xwayland disable
 default_border none
 focus_follows_mouse no
 output * mode 1024x720
-output * bg #16191c solid_color
+output * bg {ui_colors()["canvas"]} solid_color
 seat seat0 fallback true
 """
 WINDOW_OPERATIONS = (

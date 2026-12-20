@@ -8,7 +8,7 @@ import "Theme.js" as Theme
 ShellRoot {
     FloatingWindow {
         id: screen
-        color: leaving ? "black" : "#110d11"
+        color: leaving ? "black" : Theme.colors.shadow
         readonly property var sessions: Config.settings.sessions
         readonly property bool motion: Config.settings.motion
         property int selected: 0
@@ -47,8 +47,8 @@ ShellRoot {
             Rectangle {
                 anchors.fill: parent
                 gradient: Gradient {
-                    GradientStop { position: 0; color: "#4a0c17" }
-                    GradientStop { position: 1; color: "#10080d" }
+                    GradientStop { position: 0; color: Theme.colors.bandBase }
+                    GradientStop { position: 1; color: Theme.colors.shadow }
                 }
             }
             Image {
@@ -94,8 +94,8 @@ ShellRoot {
                         anchors.top: login.bottom
                         width: parent.width
                         height: 60
-                        color: "#310e19"
-                        border.color: "#6e2a38"
+                        color: Theme.colors.selectedBase
+                        border.color: Theme.colors.inactiveFrame
                         Image {
                             anchors.fill: parent
                             anchors.margins: 1

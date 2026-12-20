@@ -65,14 +65,14 @@ Item {
         border.color: hover.hovered ? Theme.colors.noticeHover : Theme.colors.frameBright
         gradient: Gradient {
             GradientStop { position: 0; color: Theme.colors.noticeTop }
-            GradientStop { position: .46; color: Theme.colors.noticeMiddle }
+            GradientStop { position: .46; color: Theme.colors.surface }
             GradientStop { position: 1; color: Theme.colors.noticeBase }
         }
         Accessible.role: Accessible.AlertMessage
         Accessible.name: notice.title + ". " + notice.detail
         Rectangle {
             x: 1; y: 1; width: parent.width - 2; height: 1
-            color: hover.hovered ? Theme.colors.noticeHighlight : Theme.colors.noticeEdge
+            color: hover.hovered ? Theme.colors.highlight : Theme.colors.rim
         }
         Column {
             x: 14; y: 8
@@ -97,7 +97,7 @@ Item {
                     anchors.right: parent.right
                     text: notice.stamp
                     sample: "00:00"
-                    color: Theme.colors.noticeTime
+                    color: Theme.colors.muted
                     font { family: "JetBrains Mono"; pixelSize: 11; letterSpacing: .7 }
                 }
             }
@@ -111,7 +111,7 @@ Item {
                     sample: notice.title
                     elide: Text.ElideRight
                     text: count < notice.title.length ? notice.title.slice(0, count) + "▏" : notice.title
-                    color: Theme.colors.noticeTitle
+                    color: Theme.colors.heading
                     font { family: "DejaVu Sans"; pixelSize: 14; bold: true }
                 }
             }
@@ -123,7 +123,7 @@ Item {
                     elide: Text.ElideRight
                     text: notice.detail
                     opacity: Math.max(0, (notice.typed - .54) / .46)
-                    color: Theme.colors.noticeDetail
+                    color: Theme.colors.detail
                     font { family: "DejaVu Sans"; pixelSize: 12 }
                 }
             }
@@ -132,7 +132,7 @@ Item {
             x: 1; y: parent.height - 4
             width: parent.width - 2
             height: 3
-            color: Theme.colors.noticeTrack
+            color: Theme.colors.track
             visible: notice.motion
             Rectangle {
                 width: Math.round(parent.width * notice.progress)

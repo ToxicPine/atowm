@@ -1,5 +1,6 @@
 { callPackage, runCommand, plymouth, librsvg, makeFontsConf, orbitron }:
 let
+  palette = callPackage ../common/palette.nix { };
   artwork = callPackage ../art/boot-login.nix { };
 in runCommand "atowm-plymouth" {
   nativeBuildInputs = [ librsvg ];
@@ -12,7 +13,10 @@ in runCommand "atowm-plymouth" {
   # Keep the native two-step unlock dialog, keymap, messages and update modes.
   cp "$stock"/{bullet,capslock,entry,keyboard,keymap-render,lock}.png "$dir"
   cp ${artwork}/deck.png "$dir/watermark.png"
-  substitute ${./atowm.plymouth} "$dir/atowm.plymouth" --replace-fail @images@ "$dir"
+  ${palette.render} < ${./atowm.plymouth} > atowm.plymouth
+  ${palette.render} < ${./pulse.svg} > pulse.svg
+  ${palette.render} < ${./reveal.svg} > reveal.svg
+  substitute atowm.plymouth "$dir/atowm.plymouth" --replace-fail @images@ "$dir"
   sed -n '/^\[boot-up\]/,$p' "$stock/spinner.plymouth" >> "$dir/atowm.plymouth"
 
   # Plymouth loops the transparent activity layer every two seconds.
@@ -20,7 +24,7 @@ in runCommand "atowm-plymouth" {
     printf -v frame '%04d' "$((i + 1))"
     glow=$(awk -v n="$i" 'BEGIN { printf "%.3f", (1 - cos(n * 6.283185 / 60)) / 2 }')
     sed -e "s/@trace@/$((48 - i * 6))/g" \
-        -e "s/@beam@/$((i * 13 - 135))/" -e "s/@glow@/$glow/" ${./pulse.svg} |
+        -e "s/@beam@/$((i * 13 - 135))/" -e "s/@glow@/$glow/" pulse.svg |
       rsvg-convert -o "$dir/throbber-$frame.png"
   done
   cp "$dir/throbber-0001.png" "$dir/animation-0001.png"
@@ -37,7 +41,7 @@ in runCommand "atowm-plymouth" {
       *) draft=hidden fill=0 dash=none ;;
     esac
     sed -e "s/@draft@/$draft/" -e "s/@fill@/$fill/" -e "s/@dash@/$dash/" \
-        -e "s/@slide@/$slide/" -e "s/@rule@/$((8 + i * 19))/g" ${./reveal.svg} |
+        -e "s/@slide@/$slide/" -e "s/@rule@/$((8 + i * 19))/g" reveal.svg |
       rsvg-convert -o "$dir/progress-$frame.png"
   done
 ''

@@ -5,6 +5,8 @@ import shlex
 import subprocess
 import sys
 
+from atowm_common.colors import ui_colors
+
 
 def executables() -> list[str]:
     names: set[str] = set()
@@ -20,8 +22,20 @@ def executables() -> list[str]:
 
 
 def main() -> None:
+    colors = ui_colors()
     menu = subprocess.run(
-        ["wmenu", "-i", "-p", "Apps", "-N", "1D1117", "-S", "811729", "-m", "98EFF5"],
+        [
+            "wmenu",
+            "-i",
+            "-p",
+            "Apps",
+            "-N",
+            colors["panel"][1:],
+            "-S",
+            colors["primaryDark"][1:],
+            "-m",
+            colors["focus"][1:],
+        ],
         input=os.fsencode("\n".join(executables()) + "\n"),
         stdout=subprocess.PIPE,
     )

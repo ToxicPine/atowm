@@ -1,12 +1,15 @@
-{ lib, atowm, sway, libdecor, adwaita-icon-theme, runCommand, writeText, writeShellApplication, dbus, kitty, makeFontsConf
+{ lib, atowm, sway, palette, libdecor, adwaita-icon-theme, runCommand, writeText, writeShellApplication, dbus, kitty, makeFontsConf
 , dejavu_fonts, orbitron, jetbrains-mono, swaybg }:
 let
   # The Cairo plugin shares the host connection. The GTK plugin would open
   # a second connection to Sway itself during startup.
+  framePatch = runCommand "atowm-frame.patch" { } ''
+    ${palette.render} < ${./frame.patch} > "$out"
+  '';
   decor = libdecor.overrideAttrs (old: {
-    patches = (old.patches or [ ]) ++ [ ./frame.patch ];
+    patches = (old.patches or [ ]) ++ [ framePatch ];
     postPatch = (old.postPatch or "") + ''
-      cp ${./header.h} src/plugins/cairo/header.h
+      ${palette.render} < ${./header.h} > src/plugins/cairo/header.h
       substituteInPlace src/plugins/cairo/libdecor-cairo.c --replace-fail \
         '@meridian@' '${atowm}/share/atowm/meridian.png'
     '';

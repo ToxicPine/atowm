@@ -101,7 +101,9 @@ programs.atowm.notifications = {
 
 ## Kitty and Nushell
 
-The two themes share an [OKLCH palette](../common/src/atowm_common/colors.py). Build them separately with `nix build .#kitty-theme` or `nix build .#nushell-theme`. The combined `nix build .#theme` puts both configurations under `result/share/`.
+Nix builds the [OKLCH palette](../common/src/atowm_common/colors.py) once for the desktop, nested window, greeter, boot splash, Kitty and Nushell. Run `nix build .#palette` to inspect the generated JSON in `result`.
+
+Build the terminal themes separately with `nix build .#kitty-theme` or `nix build .#nushell-theme`. The combined `nix build .#theme` puts both configurations under `result/share/`.
 
 ### Kitty
 

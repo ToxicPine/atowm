@@ -1,31 +1,31 @@
 /* Keep the bridge and sun at a fixed distance from the close button.
    Scaling the panorama to the dialog width crops the deck on wider headers. */
 .workspace {
-  background: #230e16;
+  background: @surface;
   border: 1px solid @frameBright;
-  box-shadow: 0 0 0 3px #250711, 0 12px 35px rgba(0,0,0,.7);
+  box-shadow: 0 0 0 3px @secondaryBase, 0 12px 35px rgba(0,0,0,.7);
 }
 .workspaceTitle {
   min-height: 56px;
   padding: 0 20px;
-  background-color: #801528;
+  background-color: @primaryDark;
   background-image:
-    repeating-linear-gradient(to bottom, transparent, transparent 2px, rgba(20,1,5,.27) 2px, rgba(20,1,5,.27) 3px),
-    linear-gradient(to right, #801528, rgba(115,12,32,.89) 33%, rgba(87,4,15,.12) 71%, rgba(74,3,14,.24) 84%, rgba(52,2,15,.76)),
+    repeating-linear-gradient(to bottom, transparent, transparent 2px, alpha(@shadow, .27) 2px, alpha(@shadow, .27) 3px),
+    linear-gradient(to right, @primaryDark, alpha(@bandLight, .89) 33%, alpha(@primaryBase, .12) 71%, alpha(@bandBase, .24) 84%, alpha(@bandShadow, .76)),
     url("art/meridian.png");
   background-size: cover, 388px 100%, 388px auto;
   background-position: center, right center, right 58%;
   background-repeat: no-repeat;
-  box-shadow: inset 0 1px #ff95a1, inset 0 -1px #290510;
+  box-shadow: inset 0 1px @highlight, inset 0 -1px @secondaryBase;
 }
 .workspaceTitle .heading {
   font-family: Orbitron, "DejaVu Sans", sans-serif;
   letter-spacing: 1px;
   color: @heading;
-  text-shadow: 0 2px 2px #35040c;
+  text-shadow: 0 2px 2px @bandShadow;
   margin: 0;
 }
-.workspaceTitle .chevron { font-size: 21px; text-shadow: 0 0 5px #246e7b; }
+.workspaceTitle .chevron { font-size: 21px; text-shadow: 0 0 5px @accentDark; }
 
 .workspace .dismiss {
   min-width: 26px;
@@ -39,19 +39,19 @@
 .workspaceTitle .projectPath {
   font-family: "JetBrains Mono", monospace;
   font-size: 12px;
-  color: #fce7e9;
-  text-shadow: 0 1px 3px #240309;
+  color: @label;
+  text-shadow: 0 1px 3px @bandShadow;
   padding-left: 11px;
-  border-left: 1px solid rgba(255,218,223,.45);
+  border-left: 1px solid alpha(@label, .45);
 }
-.workspaceTitle .back:hover .projectPath { color: #a4faff; }
+.workspaceTitle .back:hover .projectPath { color: @focus; }
 .workspaceTitle .back:hover .chevron { color: white; }
 
 .workspace .fields {
-  background-color: #241119;
+  background-color: @surface;
   background-image:
-    linear-gradient(to right, rgba(96,13,31,.19), transparent 40%, rgba(11,3,10,.21)),
-    repeating-linear-gradient(135deg, #27131b, #27131b 3px, #30171f 3px, #30171f 4px);
+    linear-gradient(to right, alpha(@primaryBase, .19), transparent 40%, alpha(@shadow, .21)),
+    repeating-linear-gradient(135deg, @raised, @raised 3px, @texture 3px, @texture 4px);
   padding: 18px 20px 16px;
 }
 .workspace .field {
@@ -59,57 +59,57 @@
   font-weight: 700;
   font-size: 11px;
   letter-spacing: 1.1px;
-  text-shadow: 0 1px #110509;
+  text-shadow: 0 1px @shadow;
 }
 
 .workspace .actions {
   padding: 12px 20px;
-  background: linear-gradient(to bottom, #481322, #2c0c16 50%, #250911 51%, #360e19);
-  border-top: 1px solid #6e2a38;
+  background: linear-gradient(to bottom, @inactive, @selectedBase 50%, @secondaryBase 51%, @selectedBase);
+  border-top: 1px solid @inactiveFrame;
 }
 
 /* Keep the launch plan visible while editable controls are busy. */
 .workspace .summary {
-  background: #190e15;
-  border-top: 1px solid #60202e;
+  background: @inset;
+  border-top: 1px solid @track;
   padding: 11px 20px 12px;
 }
 .summary .status { font-size: 13px; font-weight: bold; color: @hint; }
 .summary #error { color: @warning; }
-.summary .destination { font-family: "JetBrains Mono", monospace; font-size: 12px; color: #eadde0; }
-.workspace .keys { color: #efc5c9; font-size: 11px; }
+.summary .destination { font-family: "JetBrains Mono", monospace; font-size: 12px; color: @detail; }
+.workspace .keys { color: @selectedText; font-size: 11px; }
 
-.workspace combobox:disabled button label { color: #ebcfd4; }
+.workspace combobox:disabled button label { color: @detail; }
 .workspace combobox:disabled button { opacity: 1; }
 .workspace combobox:disabled arrow { opacity: 0; }
 
-.workspace .binding { padding: 4px 0; border-bottom: 1px solid #47212b; }
+.workspace .binding { padding: 4px 0; border-bottom: 1px solid @divider; }
 .workspace .combo { color: @hint; font-size: 12px; font-family: "JetBrains Mono", monospace; }
 
-.workspace .results { background: #170c11; border: 1px solid #66313e; }
+.workspace .results { background: @inset; border: 1px solid @inactiveFrame; }
 .workspace .result { padding: 10px 13px; border-bottom: 1px solid @divider; }
 .workspace .result:last-child { border-bottom-color: transparent; }
-.workspace .result .path { color: #cca9b1; font-size: 12px; }
-.workspace .chosen .path { color: #ffe1e5; }
+.workspace .result .path { color: @muted; font-size: 12px; }
+.workspace .chosen .path { color: @label; }
 .workspace .emptyState { padding: 18px 12px; color: @muted; }
 
 /* The project's top line and title align with the rail's 3px stripe + 10px inset. */
-#workspaceRows, .workspace .results viewport { background: #170c11; }
+#workspaceRows, .workspace .results viewport { background: @inset; }
 #workspaceRows row {
   padding: 8px 13px 9px;
   border-bottom: 1px solid @divider;
   background: transparent;
 }
 #workspaceRows row:last-child { border-bottom-color: transparent; }
-#workspaceRows row:hover { background: #40101f; }
+#workspaceRows row:hover { background: @selectedBase; }
 .workspace .result.chosen, #workspaceRows row:selected, .inboxRow.chosen {
-  background: linear-gradient(to right, #78182a, #45111c);
+  background: linear-gradient(to right, @primaryDark, @inactive);
   box-shadow: inset 3px 0 @focus;
 }
 #workspaceRows .group {
   font-size: 10px;
   font-weight: bold;
-  color: #d3a3aa;
+  color: @muted;
   letter-spacing: 1px;
 }
 #workspaceRows .savedTime, #workspaceRows .combo {
@@ -118,4 +118,4 @@
 }
 #workspaceRows .savedTime { color: @muted; }
 #workspaceRows row:selected .group, #workspaceRows row:selected .project,
-#workspaceRows row:selected .savedTime, #workspaceRows row:selected .branch { color: #f1c2c9; }
+#workspaceRows row:selected .savedTime, #workspaceRows row:selected .branch { color: @selectedText; }

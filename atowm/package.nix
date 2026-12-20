@@ -1,8 +1,9 @@
-{ lib, stdenvNoCC, makeWrapper, python3, gtk3, gtk-vnc, gtk-layer-shell, wmenu
+{ lib, callPackage, stdenvNoCC, makeWrapper, python3, gtk3, gtk-vnc, gtk-layer-shell, wmenu
 , gobject-introspection, sway-unwrapped, grim, wayvnc, pipewire, gitMinimal, iw, util-linux
 , kitty, adwaita-icon-theme, gsettings-desktop-schemas, wrapGAppsHook3
 , pythonSet }:
 let
+  palette = callPackage ../common/palette.nix { };
   env = pythonSet.mkVirtualEnv "atowm-env" { atowm = [ ]; };
   tools = [ sway-unwrapped grim wayvnc pipewire gitMinimal iw util-linux kitty wmenu ];
 in stdenvNoCC.mkDerivation {
@@ -28,7 +29,7 @@ in stdenvNoCC.mkDerivation {
     mkdir -p $out/bin $out/share/atowm
     ln -s ${env}/${python3.sitePackages}/atowm/theme/art/*.png $out/share/atowm/
     ln -s ${env}/bin/atowmctl $out/bin/atowmctl
-    cp ${./config/sway.conf} $out/share/atowm/sway.conf
+    ${palette.render} < ${./config/sway.conf} > "$out/share/atowm/sway.conf"
   '';
   preFixup = ''
     makeWrapper ${env}/bin/atowm $out/bin/atowm \
