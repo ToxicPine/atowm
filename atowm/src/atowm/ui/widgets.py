@@ -34,7 +34,7 @@ def search_entry(placeholder: str) -> Gtk.Entry:
     entry = Gtk.Entry(placeholder_text=placeholder)
     # Scope GTK 3's named placeholder color to search fields.
     provider = Gtk.CssProvider()
-    provider.load_from_data(b"@define-color placeholder_text_color @glassText;")
+    provider.load_from_data(b"@define-color placeholder_text_color @glassLight;")
     entry.get_style_context().add_provider(provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
     return entry
 
