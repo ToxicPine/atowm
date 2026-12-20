@@ -14,24 +14,32 @@ from atowm_common.colors import rgb
 from atowm import integrations
 from atowm.model import Catalogue
 from atowm.session import outputs
+from atowm.status.battery import Battery, BatteryIndicator, BatteryMonitor
 from atowm.status.capture import PipeWire, Source, direct_recorder
 from atowm.status.icons import draw_status_slash
 from atowm.status.indicators import CaptureControl, Lamp
 from atowm.status.item import StatusButton, StatusItem
 from atowm.status.network import Link, connection
 from atowm.theme import BAR_HEIGHT
-from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
+from atowm.ui.bindings import Gdk, GLib, GObject, Gtk, Layer
 from atowm.ui.widgets import box, label
 
 
 @dataclass(frozen=True, kw_only=True)
 class BarOptions:
     clock_enabled: bool = True
+    battery_enabled: bool = True
+    show_battery_percentage: bool = False
 
     @classmethod
     def from_settings(cls, settings: dict[str, dict[str, bool]]) -> BarOptions:
         clock = settings.get("clock", {})
-        return cls(clock_enabled=clock.get("enable", True))
+        battery = settings.get("battery", {})
+        return cls(
+            clock_enabled=clock.get("enable", True),
+            battery_enabled=battery.get("enable", True),
+            show_battery_percentage=battery.get("showPercentage", False),
+        )
 
 
 class Network(Gtk.Box):
@@ -119,14 +127,21 @@ class TopBar:
         self.lamps = {source: Lamp(source, catalogue, controls.get(source)) for source in Source}
         for lamp in self.lamps.values():
             indicators.add(lamp.button or lamp)
+        self.battery = (
+            BatteryIndicator(options.show_battery_percentage) if options.battery_enabled else None
+        )
         self.clock = label("", "clock") if options.clock_enabled else None
 
         # The expanding network area separates the two ends of the bar.
         # On the right, each provider is a section and the capture icons share one.
-        sections = (*self.items.values(), self.inbox, self.controls, indicators, self.clock)
+        sections = (*self.items.values(), self.inbox, self.controls, indicators, self.battery, self.clock)
         for index, section in enumerate(s for s in sections if s is not None):
             if index:
-                bar.add(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+                divider = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
+                # A hidden section takes its leading divider with it.
+                divider.set_no_show_all(True)
+                section.bind_property("visible", divider, "visible", GObject.BindingFlags.SYNC_CREATE)
+                bar.add(divider)
             bar.add(section)
 
     def draw_controls(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
@@ -219,6 +234,9 @@ class TopBars:
             for source in (Source.MIC, Source.CAMERA)
         }
         self.items = integrations.load(status_items, self.items_changed)
+        self.battery_monitor = (
+            BatteryMonitor(self.battery_changed) if options.battery_enabled else None
+        )
         self.monitor = PipeWire(lambda sources: GLib.idle_add(self.changed, sources))
         self.refresh()
         self.timer = GLib.timeout_add(1000, self.refresh)
@@ -236,6 +254,8 @@ class TopBars:
             bar.controls.connect("clicked", lambda _, target: self.action("controls", target), monitor)
             bar.unread(self.count, self.quiet)
             bar.set_time(time.localtime())
+            if bar.battery is not None and self.battery_monitor is not None:
+                bar.battery.display(self.battery_monitor.current)
             bar.set_capture(self.sources, self.additional_sources())
             if self.link is not None:
                 bar.network.display(*self.link)
@@ -245,6 +265,11 @@ class TopBars:
         self.count = count
         for bar in self.views.values():
             bar.unread(count, self.quiet)
+
+    def battery_changed(self, battery: Battery | None) -> None:
+        for bar in self.views.values():
+            if bar.battery is not None:
+                bar.battery.display(battery)
 
     def changed(self, sources: frozenset[Source] | None) -> None:
         self.sources = sources
@@ -300,6 +325,8 @@ class TopBars:
 
     def stop(self) -> None:
         GLib.source_remove(self.timer)
+        if self.battery_monitor is not None:
+            self.battery_monitor.stop()
         self.monitor.stop()
         for item in self.items.values():
             item.stop()

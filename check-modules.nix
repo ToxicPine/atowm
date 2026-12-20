@@ -25,6 +25,7 @@ let
     enable = true;
     kitty.enable = false;
     topBar.clock.enable = false;
+    topBar.battery.enable = false;
   };
   kittyConfig = "xdg/kitty/kitty.conf";
   both = evaluate modules.default { enable = true; nushell.enable = true; };
@@ -53,8 +54,10 @@ assert builtins.elem waterfall sharing.environment.systemPackages;
 assert wm.programs.sway.enable && wm.users.defaultUserShell == pkgs.bashInteractive;
 assert wm.programs.atowm.topBar == {
   clock = { enable = true; };
+  battery = { enable = true; showPercentage = false; };
 };
 assert !custom.programs.atowm.topBar.clock.enable;
+assert wm.services.upower.enable && !custom.services.upower.enable;
 assert builtins.elem pkgs.kitty wm.environment.systemPackages;
 assert !(builtins.elem pkgs.foot wm.programs.sway.extraPackages);
 assert !shell.programs.sway.enable && shell.users.users.example.shell == pkgs.nushell;
