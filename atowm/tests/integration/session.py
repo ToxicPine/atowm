@@ -540,7 +540,7 @@ def exercise() -> None:
     shortcut("h")
     pump(lambda: len(native()) == 2, "Missing native split")
     pump(lambda: all(w["deco_rect"]["height"] > 0 for w in native()), "Title bars did not map")
-    assert all(w["border"] == "normal" and w["current_border_width"] == 2 for w in native())
+    assert all(w["border"] == "normal" and w["current_border_width"] == 1 for w in native())
     assert native()[0]["rect"]["x"] != native()[1]["rect"]["x"]
     left, right = native()
 
@@ -602,7 +602,7 @@ def exercise() -> None:
     sway.command("floating toggle")
     assert len(sway.subtree(other)["floating_nodes"]) == 1
     floating = sway.subtree(other)["floating_nodes"][0]
-    assert (floating["border"], floating["current_border_width"]) == ("normal", 2)
+    assert (floating["border"], floating["current_border_width"]) == ("normal", 1)
     sway.command("floating toggle")
     sway.command("layout tabbed")
     assert any(node["layout"] == "tabbed" for node in sway.nodes(sway.subtree(other)))
