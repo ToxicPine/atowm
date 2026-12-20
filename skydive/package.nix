@@ -1,5 +1,5 @@
 { lib, rustPlatform, pkg-config, nasm, gettext, wrapGAppsHook4
-, gtk4, libadwaita, libopus, pipewire, libxkbcommon, wayland
+, gtk4, gtk4-layer-shell, libadwaita, libopus, pipewire, libxkbcommon, wayland
 , libx11, libxcb, libxcursor, libxi, libxrandr
 , grim, wtype, pulseaudio, makeFontsConf, adwaita-fonts, adwaita-icon-theme, writeText }:
 let
@@ -18,7 +18,7 @@ in rustPlatform.buildRustPackage {
   inherit (manifest) version;
   cargoLock.lockFile = ./Cargo.lock;
   nativeBuildInputs = [ pkg-config nasm gettext wrapGAppsHook4 rustPlatform.bindgenHook ];
-  buildInputs = [ gtk4 libadwaita libopus pipewire ] ++ libraries;
+  buildInputs = [ gtk4 gtk4-layer-shell libadwaita libopus pipewire ] ++ libraries;
   FONTCONFIG_FILE = makeFontsConf {
     fontDirectories = [ adwaita-fonts ];
     includes = [ (writeText "waterfall-fonts.conf" ''

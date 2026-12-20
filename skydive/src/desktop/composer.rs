@@ -1,6 +1,29 @@
 //! Focused command editor with bounded, wrapping content.
 use super::*;
-use crate::backend::x11::editor::Anchor;
+use crate::backend::{
+    display::{Compositor, current_compositor},
+    x11::editor::Anchor,
+};
+use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
+
+fn edges(corner: CommandCorner) -> [Edge; 2] {
+    use CommandCorner::*;
+    match corner {
+        BottomRight => [Edge::Bottom, Edge::Right],
+        BottomLeft => [Edge::Bottom, Edge::Left],
+        TopRight => [Edge::Top, Edge::Right],
+        TopLeft => [Edge::Top, Edge::Left],
+    }
+}
+
+fn place(window: &gtk::ApplicationWindow, corner: CommandCorner) {
+    // With no explicit output Sway maps each new surface on the focused
+    // workspace. Zone zero respects the rail and bar without reserving space.
+    let anchors = edges(corner);
+    for edge in [Edge::Left, Edge::Right, Edge::Top, Edge::Bottom] {
+        window.set_anchor(edge, anchors.contains(&edge));
+    }
+}
 
 pub(super) struct Composer {
     anchor: Option<Anchor>,
@@ -28,7 +51,22 @@ impl Component for Composer {
     type Root = gtk::ApplicationWindow;
     type Widgets = gtk::TextView;
     fn init_root() -> Self::Root {
-        window(tr("Waterfall Command"))
+        let window = window(tr("Waterfall Command"));
+        let sway = current_compositor() == Compositor::Sway;
+        if sway && gtk4_layer_shell::is_supported() {
+            window.init_layer_shell();
+            window.set_namespace(Some("waterfall-command"));
+            window.set_layer(Layer::Overlay);
+            window.set_keyboard_mode(KeyboardMode::Exclusive);
+            window.set_exclusive_zone(0);
+            for edge in [Edge::Left, Edge::Right, Edge::Top, Edge::Bottom] {
+                LayerShell::set_margin(&window, edge, 16);
+            }
+            place(&window, CommandCorner::default());
+        } else if sway {
+            tracing::warn!("Layer shell unavailable, using compositor placement for the editor");
+        }
+        window
     }
     fn init(_: (), window: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
         let field = text_view();
@@ -90,6 +128,11 @@ impl Component for Composer {
         match msg {
             Edit::Show(id, corner) => {
                 self.session = Some(id);
+                if window.is_layer_window() {
+                    // Remap even an open draft if focus moved to another output.
+                    window.set_visible(false);
+                    place(window, corner);
+                }
                 window.present();
                 field.grab_focus();
                 self.anchor = window.surface().and_then(|surface| {
@@ -140,5 +183,19 @@ impl Component for Composer {
                 field.buffer().set_text("");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prompt_anchors_follow_the_configured_corner() {
+        use CommandCorner::*;
+        assert_eq!(edges(CommandCorner::default()), [Edge::Bottom, Edge::Right]);
+        assert_eq!(edges(BottomLeft), [Edge::Bottom, Edge::Left]);
+        assert_eq!(edges(TopRight), [Edge::Top, Edge::Right]);
+        assert_eq!(edges(TopLeft), [Edge::Top, Edge::Left]);
     }
 }

@@ -26,7 +26,7 @@ impl Drop for Anchor {
 impl Anchor {
     pub fn attach(surface: gdk::Surface, corner: CommandCorner) -> Result<Option<Self>> {
         let Ok(surface) = surface.downcast::<X11Surface>() else {
-            // Mutter places Wayland toplevels through the Shell extension.
+            // Wayland placement is handled before presentation.
             return Ok(None);
         };
         let display = surface.display();
