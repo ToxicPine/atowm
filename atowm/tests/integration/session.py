@@ -2155,6 +2155,11 @@ def exercise_displays() -> None:
     bars.changed(None)
     assert primary.clock is not None and secondary.clock is not None
     assert primary.clock.get_text() == secondary.clock.get_text()
+    # A display change between timer ticks must refresh retained surfaces too.
+    with patch("atowm.status.topbar.time.localtime", return_value=time.strptime("23:59", "%H:%M")):
+        bars.sync({first, second})
+        assert primary.clock.get_text() == secondary.clock.get_text() == "23:59"
+    bars.refresh_clocks()
     assert primary.network.name.get_text() == secondary.network.name.get_text()
     exercise_capture_controls()
     exercise_battery()

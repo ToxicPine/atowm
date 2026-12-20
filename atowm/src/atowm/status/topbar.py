@@ -260,7 +260,6 @@ class TopBars:
             bar.inbox.connect("clicked", lambda _, target: self.action("inbox", target), monitor)
             bar.controls.connect("clicked", lambda _, target: self.action("controls", target), monitor)
             bar.unread(self.count, self.quiet)
-            bar.set_time(time.localtime())
             if bar.battery is not None and self.battery_monitor is not None:
                 bar.battery.connect("clicked", lambda _, target: self.action("power", target), monitor)
                 bar.battery.display(self.battery_monitor.current)
@@ -268,6 +267,8 @@ class TopBars:
             if self.link is not None:
                 bar.network.display(*self.link)
             bar.window.show_all()
+        # A hotplug can straddle a minute boundary between timer ticks.
+        self.refresh_clocks()
 
     def unread(self, count: int) -> None:
         self.count = count
@@ -303,10 +304,13 @@ class TopBars:
                 button.refresh()
         self.refresh_indicators()
 
-    def refresh(self) -> bool:
+    def refresh_clocks(self) -> None:
         now = time.localtime()
         for bar in self.views.values():
             bar.set_time(now)
+
+    def refresh(self) -> bool:
+        self.refresh_clocks()
         if time.monotonic() >= self.next_link:
             self.next_link = time.monotonic() + 5
             self.pool.submit(connection).add_done_callback(lambda f: GLib.idle_add(self.link_ready, f))
