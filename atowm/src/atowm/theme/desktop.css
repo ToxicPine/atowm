@@ -128,6 +128,9 @@ button#railEdge:hover {
   letter-spacing: 1px;
 }
 
+/* With tracking on the spaces, GTK requests 48px even in single-line mode. */
+.topbar .clock.withDate { letter-spacing: 0; }
+
 /* Temporary keyboard labels never reserve space in the normal layout. */
 #guide { background: transparent; }
 #guide .band { padding: 0 9px 0 29px; }

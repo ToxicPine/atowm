@@ -317,7 +317,9 @@ def exercise_topbar() -> None:
         monitor,
         {},
         shell.bars.capture_controls,
-        options=BarOptions.from_settings({"clock": {"enable": False}, "battery": {"enable": False}}),
+        options=BarOptions.from_settings(
+            {"clock": {"enable": False, "showDate": True}, "battery": {"enable": False}}
+        ),
     )
     assert compact.clock is None and compact.battery is None
     check_dividers(compact)
@@ -328,8 +330,18 @@ def exercise_topbar() -> None:
         monitor,
         {"first": provider, "second": provider},
         shell.bars.capture_controls,
-        options=BarOptions.from_settings({"battery": {"showPercentage": True}}),
+        options=BarOptions.from_settings(
+            {"clock": {"showDate": True}, "battery": {"showPercentage": True}}
+        ),
     )
+    assert other.clock is not None
+    other.clock.show()
+    for day, clock in (("2024-12-31", "23:59"), ("2025-01-01", "00:00")):
+        instant = time.strptime(f"{day} {clock} UTC", "%Y-%m-%d %H:%M %Z")
+        other.set_time(instant)
+        assert other.clock.get_text() == f"{time.strftime('%d %b', instant)}  {clock}"
+        assert other.clock.get_preferred_height()[0] <= bar.window.get_allocated_height()
+        assert other.clock.get_tooltip_text() == time.strftime("%A, %d %B %Y · %Z", instant)
     assert other.battery is not None
     other.battery.display(battery.Battery(73, 2, 1))
     assert other.battery.percent.get_visible() and other.battery.percent.get_text() == "73%"

@@ -53,7 +53,7 @@ assert sharing.programs.atowm.statusItems == [ "waterfall" ];
 assert builtins.elem waterfall sharing.environment.systemPackages;
 assert wm.programs.sway.enable && wm.users.defaultUserShell == pkgs.bashInteractive;
 assert wm.programs.atowm.topBar == {
-  clock = { enable = true; };
+  clock = { enable = true; showDate = false; };
   battery = { enable = true; showPercentage = false; };
 };
 assert !custom.programs.atowm.topBar.clock.enable;

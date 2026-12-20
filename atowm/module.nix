@@ -60,6 +60,7 @@ in {
           default = true;
           description = "Whether to show the 24-hour clock in the top bar.";
         };
+        showDate = lib.mkEnableOption "the day and abbreviated month before the time";
       };
       battery = {
         enable = lib.mkOption {
