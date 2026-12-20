@@ -6,7 +6,7 @@ let
 in
 assert config.users.users.${user}.hashedPassword == "" -> config.security.pam.services.greetd.allowNullPassword;
 pkgs.runCommand "atowm-workstation-check" { } ''
-  for tool in codex direnv-instant nmtui lp qutebrowser waterfall upower powerprofilesctl; do
+  for tool in git gh jq jj agy claude codex opencode direnv-instant nmtui lp qutebrowser waterfall upower powerprofilesctl; do
     test -x "${profile}/bin/$tool"
   done
   test -f "${profile}/share/applications/${browser}"

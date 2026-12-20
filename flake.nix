@@ -1,6 +1,7 @@
 {
   description = "atowm · NixOS boot, login, desktop and shell";
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+  inputs.nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
   inputs.pyproject-nix = {
     url = "github:pyproject-nix/pyproject.nix";

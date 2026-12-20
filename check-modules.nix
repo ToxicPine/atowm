@@ -32,11 +32,18 @@ let
     fileSystems."/" = { device = "/dev/test"; fsType = "btrfs"; };
     services.upower.enable = false;
     services.power-profiles-daemon.enable = false;
+    services.tailscale.interfaceName = "tailnet0";
+    services.xs.port = 3022;
     services.tailscale.extraSetFlags = [ "--accept-dns=false" ];
   } {
     workstation = { enable = true; user = "example"; };
     waterfall.enable = false;
   };
+  firewall = workstation.networking.firewall;
+  localOnly = evaluate {
+    imports = [ modules.workstation ];
+    networking.firewall.enable = false;
+  } { workstation = { enable = true; user = "example"; }; };
   inherit (packages) kitty-theme nushell-theme waterfall;
 in
 assert !(builtins.elem waterfall wm.environment.systemPackages);
@@ -79,4 +86,10 @@ assert workstation.networking.hostName == "laptop" && workstation.fileSystems."/
 assert !(workstation.fileSystems ? "/boot") && !workstation.boot.loader.systemd-boot.enable;
 assert !(workstation.systemd.services ? upower) && !(workstation.systemd.services ? power-profiles-daemon);
 assert workstation.services.tailscale.extraSetFlags == [ "--accept-dns=false" ];
+assert workstation.services.xs.host == "0.0.0.0" && workstation.services.t3code.host == "0.0.0.0";
+assert builtins.all (port:
+  builtins.elem port firewall.interfaces.tailnet0.allowedTCPPorts
+  && !(builtins.elem port firewall.allowedTCPPorts)
+) [ 3022 3773 ];
+assert localOnly.services.xs.host == "127.0.0.1" && localOnly.services.t3code.host == "127.0.0.1";
 pkgs.runCommand "atowm-module-check" { } "touch $out"

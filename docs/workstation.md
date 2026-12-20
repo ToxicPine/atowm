@@ -12,6 +12,8 @@ modules = [
 
 Your host defines hardware, bootloader, hostname, users, sudo and direnv trust.
 
+Codex, Claude Code, OpenCode and Antigravity CLI come from `nixpkgs-unstable`. T3 Code (TCP 3773) and xs (TCP 3021) accept remote connections through Tailscale only. Restrict xs access with tailnet grants.
+
 ## Reference systems
 
 **Trusted machines only.** The account `user` has passwordless login and sudo. Direnv runs every `.envrc` under `/home/user/`, including newly cloned repositories.

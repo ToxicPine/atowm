@@ -3,6 +3,13 @@
 let
   inherit (lib) mkDefault mkIf;
   cfg = config.programs.atowm.workstation;
+  unstable = import inputs.nixpkgs-unstable {
+    inherit (pkgs.stdenv.hostPlatform) system;
+    config.allowUnfreePackages = [ "antigravity-cli" "claude-code" ];
+  };
+  inherit (config.services) tailscale t3code xs;
+  remoteAccess = tailscale.enable && config.networking.firewall.enable;
+  listenHost = mkDefault (if remoteAccess then "0.0.0.0" else "127.0.0.1");
   browser = mkDefault "org.qutebrowser.qutebrowser.desktop";
   asyncDirenv = config.programs.direnv-instant.enable && config.programs.direnv.enable;
   direnvHook = pkgs.writeTextDir "share/nushell/vendor/autoload/60-direnv-instant.nu" ''
@@ -16,7 +23,6 @@ in {
     inputs.agents.nixosModules.skills
     inputs.agents.nixosModules.xs
     inputs.agents.nixosModules.t3code
-    inputs.agents.nixosModules.codex-remote-control
   ];
 
   options.programs.atowm.workstation = {
@@ -60,9 +66,15 @@ in {
       # Nushell logins don't source /etc/profile.
       environment.sessionVariables.DIRENV_CONFIG = mkIf config.programs.direnv.enable "/etc/direnv";
       environment.systemPackages = [
+        pkgs.gh
         pkgs.git
+        pkgs.jq
+        pkgs.jujutsu
         pkgs.qutebrowser
-        config.services.codex-remote-control.package
+        unstable.antigravity-cli
+        unstable.claude-code
+        unstable.codex
+        unstable.opencode
       ] ++ lib.optional (asyncDirenv && config.programs.atowm.nushell.enable) direnvHook;
       xdg.mime.defaultApplications = {
         "text/html" = browser;
@@ -97,14 +109,20 @@ in {
       services.xs = {
         enable = mkDefault true;
         user = mkDefault cfg.user;
+        host = listenHost;
       };
       services.t3code = {
         enable = mkDefault true;
         user = mkDefault cfg.user;
+        host = listenHost;
         openFirewall = mkDefault false;
       };
 
       networking.networkmanager.enable = mkDefault true;
+      networking.firewall.interfaces = mkIf remoteAccess {
+        ${tailscale.interfaceName}.allowedTCPPorts =
+          lib.optional xs.enable xs.port ++ lib.optional t3code.enable t3code.port;
+      };
       services.tailscale = {
         enable = mkDefault true;
         useRoutingFeatures = mkDefault "client";
