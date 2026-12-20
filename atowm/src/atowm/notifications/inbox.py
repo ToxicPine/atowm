@@ -7,10 +7,10 @@ from typing import TYPE_CHECKING
 
 from atowm.notifications.feed import Notice
 from atowm.notifications.widgets import NoticeHeader, one_line
-from atowm.ui.bindings import Gdk, Gtk, Layer, Pango
+from atowm.ui.bindings import Gdk, Gtk, Pango
 from atowm.ui.motion import enabled
-from atowm.ui.overlay import SearchOverlay
-from atowm.ui.widgets import PAGE_SIZE, Wheel, box, clipped_label, label, optical_label, selection_index
+from atowm.ui.overlay import SearchOverlay, VerticalScroll
+from atowm.ui.widgets import box, clipped_label, label, optical_label, selection_index
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -22,6 +22,7 @@ class InboxRow(Gtk.Box):
     def __init__(self, inbox: Inbox, item: Notice, index: int) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.get_style_context().add_class("inboxRow")
+        self.inbox = inbox
         self.item = item
         self.index = index
         target = Gtk.Button()
@@ -37,17 +38,16 @@ class InboxRow(Gtk.Box):
         content.add(subject)
         target.add(content)
         self.add(target)
-        target.add_events(Gdk.EventMask.POINTER_MOTION_MASK)
-        target.connect("motion-notify-event", self.hover, inbox)
-
         self.reveal = Gtk.Revealer()
         self.reveal.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
         self.add(self.reveal)
+
+    def build_detail(self) -> None:
+        inbox, item = self.inbox, self.item
         self.detail = box(True, 8, "noticeDetail")
         self.reveal.add(self.detail)
         if item.body:
-            pane = Gtk.ScrolledWindow()
-            pane.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            pane = VerticalScroll()
             pane.set_propagate_natural_height(True)
             pane.set_max_content_height(88)
             pane.set_can_focus(False)
@@ -76,17 +76,22 @@ class InboxRow(Gtk.Box):
             action.add(text)
             action.set_size_request(104, -1)
             self.actions.pack_start(action, True, True, 0)
-        if choices:
-            # Long action lists can scroll sideways. Keep dismissal in reach.
+        # Four 104px buttons fit beside Dismiss. Only longer strips need a
+        # scroller, which GTK reserves height for even when its bar is hidden.
+        if len(choices) > 4:
             scroll = Gtk.ScrolledWindow()
             scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
+            scroll.set_overlay_scrolling(False)
             scroll.set_propagate_natural_height(True)
             scroll.set_can_focus(False)
             scroll.add(self.actions)
             strip.pack_start(scroll, True, True, 0)
+        elif choices:
+            strip.pack_start(self.actions, True, True, 0)
         self.dismiss = Gtk.Button()
         self.dismiss.get_style_context().add_class("secondary")
         if choices:
+            self.dismiss.set_valign(Gtk.Align.START)
             self.dismiss.get_style_context().add_class("cross")
         self.dismiss.set_tooltip_text("Dismiss  ·  Delete")
         self.dismiss.get_accessible().set_name("Dismiss notification")
@@ -96,14 +101,7 @@ class InboxRow(Gtk.Box):
         self.dismiss.add(caption)
         strip.pack_end(self.dismiss, not choices, True, 0)
         self.detail.add(strip)
-
-    def hover(self, _: Gtk.Widget, event: Gdk.EventMotion, inbox: Inbox) -> bool:
-        # GTK can send motion when a new row slides beneath a stationary pointer.
-        position = (event.x_root, event.y_root)
-        if position != inbox.pointer and not event.state & Gdk.ModifierType.BUTTON1_MASK:
-            inbox.pointer = position
-            inbox.select(self.index)
-        return False
+        self.detail.show_all()
 
     def choose(self, selected: bool, animate: bool) -> None:
         style = self.get_style_context()
@@ -117,6 +115,10 @@ class InboxRow(Gtk.Box):
         else:
             style.add_class("unread")
             self.get_accessible().set_description("Unread")
+        if self.reveal.get_child() is None:
+            if not selected:
+                return
+            self.build_detail()
         # A retiring button must never act on the newly selected notification.
         self.detail.set_sensitive(selected)
         self.reveal.set_transition_duration(165 if animate else 0)
@@ -130,24 +132,28 @@ class Inbox(SearchOverlay):
         self.center = ui.notifications
         self.ids: list[int] = []
         self.selected = ident
-        self.first = 0
-        self.visible: dict[int, InboxRow] = {}
-        self.pointer: tuple[float, float] | None = None
-        monitor = Layer.get_monitor(self.window)
-        height = monitor.get_geometry().height if monitor else 720
-        self.page = max(1, min(PAGE_SIZE, (height - 380) // 62))
+        self.offset: float | None = None
+        self.by_id: dict[int, InboxRow] = {}
         self.rows = box(True)
         self.scroll.add(self.rows)
-        self.window.add_events(Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK)
-        self.window.connect("scroll-event", self.on_scroll)
-        self.wheel = Wheel()
+        self.rows.connect("size-allocate", self.reveal)
+        self.outer.show_all()
+        self.scroll.set_max_content_height(self.scroll.height_limit(self.window, self.body))
         self.filter(preserve=True)
         self.entry.connect("changed", self.filter)
         self.show(self.entry)
 
     def refresh(self) -> None:
-        if not self.closing:
-            self.filter(preserve=True)
+        if self.closing:
+            return
+        # When browsing away from the open message, keep the view anchored
+        # across insertions at the top instead of pulling it back to selection.
+        if row := self.by_id.get(self.selected):
+            view = self.scroll.get_vadjustment()
+            rect = row.get_allocation()
+            y = rect.y - view.get_value()
+            self.offset = y if y + rect.height <= 0 or y >= view.get_page_size() else None
+        self.filter(preserve=True)
 
     def filter(self, *_: object, preserve: bool = False) -> None:
         words = self.entry.get_text().casefold().split()
@@ -159,6 +165,8 @@ class Inbox(SearchOverlay):
         index = min(self.index, len(self.ids) - 1) if preserve else 0
         if preserve and self.selected in self.ids:
             index = self.ids.index(self.selected)
+        else:
+            self.offset = None
         self.select(max(0, index), refresh=True)
 
     def select(self, index: int, *, refresh: bool = False) -> None:
@@ -169,46 +177,60 @@ class Inbox(SearchOverlay):
         size = len(self.ids)
         self.set_position(index, size)
         self.selected = self.ids[index] if size else 0
-        # Shift only at page boundaries. Hovering the last row must not recenter it.
-        last_start = max(0, size - self.page)
-        self.first = min(last_start, index, max(self.first, index - self.page + 1))
-        rebuild = refresh or self.selected not in self.visible
-        if rebuild:
+        if refresh:
             self.populate()
-        # When the old row disappears, resize the viewport once instead of
-        # collapsing its details instantly and then expanding the new row.
-        resize = rebuild or self.scroll.resize_motion.tick is not None
+        else:
+            self.offset = None
+        resize = refresh or self.scroll.resize_motion.tick is not None
         if size:
             item = self.center.feed.history[self.selected]
             if not item.read:
                 item.read = True
                 self.center.update_count()
             animate = not resize and enabled(self.ui.catalogue)
-            for ident, row in self.visible.items():
+            for ident, row in self.by_id.items():
                 row.choose(ident == self.selected, animate)
         if resize:
             self.scroll.fit()
+        self.reveal()
+
+    def reveal(self, *_: object) -> None:
+        if row := self.by_id.get(self.selected):
+            if self.offset is None:
+                self.scroll.reveal(row)
+            else:
+                self.scroll.get_vadjustment().set_value(row.get_allocation().y - self.offset)
+
+    @property
+    def page_size(self) -> int:
+        if not self.selected:
+            return 1
+        # Reserve the open message, then count the headlines that fit beside it.
+        selected = self.by_id[self.selected]
+        headline = selected.get_allocated_height() - selected.reveal.get_allocated_height()
+        space = self.scroll.get_vadjustment().get_page_size() - selected.get_allocated_height()
+        return 1 + max(0, int(space) // max(1, headline))
 
     def populate(self) -> None:
         items = self.center.feed.history
-        page = self.ids[self.first : self.first + self.page]
-        for ident, row in list(self.visible.items()):
-            if ident not in page or row.item is not items[ident]:
+        matching = set(self.ids)
+        for ident, row in list(self.by_id.items()):
+            if ident not in matching or row.item is not items[ident]:
                 row.destroy()
-                del self.visible[ident]
-        if not self.visible:
+                del self.by_id[ident]
+        if not self.by_id:
             for child in self.rows.get_children():
                 child.destroy()
-        if not page:
+        if not self.ids:
             text = "No matching notifications" if items else "No notifications"
             self.rows.add(label(text, "emptyState"))
-        for index, ident in enumerate(page):
-            if ident not in self.visible:
-                row = InboxRow(self, items[ident], self.first + index)
+        for index, ident in enumerate(self.ids):
+            if ident not in self.by_id:
+                row = InboxRow(self, items[ident], index)
                 self.rows.add(row)
-                self.visible[ident] = row
-            row = self.visible[ident]
-            row.index = self.first + index
+                self.by_id[ident] = row
+            row = self.by_id[ident]
+            row.index = index
             self.rows.reorder_child(row, index)
         self.rows.show_all()
 
@@ -236,15 +258,8 @@ class Inbox(SearchOverlay):
 
         self.dismiss(after=activate)
 
-    def on_scroll(self, _: Gtk.Window, event: Gdk.EventScroll) -> bool:
-        if not self.ids:
-            return False
-        if step := self.wheel.step(event):
-            self.select(max(0, min(len(self.ids) - 1, self.index + step)))
-        return True
-
     def cycle_action(self, backward: bool) -> None:
-        row = self.visible[self.selected]
+        row = self.by_id[self.selected]
         targets: list[Gtk.Widget] = [self.entry, *row.actions.get_children(), row.dismiss]
         focus = self.window.get_focus()
         index = targets.index(focus) if focus in targets else 0
@@ -257,7 +272,7 @@ class Inbox(SearchOverlay):
                 bool(event.state & Gdk.ModifierType.SHIFT_MASK) or key == Gdk.KEY_ISO_Left_Tab
             )
             return True
-        if (index := selection_index(key, self.index, len(self.ids), self.page)) is not None:
+        if (index := selection_index(key, self.index, len(self.ids), self.page_size)) is not None:
             self.select(index)
             return True
         if key == Gdk.KEY_Delete and self.selected:

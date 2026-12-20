@@ -2133,11 +2133,30 @@ def exercise_notifications() -> None:
     assert isinstance(inbox, Inbox) and inbox.selected == b
     extra = send("While reading")
     assert inbox.selected == b and not feed.queue
-    chosen = inbox.visible[b]
+    chosen = inbox.by_id[b]
     assert chosen.reveal.get_child_revealed()
     assert chosen.dismiss.get_allocated_width() == chosen.header.get_allocated_width()
     assert chosen.dismiss.get_allocated_width() < chosen.get_allocated_width()
     assert not chosen.actions.get_children()
+    for n in range(12):
+        center.push(Notice("Builds", f"Job {n}", "Details"))
+    pump(lambda: inbox.scroll.get_vadjustment().get_value() > 0, "Selection was lost on arrival")
+    assert inbox.selected == b
+    unread = {i for i in inbox.ids if not feed.history[i].read}
+    adjustment = inbox.scroll.get_vadjustment()
+    adjustment.set_value(0)
+    scroll_down(inbox.scroll)
+    pump(lambda: adjustment.get_value() > 0, "Wheel did not scroll the inbox")
+    assert inbox.selected == b and all(not feed.history[i].read for i in unread)
+    before = adjustment.get_value()
+    center.push(Notice("Builds", "Another job", "Details"))
+    pump(lambda: adjustment.get_value() > before, "New arrival did not preserve the viewport")
+    assert adjustment.get_value() < adjustment.get_page_size()
+    previous = inbox.index
+    step = inbox.page_size
+    keys("-k", "Page_Up")
+    assert inbox.index == previous - step
+    assert inbox.selected in unread and feed.history[inbox.selected].read
     keys("updated")
     assert inbox.ids == [c]
     check_centered(inbox)
@@ -2153,15 +2172,15 @@ def exercise_notifications() -> None:
         dialog = shell.prompt
         assert isinstance(dialog, Inbox)
         pump(lambda: dialog.transition.value == 1, "Inbox did not open")
-        row = dialog.visible[ident]
+        row = dialog.by_id[ident]
         assert row.get_style_context().has_class("unread")
         source_x = row.header.source.get_allocation().x
-        assert source_x == dialog.visible[plain].header.source.get_allocation().x
+        assert source_x == dialog.by_id[plain].header.source.get_allocation().x
         dialog.select(0)
         pump(row.reveal.get_child_revealed, "Inline actions did not open")
         assert not row.get_style_context().has_class("unread")
         assert source_x == row.header.source.get_allocation().x
-        assert not dialog.visible[plain].reveal.get_reveal_child()
+        assert not dialog.by_id[plain].reveal.get_reveal_child()
         buttons = row.actions.get_children()
         widths = [b.get_allocated_width() for b in buttons]
         assert len(widths) == 3 and max(widths) - min(widths) <= 1
