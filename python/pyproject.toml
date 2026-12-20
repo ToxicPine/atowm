@@ -1,0 +1,43 @@
+[project]
+name = "atowm"
+version = "0.1.0"
+description = "A task-oriented Sway session"
+requires-python = ">=3.13"
+dependencies = [
+  "netifaces==0.11.0; sys_platform == 'linux'",
+  "pycairo==1.29.0; sys_platform == 'linux'",
+  "PyGObject==3.56.3; sys_platform == 'linux'",
+]
+
+[project.scripts]
+atowm = "atowm.__main__:cli"
+
+[build-system]
+requires = ["uv_build>=0.10,<0.12"]
+build-backend = "uv_build"
+
+[tool.ty.environment]
+extra-paths = ["typings"]
+python-version = "3.13"
+
+[tool.ty.rules]
+possibly-unresolved-reference = "error"
+unused-ignore-comment = "error"
+
+[tool.ruff]
+line-length = 105
+
+[tool.ruff.lint]
+select = ["ANN", "F", "E9", "I"]
+
+[dependency-groups]
+dev = ["pygobject-stubs==2.20.0", "ty==0.0.38", "ruff==0.15.14"]
+
+[tool.uv]
+config-settings-package = { pygobject-stubs = { config = "Gtk3,Gdk3" } }
+
+# The stubs import no native code during static analysis on non-Linux hosts.
+[[tool.uv.dependency-metadata]]
+name = "pygobject-stubs"
+version = "2.20.0"
+requires-dist = ["typing-extensions"]

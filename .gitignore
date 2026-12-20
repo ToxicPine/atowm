@@ -1,0 +1,10 @@
+/media/
+/result*
+/python/result*
+.direnv/
+.venv/
+.ruff_cache/
+__pycache__/
+*.pyc
+dist/
+.DS_Store

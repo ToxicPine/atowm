@@ -1,0 +1,35 @@
+"""Place layer surfaces in Sway's logical desktop coordinates."""
+
+from __future__ import annotations
+
+from atowm.session import sway
+from atowm.ui.bindings import Gdk, Gtk, Layer
+
+
+def monitors(display: Gdk.Display) -> set[Gdk.Monitor]:
+    return {m for i in range(display.get_n_monitors()) if (m := display.get_monitor(i)) is not None}
+
+
+def leftmost(display: Gdk.Display) -> Gdk.Monitor | None:
+    return min(
+        monitors(display),
+        key=lambda m: (m.get_geometry().x, m.get_geometry().y),
+        default=None,
+    )
+
+
+def focused(display: Gdk.Display) -> Gdk.Monitor | None:
+    # Mouse position is independent of keyboard focus. Sway includes the reserved
+    # edges in output coordinates but excludes them from the workspace rectangle.
+    for workspace in sway.query("get_workspaces"):
+        if workspace["focused"]:
+            rect = workspace["rect"]
+            return display.get_monitor_at_point(
+                rect["x"] + rect["width"] // 2, rect["y"] + rect["height"] // 2
+            )
+    return leftmost(display)
+
+
+def place(window: Gtk.Window, monitor: Gdk.Monitor | None) -> None:
+    if monitor is not None and Layer.get_monitor(window) != monitor:
+        Layer.set_monitor(window, monitor)

@@ -1,0 +1,105 @@
+"""Session-only notification history and the scrollable, timed preview queue."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Policy:
+    visible: int = 2
+    limit: int = 100
+    timeout: int = 7
+
+    def __post_init__(self) -> None:
+        if not 1 <= self.visible <= self.limit or self.timeout < 1:
+            raise ValueError("Invalid notification count or timeout")
+
+
+@dataclass
+class Notice:
+    source: str
+    title: str
+    body: str
+    task: str = ""
+    actions: tuple[tuple[str, str], ...] = ()
+    urgent: bool = False
+    resident: bool = False
+    transient: bool = False
+    timeout_ms: int = -1
+    stamp: float = field(default_factory=time.time)
+    id: int = 0
+    read: bool = False
+    duration: float = 0
+    remaining: float = 0
+
+
+class Feed:
+    def __init__(self, policy: Policy, closed: Callable[[int, int], None]) -> None:
+        self.policy = policy
+        self.closed = closed
+        self.history: dict[int, Notice] = {}
+        self.queue: list[int] = []
+        self.offset = 0
+        self.capacity = policy.visible
+        self.serial = 0
+
+    @property
+    def visible(self) -> list[int]:
+        return self.queue[self.offset : self.offset + self.capacity]
+
+    @property
+    def below(self) -> int:
+        return max(0, len(self.queue) - self.capacity - self.offset)
+
+    def scroll(self, step: int) -> None:
+        end = max(0, len(self.queue) - self.capacity)
+        self.offset = max(0, min(self.offset + step, end))
+
+    def push(self, item: Notice, replace: int = 0, preview: bool = True) -> int:
+        old = self.history.get(replace)
+        if old is not None and old.task == item.task:
+            item.id = replace
+            del self.history[replace]
+        else:
+            self.serial += 1
+            item.id = self.serial
+        item.remaining = item.duration = (
+            self.policy.timeout if item.timeout_ms <= 0 else item.timeout_ms / 1000
+        )
+        self.history[item.id] = item
+        if preview and item.id not in self.queue:
+            self.queue.append(item.id)
+        if len(self.history) > self.policy.limit:
+            self.remove(next(iter(self.history)), 1)
+        return item.id
+
+    def hide(self, ident: int) -> None:
+        if ident in self.queue:
+            pos = self.queue.index(ident)
+            self.queue.pop(pos)
+            if pos < self.offset:
+                self.offset -= 1
+            self.scroll(0)
+
+    def remove(self, ident: int, reason: int = 2) -> None:
+        self.hide(ident)
+        item = self.history.pop(ident, None)
+        if item and not item.task:
+            self.closed(ident, reason)
+
+    def tick(self, elapsed: float) -> bool:
+        changed = False
+        for ident in self.visible:
+            item = self.history[ident]
+            if item.duration:
+                item.remaining = max(0, item.remaining - elapsed)
+                if not item.remaining:
+                    if item.transient:
+                        self.remove(ident, 1)
+                    else:
+                        self.hide(ident)
+                    changed = True
+        return changed

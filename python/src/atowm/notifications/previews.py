@@ -1,0 +1,355 @@
+"""A keyboard-transparent, scrollable overlay on the focused output."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from math import ceil
+
+import cairo
+
+from atowm.model import Catalogue
+from atowm.notifications.feed import Feed, Notice
+from atowm.notifications.widgets import NoticeHeader, NoticeScroll, one_line
+from atowm.session import outputs
+from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
+from atowm.ui.motion import Transition, ease_in, enabled, phase
+from atowm.ui.widgets import box, label
+
+WIDTH, HEIGHT, STEP = 366, 86, 94
+LEFT, TOP = 112, 34
+DEPTH = 24
+
+
+class Layers(Gtk.Button):
+    """The exposed ends of up to three cards, painted back to front."""
+
+    def __init__(self, stack: Previews, step: int) -> None:
+        super().__init__()
+        self.stack = stack
+        self.above = step < 0
+        self.goal = 0
+        self.get_style_context().add_class("stackEdge")
+        self.set_can_focus(False)
+        self.get_accessible().set_name("Earlier notifications" if self.above else "Later notifications")
+        self.connect("clicked", lambda _: stack.shift(step))
+        self.connect("button-press-event", stack.press)
+        self.sheet = Gtk.DrawingArea()
+        self.sheet.set_size_request(WIDTH, DEPTH)
+        self.sheet.connect("draw", self.draw_layers)
+        self.add(self.sheet)
+        self.sheet.show()
+        self.animation = Transition(self, lambda _: self.sheet.queue_draw())
+        stack.canvas.put(self, LEFT, 0)
+
+    def arrange(self, count: int, y: int) -> None:
+        self.stack.canvas.move(self, LEFT, y)
+        goal = min(3, count)
+        if goal == self.goal:
+            return
+        self.goal = goal
+        if goal:
+            self.show()
+        self.animation.play(
+            goal, 155 if enabled(self.stack.catalogue) else 0, None if goal else self.hide
+        )
+
+    def draw_layers(self, _: Gtk.DrawingArea, cr: cairo.Context) -> None:
+        if self.above:
+            cr.translate(0, DEPTH)
+            cr.scale(1, -1)
+        hovered = self.get_state_flags() & Gtk.StateFlags.PRELIGHT
+        for index in reversed(range(ceil(self.animation.value))):
+            # Each successive sheet recedes a little further into the shadow.
+            fraction = min(1.0, self.animation.value - index)
+            height = (10, 7, 5)[index]
+            edge = round((0, 10, 17)[index] + height * fraction)
+            inset = (9, 18, 28)[index]
+            width = WIDTH - 2 * inset
+            light = (1.18 if hovered else 1.0) * (1 - 0.20 * index)
+            cr.set_source_rgba(0.015, 0.004, 0.008, 0.7)
+            cr.rectangle(inset - 1, 0, width + 2, edge + 2)
+            cr.fill()
+            # Occlusion at the seam gives way to a bevel at the exposed rim.
+            for dy in range(edge):
+                k = light * (1 - min(0.78, dy / height))
+                cr.set_source_rgb(0.085 + 0.18 * k, 0.035 + 0.035 * k, 0.06 + 0.065 * k)
+                cr.rectangle(inset, edge - dy - 1, width, 1)
+                cr.fill()
+            cr.set_source_rgb(0.65 * light, 0.21 * light, 0.28 * light)
+            cr.rectangle(inset, edge - 1, width, 1)
+            cr.fill()
+
+
+class Card:
+    """Placement, visibility and typing can change independently during a burst."""
+
+    def __init__(self, stack: Previews, item: Notice, y: int, *, unfolding: bool) -> None:
+        self.stack = stack
+        self.target = y
+        self.widget = Gtk.Button()
+        self.widget.set_can_focus(False)
+        self.widget.set_size_request(WIDTH, HEIGHT)
+        self.widget.get_style_context().add_class("notice")
+        self.widget.connect("clicked", lambda _: stack.open_item(item.id))
+        self.widget.connect("button-press-event", stack.press)
+        layout = box(True)
+        content = box(True, 3, "noticeText")
+        content.set_valign(Gtk.Align.CENTER)
+        self.header = NoticeHeader(preview=True)
+        content.add(self.header)
+        self.title = label("", "subject", 1)
+        self.detail = label("", "message", 1)
+        for line in (self.title, self.detail):
+            line.set_single_line_mode(True)
+            line.set_has_tooltip(False)
+            content.add(line)
+        layout.pack_start(content, True, True, 0)
+        self.meter = Gtk.ProgressBar()
+        layout.add(self.meter)
+        self.widget.add(layout)
+        self.detail.set_no_show_all(True)
+        self.meter.set_no_show_all(True)
+        self.slide = 0 if unfolding else 12
+        self.position = Transition(self.widget, self.place, initial=y)
+        self.visibility = Transition(self.widget, self.reveal)
+        self.typing = Transition(self.widget, self.write)
+        self.letters = -1
+        self.x = LEFT + self.slide
+        self.y = y
+        stack.canvas.put(self.widget, self.x, y)
+        self.reveal(0)
+        self.update(item, type_title=not unfolding and enabled(stack.catalogue))
+        self.widget.show_all()
+
+    def update(self, item: Notice, *, type_title: bool = False) -> None:
+        self.item = item
+        style = self.widget.get_style_context()
+        if item.urgent:
+            style.add_class("urgent")
+        else:
+            style.remove_class("urgent")
+        self.widget.get_accessible().set_name(f"{item.source} · {item.title}")
+        self.header.update(item)
+        self.text = one_line(item.title) or one_line(item.body)
+        self.detail.set_text(one_line(item.body))
+        self.detail.set_visible(bool(item.title and item.body))
+        self.meter.set_visible(bool(item.duration))
+        self.progress()
+        self.letters = -1
+        if type_title:
+            self.write(0)
+            self.typing.play(1, 270, curve=lambda t: t)
+        else:
+            # Replacements often carry live progress. Show the new value immediately.
+            self.typing.play(1, 0)
+
+    def progress(self) -> None:
+        if self.item.duration:
+            self.meter.set_fraction(self.item.remaining / self.item.duration)
+
+    def write(self, t: float) -> None:
+        # Stop typing at the visible line, even for very long messages.
+        count = round(min(46, len(self.text)) * phase(t, 0.1, 0.78))
+        if t >= 0.78:
+            count = len(self.text)
+        if count != self.letters:
+            self.letters = count
+            self.title.set_text(self.text if count == len(self.text) else self.text[:count] + "▏")
+        self.detail.set_opacity(phase(t, 0.54, 1))
+
+    def place(self, y: float) -> None:
+        x = LEFT + round(self.slide * (1 - self.visibility.value))
+        if (x, round(y)) != (self.x, self.y):
+            self.x, self.y = x, round(y)
+            self.stack.canvas.move(self.widget, self.x, self.y)
+
+    def reveal(self, opacity: float) -> None:
+        self.widget.set_opacity(opacity)
+        self.place(self.position.value)
+
+    def move(self, target: int) -> None:
+        if self.target != target:
+            self.target = target
+            self.position.play(target, 180 if enabled(self.stack.catalogue) else 0)
+
+    def show(self) -> None:
+        self.widget.set_sensitive(True)
+        self.visibility.play(1, 165 if enabled(self.stack.catalogue) else 0)
+
+    def retire(self, direction: int) -> None:
+        self.widget.set_sensitive(False)
+        self.typing.stop()
+        self.move(self.y + direction * 12)
+
+        def finish() -> None:
+            del self.stack.retiring[self.item.id]
+            self.widget.destroy()
+
+        self.visibility.play(0, 125 if enabled(self.stack.catalogue) else 0, finish, curve=ease_in)
+
+
+class Previews:
+    def __init__(self, catalogue: Catalogue, feed: Feed, open_item: Callable[[int], None]) -> None:
+        self.catalogue, self.feed, self.open_item = catalogue, feed, open_item
+        self.cards: dict[int, Card] = {}
+        self.retiring: dict[int, Card] = {}
+        self.hovered = False
+        self.wheel = NoticeScroll()
+        self.timer = 0
+        self.last = 0.0
+        win = self.window = Gtk.Window(decorated=False)
+        win.set_visual(win.get_screen().get_rgba_visual())
+        win.set_name("previews")
+        Layer.init_for_window(win)
+        Layer.set_namespace(win, "atowm-notifications")
+        Layer.set_layer(win, Layer.Layer.OVERLAY)
+        Layer.set_keyboard_mode(win, Layer.KeyboardMode.NONE)
+        Layer.set_exclusive_zone(win, 0)
+        Layer.set_anchor(win, Layer.Edge.TOP, True)
+        Layer.set_anchor(win, Layer.Edge.RIGHT, True)
+        win.add_events(
+            Gdk.EventMask.SCROLL_MASK
+            | Gdk.EventMask.SMOOTH_SCROLL_MASK
+            | Gdk.EventMask.ENTER_NOTIFY_MASK
+            | Gdk.EventMask.LEAVE_NOTIFY_MASK
+        )
+        win.connect("scroll-event", self.scroll)
+        win.connect("enter-notify-event", self.hover, True)
+        win.connect("leave-notify-event", self.hover, False)
+        self.canvas = Gtk.Fixed()
+        self.canvas.connect("draw", self.vignette)
+        win.add(self.canvas)
+        self.upper = Layers(self, -1)
+        self.lower = Layers(self, 1)
+        self.canvas.set_opacity(0)
+        self.fade = Transition(win, self.canvas.set_opacity)
+        self.canvas.show()
+
+    def vignette(self, widget: Gtk.Fixed, cr: cairo.Context) -> bool:
+        width = widget.get_allocated_width()
+        height = max(1, widget.get_allocated_height())
+        cr.save()
+        cr.scale(width, height)
+        glow = cairo.RadialGradient(1, 0, 0, 1, 0, 1.0)
+        glow.add_color_stop_rgba(0, 0.16, 0.015, 0.05, 0.98)
+        glow.add_color_stop_rgba(0.68, 0.045, 0.012, 0.028, 0.78)
+        glow.add_color_stop_rgba(1, 0.03, 0.01, 0.02, 0)
+        cr.set_source(glow)
+        cr.paint()
+        cr.restore()
+        return False
+
+    def hover(self, _: Gtk.Window, event: Gdk.EventCrossing, inside: bool) -> bool:
+        if event.detail != Gdk.NotifyType.INFERIOR:
+            self.hovered = inside
+            self.last = time.monotonic()
+        return False
+
+    def press(self, _: Gtk.Button, event: Gdk.EventButton) -> bool:
+        if event.button == 3:
+            self.hide()
+            return True
+        return False
+
+    def scroll(self, _: Gtk.Window, event: Gdk.EventScroll) -> bool:
+        if step := self.wheel.step(event):
+            self.shift(step)
+        return True
+
+    def shift(self, step: int) -> None:
+        before = self.feed.offset
+        self.feed.scroll(step)
+        if self.feed.offset != before:
+            self.render(self.feed.offset - before)
+
+    def hide(self, *, review: bool = False) -> None:
+        if not self.feed.queue:
+            return
+        if not review:
+            for ident in self.feed.queue.copy():
+                if self.feed.history[ident].transient:
+                    self.feed.remove(ident, 1)
+        self.feed.queue.clear()
+        self.feed.offset = 0
+        self.render()
+
+    def finish_hide(self) -> None:
+        # Unmapping stops frame clocks, including any unfinished child transitions.
+        for card in self.retiring.values():
+            card.widget.destroy()
+        self.retiring.clear()
+        self.window.hide()
+
+    def render(self, shift: int = 0) -> None:
+        feed = self.feed
+        if feed.queue and not self.timer:
+            monitor = outputs.focused(self.window.get_display())
+            outputs.place(self.window, monitor)
+            height = monitor.get_geometry().height if monitor else 720
+            feed.capacity = max(1, min(feed.policy.visible, (height - 145) // STEP))
+            self.hovered = False
+            self.wheel = NoticeScroll()
+            self.last = time.monotonic()
+            self.timer = GLib.timeout_add(40, self.tick)
+            self.window.show()
+            self.fade.play(1, 175 if enabled(self.catalogue) else 0)
+        current = feed.visible
+        for ident, old in list(self.cards.items()):
+            if ident not in current:
+                self.retiring[ident] = self.cards.pop(ident)
+                old.retire(1 if shift < 0 else -1)
+        if not current:
+            if self.timer:
+                self.upper.arrange(0, TOP - DEPTH)
+                self.lower.arrange(0, TOP + HEIGHT)
+                GLib.source_remove(self.timer)
+                self.timer = 0
+                self.window.input_shape_combine_region(cairo.Region())
+                self.fade.play(0, 160 if enabled(self.catalogue) else 0, self.finish_hide, curve=ease_in)
+            return
+        bottom = TOP + STEP * len(current) - (STEP - HEIGHT)
+        self.canvas.set_size_request(LEFT + WIDTH + 18, bottom + 86)
+        self.upper.arrange(feed.offset, TOP - DEPTH)
+        self.lower.arrange(feed.below, bottom)
+        for index, ident in enumerate(current):
+            y = TOP + STEP * index
+            item = feed.history[ident]
+            card = self.cards.get(ident)
+            if card is None:
+                card = self.retiring.pop(ident, None)
+                if card is None:
+                    start_y = y + (16 if shift > 0 else -16 if shift < 0 else 5)
+                    card = Card(self, item, start_y, unfolding=bool(shift))
+                else:
+                    card.update(item)
+                self.cards[ident] = card
+                card.show()
+            elif card.item is not item:
+                card.update(item)
+            card.move(y)
+        # Leave the gaps between cards transparent to clicks.
+        region = cairo.Region()
+        for index in range(len(current)):
+            region.union(cairo.RectangleInt(LEFT, TOP + STEP * index, WIDTH, HEIGHT))
+        for edge, boundary in ((self.upper, TOP), (self.lower, bottom)):
+            if edge.goal:
+                height = (0, 12, 19, 24)[edge.goal]
+                y = boundary - height if edge.above else boundary
+                region.union(cairo.RectangleInt(LEFT + 9, y, WIDTH - 18, height))
+        self.window.input_shape_combine_region(region)
+
+    def tick(self) -> bool:
+        now = time.monotonic()
+        elapsed, self.last = now - self.last, now
+        if not self.hovered:
+            if self.feed.tick(elapsed):
+                self.render()
+            for card in self.cards.values():
+                card.progress()
+        return bool(self.timer)
+
+    def stop(self) -> None:
+        if self.timer:
+            GLib.source_remove(self.timer)
+        self.window.destroy()

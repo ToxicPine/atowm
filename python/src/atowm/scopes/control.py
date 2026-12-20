@@ -1,0 +1,205 @@
+"""JSON lines over a session-local socket. Only the UI thread touches the tree."""
+
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import socket
+import socketserver
+import threading
+import time
+from collections.abc import Callable
+from concurrent.futures import Future
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from atowm.model import TASK_ACTIONS, App, Launch, Task, Tile, View
+from atowm.scopes.protocol import Request, parse_request
+
+if TYPE_CHECKING:
+    from atowm.scopes.desktop import Desktop
+    from atowm.session.shell import Shell
+
+LIMIT = 1024 * 1024
+
+
+@dataclass
+class Grant:
+    task: Task
+    view: View
+    tile: Tile
+    app: App
+
+    def resolve(self, req: Request) -> App:
+        # Resolve a fresh subtree on every request, including after tabs close.
+        self.view.root.find(self.tile.id)
+        tile = self.tile.find(req.get("tile") or self.tile.id)
+        target = req.get("app") or self.app.id
+        for app in tile.apps():
+            if app.id == target:
+                return app
+        raise ValueError("Application is outside this scope or has closed")
+
+
+class Control:
+    def __init__(self, path: Path, ui: Shell, dispatch: Callable[[Callable[[], bool]], object]) -> None:
+        self.path, self.ui, self.dispatch = str(path), ui, dispatch
+        self.grants: dict[str, Grant] = {}
+        self.native: dict[str, Task] = {}
+        self.reporters: dict[str, str] = {}
+        self.departed: dict[str, tuple[float, Task]] = {}
+
+    def grant_native(self, task: Task) -> dict[str, str]:
+        token = secrets.token_urlsafe(32)
+        self.native[token] = task
+        return dict(ATOWM_SOCKET=self.path, ATOWM_TOKEN=token, ATOWM_TASK=task.id, ATOWM_CWD=task.cwd)
+
+    def grant(self, task: Task, view: View, tile: Tile, app: App) -> dict[str, str]:
+        token = secrets.token_urlsafe(32)
+        self.grants[token] = Grant(task, view, tile, app)
+        return dict(
+            ATOWM_SOCKET=self.path,
+            ATOWM_TOKEN=token,
+            ATOWM_TASK=task.id,
+            ATOWM_TILE=tile.id,
+            ATOWM_APP=app.id,
+            ATOWM_CWD=task.cwd,
+        )
+
+    def revoke(self, app: App) -> None:
+        for token, grant in list(self.grants.items()):
+            if grant.app is app:
+                del self.grants[token]
+                self.ended(grant.task, token, workspace=grant.tile is grant.view.root)
+
+    def ended(self, task: Task, token: str, *, workspace: bool = True) -> None:
+        self.native.pop(token, None)
+        if workspace:
+            # A terminal can disappear before its shell finishes a HUP/EXIT trap.
+            # Only the history write survives, never a window or input grant.
+            now = time.monotonic()
+            self.departed = {k: v for k, v in self.departed.items() if v[0] > now}
+            self.departed[token] = (now + 5, task)
+        # Extra terminals can exit while the originating controller is still working.
+        if self.reporters.get(task.id) == token:
+            del self.reporters[task.id]
+            if task.working:
+                self.ui.change(task, "stopped")
+
+    def forget(self, task: Task) -> None:
+        for token, owner in list(self.native.items()):
+            if owner is task:
+                self.ended(task, token)
+
+    def remember(self, task: Task, req: Request) -> None:
+        cwd, title, argv = req.get("cwd", task.cwd), req.get("title", ""), req.get("command", [])
+        if not Path(cwd).is_absolute():
+            raise ValueError("A resume directory must be an absolute path")
+        branch = self.ui.activity.worktrees.branches.get(cwd, "")
+        self.ui.catalogue.remember(Launch.from_task(task, cwd, title, argv, branch=branch))
+        self.ui.history_changed()
+
+    def prepare(self, req: Request) -> tuple[object, Desktop | None]:
+        token = req.get("token", "")
+        op = req["op"]
+        task = self.native.get(token)
+        grant = self.grants.get(token)
+        if task is None:
+            if grant is None:
+                late = self.departed.get(token)
+                if op == "remember" and late and late[0] > time.monotonic():
+                    self.remember(late[1], req)
+                    self.departed.pop(token)
+                    return None, None
+                raise ValueError("Invalid or expired scope")
+            task = grant.task
+            grant.view.root.find(grant.tile.id)
+        if op in TASK_ACTIONS:
+            if grant and grant.tile is not grant.view.root:
+                raise ValueError("This operation requires workspace control")
+            if op == "remember":
+                self.remember(task, req)
+                return None, None
+            if op == "close":
+                self.ui.close_workspace(task)
+                return None, None
+            self.ui.change(task, op, req.get("value", ""))
+            if op == "working":
+                self.reporters[task.id] = token
+            elif not task.working:
+                self.reporters.pop(task.id, None)
+            return task.section, None
+        if grant is None:
+            return self.ui.native_request(task, req), None
+        scope = grant.tile
+        if op == "tree":
+            return scope.describe(), None
+        if op in ("tab", "split"):
+            tile = scope.find(req.get("tile") or scope.id)
+            axis = req.get("axis") if op == "split" else None
+            return self.ui.launch(task, tile, req["command"], axis, background=True), None
+        app = grant.resolve(req)
+        return None, self.ui.desktops[app.id]
+
+    def handle(self, req: Request) -> object:
+        future: Future[tuple[object, Desktop | None]] = Future()
+
+        def prepare() -> bool:
+            if not future.set_running_or_notify_cancel():
+                return False
+            try:
+                future.set_result(self.prepare(req))
+            except Exception as e:
+                future.set_exception(e)
+            return False
+
+        self.dispatch(prepare)
+        try:
+            result, desktop = future.result(timeout=30)
+        except TimeoutError:
+            # A stalled GTK loop must not execute a queued close after the caller gave up.
+            future.cancel()
+            raise
+        return desktop.operate(req) if desktop else result
+
+    def start(self) -> None:
+        class Handler(socketserver.StreamRequestHandler):
+            def handle(handler) -> None:
+                handler.connection.settimeout(30)
+                try:
+                    line = handler.rfile.readline(LIMIT + 1)
+                    if len(line) > LIMIT:
+                        raise ValueError("Request too large")
+                    reply = {"result": self.handle(parse_request(json.loads(line)))}
+                except Exception as e:
+                    reply = {"error": str(e)}
+                try:
+                    handler.wfile.write(json.dumps(reply).encode() + b"\n")
+                except (ConnectionError, TimeoutError):
+                    pass
+
+        class Server(socketserver.ThreadingUnixStreamServer):
+            daemon_threads = True
+
+        self.server = Server(self.path, Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def request(data: Request) -> object:
+    if not os.getenv("ATOWM_SOCKET") or not os.getenv("ATOWM_TOKEN"):
+        raise ValueError("Run this command in an atowm application")
+    with socket.socket(socket.AF_UNIX) as sock:
+        sock.settimeout(50)
+        sock.connect(os.environ["ATOWM_SOCKET"])
+        sock.sendall(json.dumps({**data, "token": os.environ["ATOWM_TOKEN"]}).encode() + b"\n")
+        with sock.makefile("rb") as stream:
+            reply = json.loads(stream.readline())
+    if "error" in reply:
+        raise ValueError(reply["error"])
+    return reply["result"]

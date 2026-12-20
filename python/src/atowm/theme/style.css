@@ -1,0 +1,438 @@
+* {
+  font-family: "DejaVu Sans", sans-serif;
+  font-size: 13px;
+  color: #eeedf0;
+  text-shadow: none;
+  -gtk-icon-shadow: none;
+  box-shadow: none;
+}
+window, viewport, dialog, menu, popover, scrolledwindow { background: #151518; }
+#overlay { background: transparent; }
+#overlay > box { background: rgba(6, 5, 9, .59); }
+button, menuitem {
+  background: transparent;
+  padding: 6px 9px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  min-height: 19px;
+  min-width: 0;
+  outline-offset: -2px;
+  outline-color: #ff766a;
+  transition: background-color 90ms ease-out;
+}
+button:hover, menuitem:hover { background-color: rgba(255,255,255,.075); }
+button:active { background-color: rgba(255,255,255,.13); }
+button:disabled { opacity: .55; }
+.secondary, combobox button, entry {
+  border: 1px solid #414147;
+  background: #28282d;
+  padding: 7px 11px;
+  border-radius: 5px;
+  min-height: 21px;
+}
+.form { padding: 24px; background: #21171c; border-radius: 6px; border: 1px solid #73404a; }
+.heading { font-size: 19px; font-weight: 700; margin-bottom: 4px; }
+.field { color: #ceccd2; font-size: 12px; font-weight: 600; }
+entry { background: #121215; caret-color: white; }
+entry:focus, combobox:focus button { border-color: #f16862; }
+entry selection, selection { background: #864448; color: white; }
+check { background: #131316; border: 1px solid #57575d; border-radius: 3px; margin-right: 5px; }
+check:checked { background: #c83f3c; }
+.primary { background: #ae243a; padding: 7px 15px; font-weight: 700; }
+.primary:hover { background: #cc344a; }
+.primary:active { background: #8e192a; }
+menu {
+  padding: 3px;
+  background: #230f18;
+  border: 1px solid #914252;
+  border-radius: 0;
+  box-shadow: inset 0 1px #b45060;
+}
+menuitem { border-radius: 0; border-left: 2px solid transparent; }
+menuitem:hover {
+  background: linear-gradient(#8d1c30, #610e20);
+  border-left-color: #90ecf0;
+}
+.tabs { background: #1a1a1e; }
+.tabOn { background: #392328; border-bottom: 2px solid #eb514d; }
+paned separator { min-width: 5px; min-height: 5px; background: #37373b; }
+
+/* A five-pixel tile keeps the diagonal grooves aligned to the pixel grid.
+   Draw the grain once across the rail so it stays put as sections fold. */
+.rail {
+  background-color: #201016;
+  background-image:
+    linear-gradient(to bottom, rgba(19,6,11,.24), transparent 38%, rgba(12,4,8,.27) 90%),
+    repeating-linear-gradient(135deg, transparent, transparent 10%, rgba(5,1,5,.22) 20%,
+      rgba(216,100,104,.045) 30%, transparent 40%, transparent 50%),
+    linear-gradient(to right, #1c0e14, #29121a 32%, #231118 76%, #190d13);
+  background-size: 100% 100%, 5px 5px, 100% 100%;
+  background-repeat: no-repeat, repeat, no-repeat;
+  padding: 0;
+  border-right: 1px solid #a43246;
+}
+.rail scrolledwindow, .rail viewport { background: transparent; }
+.rail button { border-radius: 0; }
+.section {
+  font-size: 11px; font-weight: 700; letter-spacing: 1px; color: #fff4ef;
+  text-shadow: 0 1px #2a030a;
+}
+.rail .band {
+  border: 0;
+  background: linear-gradient(to bottom, #8e1c2d, #711020 47%, #5f0c19 50%, #480a14);
+  border-top: 1px solid #a12b3c;
+  border-bottom: 1px solid #53101e;
+  margin: 0;
+  padding: 0 9px;
+}
+/* The same two one-pixel rules frame both status and section text. */
+.topbar, .rail .band { min-height: 28px; }
+.rail .band:hover { background: linear-gradient(#a7283b, #64101f); }
+.band #alert { color: #ffbd6a; font-size: 11px; }
+.chevron { color: #94f7fc; font-weight: 700; font-size: 15px; }
+.count { color: #c6f7f8; font-family: "JetBrains Mono", monospace; font-size: 11px; }
+.row, .selected { border-bottom: 1px solid #371822; }
+.rail .row { background-color: rgba(31,14,20,.48); }
+.selected { background: linear-gradient(to right, #78182a, #45111c); border-bottom-color: #692030; }
+.rail .row:hover { background-color: rgba(120,31,45,.45); }
+.stripe { margin: 4px 0; }
+.stripe.secondary-output { margin: 12px 0; }
+.selected.secondary-output {
+  background: linear-gradient(to right, #581425, #36101c);
+  border-bottom-color: #511927;
+}
+.rail .row button, .rail .selected button { padding: 8px 13px 9px 10px; border: 0; }
+.rail .row button:hover, .rail .selected button:hover { background: transparent; }
+.rail .row button.actions, .rail .selected button.actions {
+  margin: 25px 7px 0 0; padding: 0 6px; min-height: 18px;
+}
+.rail button.actions label { color: #c4929e; opacity: 0; transition: opacity 90ms ease-out; }
+.rail button:hover + button.actions label, .rail button.actions:hover label,
+.rail button.actions:focus label { opacity: 1; }
+.rail button.actions:hover label { color: #fff3f1; }
+.taskTitle { font-weight: 700; color: #fff3f1; }
+.rail button .taskTitle { margin-right: 24px; }
+.workspaceRow .project { min-height: 16px; }
+.muted, .project, .branch { font-size: 11px; color: #d2a2aa; }
+.selected .project, .selected .branch { color: #f1c2c9; }
+.elapsed, .attention, .request { font-size: 11px; }
+.running, .elapsed { color: #8be7ed; }
+spinner.running { min-width: 12px; min-height: 12px; }
+.elapsed { font-family: "JetBrains Mono", monospace; }
+.complete { color: #a1ddc2; }
+.stopped { color: #cfb5bb; }
+.failed { color: #ff9188; }
+.attention, .request { color: #ffc37d; }
+.legend { padding: 9px 13px; background: #210f16; border-top: 1px solid #591d2a; }
+.legend label { font-size: 11px; color: #c3939c; }
+.legend .shortcut { font-family: "JetBrains Mono", monospace; color: #e4bec4; }
+.secondary:hover, combobox button:hover { background: #34343a; }
+
+/* Workspace dialog. The header uses the same horizon as the desktop, with a
+   dark mask beneath the title and scanlines confined to the artwork. */
+.workspace {
+  background: #230e16;
+  border: 1px solid #e35b6e;
+  box-shadow: 0 0 0 3px #250711, 0 12px 35px rgba(0,0,0,.7);
+}
+.workspaceTitle {
+  min-height: 56px;
+  padding: 0 13px 0 18px;
+  background-color: #700e1d;
+  background-image:
+    repeating-linear-gradient(to bottom, transparent, transparent 2px, rgba(20,1,5,.27) 2px, rgba(20,1,5,.27) 3px),
+    linear-gradient(to right, #84172b, rgba(115,12,32,.96) 35%, rgba(87,4,15,.25) 76%, rgba(52,2,15,.70)),
+    url("art/meridian.png");
+  background-size: cover;
+  background-position: center 53%;
+  box-shadow: inset 0 1px #ff95a1, inset 0 -1px #290510;
+}
+.workspaceTitle .heading {
+  font-family: Orbitron, "DejaVu Sans", sans-serif;
+  font-weight: 700;
+  font-size: 17px;
+  letter-spacing: 1px;
+  color: #fff8f3;
+  text-shadow: 0 2px 2px #35040c;
+  margin: 0;
+}
+.workspaceTitle .chevron { font-size: 21px; text-shadow: 0 0 5px #246e7b; }
+.workspace button, .workspace entry, .workspace check { border-radius: 0; }
+.workspace .dismiss {
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  margin: 14px 0;
+  background: linear-gradient(#822032,#490915);
+  border: 1px solid #d15363;
+  box-shadow: inset 0 1px #f88a92, 0 0 0 1px #39040d;
+}
+.workspace .dismiss label { font-size: 17px; font-weight: bold; color: #fff8f6; }
+.workspace .fields {
+  background-color: #241119;
+  background-image:
+    linear-gradient(to right, rgba(96,13,31,.19), transparent 40%, rgba(11,3,10,.21)),
+    repeating-linear-gradient(135deg, #27131b, #27131b 3px, #321820 3px, #321820 4px);
+  padding: 18px 22px 16px;
+  box-shadow: inset 1px 0 #631e2c, inset -1px 0 #631e2c;
+}
+.workspace .field {
+  color: #ffe3e6;
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 1.1px;
+  text-shadow: 0 1px #110509;
+}
+.workspace entry, .workspace combobox button {
+  background: linear-gradient(#100b10, #1b1117);
+  border: 1px solid #78404d;
+  box-shadow: inset 0 2px 3px rgba(0,0,0,.7), 0 1px #401b27;
+  min-height: 20px;
+  padding: 7px 10px;
+}
+.workspace entry { caret-color: #97f7fa; }
+.workspace entry:focus, .workspace combobox button:focus {
+  border-color: #84e2e8;
+  box-shadow: inset 0 0 6px #17333a, 0 0 3px rgba(97,200,210,.28);
+}
+.workspace combobox button:hover { border-color: #d46a79; }
+.workspace combobox arrow { color: #91e7eb; min-width: 12px; min-height: 12px; }
+.workspace check { border: 1px solid #99515e; background: #130b10; }
+.workspace check:checked { background: #9d1931; border-color: #ff8292; }
+.workspace checkbutton label { color: #ecdadc; }
+.workspace .actions {
+  padding: 12px 20px;
+  background: linear-gradient(to bottom, #481322, #2c0c16 50%, #250911 51%, #360e19);
+  border-top: 1px solid #8c3545;
+  box-shadow: inset 0 1px #21040b, inset 0 -1px #6a1a29;
+}
+.workspace .primary, .workspace .secondary {
+  padding: 7px 15px;
+  border: 1px solid #16050a;
+  background: linear-gradient(#673442, #47212d 48%, #361522 51%, #2f111e);
+  box-shadow: inset 0 1px #aa6573, inset 0 -1px #702333, 0 1px #632333;
+}
+.workspace .secondary:hover { background: linear-gradient(#874355,#461629); }
+.workspace .primary {
+  background: linear-gradient(#c94155, #9f1c33 48%, #7c1022 51%, #660c1d);
+  box-shadow: inset 0 1px #ff9aa4, inset 0 -1px #e15366, 0 1px #6a1b28;
+}
+.workspace .primary:hover, .workspace .dismiss:hover { background: linear-gradient(#df485d,#8a132b); }
+.workspace .primary:active, .workspace .secondary:active, .workspace .dismiss:active { background: #5d0b1b; }
+
+/* Keep the launch plan visible while editable controls are busy. */
+.workspace .summary {
+  background: #190e15;
+  border-top: 1px solid #60202e;
+  padding: 11px 22px 12px;
+}
+.summary .status { font-size: 13px; font-weight: bold; color: #a4eeee; }
+.summary #error { color: #ffb786; }
+.summary .destination { font-family: "JetBrains Mono", monospace; font-size: 12px; color: #eadde0; }
+.workspace .keys { color: #efc5c9; font-size: 11px; }
+.workspace .current-field, .workspace combobox.current-field button {
+  border-color: #94eef2;
+  box-shadow: 0 0 0 1px #7edce2;
+  outline: none;
+}
+.workspace combobox:disabled button label { color: #ebcfd4; }
+.workspace combobox:disabled button { opacity: 1; }
+.workspace checkbutton { padding: 4px; }
+.workspace combobox:disabled arrow { opacity: 0; }
+.workspace .current-field:checked check { background: #ca2841; }
+
+/* Temporary keyboard labels never reserve space in the normal layout. */
+#guide { background: transparent; }
+#guide .band { padding: 0 9px 0 29px; }
+#guide .target { padding: 8px 13px 9px; }
+#guide .compact .target { padding: 4px 13px; }
+#guide .hint, #guide .page {
+  background: linear-gradient(#321720, #1b0e15);
+  border: 1px solid #8b3344;
+  box-shadow: inset 0 1px #542331, 0 2px 6px rgba(0,0,0,.48);
+  padding: 8px 13px;
+}
+#guide .hint { margin-bottom: 16px; }
+#guide .hint.inline { background: transparent; border: 0; padding: 0; margin: 0; box-shadow: none; }
+#guide .hint label { color: #e9c8cf; font-size: 11px; }
+#guide .hint .combo { font-family: "JetBrains Mono", monospace; color: #a3eff2; font-weight: bold; }
+#guide .digit {
+  color: #ffedea;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 14px;
+  font-weight: bold;
+  text-shadow: 0 1px 2px #080307;
+}
+#guide .digit.large { font-size: 20px; }
+#guide .cursor .digit {
+  color: #83faff;
+  text-shadow: 0 0 4px rgba(71,239,248,.32), 0 1px 2px #080307;
+}
+
+.workspace .results { background: #170c11; border: 1px solid #66313e; }
+.workspace .result { padding: 10px 11px; border-bottom: 1px solid #42212a; }
+.workspace .result:last-child { border-bottom-color: transparent; }
+.workspace .result.chosen {
+  background: linear-gradient(to right, #841c30, #481120);
+  box-shadow: inset 3px 0 #95eef1;
+}
+.workspace .result .path { color: #cca9b1; font-size: 12px; }
+.workspace .chosen .path { color: #ffe1e5; }
+.workspace .back { padding: 3px 0; }
+.workspace .back label { color: #a4eeee; font-family: "JetBrains Mono", monospace; }
+.workspace .binding { padding: 4px 0; border-bottom: 1px solid #47212b; }
+.workspace .combo { color: #a4eeee; font-size: 12px; font-family: "JetBrains Mono", monospace; }
+
+#guide .shade { background: rgba(5, 4, 9, .30); }
+
+/* Status strip above the native window frames. */
+.topbar {
+  padding: 0 13px;
+  background: linear-gradient(to bottom, #291a21, #20151b 48%, #1b1218 52%, #171117);
+  border-top: 1px solid #583039;
+  border-bottom: 1px solid #672536;
+}
+.topbar .linkName { font-size: 11px; font-weight: 600; color: #e3c9ce; }
+.topbar separator {
+  min-width: 1px;
+  margin: 4px 0;
+  background: #61313c;
+}
+#inboxButton + separator { background: #54303a; }
+.topbar .indicators { margin: 0 9px; }
+.topbar .clock {
+  font-family: "JetBrains Mono", monospace;
+  margin: 3px 0;
+  padding-left: 14px;
+  color: #fff2ec;
+  font-size: 15px;
+  font-weight: bold;
+  letter-spacing: 1px;
+}
+
+.workspace .historyEmpty { padding: 18px 12px; color: #d2a2aa; }
+
+/* One continuous rail on the outside edge. The entire strip is a hit target. */
+button#railEdge {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: linear-gradient(to right, #a12b3c, #701226 35%, #430e1b 70%, #802637);
+  box-shadow: inset -1px 0 #bc4255;
+}
+button#railEdge:hover {
+  background: linear-gradient(to right, #db4d5e, #871426 65%, #c9374a);
+  box-shadow: inset -1px 0 #f88387;
+}
+#railEdge .grip {
+  margin: 0 2px;
+  background: linear-gradient(#b34656, #ff9ba4 30%, #ff9ba4 70%, #b34656);
+}
+#railEdge:hover .grip { background: #9bf3f5; }
+
+/* The project's top line and title align with the rail's 3px stripe + 10px inset. */
+#workspaceRows, .workspace .results viewport { background: #170c11; }
+#workspaceRows row {
+  padding: 8px 13px 9px;
+  border-bottom: 1px solid #371822;
+  background: transparent;
+}
+#workspaceRows row:last-child { border-bottom-color: transparent; }
+#workspaceRows row:hover { background: #40101f; }
+#workspaceRows row:selected {
+  background: linear-gradient(to right, #78182a, #45111c);
+  border-bottom-color: #692030;
+  box-shadow: inset 3px 0 #95eef1;
+}
+#workspaceRows .group {
+  font-size: 10px;
+  font-weight: bold;
+  color: #d3a3aa;
+  letter-spacing: 1px;
+}
+#workspaceRows .savedTime, #workspaceRows .combo {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
+}
+#workspaceRows .savedTime { color: #d2a2aa; }
+#workspaceRows row:selected .group, #workspaceRows row:selected .project,
+#workspaceRows row:selected .savedTime, #workspaceRows row:selected .branch { color: #f1c2c9; }
+
+#inboxButton {
+  border: none;
+  border-radius: 0;
+  margin: 2px 0;
+  padding: 0 9px 0 2px;
+}
+#inboxButton:hover { background: #4a1724; }
+
+/* The dark falloff behind the console is painted separately from the input area. */
+#previews { background: transparent; }
+#previews .notice {
+  border-radius: 0;
+  padding: 0;
+  border: 1px solid #b53a4f;
+  background-color: #170d12;
+  background-image:
+    linear-gradient(to right, rgba(46,14,24,.92), rgba(24,11,17,.83) 62%, rgba(48,10,19,.52)),
+    repeating-linear-gradient(to bottom, transparent, transparent 2px, rgba(0,0,0,.19) 2px, rgba(0,0,0,.19) 3px),
+    linear-gradient(to bottom, #741629, #201016 46%);
+  box-shadow: inset 0 1px #dc5a6b, 0 3px 14px rgba(0,0,0,.6);
+}
+#previews .notice:hover { border-color: #ed7684; box-shadow: inset 0 1px #ff9aa3, 0 3px 14px rgba(0,0,0,.7); }
+.noticeText { padding: 6px 14px 7px 12px; }
+.notice .prompt, .notice .source, .inboxRow .source, .inboxRow .time, .notice .time {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
+  letter-spacing: .7px;
+  font-weight: bold;
+  color: #93ecf1;
+}
+.notice .prompt { font-size: 16px; }
+.notice .time, .inboxRow .time { color: #ce9ca6; font-weight: normal; }
+.notice .subject { color: #fff6f4; font-size: 14px; font-weight: bold; }
+.notice .message { color: #e2c9ce; font-size: 12px; }
+.notice progressbar trough, .notice progressbar progress {
+  border: 0;
+  border-radius: 0;
+  min-width: 0;
+  min-height: 3px;
+  background: #53202b;
+}
+.notice progressbar progress { background: linear-gradient(to right, #35868c, #94f7fc); }
+.urgent .source, .urgent .prompt { color: #ffcb91; }
+.urgent progressbar progress { background: linear-gradient(to right, #ad4535, #ffc585); }
+#previews .stackEdge, #previews .stackEdge:hover {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.inboxRow { border-bottom: 1px solid #49202c; }
+.inboxRow.unread { box-shadow: inset 2px 0 #d74f63; }
+.inboxRow.chosen {
+  background: linear-gradient(to right, #83192e, #46121e);
+  box-shadow: inset 3px 0 #93ecf1;
+}
+.inboxRow .noticeHeadline { border: 0; padding: 9px 14px 7px; }
+.inboxRow .subject { color: #fff6f4; font-weight: bold; }
+.inboxRow .noticeDetail { padding: 0 14px 13px; }
+.workspace .inboxRow scrolledwindow, .workspace .inboxRow viewport { background: transparent; }
+/* A long scrollbar thumb otherwise reserves two lines for a one-line message. */
+.inboxRow scrollbar.vertical slider { min-height: 16px; }
+.inboxRow .message { color: #edd6dc; }
+.workspace .inboxRow .noticeActions button {
+  min-height: 30px;
+  padding: 0 8px;
+}
+.workspace .noticeActions .actionLabel { font-size: 12px; font-weight: bold; color: #fff6f4; }
+.workspace .inboxRow .noticeActions .cross {
+  min-width: 30px;
+  padding: 0;
+}
+.workspace .noticeActions .cross .actionLabel { font-size: 16px; }
+.workspace .inboxRow .noticeActions button:focus {
+  outline: none;
+  border-color: #94f7fc;
+  box-shadow: inset 0 1px #eb8c9b, 0 0 4px rgba(97,200,210,.35);
+}

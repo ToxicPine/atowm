@@ -1,0 +1,269 @@
+"""One status strip per output, sharing the same system monitors."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
+from math import pi, tau
+
+import cairo
+
+from atowm.model import Catalogue
+from atowm.session import outputs
+from atowm.status.capture import PipeWire, Source, direct_recorder
+from atowm.status.network import Link, connection
+from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
+from atowm.ui.motion import Transition, enabled
+from atowm.ui.widgets import box, label
+
+COLORS = {
+    Source.SCREEN: (1.0, 0.29, 0.32),
+    Source.MIC: (1.0, 0.72, 0.28),
+    Source.CAMERA: (0.35, 0.95, 0.71),
+}
+
+
+class Lamp(Gtk.DrawingArea):
+    def __init__(self, source: Source, catalogue: Catalogue) -> None:
+        super().__init__()
+        self.source = source
+        self.catalogue = catalogue
+        self.active = False
+        self.set_size_request(30, 26)
+        self.transition = Transition(self, lambda _: self.queue_draw())
+        self.connect("draw", self.draw_icon)
+        self.update(False, False)
+
+    def update(self, active: bool, available: bool) -> None:
+        status = "Active" if active else "Inactive" if available else "PipeWire unavailable"
+        description = f"{self.source} · {status}"
+        if self.get_tooltip_text() != description:
+            self.set_tooltip_text(description)
+            self.get_accessible().set_name(description)
+        if active != self.active:
+            self.active = active
+            self.transition.play(float(active), 150 if enabled(self.catalogue) else 0)
+
+    def draw_icon(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
+        cr.translate(widget.get_allocated_width() // 2, widget.get_allocated_height() // 2)
+        cr.set_line_join(cairo.LineJoin.ROUND)
+        cr.set_line_cap(cairo.LineCap.ROUND)
+        if self.source == Source.SCREEN:
+            cr.rectangle(-7.5, -5.5, 15, 10)
+            cr.move_to(-3.5, 6.8)
+            cr.rel_line_to(7, 0)
+        elif self.source == Source.MIC:
+            cr.arc(0, -4, 2.5, pi, tau)
+            cr.arc(0, 0, 2.5, 0, pi)
+            cr.close_path()
+            cr.move_to(5.5, -1)
+            cr.arc(0, 0, 5.5, 0, pi)
+            cr.line_to(-5.5, -1)
+            cr.move_to(0, 5.5)
+            cr.line_to(0, 8)
+        else:
+            cr.rectangle(-7.5, -4.5, 10, 9)
+            cr.move_to(3, -1.75)
+            cr.line_to(7.5, -4)
+            cr.line_to(7.5, 4)
+            cr.line_to(3, 1.75)
+
+        level = self.transition.value
+        color = COLORS[self.source]
+        if level:
+            for width, opacity in ((9, 0.045), (5, 0.12), (3, 0.21)):
+                cr.set_line_width(width)
+                cr.set_source_rgba(*color, opacity * level)
+                cr.stroke_preserve()
+        cr.set_line_width(1.45)
+        cr.set_source_rgb(*(a + (b - a) * level for a, b in zip((0.52, 0.47, 0.5), color)))
+        cr.stroke()
+        if self.source == Source.SCREEN:
+            cr.arc(0, -0.5, 2.2, 0, tau)
+            cr.fill()
+
+
+class Network(Gtk.Box):
+    def __init__(self) -> None:
+        super().__init__(spacing=7)
+        self.name = label("", "linkName", 26)
+        self.signal = Gtk.DrawingArea()
+        self.signal.set_size_request(17, 12)
+        self.signal.set_valign(Gtk.Align.CENTER)
+        self.signal.set_no_show_all(True)
+        self.signal.connect("draw", self.draw_signal)
+        self.add(self.signal)
+        self.add(self.name)
+        self.bars = 0
+
+    def draw_signal(self, _: Gtk.DrawingArea, cr: cairo.Context) -> None:
+        for i, height in enumerate((3, 6, 9, 12)):
+            cr.set_source_rgba(0.55, 0.88, 0.89, 1 if i < self.bars else 0.21)
+            cr.rectangle(i * 5, 12 - height, 2, height)
+            cr.fill()
+
+    def display(self, link: Link, interface: str, address: str) -> None:
+        tip = f"{interface} · {address}" if interface else link.label
+        description = link.label
+        if link.strength is not None:
+            description += f" · {link.strength}%"
+            tip = f"{description}\n{tip}"
+        elif link.label not in ("Offline", "Ethernet", interface):
+            tip = f"{link.label}\n{tip}"
+        self.name.set_text(link.label)
+        self.name.get_accessible().set_name(description)
+        self.name.set_tooltip_text(tip)
+        self.signal.set_tooltip_text(tip)
+        self.signal.set_visible(link.strength is not None)
+        if self.bars != link.bars:
+            self.bars = link.bars
+            self.signal.queue_draw()
+
+
+class TopBar:
+    def __init__(self, catalogue: Catalogue, monitor: Gdk.Monitor, count: int) -> None:
+        win = self.window = Gtk.Window(title="atowm status", decorated=False)
+        Layer.init_for_window(win)
+        Layer.set_namespace(win, "atowm-status")
+        outputs.place(win, monitor)
+        # Sway reserves TOP surfaces first, including the full-height rail.
+        Layer.set_layer(win, Layer.Layer.BOTTOM)
+        Layer.set_keyboard_mode(win, Layer.KeyboardMode.NONE)
+        for edge in (Layer.Edge.LEFT, Layer.Edge.RIGHT, Layer.Edge.TOP):
+            Layer.set_anchor(win, edge, True)
+        Layer.auto_exclusive_zone_enable(win)
+        bar = box(style="topbar")
+        win.add(bar)
+        self.network = Network()
+        bar.pack_start(self.network, True, True, 0)
+        self.inbox = Gtk.Button()
+        self.inbox.set_name("inboxButton")
+        self.inbox.set_can_focus(False)
+        self.bell = Gtk.DrawingArea()
+        self.bell.set_size_request(26, 24)
+        self.bell.connect("draw", self.draw_bell)
+        self.inbox.add(self.bell)
+        self.unread(count)
+        bar.add(self.inbox)
+        bar.add(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+        indicators = box(style="indicators")
+        self.lamps = {source: Lamp(source, catalogue) for source in Source}
+        for lamp in self.lamps.values():
+            indicators.add(lamp)
+        bar.add(indicators)
+        bar.add(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+        self.clock = label("", "clock")
+        bar.add(self.clock)
+
+    def unread(self, count: int) -> None:
+        self.count = count
+        tip = f"Notifications  ·  {count} unread  ·  Super+I"
+        self.inbox.set_tooltip_text(tip)
+        self.inbox.get_accessible().set_name(tip)
+        self.bell.queue_draw()
+
+    def draw_bell(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
+        cr.translate(widget.get_allocated_width() // 2, widget.get_allocated_height() // 2)
+        cr.set_source_rgb(*((0.92, 0.78, 0.8) if self.count else (0.58, 0.5, 0.53)))
+        cr.set_line_width(1.4)
+        cr.set_line_cap(cairo.LineCap.ROUND)
+        cr.set_line_join(cairo.LineJoin.ROUND)
+        cr.move_to(-6.5, 4)
+        cr.line_to(-4.5, 0)
+        cr.arc(0, -2, 4.5, pi, tau)
+        cr.line_to(4.5, 0)
+        cr.line_to(6.5, 4)
+        cr.close_path()
+        cr.stroke()
+        cr.arc(0, 5.8, 1.6, 0.25, pi - 0.25)
+        cr.stroke()
+        if self.count:
+            cr.set_source_rgb(0.56, 0.10, 0.17)
+            cr.arc(5, -5, 4.2, 0, tau)
+            cr.fill()
+            cr.set_source_rgb(1, 0.46, 0.49)
+            cr.arc(5, -5, 2.8, 0, tau)
+            cr.fill()
+
+    def set_time(self, now: time.struct_time) -> None:
+        stamp = time.strftime("%H:%M", now)
+        if self.clock.get_text() != stamp:
+            self.clock.set_text(stamp)
+            self.clock.set_tooltip_text(time.strftime("%A, %d %B %Y · %Z", now))
+
+    def set_capture(self, sources: frozenset[Source] | None, recording: bool) -> None:
+        for source, lamp in self.lamps.items():
+            active = bool(sources and source in sources) or (source == Source.SCREEN and recording)
+            lamp.update(active, sources is not None)
+
+
+class TopBars:
+    def __init__(
+        self, catalogue: Catalogue, pool: ThreadPoolExecutor, open_inbox: Callable[[Gdk.Monitor], None]
+    ) -> None:
+        self.catalogue = catalogue
+        self.pool = pool
+        self.open_inbox = open_inbox
+        self.views: dict[Gdk.Monitor, TopBar] = {}
+        self.count = 0
+        self.next_link = 0.0
+        self.link: tuple[Link, str, str] | None = None
+        self.scanning = False
+        self.recording = False
+        self.sources: frozenset[Source] | None = None
+        self.monitor = PipeWire(lambda sources: GLib.idle_add(self.changed, sources))
+        self.refresh()
+        self.timer = GLib.timeout_add(1000, self.refresh)
+
+    def sync(self, monitors: set[Gdk.Monitor]) -> None:
+        # Retain surfaces across rearrangements. Sway adjusts their usable width
+        # when the rail moves or collapses.
+        for monitor in self.views.keys() - monitors:
+            self.views.pop(monitor).window.destroy()
+        for monitor in monitors - self.views.keys():
+            bar = self.views[monitor] = TopBar(self.catalogue, monitor, self.count)
+            bar.inbox.connect("clicked", lambda _, target: self.open_inbox(target), monitor)
+            bar.set_time(time.localtime())
+            bar.set_capture(self.sources, self.recording)
+            if self.link is not None:
+                bar.network.display(*self.link)
+            bar.window.show_all()
+
+    def unread(self, count: int) -> None:
+        self.count = count
+        for bar in self.views.values():
+            bar.unread(count)
+
+    def changed(self, sources: frozenset[Source] | None) -> None:
+        self.sources = sources
+        for bar in self.views.values():
+            bar.set_capture(sources, self.recording)
+
+    def refresh(self) -> bool:
+        now = time.localtime()
+        for bar in self.views.values():
+            bar.set_time(now)
+        if time.monotonic() >= self.next_link:
+            self.next_link = time.monotonic() + 5
+            self.pool.submit(connection).add_done_callback(lambda f: GLib.idle_add(self.link_ready, f))
+        if not self.scanning:
+            self.scanning = True
+            self.pool.submit(direct_recorder).add_done_callback(lambda f: GLib.idle_add(self.scanned, f))
+        return GLib.SOURCE_CONTINUE
+
+    def link_ready(self, result: Future[tuple[Link, str, str]]) -> None:
+        self.link = result.result()
+        for bar in self.views.values():
+            bar.network.display(*self.link)
+
+    def scanned(self, result: Future[bool]) -> None:
+        self.scanning = False
+        if self.recording != result.result():
+            self.recording = result.result()
+            self.changed(self.sources)
+
+    def stop(self) -> None:
+        GLib.source_remove(self.timer)
+        self.monitor.stop()
+        self.sync(set())
