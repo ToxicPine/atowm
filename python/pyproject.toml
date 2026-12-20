@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "A task-oriented Sway session"
 requires-python = ">=3.13"
 dependencies = [
+  "atowm-tools",
   "netifaces==0.11.0; sys_platform == 'linux'",
   "pycairo==1.29.0; sys_platform == 'linux'",
   "PyGObject==3.56.3; sys_platform == 'linux'",
@@ -41,3 +42,6 @@ config-settings-package = { pygobject-stubs = { config = "Gtk3,Gdk3" } }
 name = "pygobject-stubs"
 version = "2.20.0"
 requires-dist = ["typing-extensions"]
+
+[tool.uv.sources]
+atowm-tools = { path = "tools", editable = true }

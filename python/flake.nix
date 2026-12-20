@@ -1,24 +1,12 @@
 {
   description = "atowm · Python desktop shell and command-line client";
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+  inputs.tools.url = "path:./tools";
+  inputs.nixpkgs.follows = "tools/nixpkgs";
+  inputs.pyproject-nix.follows = "tools/pyproject-nix";
+  inputs.uv2nix.follows = "tools/uv2nix";
+  inputs.pyproject-build-systems.follows = "tools/pyproject-build-systems";
 
-  inputs.pyproject-nix = {
-    url = "github:pyproject-nix/pyproject.nix";
-    inputs.nixpkgs.follows = "nixpkgs";
-  };
-  inputs.uv2nix = {
-    url = "github:pyproject-nix/uv2nix";
-    inputs.nixpkgs.follows = "nixpkgs";
-    inputs.pyproject-nix.follows = "pyproject-nix";
-  };
-  inputs.pyproject-build-systems = {
-    url = "github:pyproject-nix/build-system-pkgs";
-    inputs.nixpkgs.follows = "nixpkgs";
-    inputs.pyproject-nix.follows = "pyproject-nix";
-    inputs.uv2nix.follows = "uv2nix";
-  };
-
-  outputs = { self, nixpkgs, uv2nix, pyproject-nix, pyproject-build-systems }:
+  outputs = { self, tools, nixpkgs, uv2nix, pyproject-nix, pyproject-build-systems }:
     let
       each = systems: f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
       packageFor = pkgs: pkgs.callPackage ./nix/package.nix {
@@ -34,13 +22,18 @@
       linux = [ "x86_64-linux" "aarch64-linux" ];
     in {
       lib.mkPackage = packageFor;
-      overlays.default = final: _: { atowm = packageFor final; };
+      overlays.default = final: _: {
+        atowm = packageFor final;
+        atowm-tools = tools.lib.mkPackage final;
+      };
       packages = each linux (pkgs: {
         default = packageFor pkgs;
+        tools = tools.lib.mkPackage pkgs;
       });
-      checks = nixpkgs.lib.mapAttrs (system: { default }:
+      checks = nixpkgs.lib.mapAttrs (system: { default, ... }:
         let pkgs = nixpkgs.legacyPackages.${system}; in {
           inherit default;
+          tools = tools.checks.${system}.default;
           types = pkgs.runCommand "atowm-types" {
             nativeBuildInputs = [ pkgs.ty pkgs.ruff pkgs.python3 ];
           } ''

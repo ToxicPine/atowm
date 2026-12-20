@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import json
-import os
 import secrets
-import socket
 import socketserver
 import threading
 import time
@@ -189,17 +187,3 @@ class Control:
     def close(self) -> None:
         self.server.shutdown()
         self.server.server_close()
-
-
-def request(data: Request) -> object:
-    if not os.getenv("ATOWM_SOCKET") or not os.getenv("ATOWM_TOKEN"):
-        raise ValueError("Run this command in an atowm application")
-    with socket.socket(socket.AF_UNIX) as sock:
-        sock.settimeout(50)
-        sock.connect(os.environ["ATOWM_SOCKET"])
-        sock.sendall(json.dumps({**data, "token": os.environ["ATOWM_TOKEN"]}).encode() + b"\n")
-        with sock.makefile("rb") as stream:
-            reply = json.loads(stream.readline())
-    if "error" in reply:
-        raise ValueError(reply["error"])
-    return reply["result"]

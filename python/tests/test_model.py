@@ -4,8 +4,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from atowm_tools.ipc import request
+
 from atowm.model import App, Catalogue, Launch, Task, View
-from atowm.scopes.control import Control, Grant, request
+from atowm.scopes.control import Control, Grant
 
 
 class History(unittest.TestCase):

@@ -43,6 +43,7 @@ Hold **Super+G** for workspaces, **Super+P** for panes or **Super+Backtick** for
 ## Guides
 
 - [Desktop](docs/desktop.md) covers worktrees, windows, monitors, notifications and the optional Nushell theme.
+- [atowmctl](python/tools/README.md) reports titles, run states and attention requests from shell or Python hooks.
 - [Controllers](docs/controllers.md) covers status updates, resume hooks and independent displays for trusted agents.
 - [Python project](python/README.md) covers the standalone flake, development shell and tests.
 

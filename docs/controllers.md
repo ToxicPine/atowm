@@ -16,21 +16,20 @@ Use foreground, Wayland-native commands. A GUI that reuses another process or st
 
 ## Report task status
 
-A workspace controller reports state explicitly. Connect these commands to agent lifecycle hooks or call them from a shell.
+Use [atowmctl](../python/tools/README.md) in shell hooks or import `atowm_tools` from Python. Both report to the workspace that launched the controller. The desktop package includes `atowmctl`. To install just the client, build `nix build .#tools` from the repository root.
 
 ```sh
-atowm title "Review index rebuild"
-atowm working
+atowmctl title "Review index rebuild"
+atowmctl working
 if make test; then
-  atowm complete
+  atowmctl complete
 else
-  atowm failed
+  atowmctl failed
+  atowmctl attention "Tests failed"
 fi
-atowm attention "Review the migration plan"
-atowm ack
 ```
 
-Repeated `atowm working` reports keep the same elapsed time. Report `atowm stopped` for an interruption or `atowm idle` to clear the status without declaring an outcome. Closing the terminal or agent that reported a running job marks it stopped. The default terminal does not infer job success. Done, Stopped and Failed persist until the next run, idle or workspace closure. Reporting a result leaves the workspace open.
+Use `atowmctl ack` to clear an attention request. If the reporting controller exits while working, atowm marks the run stopped. The full `atowm` CLI accepts the same reports and prints the resulting sidebar section.
 
 Use `atowm close` to close the calling workspace without a confirmation prompt, even if another workspace has focus. Save any work on independent displays first.
 
@@ -73,20 +72,16 @@ atowm split horizontal foot
 atowm tab --tile "$tile" foot
 atowm windows --app "$app"            # Sway tree, including numeric window IDs
 atowm wm --app "$app" "$window" focus
-atowm capture --app "$app" frame.png
-atowm click --app "$app" 120 64
-atowm type --app "$app" "hello"
-atowm key --app "$app" Return
-atowm key --app "$app" --mod ctrl l
+atowm display --app "$app"            # WAYLAND_DISPLAY and SWAYSOCK as JSON
 ```
 
-Use IDs returned by `tree`, `tab` or `split` in place of the shell variables. New displays start asynchronously. Wait for the expected window in `windows` before sending input. Without `--app`, desktop commands target the calling application's own display. Capture writes PNG to stdout when no filename is supplied. Coordinates are local to the captured display. Use `atowm wm --help` for allowed window operations.
+Use IDs from `tree`, `tab` or `split`. New displays start asynchronously. Wait for the window to appear in `windows` before interacting with it.
+
+Programs on an independent display already inherit its sockets. Run your own Wayland tools there, such as `grim frame.png` or `wtype "hello"`. To target another display within your scope, pass the two variables returned by `atowm display --app ID` to the tool. The broker checks the scope before returning the paths. The tool then talks directly to that compositor. System-wide input devices can affect the user’s seat.
 
 ### How it works
 
 The host Sway session reserves space for one GTK layer-shell sidebar and a top bar on each output. Modal overlays take keyboard focus on the active output while open. In independent mode each application tab gets a headless Sway instance, a seat, a software-rendered output and private Wayland and Sway sockets. WayVNC streams that output to GTK over a local Unix socket. There is no TCP listener. Expansion changes the visible subtree and output sizes while application processes keep running. This costs a compositor and viewer per application tab and favours terminals and development tools over GPU-intensive workloads.
-
-The broker checks a per-launch token against the live tree before dispatching commands. Window operations, Grim capture and virtual input run against the chosen child display. Input to one display is serialized. Separate displays can operate concurrently. No physical input device access is needed.
 
 | Variable | Meaning |
 | --- | --- |
@@ -95,4 +90,4 @@ The broker checks a per-launch token against the live tree before dispatching co
 | `ATOWM_SOCKET`, `ATOWM_TOKEN` | Broker endpoint and bearer token |
 | `WAYLAND_DISPLAY`, `SWAYSOCK` | Host display for native apps, private child sockets for agent tabs |
 
-The CLI uses one newline-terminated JSON request per Unix stream connection. For example, send `{"token":"…","op":"tree"}`. Responses contain either `result` or `error`. The `capture` result is base64 PNG. Keep tokens out of logs and prompts.
+The CLI uses one newline-terminated JSON request per Unix stream connection. For example, send `{"token":"…","op":"tree"}`. Responses contain either `result` or `error`. Keep tokens out of logs and prompts.

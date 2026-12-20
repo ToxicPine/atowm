@@ -2,6 +2,8 @@
 
 This directory is a standalone uv project and Nix flake. It builds the GTK shell, the `atowm` CLI and the Sway bindings they use. The flake supports x86-64 and ARM64 Linux. Its development shell also supports macOS for type checks and portable tests.
 
+[tools/](tools/README.md) contains the standalone `atowmctl` client. The desktop uses it as a local uv dependency and includes the command. Run `nix build .#tools` to build only the client.
+
 ## Use the package
 
 From this directory on Linux, run `nix build` or `nix run . -- --help`. Inside an existing Sway session, `nix run . -- session` starts the shell. The shortcut configuration is in [config/sway.conf](config/sway.conf) and installed at `result/share/atowm/sway.conf`. The package alone does not register a display manager session.

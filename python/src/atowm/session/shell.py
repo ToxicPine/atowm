@@ -453,7 +453,7 @@ class Shell:
         if op in ("tree", "windows"):
             return sway.subtree(task)
         if op not in ("tab", "split", "wm"):
-            raise ValueError("Background capture and input require an independent agent display")
+            raise ValueError("This operation requires an independent display")
         if task != self.current:
             raise ValueError("Focus this workspace before managing native windows")
         if op == "wm":

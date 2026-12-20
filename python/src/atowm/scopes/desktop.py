@@ -1,6 +1,5 @@
 """One application surface = one headless compositor, seat and private RFB socket."""
 
-import base64
 import json
 import os
 import signal
@@ -144,25 +143,9 @@ class Desktop:
             op = req["op"]
             if op == "windows":
                 return json.loads(self._run("swaymsg", "-r", "-t", "get_tree"))
-            if op == "capture":
-                return base64.b64encode(self._run("grim", "-")).decode()
-            if op == "type":
-                self._run("wtype", "--", req["text"])
-            elif op == "key":
-                args = []
-                for modifier in req["mod"]:
-                    args.extend(["-M", modifier])
-                self._run("wtype", *args, "-k", req["key"])
-            elif op == "click":
-                x, y, button = int(req["x"]), int(req["y"]), int(req["button"])
-                if min(x, y) < 0 or button not in (1, 2, 3):
-                    raise ValueError("Invalid pointer coordinates or button")
-                self._run(
-                    "swaymsg",
-                    f"seat seat0 cursor set {x} {y}; "
-                    f"seat seat0 cursor press button{button}; seat seat0 cursor release button{button}",
-                )
-            elif op == "wm" and req["action"] in WINDOW_OPERATIONS:
+            if op == "display":
+                return {key: self.env[key] for key in ("WAYLAND_DISPLAY", "SWAYSOCK")}
+            if op == "wm" and req["action"] in WINDOW_OPERATIONS:
                 self._run("swaymsg", f"[con_id={int(req['window'])}] {req['action']}")
             else:
                 raise ValueError("Unsupported desktop operation")

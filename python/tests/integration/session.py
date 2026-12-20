@@ -39,8 +39,10 @@ def pump(until: Callable[[], object], message: str) -> None:
     raise RuntimeError(message)
 
 
-def cli(desktop: Desktop, *args: str, check: bool = True) -> subprocess.CompletedProcess[bytes]:
-    p = subprocess.run(["atowm", *args], env={**os.environ, **desktop.variables}, capture_output=True)
+def cli(
+    desktop: Desktop, *args: str, check: bool = True, program: str = "atowm"
+) -> subprocess.CompletedProcess[bytes]:
+    p = subprocess.run([program, *args], env={**os.environ, **desktop.variables}, capture_output=True)
     if check and p.returncode:
         raise RuntimeError(f"{args}: {p.stderr.decode()}")
     return p
@@ -364,8 +366,10 @@ def exercise() -> None:
         for action in ("complete", "stopped", "failed", "idle"):
             assert cli(controller, action).stdout.strip() == b"Active"
             assert cli(child, action, check=False).returncode != 0
-        cli(controller, "title", "Verified")
-        cli(controller, "attention", "Check output")
+        assert cli(child, "working", program="atowmctl", check=False).returncode != 0
+        assert cli(sibling, "display", "--app", a.id, check=False).returncode != 0
+        cli(controller, "title", "Verified", program="atowmctl")
+        cli(controller, "attention", "Check output", program="atowmctl")
 
         def interact(i: int) -> None:
             d = devices[i]
@@ -375,11 +379,12 @@ def exercise() -> None:
                 time.sleep(0.1)
             else:
                 raise RuntimeError("Missing terminal")
-            cli(d, "type", f'echo "$ATOWM_APP" > proof{i}')
-            cli(d, "key", "Return")
-            png = cli(controller, "capture", "--app", d.variables["ATOWM_APP"]).stdout
+            sockets = json.loads(cli(controller, "display", "--app", d.variables["ATOWM_APP"]).stdout)
+            assert set(sockets) == {"WAYLAND_DISPLAY", "SWAYSOCK"}
+            env = {**os.environ, **sockets}
+            subprocess.run(["wtype", f'echo "$ATOWM_APP" > proof{i}', "-k", "Return"], env=env, check=True)
+            png = subprocess.check_output(["grim", "-"], env=env)
             assert png.startswith(b"\x89PNG")
-            cli(d, "click", "20", "20")
             for _ in range(50):
                 path = Path.home() / f"proof{i}"
                 if path.exists() and path.read_text().strip() == d.variables["ATOWM_APP"]:
@@ -515,11 +520,11 @@ def exercise() -> None:
     assert any(node["layout"] == "tabbed" for node in sway.nodes(sway.subtree(other)))
     sway.command("layout toggle split")
     try:
-        shell.native_request(other, {"op": "capture"})
+        shell.native_request(other, {"op": "display"})
     except ValueError:
         pass
     else:
-        raise AssertionError("Native capture should be denied")
+        raise AssertionError("Native workspaces must not expose the host display")
     shell.open(task)
     shell.open(other)
     assert len(native()) == 2
@@ -535,10 +540,8 @@ def exercise() -> None:
     assert shell.form.transition.value == 1 and shell.form.transition.tick is None
     shell.form.dismiss()
     assert shell.form is None
-    with concurrent.futures.ThreadPoolExecutor() as pool:
-        future = pool.submit(cli, devices[0], "capture")
-        pump(future.done, "Background capture timed out")
-        assert future.result().stdout.startswith(b"\x89PNG")
+    png = subprocess.check_output(["grim", "-"], env=devices[0].env)
+    assert png.startswith(b"\x89PNG")
     assert shell.current is other
     shell.open(task)
     original_tab = view.focus.current

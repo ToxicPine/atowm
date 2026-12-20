@@ -1,6 +1,7 @@
 /media/
 /result*
 /python/result*
+/python/tools/result*
 .direnv/
 .venv/
 .ruff_cache/

@@ -14,7 +14,6 @@ class Protocol(unittest.TestCase):
             {"op": "remember", "command": ["foot", "bad\0arg"]},
             {"op": "split", "axis": "invalid", "command": ["foot"]},
             {"op": "wm", "window": True},
-            {"op": "key", "mod": ["invalid"]},
         ):
             with self.subTest(message=message), self.assertRaises(ValueError):
                 parse_request(message)

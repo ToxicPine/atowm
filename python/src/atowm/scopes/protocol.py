@@ -13,12 +13,6 @@ class Request(TypedDict, total=False):
     app: str
     axis: str
     command: list[str]
-    text: str
-    key: str
-    mod: list[str]
-    x: int
-    y: int
-    button: int
     window: int
     action: str
 
@@ -45,9 +39,9 @@ def parse_request(data: object) -> Request:
         if fields.get(name) is None:
             fields.pop(name, None)
     for name, value in fields.items():
-        if name in ("command", "mod"):
+        if name == "command":
             valid = isinstance(value, list) and all(_text(arg) for arg in value)
-        elif name in ("x", "y", "button", "window"):
+        elif name == "window":
             valid = type(value) is int
         else:
             valid = _text(value)
@@ -60,6 +54,4 @@ def parse_request(data: object) -> Request:
         raise ValueError("Provide an application command")
     if req["op"] == "split" and req.get("axis") not in ("horizontal", "vertical"):
         raise ValueError("Invalid split direction")
-    if any(mod not in ("ctrl", "alt", "shift", "logo") for mod in req.get("mod", [])):
-        raise ValueError("Invalid modifier")
     return req

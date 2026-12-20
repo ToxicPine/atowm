@@ -1,5 +1,5 @@
 { lib, stdenvNoCC, makeWrapper, python3, gtk3, gtk-vnc, gtk-layer-shell, wmenu
-, gobject-introspection, sway-unwrapped, wayvnc, pipewire, gitMinimal, grim, wtype, iw, util-linux
+, gobject-introspection, sway-unwrapped, wayvnc, pipewire, gitMinimal, iw, util-linux
 , foot, adwaita-icon-theme, gsettings-desktop-schemas, wrapGAppsHook3
 , callPackage, callPackages, uv2nix, pyproject-nix, pyproject-build-systems }:
 let
@@ -36,7 +36,7 @@ let
     })
   ]);
   env = pythonSet.mkVirtualEnv "atowm-env" workspace.deps.default;
-  tools = [ sway-unwrapped wayvnc pipewire gitMinimal grim wtype iw util-linux foot wmenu ];
+  tools = [ sway-unwrapped wayvnc pipewire gitMinimal iw util-linux foot wmenu ];
 in stdenvNoCC.mkDerivation {
   pname = "atowm";
   version = (builtins.fromTOML (builtins.readFile ../pyproject.toml)).project.version;
@@ -58,6 +58,7 @@ in stdenvNoCC.mkDerivation {
   installPhase = ''
     mkdir -p $out/bin $out/share/atowm
     ln -s ${env}/${python3.sitePackages}/atowm/theme/art/*.png $out/share/atowm/
+    ln -s ${env}/bin/atowmctl $out/bin/atowmctl
     cp ${../config/sway.conf} $out/share/atowm/sway.conf
   '';
   preFixup = ''
