@@ -24,9 +24,24 @@ let
   custom = evaluate modules.default { enable = true; kitty.enable = false; };
   kittyConfig = "xdg/kitty/kitty.conf";
   both = evaluate modules.default { enable = true; nushell.enable = true; };
+  cameras = evaluate {
+    imports = [ modules.wm ];
+    services.pipewire.enable = true;
+  } { enable = true; };
+  systemAudio = evaluate {
+    imports = [ modules.wm ];
+    services.pipewire = { enable = true; systemWide = true; };
+  } { enable = true; };
+  cameraService = cameras.systemd.user.services.atowm-camera;
   sharing = evaluate modules.wm { enable = true; waterfall.enable = true; };
   inherit (packages) kitty-theme nushell-theme waterfall;
 in
+assert cameras.services.pipewire.wireplumber.extraConfig."90-atowm-camera"."wireplumber.profiles".main."hardware.video-capture" == "disabled";
+assert cameraService.wantedBy == [ "pipewire.service" ];
+assert cameraService.unitConfig.ConditionPathExists == "!%S/atowm/camera-disabled";
+assert cameraService.environment.XDG_DATA_DIRS == cameras.systemd.user.services.wireplumber.environment.XDG_DATA_DIRS;
+assert !(systemAudio.systemd.user.services ? atowm-camera);
+assert !(systemAudio.services.pipewire.wireplumber.extraConfig ? "90-atowm-camera");
 assert !(builtins.elem waterfall wm.environment.systemPackages);
 assert wm.programs.atowm.statusItems == [ ] && wm.programs.atowm.extraSwayConfig == "";
 assert sharing.programs.atowm.statusItems == [ "waterfall" ];
