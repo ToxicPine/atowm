@@ -34,7 +34,9 @@ atowm runs the entry’s `Exec` command in the workspace directory unless the en
 
 Press **Super+C** on the focused monitor or click the sliders beside the bell on any monitor. **Tab** and **Shift+Tab** move between available controls. Press **Space** to toggle or **← →** to adjust a slider. **Super+C**, the close button or an outside click closes the panel.
 
-Wi-Fi, Bluetooth and Mobile Data appear when their adapters are available. A cyan circle means on. The icon pulses while a change is pending, with a steady highlight when motion is reduced. **Do Not Disturb** pauses previews for this session. Non-transient messages still reach the inbox. Errors from atowm remain visible.
+Wi-Fi, Bluetooth and Mobile Data appear when their adapters are available. A cyan circle means the radio is on. Wi-Fi shows the current network name or “Not connected”. Bluetooth shows the connected device name or a count when several are connected. Mobile Data shows the carrier and network generation when available, or “Not connected” for an idle modem. Hover over a shortened name to read it in full.
+
+The icon pulses while a change is pending, with a steady highlight when motion is reduced. **Do Not Disturb** pauses previews for this session. Non-transient messages still reach the inbox. Errors from atowm remain visible.
 
 When there’s a choice, click the name beside a slider to see the devices. The checkmark on the left and the highlighted row show the current target. Scroll or use **↑ ↓** and **Page Up** or **Page Down** to move through longer lists. Press **Esc** to go back, then **Esc** again to close.
 

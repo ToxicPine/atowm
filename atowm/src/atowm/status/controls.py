@@ -10,7 +10,7 @@ from atowm.status import system
 from atowm.status.device import DeviceQueue
 from atowm.status.icons import Icon
 from atowm.status.levels import Levels
-from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
+from atowm.ui.bindings import Gdk, GLib, Gtk, Layer, Pango
 from atowm.ui.motion import enabled
 from atowm.ui.overlay import Overlay
 from atowm.ui.widgets import box, label
@@ -26,16 +26,29 @@ class Tile(Gtk.ToggleButton):
         self.get_style_context().add_class("controlTile")
         self.pending: bool | None = None
         content = self.content = box(True, 9)
-        content.set_halign(Gtk.Align.CENTER)
         content.set_valign(Gtk.Align.CENTER)
         disc = box(style="disc")
         disc.set_halign(Gtk.Align.CENTER)
         self.icon = Icon(icon)
         disc.add(self.icon)
         content.add(disc)
-        caption = label(name)
-        caption.set_xalign(0.5)
-        content.add(caption)
+        # A homogeneous stack reserves two lines even when the caption stands alone.
+        self.labels = Gtk.Stack()
+        self.labels.set_valign(Gtk.Align.CENTER)
+        self.single = label(name)
+        self.labels.add_named(self.single, "single")
+        lines = box(True, 2)
+        self.caption = label(name)
+        self.detail = label("", "tileDetail")
+        self.detail.set_ellipsize(Pango.EllipsizeMode.END)
+        # Let the grid allocate the available width, even for very long device names.
+        self.detail.set_max_width_chars(1)
+        self.detail.set_single_line_mode(True)
+        lines.add(self.caption)
+        lines.add(self.detail)
+        self.labels.add_named(lines, "detailed")
+        self.labels.show_all()
+        content.pack_start(self.labels, True, True, 0)
         self.add(content)
         self.toggle = toggle
         self.handler = self.connect("toggled", self.request)
@@ -43,6 +56,8 @@ class Tile(Gtk.ToggleButton):
 
     def compact(self, compact: bool) -> None:
         self.content.set_orientation(Gtk.Orientation.HORIZONTAL if compact else Gtk.Orientation.VERTICAL)
+        for line in (self.single, self.caption, self.detail):
+            line.set_xalign(0 if compact else 0.5)
         style = self.get_style_context()
         if compact:
             style.add_class("compact")
@@ -55,6 +70,14 @@ class Tile(Gtk.ToggleButton):
         self.pending = self.get_active()
         self.toggle(self.pending)
 
+    def describe(self, state: str, detail: str = "") -> None:
+        detail = "".join(c if c.isprintable() else " " for c in detail).strip()
+        self.detail.set_text(detail)
+        self.labels.set_visible_child_name("detailed" if detail else "single")
+        description = " · ".join(filter(None, (self.name, state, detail)))
+        self.set_tooltip_text(description)
+        self.get_accessible().set_name(description)
+
     def display(self, on: bool | None, detail: str = "") -> None:
         self.pending = None
         self.get_style_context().remove_class("pending")
@@ -62,10 +85,7 @@ class Tile(Gtk.ToggleButton):
         with self.handler_block(self.handler):
             self.set_active(bool(on))
         self.set_sensitive(on is not None)
-        state = detail or ("Unavailable" if on is None else "On" if on else "Off")
-        description = f"{self.name} · {state}"
-        self.set_tooltip_text(description)
-        self.get_accessible().set_name(description)
+        self.describe("Unavailable" if on is None else "On" if on else "Off", detail)
 
 
 def tile_row_sizes(count: int) -> tuple[int, ...]:
@@ -88,7 +108,7 @@ class Controls(Overlay):
         self.tiles = box(True, 10)
         fields.add(self.tiles)
         self.visible_tiles: tuple[Tile, ...] = ()
-        self.radios: dict[Tile, DeviceQueue[bool | None]] = {}
+        self.radios: dict[Tile, DeviceQueue[system.RadioState | None]] = {}
         self.wifi = self.radio("Wi-Fi", "wifi", system.wireless)
         self.bluetooth = self.radio("Bluetooth", "bluetooth", system.bluetooth)
         self.mobile = self.radio("Mobile Data", "mobile", system.mobile)
@@ -202,7 +222,7 @@ class Controls(Overlay):
             device.refresh()
         return GLib.SOURCE_CONTINUE
 
-    def radio(self, name: str, icon: str, operation: Callable[[bool | None], bool | None]) -> Tile:
+    def radio(self, name: str, icon: str, operation: system.RadioOperation) -> Tile:
         superseded = Event()
 
         def request(on: bool) -> None:
@@ -213,13 +233,14 @@ class Controls(Overlay):
             style.add_class("pending")
             if enabled(self.ui.catalogue):
                 style.add_class("pulse")
-            tile.set_tooltip_text(f"{name} · Turning {'on' if on else 'off'}…")
+            tile.describe("Turning on…" if on else "Turning off…", tile.detail.get_text())
             device.submit(lambda cancel=superseded: system.change_radio(operation, on, cancel))
 
-        def show(on: bool | None) -> None:
-            link = self.ui.bars.link
-            detail = link[0].label if on and icon == "wifi" and link and link[1].startswith("wl") else ""
-            tile.display(on, detail)
+        def show(state: system.RadioState | None) -> None:
+            if state is None:
+                tile.display(None)
+            else:
+                tile.display(state.enabled, state.detail)
             self.layout_tiles()
 
         tile = Tile(name, icon, request)

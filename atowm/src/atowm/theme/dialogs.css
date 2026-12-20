@@ -121,7 +121,7 @@
 
 /* System controls. The disc shows state, the tile shows keyboard focus. */
 .workspace .controlTile {
-  padding: 23px 3px 21px;
+  padding: 18px 16px 16px;
   background: linear-gradient(to bottom right, @surfaceHigh, @surface);
   border: 1px solid @border;
   box-shadow: inset 0 1px alpha(@reflection, .055), 0 1px @shadow;
@@ -184,8 +184,9 @@
 .controlLevel.muted scale highlight, .controlLevel.muted button { background: @accentSurface; }
 .controlLevel:disabled scale slider, .controlLevel:disabled scale highlight { background: transparent; }
 
-.workspace .controlTile.compact { padding: 9px 3px; }
+.workspace .controlTile.compact { padding: 10px 10px 10px 12px; }
 .controlTile.compact .disc { padding: 10px; }
+.controlTile.compact .tileDetail { margin-right: 6px; }
 @keyframes controlPulse {
   from { opacity: .42; }
   to { opacity: 1; }
@@ -213,7 +214,7 @@
 .workspace .levelChoice:focus { outline: none; }
 .workspace .levelPicker:focus, .workspace .levelRow.focused, .workspace .levelBack:focus,
 .workspace .levelRow:focus { outline: none; box-shadow: inset 0 0 0 1px @focus; }
-.workspace .targetDetail { color: @textMuted; font-size: 11px; }
+.workspace .controlTile label.tileDetail, .workspace .targetDetail { color: @textMuted; font-size: 11px; }
 .workspace .levelPercent { font: 12px "JetBrains Mono", monospace; color: @accentHighlight; }
 .levelRow .controlLevel button, .levelRow .controlLevel .levelIcon { padding: 4px 7px; }
 .levelRow .controlLevel scale trough { min-height: 32px; }

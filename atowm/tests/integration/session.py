@@ -178,7 +178,7 @@ def exercise_controls() -> None:
         patch.object(shell.bars, "monitor", SimpleNamespace(sinks=(speaker,))),
         patch.object(system, "default_sink", return_value=speaker.ident),
         patch.object(system, "mobile", return_value=None),
-        patch.object(system, "wireless", return_value=True) as wifi,
+        patch.object(system, "wireless", return_value=system.RadioState(True, "Studio")) as wifi,
         patch.object(system, "bluetooth", return_value=None),
         patch.object(displays, "discover", return_value=()),
         patch.object(system, "volume", return_value=system.Level(42)) as audio,
@@ -196,17 +196,21 @@ def exercise_controls() -> None:
         assert panel.brightness.scale.get_allocation().x == panel.volume.scale.get_allocation().x
         assert panel.visible_tiles == (panel.wifi, panel.quiet)
         assert not panel.light.picker.get_visible() and not panel.audio.picker.get_visible()
-        wifi.return_value = False
+        assert panel.wifi.detail.get_text() == "Studio"
+        assert not panel.quiet.detail.get_text()
+        wifi.return_value = system.RadioState(False)
         panel.wifi.clicked()
         assert panel.wifi.get_style_context().has_class("pending")
+        assert panel.wifi.detail.get_text() == "Studio"
+        assert panel.wifi.get_accessible().get_name() == "Wi-Fi · Turning off… · Studio"
         pump(lambda: panel.wifi.get_tooltip_text() == "Wi-Fi · Off", "Wireless did not turn off")
         assert not panel.wifi.get_style_context().has_class("pending")
         wifi.assert_any_call(False)
 
-        def refuse_write(on: bool | None = None) -> bool:
+        def refuse_write(on: bool | None = None) -> system.RadioState:
             if on is not None:
                 raise PermissionError("Denied")
-            return False
+            return system.RadioState(False)
 
         wifi.side_effect = refuse_write
         panel.wifi.clicked()
@@ -309,9 +313,11 @@ def exercise_targets() -> None:
         return system.Level(percent or 41)
 
     with (
-        patch.object(system, "wireless", return_value=True),
-        patch.object(system, "mobile", return_value=False) as mobile,
-        patch.object(system, "bluetooth", return_value=False),
+        patch.object(system, "wireless", return_value=system.RadioState(True, "Studio")) as wifi,
+        patch.object(system, "mobile", return_value=system.RadioState(False)) as mobile,
+        patch.object(
+            system, "bluetooth", return_value=system.RadioState(True, "Headphones")
+        ) as bluetooth,
         patch.object(shell.bars, "monitor", monitor),
         patch.object(system, "default_sink", side_effect=select),
         patch.object(system, "select_sink", side_effect=select),
@@ -334,6 +340,10 @@ def exercise_targets() -> None:
             "No targets",
         )
         assert len(panel.tiles.get_children()) == 2
+        assert panel.bluetooth.detail.get_text() == "Headphones"
+        assert panel.mobile.single.get_mapped() and not panel.mobile.detail.get_mapped()
+        width = panel.body.get_allocated_width()
+        height = panel.mobile.get_allocated_height()
         assert light_group.selected == screen and panel.brightness.scale.get_value() == 41
         with patch.dict(shell.catalogue.appearance, motion=False):
             panel.mobile.clicked()
@@ -341,13 +351,38 @@ def exercise_targets() -> None:
         assert panel.mobile.pending is True
         pump(lambda: mobile.call_count >= 2, "Mobile data toggle was not submitted")
         assert panel.mobile.get_style_context().has_class("pending")
-        mobile.return_value = True
+        mobile.return_value = system.RadioState(True, "Vodafone · 5G")
         pump(lambda: panel.mobile.pending is None, "Mobile toggle did not settle")
         assert panel.mobile.get_active()
+        assert panel.mobile.detail.get_text() == "Vodafone · 5G"
+        assert panel.mobile.get_allocated_height() == height
+        long_name = "Studio wireless noise cancelling headphones, second floor"
+        bluetooth.return_value = system.RadioState(True, long_name.replace(" ", "\n", 1))
+        wifi.return_value = system.RadioState(True, "Not connected")
+        panel.refresh()
+        pump(
+            lambda: (
+                panel.bluetooth.detail.get_layout().is_ellipsized()
+                and panel.wifi.detail.get_text() == "Not connected"
+            ),
+            "Long names were not truncated",
+        )
+        assert panel.bluetooth.get_tooltip_text() == f"Bluetooth · On · {long_name}"
+        assert panel.bluetooth.get_accessible().get_name() == panel.bluetooth.get_tooltip_text()
+        assert panel.body.get_allocated_width() == width
+        assert panel.wifi.get_active()
         mobile.return_value = None
         panel.refresh()
         pump(lambda: len(panel.visible_tiles) == 3, "Absent modem did not disappear")
         assert len(panel.tiles.get_children()) == 1
+        pump(
+            lambda: (
+                panel.bluetooth.get_allocated_height() > height
+                and panel.bluetooth.detail.get_layout().is_ellipsized()
+            ),
+            "Wide name resized the three-tile grid",
+        )
+        assert panel.body.get_allocated_width() == width
         audio.picker.clicked()
         pump(lambda: audio.scroll.get_mapped(), "Sound chooser did not open")
         assert panel.window.get_focus() == audio.rows[sinks[0]].choose
@@ -449,6 +484,18 @@ def exercise_targets() -> None:
         pump(lambda: laptop not in light_group.rows and len(audio.rows) == 1, "Removed target retained")
         assert not panel.brightness.is_sensitive() and light_group.picker.get_visible()
         assert not panel.volume.is_sensitive()
+        # Exercise the dense grid with future controls and long device names.
+        for name, sizes in (("Hotspot", [2, 2]), ("Airplane", [3, 2]), ("VPN", [3, 3])):
+            tile = panel.radio(name, "wifi", lambda _: system.RadioState(True, long_name))
+            panel.refresh()
+            pump(
+                lambda: tile.get_allocated_width() > 1 and tile.detail.get_layout().is_ellipsized(),
+                "New tile did not fit",
+            )
+            assert [
+                len(row.get_children()) for row in panel.tiles.get_children() if isinstance(row, Gtk.Box)
+            ] == sizes
+            assert panel.body.get_allocated_width() == width
         keys("-k", "Escape")
         pump(lambda: shell.prompt is None, "Controls did not close")
     print("Hardware grid, pending state, paging, independent levels, selection and unplug passed")

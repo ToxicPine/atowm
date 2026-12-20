@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from threading import Event
 
+from atowm.status import network
 from atowm.status.capture import Sink
 from atowm.status.network import NM, PROPERTIES
 from atowm.status.network import read as bus_call
@@ -26,24 +27,34 @@ def set_flag(service: str, path: str, interface: str, name: str, value: bool) ->
     bus_call(service, path, PROPERTIES, "Set", args, "()", timeout_ms=5000)
 
 
-def change_radio(
-    operation: Callable[[bool | None], bool | None], enabled: bool, superseded: Event
-) -> bool | None:
+@dataclass(frozen=True)
+class RadioState:
+    enabled: bool
+    detail: str = ""
+
+
+type RadioOperation = Callable[[bool | None], RadioState | None]
+
+
+def change_radio(operation: RadioOperation, enabled: bool, superseded: Event) -> RadioState:
     """Some adapters acknowledge the request before their state changes."""
     deadline = time.monotonic() + 5
     state = operation(enabled)
-    while state != enabled:
+    while True:
         if state is None:
             raise ValueError("Adapter unavailable")
+        if state.enabled == enabled:
+            return state
         if time.monotonic() >= deadline:
             raise ValueError("The device did not confirm the change.")
         if superseded.wait(0.25):
-            break
+            return state
         state = operation(None)
-    return state
 
 
-def radio(kind: str, device_type: int, enabled: bool | None) -> bool | None:
+def radio(
+    kind: str, device_type: int, enabled: bool | None, detail: Callable[[list[str]], str]
+) -> RadioState | None:
     # RadioFlags alone also reports rfkill switches on machines with no modem.
     key = kind + "Enabled"
     if enabled is not None:
@@ -53,31 +64,60 @@ def radio(kind: str, device_type: int, enabled: bool | None) -> bool | None:
     if not props[kind + "HardwareEnabled"] or not props["NetworkingEnabled"]:
         return None
     args = GLib.Variant("(ss)", (NM + ".Device", "DeviceType"))
-    for path in props["Devices"]:
-        if bus_call(NM, path, PROPERTIES, "Get", args, "(v)").unpack()[0] == device_type:
-            return props[key]
-    return None
+    devices = [
+        path
+        for path in props["Devices"]
+        if bus_call(NM, path, PROPERTIES, "Get", args, "(v)").unpack()[0] == device_type
+    ]
+    if not devices:
+        return None
+    if not props[key]:
+        return RadioState(False)
+    # Metadata is optional. A failed lookup must not hide a working switch.
+    try:
+        return RadioState(True, detail(devices))
+    except GLib.Error:
+        return RadioState(True)
 
 
-def wireless(enabled: bool | None = None) -> bool | None:
-    return radio("Wireless", 2, enabled)  # NM_DEVICE_TYPE_WIFI
+def wireless(enabled: bool | None = None) -> RadioState | None:
+    return radio("Wireless", 2, enabled, network.wifi_detail)  # NM_DEVICE_TYPE_WIFI
 
 
-def mobile(enabled: bool | None = None) -> bool | None:
-    return radio("Wwan", 8, enabled)  # NM_DEVICE_TYPE_MODEM
+def mobile(enabled: bool | None = None) -> RadioState | None:
+    return radio("Wwan", 8, enabled, lambda _: network.mobile_detail())  # NM_DEVICE_TYPE_MODEM
 
 
-def bluetooth(enabled: bool | None = None) -> bool | None:
+def bluetooth(enabled: bool | None = None) -> RadioState | None:
     (objects,) = bus_call(
         BLUEZ, "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", None, "(a{oa{sa{sv}}})"
     ).unpack()
     for path in sorted(objects):
-        if ADAPTER in objects[path]:
-            if enabled is None:
-                return objects[path][ADAPTER]["Powered"]
+        if ADAPTER not in objects[path]:
+            continue
+        powered = objects[path][ADAPTER]["Powered"]
+        if enabled is not None:
             set_flag(BLUEZ, path, ADAPTER, "Powered", enabled)
             args = GLib.Variant("(ss)", (ADAPTER, "Powered"))
-            return bus_call(BLUEZ, path, PROPERTIES, "Get", args, "(v)").unpack()[0]
+            powered = bus_call(BLUEZ, path, PROPERTIES, "Get", args, "(v)").unpack()[0]
+            # The device list predates the power change.
+            return RadioState(powered)
+        if not powered:
+            return RadioState(False)
+        connected = [
+            device
+            for interfaces in objects.values()
+            if (device := interfaces.get("org.bluez.Device1"))
+            and device.get("Adapter") == path
+            and device.get("Connected")
+        ]
+        if len(connected) == 1:
+            device = connected[0]
+            name = device.get("Alias") or device.get("Name") or ""
+            if not name or name.replace("-", ":").lower() == device.get("Address", "").lower():
+                name = "1 device"
+            return RadioState(True, name)
+        return RadioState(True, f"{len(connected)} devices" if connected else "")
     return None
 
 
