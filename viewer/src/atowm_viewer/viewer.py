@@ -11,7 +11,7 @@ import gi
 from atowm_viewer import Target
 from atowm_viewer.client import Tunnel, attach, request
 from atowm_viewer.reports import reports
-from atowm_viewer.status import Pause, notify_ended, style
+from atowm_viewer.status import Pause, notify, style
 
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk
@@ -122,24 +122,20 @@ class Viewer:
                 tunnel.stop()
             return
         if tunnel is None:
-            if self.pending_close:
-                self.window.destroy()
-            elif self.starting:
-                self.back.set_label("Dismiss")
-                self.back.disconnect_by_func(self.dismiss_error)
-                self.back.connect("clicked", lambda _: self.window.destroy())
-                self.pause.present(
-                    f"Could not open {self.name}",
-                    self.start_error or "The application ended before opening a window.",
-                    self.back,
-                )
-                self.back.grab_focus()
-                self.window.disconnect_by_func(self.close_remote)
+            # A confirmed end is final even if we lost the very first frame.
+            # Never leave a dead viewer waiting for acknowledgement.
+            self.window.destroy()
+            if self.pending_close or time.monotonic() < self.quiet_until:
+                return
+            if self.start_error:
+                notify(f"Could not open {self.name} on {self.target.destination}", self.start_error)
             else:
-                if time.monotonic() >= self.quiet_until:
-                    notify_ended(self.name, self.target.destination)
-                self.window.destroy()
+                notify(
+                    "Remote window closed",
+                    f"{self.name} on {self.target.destination} is no longer running.",
+                )
             return
+        self.start_error = ""
         self.tunnel = tunnel
         self.last_size = None
         if not self.display.open_fd(tunnel.stream.fileno()):
@@ -208,7 +204,7 @@ class Viewer:
             self.display.close()
             return False
         elif idle >= FREEZE_AFTER and self.online:
-            self.freeze("Picture frozen", "Input paused until the picture returns.")
+            self.freeze("Connection lost", "Input paused until the picture returns.")
         return True
 
     def pause_input(self) -> None:
@@ -218,7 +214,7 @@ class Viewer:
             self.window.set_focus(None)
         self.display.set_read_only(True)
 
-    def freeze(self, heading: str, detail: str) -> None:
+    def freeze(self, heading: str, detail: str = "") -> None:
         self.online = False
         self.pause_input()
         self.waiting = heading, detail
@@ -255,7 +251,7 @@ class Viewer:
             self.delay = 1
             self.freeze(f"Opening {self.name}…", self.target.destination)
         else:
-            self.freeze("Reconnecting…", f"{reason} · Retrying in {self.delay}s")
+            self.freeze("Reconnecting…")
         GLib.timeout_add_seconds(self.delay, self.connect)
         self.delay = min(15, self.delay * 2)
 
@@ -296,9 +292,14 @@ class Viewer:
         self.quiet_until = time.monotonic() + 10
         self.resume()
 
-        def done(error: str = "") -> None:
+        def done(error: str = "", gone: bool = False) -> None:
             self.closing = False
-            if self.ended or not error:
+            if self.ended:
+                return
+            if gone:
+                self.window.destroy()
+                return
+            if not error:
                 return
             # A lost reply might mean the app already received the request.
             # Never replay it into a save dialog on the next connection.
@@ -309,11 +310,11 @@ class Viewer:
 
         def worker() -> None:
             try:
-                request(self.target, "close", session=self.session)
+                reply = request(self.target, "close", session=self.session)
             except Exception as exc:
                 GLib.idle_add(done, str(exc))
                 return
-            GLib.idle_add(done)
+            GLib.idle_add(done, "", reply["status"] == "gone")
 
         threading.Thread(target=worker, daemon=True).start()
         return True

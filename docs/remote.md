@@ -192,8 +192,10 @@ a resume command, inspect windows, inject input or close the workspace.
   even if you tried closing several times. A lost reply
   shows **Close unconfirmed**. Check the app before trying again, since the
   first request might already have reached it.
-- If the app exited while you were offline, the viewer closes once the host
-  confirms the display is gone. A notification names the app and host.
+- If the app exited while you were offline, the viewer disappears as soon
+  as the host confirms the display is gone. A desktop notification names
+  the app and host. There’s nothing to dismiss, even if the app ended
+  before its first frame arrived. Launch errors also appear as notifications.
   A prompt exit in the focused viewer or after a close request is normally
   silent. The host cannot reliably tell a normal exit from a crash.
 - If the viewer crashes or the desktop restarts, the remote user manager
@@ -216,12 +218,13 @@ stretching it.
 
 A still picture can be normal. After two quiet seconds the viewer asks for
 one pixel over the same connection. If five seconds pass without any picture
-update, a **Picture frozen** message appears over the dimmed display. Input
+update, a **Connection lost** message appears over the dimmed display. Input
 pauses while the message is visible. Input sent before the pause may still
 reach the app. A fresh frame restores control.
 
 After twelve seconds of silence the viewer reconnects automatically.
-A broken connection goes straight to **Reconnecting**.
+A broken connection goes straight to **Reconnecting…**. The viewer retries
+in the background until the picture returns or the host confirms the app ended.
 
 ## What runs on the server
 

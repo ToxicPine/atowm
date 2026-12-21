@@ -83,6 +83,7 @@ class Pause(Gtk.Revealer):
     ) -> None:
         self.heading.set_text(heading)
         self.detail.set_text(detail)
+        self.detail.set_visible(bool(detail))
         self.spinner.set_visible(busy)
         if busy:
             self.spinner.start()
@@ -109,17 +110,11 @@ class Pause(Gtk.Revealer):
             self.hide()
 
 
-def notify_ended(name: str, destination: str) -> None:
+def notify(title: str, body: str) -> None:
     # The viewer exits immediately. Let the notifier finish independently.
     try:
         Gio.Subprocess.new(
-            [
-                "notify-send",
-                "--app-name=atowm",
-                "--",
-                "Remote window closed",
-                f"{name} on {destination} is no longer running.",
-            ],
+            ["notify-send", "--app-name=atowm", "--", title, body],
             Gio.SubprocessFlags.NONE,
         )
     except GLib.Error as error:

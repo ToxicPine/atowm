@@ -125,7 +125,8 @@ try:
         try:
             pump(lambda: viewer.pause.get_child_revealed())
             assert not viewer.online and viewer.display.get_read_only()
-            assert viewer.pause.heading.get_text() == "Picture frozen"
+            assert viewer.pause.heading.get_text() == "Connection lost"
+            assert viewer.pause.detail.get_visible()
             heading, detail = viewer.pause.heading, viewer.pause.detail
             assert heading.get_style_context().get_color(heading.get_state_flags()) == (
                 detail.get_style_context().get_color(detail.get_state_flags())
@@ -138,6 +139,8 @@ try:
         tunnel.process.send_signal(signal.SIGSTOP)
         pump(lambda: not viewer.online)
         subprocess.run(["swaymsg", "output HEADLESS-1 mode 1440x900"], check=True)
+        pump(lambda: viewer.pause.heading.get_text() == "Reconnecting…")
+        assert not viewer.pause.detail.get_visible() and not viewer.pause.buttons.get_visible()
         pump(lambda: viewer.online)
         assert viewer.tunnel is not tunnel and tunnel.process.poll() is not None
         pump(lambda: viewer.display.get_allocated_width() > 1200 and guest_matches())
@@ -147,6 +150,7 @@ try:
         viewer.window.close()
         pump(lambda: viewer.pending_close)
         assert viewer.pause.heading.get_text() == "Waiting to close"
+        assert viewer.pause.detail.get_visible()
         assert not viewer.pause.buttons.get_children() and not viewer.pause.buttons.get_visible()
         with subprocess.Popen(["wtype", "-s", "100", "-k", "Escape", "-s", "120"]) as keyboard:
             pump(lambda: keyboard.poll() is not None)
@@ -167,6 +171,23 @@ try:
         pump(lambda: not stale.window.get_realized() and notices)
         assert len(notices) == 1 and notices[0].title == "Remote window closed"
         assert "Kitty & Tools" in notices[0].body and "example" in notices[0].body
+        # Even if the connection drops before the first frame, the viewer
+        # should disappear when the next probe confirms that the app ended.
+        with (
+            patch("atowm_viewer.viewer.request", return_value={"status": "ok"}),
+            patch("atowm_viewer.viewer.attach", side_effect=[OSError("Offline"), None]),
+        ):
+            interrupted = Viewer(target, session, "Editor", "editor.desktop")
+            pump(lambda: interrupted.pause.heading.get_text() == "Reconnecting…")
+            assert not interrupted.pause.detail.get_visible()
+            pump(lambda: interrupted.ended and len(notices) == 2)
+            assert notices[-1].title == "Remote window closed" and "Editor" in notices[-1].body
+        # A launch error is actionable, but it must not leave a dead window either.
+        with patch("atowm_viewer.viewer.request", side_effect=ValueError("Missing application")):
+            failed = Viewer(target, session, "Editor", "missing.desktop")
+            pump(lambda: failed.ended and len(notices) == 3)
+            assert "Could not open Editor" in notices[-1].title
+            assert notices[-1].body == "Missing application"
         print("Guest resize, stall recovery, reattach, intentional close and window loss passed")
 finally:
     devices.terminate()

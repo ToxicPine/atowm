@@ -22,7 +22,7 @@ def application(desktop: str) -> GioUnix.DesktopAppInfo:
     for app in installed(False):
         if app.get_id() == desktop:
             return app
-    raise ValueError("This application is no longer available on the remote host")
+    raise ValueError("This application is no longer available.")
 
 
 def catalogue() -> list[dict[str, str]]:
