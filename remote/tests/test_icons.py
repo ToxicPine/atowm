@@ -36,8 +36,9 @@ class Icons(unittest.TestCase):
                     self.assertTrue(icons.KEY.fullmatch(row["icon"]))
                     self.assertEqual(fetch(str(path)), {})
                     render.assert_not_called()
-                pixels = icons.unpack(fetch(desktop)[row["icon"]])
-                assert pixels
+                decoded = icons.unpack(fetch(desktop)[row["icon"]])
+                assert decoded
+                pixels = decoded.pixels
                 self.assertEqual(pixels[:4], bytes(4))
                 center = icons.SIZE * icons.SIZE * 2
                 self.assertEqual(pixels[center : center + 4], b"\x12\x88\xff\xff")

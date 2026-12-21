@@ -15,7 +15,7 @@ from atowm.notifications.feed import Notice
 from atowm_common.gtk import BODY_LINE, NOTICE
 from atowm_remote import server
 from atowm_viewer import Target
-from atowm_viewer.client import Rejected, attach, discover, fetch_icons, request, sessions
+from atowm_viewer.client import Rejected, Scan, attach, discover, fetch_icons, request, sessions
 from atowm_viewer.status import MIN_MESSAGE_WIDTH
 from atowm_viewer.viewer import Viewer
 from gi.repository import Gtk, Pango
@@ -62,10 +62,10 @@ def guest_matches() -> bool:
     )
 
 
-def send(target: Target, op: str, **fields: str) -> object:
+def send(target: Target, op: str, *, scan: Scan | None = None, **fields: str) -> object:
     if op == "close":
         closes.append(fields["key"])
-    return request(target, op, **fields)
+    return request(target, op, scan=scan, **fields)
 
 
 def check_close_notifications() -> None:
@@ -212,8 +212,8 @@ try:
 
         # Drop the acknowledgement after Sway accepted the command. The VNC
         # stream survives. Only a read-only lookup may touch the new focus.
-        def lose_reply(target: Target, op: str, **fields: str) -> object:
-            reply = send(target, op, **fields)
+        def lose_reply(target: Target, op: str, *, scan: Scan | None = None, **fields: str) -> object:
+            reply = send(target, op, scan=scan, **fields)
             if op == "close":
                 raise TimeoutError
             return reply
@@ -248,10 +248,10 @@ try:
             apps = {app.desktop: app for app in menu.apps}
             kitty, settings = apps["kitty.desktop"], apps["settings.desktop"]
             artwork = fetch_icons(target, (kitty, settings))
-            pixels = artwork[kitty.icon]
+            pixels = artwork[kitty.icon].pixels
             assert pixels[0::4] != pixels[1::4] and 0 in pixels[3::4] and 255 in pixels[3::4]
             # A dark symbolic SVG must still be readable on the launcher's dark rows.
-            symbol = artwork[settings.icon]
+            symbol = artwork[settings.icon].pixels
             assert any(symbol[i] > 200 and symbol[i + 3] == 255 for i in range(0, len(symbol), 4))
             (entries / "settings.desktop").unlink()
             changed = discover(target, previous=menu)

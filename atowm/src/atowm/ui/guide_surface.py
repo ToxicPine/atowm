@@ -158,10 +158,10 @@ class GuideSurface(Gtk.Window):
         if size < 12:
             return
         # Use only the SSH endpoint that owns this viewer, even after a move.
-        for (target, _), (app, process) in self.ui.viewers.items():
+        for app, process in self.ui.viewers.values():
             if process.pid == pane.pid and process.poll() is None:
                 name = app.name
-                image = RemoteImage(self.ui.ssh.applications(target), app.desktop, size)
+                image = RemoteImage(self.ui.ssh.applications(app.target), app.desktop, size)
                 break
         else:
             name = pane.app_id

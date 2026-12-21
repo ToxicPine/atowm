@@ -7,7 +7,9 @@ import sys
 import tempfile
 import unittest
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 
 from atowm_common import icons
@@ -20,6 +22,7 @@ from atowm_viewer.client import (
     RemoteApp,
     RemoteSession,
     RequestError,
+    Scan,
     attach,
     close_window,
     discover,
@@ -55,7 +58,46 @@ class Client(unittest.TestCase):
                     RemoteSession("a", "Editor", "b" * 32, login),
                 ],
             )
-            request.assert_called_once_with(login, "sessions", control="/master", scope="device")
+            request.assert_called_once_with(
+                login, "sessions", control="/master", scan=None, scope="device"
+            )
+
+    def test_cancel_scan_stops_in_flight_ssh_and_prevents_another_login(self) -> None:
+        target = Target.parse("ssh://lab")
+        scan = Scan()
+        running = Event()
+        communicate = subprocess.Popen.communicate
+
+        def blocked(
+            child: subprocess.Popen[bytes], payload: bytes, timeout: int
+        ) -> tuple[bytes, bytes]:
+            running.set()
+            return communicate(child, payload, timeout)
+
+        with (
+            ThreadPoolExecutor(max_workers=1) as worker,
+            patch.object(
+                Target, "ssh", return_value=[sys.executable, "-c", "import time; time.sleep(20)"]
+            ),
+            patch.object(subprocess.Popen, "communicate", blocked),
+        ):
+            future = worker.submit(sessions, target, scan=scan)
+            self.assertTrue(running.wait(3))
+            scan.cancel()
+            with self.assertRaises(RequestError):
+                future.result(timeout=2)
+            with patch("subprocess.Popen") as start, self.assertRaises(RequestError):
+                discover(target, scan=scan)
+            start.assert_not_called()
+
+    def test_old_helper_explains_how_to_enable_device_recovery(self) -> None:
+        with (
+            patch(
+                "atowm_viewer.client.request", side_effect=Rejected("Remote request failed", "'path'")
+            ),
+            self.assertRaisesRegex(Rejected, "Update atowm-remote"),
+        ):
+            sessions(Target.parse("ssh://lab"))
 
     def test_destination(self) -> None:
         uri = "ssh://me@DevBox:2222/work/space here"
@@ -259,7 +301,9 @@ class Client(unittest.TestCase):
             menu = discover(target)
             send.return_value = dict(revision=revision)
             self.assertIs(discover(target, "/master", menu), menu)
-            send.assert_called_with(target, "list", control="/master", path="", revision=revision)
+            send.assert_called_with(
+                target, "list", control="/master", scan=None, path="", revision=revision
+            )
             with self.assertRaises(ValueError):
                 discover(target)
             for invalid in (None, [], "bad", "b" * 32):
@@ -293,9 +337,12 @@ class Client(unittest.TestCase):
         ):
             reply = {a.icon: encoded, b.icon: invalid, "c" * 32: encoded}
             with patch("atowm_viewer.client.request", return_value=dict(icons=reply)) as send:
-                self.assertEqual(fetch_icons(target, (a, b), "/master"), {a.icon: pixels})
+                art = fetch_icons(target, (a, b), "/master")
+                self.assertEqual(list(art), [a.icon])
+                self.assertEqual(art[a.icon].pixels, pixels)
+                self.assertEqual(art[a.icon].compressed, base64.b64decode(encoded))
                 send.assert_called_once_with(
-                    target, "icons", control="/master", desktops="a.desktop\nb.desktop"
+                    target, "icons", control="/master", scan=None, desktops="a.desktop\nb.desktop"
                 )
 
     def test_display_pending_is_distinct_from_a_transport_error(self) -> None:

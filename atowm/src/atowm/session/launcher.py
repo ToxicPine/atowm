@@ -8,7 +8,7 @@ from atowm_common.desktop import command, description, installed, keywords
 from atowm_viewer.client import RemoteApp
 
 from atowm.reading import Failed, Reading, Unavailable
-from atowm.session.applications import RemoteImage
+from atowm.session.applications import LAUNCHER_SIZE, RemoteImage
 from atowm.ui.bindings import Gio, GioUnix, GLib, Gtk
 from atowm.ui.picker import Picker
 from atowm.ui.widgets import TextLines, box, clipped_label
@@ -24,10 +24,12 @@ def icon_for(app: GioUnix.DesktopAppInfo) -> Gtk.Image:
     icon = app.get_icon()
     if isinstance(icon, Gio.FileIcon) and not icon.get_file().query_exists():
         icon = None
-    if not icon or not Gtk.IconTheme.get_default().lookup_by_gicon(icon, 32, Gtk.IconLookupFlags(0)):
+    if not icon or not Gtk.IconTheme.get_default().lookup_by_gicon(
+        icon, LAUNCHER_SIZE, Gtk.IconLookupFlags(0)
+    ):
         icon = Gio.ThemedIcon.new("application-x-executable")
     image = Gtk.Image.new_from_gicon(icon, Gtk.IconSize.DND)
-    image.set_pixel_size(32)
+    image.set_pixel_size(LAUNCHER_SIZE)
     return image
 
 
@@ -95,7 +97,7 @@ class Launcher(Picker[App]):
     def content(self, app: App) -> Gtk.Box:
         row = box(spacing=12)
         if isinstance(app, RemoteApp):
-            row.add(RemoteImage(self.remote_apps, app.desktop, 32))
+            row.add(RemoteImage(self.remote_apps, app.desktop, LAUNCHER_SIZE))
             name = app.name
             detail = f"Remote · VNC  ·  {app.detail}"
         else:

@@ -105,8 +105,10 @@ class Connection(State[str]):
                         GLib.idle_add(self.update, str(control))
                         # Kitty can close while its own connection is down
                         # even if this independent master never went away.
+                        retry_at = 0.0
                         while ssh.poll() is None and not self.stopped.is_set():
-                            zmx.flush(self.target, str(control))
+                            if time.monotonic() >= retry_at and not zmx.flush(self.target, str(control)):
+                                retry_at = time.monotonic() + 15
                             self.stopped.wait(1)
                         return True
                     if time.monotonic() >= deadline:
@@ -141,6 +143,9 @@ class Connections:
 
     def __init__(self, pool: ThreadPoolExecutor, changed: Callable[[], None]) -> None:
         self.pool = pool
+        # Slow scans cannot exhaust the desktop pool, even after reopening
+        # recovery several times. Threads start only on the first request.
+        self.recovery = ThreadPoolExecutor(max_workers=4, thread_name_prefix="recovery")
         self.changed = changed
         self.names: dict[Target, State[str]] = {}
         self.links: dict[Target, Connection] = {}
@@ -198,6 +203,7 @@ class Connections:
             GLib.source_remove(timer)
         self.idle.clear()
         self.names.clear()
+        self.recovery.shutdown(wait=False, cancel_futures=True)
         for link in self.links.values():
             link.stop()
         self.links.clear()

@@ -3,6 +3,7 @@
 import base64
 import re
 import zlib
+from typing import NamedTuple
 
 SIZE = 144  # The largest guide icon at 2×.
 BATCH = 24
@@ -16,14 +17,22 @@ def pack(pixels: bytes) -> str:
     return base64.b64encode(zlib.compress(pixels, 3)).decode("ascii")
 
 
-def unpack(data: object) -> bytes | None:
+class Decoded(NamedTuple):
+    """Validated wire bytes and their pixels, together only during batch processing."""
+
+    compressed: bytes
+    pixels: bytes
+
+
+def unpack(data: object) -> Decoded | None:
     if not isinstance(data, str) or len(data) > 2 * PIXELS:
         return None
     try:
         stream = zlib.decompressobj()
-        pixels = stream.decompress(base64.b64decode(data, validate=True), PIXELS + 1)
+        compressed = base64.b64decode(data, validate=True)
+        pixels = stream.decompress(compressed, PIXELS + 1)
     except (ValueError, zlib.error):
         return None
     if len(pixels) != PIXELS or not stream.eof or stream.unused_data:
         return None
-    return pixels
+    return Decoded(compressed, pixels)

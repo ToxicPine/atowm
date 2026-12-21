@@ -92,9 +92,10 @@ If delivery fails, or you close the disconnected terminal with **Q**,
 **Ctrl+D**, **Ctrl+C** or the window close shortcut, Kitty can disappear immediately.
 The request stays in your local runtime directory. The desktop checks for
 pending closes once a second while connected. It sends up to 32 session
-names per SSH command when the connection returns. A new Kitty login with
-zmx also checks, so password-only hosts work. The SSH
-destination and port must match. The project directory can differ.
+names per SSH command when the connection returns. A failed delivery
+pauses retries on that connection for 15 seconds. A new connection or
+Kitty login with zmx checks immediately, so password-only hosts work.
+The SSH destination and port must match. The project directory can differ.
 An SSH failure keeps the request pending. A remote reply ends the attempt,
 including when the session is already gone. Logging out of the local
 desktop can clear pending requests before they reach the host.
@@ -166,7 +167,9 @@ search and selection stay in place.
 The host looks up icons in its own GTK theme, including full-color icons and
 files named by desktop entries. GTK tints symbolic icons for the dark
 background. The launcher and guide share up to 512 distinct icons per SSH
-connection. All other entries stay searchable with a monitor symbol.
+connection. Each cached icon keeps one launcher thumbnail and the
+losslessly compressed original. Larger guide icons use the original so
+they stay sharp. All other entries stay searchable with a monitor symbol.
 
 **After installing an app**, run `atowmctl refresh-apps` in the controlling
 SSH terminal, or `atowm refresh-apps` from the local controller of that
@@ -194,7 +197,8 @@ until discovery succeeds again.
 The menu and icons live in memory on your computer. When you switch away
 from the last visible workspace on a host, atowm keeps the connection and
 cache for 30 seconds. Returning within that time reuses both. Closing
-the launcher leaves background work alone.
+the launcher leaves background work alone. Expiring the connection
+stops any unfinished menu and icon requests.
 
 ## Work in the app
 
@@ -349,9 +353,13 @@ this desktop. A viewer that’s already open reconnects on its own.
   menu opens the same picker.
 - **From Home or a local project**, you get one list grouped by device.
   Each row shows its folder, with windows from the same folder together.
-  atowm checks each SSH login in open workspaces, saved
-  projects and History once. Results arrive independently, so you can
-  recover a window while another host is offline.
+  atowm checks each SSH login in open workspaces, saved projects and
+  History once, up to four at a time. You can recover a window while
+  other hosts are still replying. Closing the picker stops its lookups.
+
+If two SSH aliases report the same display ID, the first reply supplies
+the route. You see one entry, and the desktop opens at most one viewer
+for that display.
 
 Search by app, workspace title, device, path or display ID. **↑ ↓** skip
 headings. If the only matches are in other folders, **Enter** reveals

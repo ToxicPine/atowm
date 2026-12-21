@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+import weakref
 from collections import Counter
-from concurrent.futures import Future, ThreadPoolExecutor
-from functools import partial
+from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
 from atowm_viewer import Target
-from atowm_viewer.client import RemoteSession, RequestError, sessions
+from atowm_viewer.client import RemoteSession, RequestError, Scan, sessions
 
 from atowm.model import Task, remote_project, uid
 from atowm.ui import glyphs
@@ -49,16 +49,20 @@ class Recovery(Picker[RemoteSession]):
         super().__init__(ui, "Recover remote windows", "atowm-recover", search, "Recover")
         self.expanded = False
         self.other_count = 0
-        self.windows: list[RemoteSession] = []
+        self.scan = Scan()
+        self.windows: dict[str, RemoteSession] = {}
+        self.ordered: list[RemoteSession] = []
         self.counts: Counter[Target] = Counter()
         self.errors: dict[str, str] = {}
         targets = {self.project.endpoint} if self.project else ui.catalogue.remote_endpoints()
         self.known = bool(targets)
-        self.pending = len(targets)
+        self.pending: dict[Future[list[RemoteSession]], Target] = {}
         self.empty.set_ellipsize(Pango.EllipsizeMode.END)
         self.empty.set_max_width_chars(58)
         self.rows.set_activate_on_single_click(True)
         self.rows.set_header_func(self.group)
+        self.redraw_id = 0
+        self.window.connect("destroy", self.stop)
         self.notice = label("", "appDetail", 58)
         self.fields.add(self.notice)
         self.more = self.disclosure(False)
@@ -77,35 +81,53 @@ class Recovery(Picker[RemoteSession]):
         self.endpoint: Target | None = None
         self.action = "Recover"
         self.window.connect("set-focus", self.focus_changed)
+
+        # An SSH request already in progress can outlive the picker. Never
+        # retain the GTK tree until it times out, or touch it on a worker.
+        owner = weakref.ref(self)
+
+        def deliver(future: Future[list[RemoteSession]]) -> None:
+            if picker := owner():
+                picker.loaded(future)
+
+        for target in sorted(targets, key=lambda t: (t.destination, t.port or 0)):
+            future = ui.ssh.recovery.submit(
+                sessions, target, ui.ssh.control_path(target), scan=self.scan
+            )
+            self.pending[future] = target
+            future.add_done_callback(lambda f: GLib.idle_add(deliver, f) if not f.cancelled() else None)
         self.present()
 
-        # Bound fan-out independently of the desktop's worker pool. Closing
-        # the picker cancels queued lookups and ignores late SSH replies.
-        pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="recovery")
-        self.window.connect("destroy", lambda _: pool.shutdown(wait=False, cancel_futures=True))
-        for target in sorted(targets, key=lambda t: (t.destination, t.port or 0)):
-            future = pool.submit(sessions, target, ui.ssh.control_path(target))
-            future.add_done_callback(partial(self.complete, target))
+    def stop(self, _: Gtk.Window) -> None:
+        # GTK holds the bound header callback even after unparenting the list.
+        self.rows.set_header_func(None)
+        self.scan.cancel()
+        if self.redraw_id:
+            GLib.source_remove(self.redraw_id)
+        for future in self.pending:
+            future.cancel()
+        self.pending.clear()
 
-    def complete(self, target: Target, future: Future[list[RemoteSession]]) -> None:
-        if not future.cancelled():
-            GLib.idle_add(self.loaded, target, future)
-
-    def loaded(self, target: Target, future: Future[list[RemoteSession]]) -> None:
-        if self.closing or not self.window.get_realized():
+    def loaded(self, future: Future[list[RemoteSession]]) -> None:
+        target = self.pending.pop(future, None)
+        if self.closing or target is None:
             return
-        self.pending -= 1
         try:
             windows = future.result()
             if windows:
                 self.ui.ssh.resolve(target)
-                self.windows.extend(windows)
+                # Several SSH aliases can point at the same host. Keep the
+                # first route shown for each display so late replies never
+                # move a selection to a different workspace.
+                for window in windows:
+                    self.windows.setdefault(window.session, window)
         except (OSError, ValueError) as error:
             reason = (
                 error.summary if isinstance(error, RequestError) else "Could not check remote windows"
             )
             login = target.destination + (f":{target.port}" if target.port else "")
             self.errors[f"{login} · {reason}"] = f"{login} · {error}"
+        # Merge replies arriving together before rebuilding GTK rows.
         self.refresh()
 
     def disclosure(self, expanded: bool) -> Gtk.Button:
@@ -130,7 +152,7 @@ class Recovery(Picker[RemoteSession]):
         if self.project and self.expanded != expanded and (self.other_count or self.expanded):
             self.entry.grab_focus_without_selecting()
             self.expanded = expanded
-            self.refresh()
+            self.filter()
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
         if self.project and event.state & Gdk.ModifierType.MOD1_MASK:
@@ -162,9 +184,18 @@ class Recovery(Picker[RemoteSession]):
         row.set_header(header)
 
     def refresh(self) -> None:
-        if not self.closing:
-            self.destinations = self.workspaces(self.ui)
-            self.filter()
+        if not self.redraw_id and not self.closing:
+            self.redraw_id = GLib.idle_add(self.sync)
+
+    def sync(self) -> None:
+        self.redraw_id = 0
+        if self.closing:
+            return
+        self.ordered = sorted(self.windows.values(), key=order)
+        self.destinations = self.workspaces(self.ui)
+        # A local SSH alias may have resolved since the last reply.
+        self.counts.clear()
+        self.filter()
 
     def status(self, has_rows: bool, searching: bool) -> str:
         """Keep successful results usable when another device is slow or offline."""
@@ -192,8 +223,8 @@ class Recovery(Picker[RemoteSession]):
         keep = self.matches[self.index] if self.matches else None
         words = self.entry.get_text().casefold().split()
         matches, other = [], []
-        for window in self.windows:
-            if window.key in self.ui.viewers:
+        for window in self.ordered:
+            if window.session in self.ui.viewers:
                 continue
             target = window.target
             if words:
@@ -209,11 +240,12 @@ class Recovery(Picker[RemoteSession]):
             else:
                 matches.append(window)
 
-        matches.sort(key=order)
-        self.other_count = count = len(other)
+        count = len(other)
+        update_header = self.expanded and count != self.other_count
+        self.other_count = count
         self.more.set_visible(bool(count) and not self.expanded)
         if self.expanded:
-            matches.extend(sorted(other, key=order))
+            matches.extend(other)
         elif count and self.project:
             unit = (
                 ("match" if count == 1 else "matches")
@@ -223,8 +255,12 @@ class Recovery(Picker[RemoteSession]):
             extra = " more" if matches else ""
             self.more_label.set_text(f"Show {count}{extra} {unit} on {self.project.host}")
 
-        self.counts = Counter(w.target.endpoint for w in matches)
-        self.rows.invalidate_headers()
+        if not self.project:
+            counts = Counter(w.target.endpoint for w in matches)
+            update_header = counts != self.counts
+            self.counts = counts
+        if update_header:
+            self.rows.invalidate_headers()
         self.details.set_visible(bool(matches or self.project))
         empty = self.status(bool(matches), bool(words))
         self.limit = self.scroll.height_limit(self.window, self.body)
@@ -294,7 +330,7 @@ class Recovery(Picker[RemoteSession]):
         self.dismiss(after=lambda: self.recover(window))
 
     def recover(self, window: RemoteSession) -> None:
-        if window.key in self.ui.viewers:
+        if window.session in self.ui.viewers:
             return
         task = self.workspaces(self.ui).get(window.target)
         if task is None:

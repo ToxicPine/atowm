@@ -7,6 +7,7 @@ import re
 import secrets
 import socket
 import subprocess
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -36,10 +37,6 @@ class RemoteSession:
     session: str
     target: Target
 
-    @property
-    def key(self) -> tuple[Target, str]:
-        return self.target, self.session
-
 
 class DisplayPending(ValueError):
     """The host is still waiting for the first application window."""
@@ -62,7 +59,7 @@ def response(data: bytes) -> dict[str, Any]:
         raise RequestError("No reply from atowm-remote")
     try:
         reply = json.loads(data)
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:
         raise RequestError("Invalid reply from atowm-remote") from error
     if not isinstance(reply, dict):
         raise RequestError("Invalid reply from atowm-remote")
@@ -80,15 +77,61 @@ def response(data: bytes) -> dict[str, Any]:
     return reply
 
 
-def request(target: Target, op: str, *, control: str = "none", **fields: str) -> dict[str, Any]:
-    try:
-        result = subprocess.run(
-            target.ssh(control=control),
-            input=json.dumps(dict(op=op, **fields)).encode() + b"\n",
-            capture_output=True,
+class Scan:
+    """Cancel the SSH children of one read-only menu or recovery scan."""
+
+    def __init__(self) -> None:
+        self.cancelled = False
+        self._lock = threading.Lock()
+        self._children: set[subprocess.Popen[bytes]] = set()
+
+    def cancel(self) -> None:
+        # Called on GTK. The worker owns communicate() and reaps the child.
+        with self._lock:
+            self.cancelled = True
+            for child in self._children:
+                child.kill()
+
+    def run(self, command: list[str], payload: bytes) -> subprocess.CompletedProcess[bytes]:
+        if self.cancelled:
+            raise RequestError("Scan cancelled")
+        with subprocess.Popen(
+            command,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             env=ssh_environment(),
-            timeout=12,
-        )
+        ) as child:
+            with self._lock:
+                # Cancellation may have raced the fork. Never hold the lock
+                # across process startup, network I/O or wait().
+                if self.cancelled:
+                    child.kill()
+                    raise RequestError("Scan cancelled")
+                self._children.add(child)
+            try:
+                out, err = child.communicate(payload, timeout=12)
+                return subprocess.CompletedProcess(command, child.returncode, out, err)
+            except BaseException:
+                child.kill()
+                raise
+            finally:
+                with self._lock:
+                    self._children.remove(child)
+
+
+def request(
+    target: Target, op: str, *, control: str = "none", scan: Scan | None = None, **fields: str
+) -> dict[str, Any]:
+    command = target.ssh(control=control)
+    payload = json.dumps(dict(op=op, **fields)).encode() + b"\n"
+    try:
+        if scan:
+            result = scan.run(command, payload)
+        else:
+            result = subprocess.run(
+                command, input=payload, capture_output=True, env=ssh_environment(), timeout=12
+            )
     except subprocess.TimeoutExpired as error:
         raise RequestError("Remote request timed out") from error
     except OSError as error:
@@ -163,10 +206,16 @@ class RemoteMenu:
     revision: str = ""
 
 
-def discover(target: Target, control: str = "none", previous: RemoteMenu | None = None) -> RemoteMenu:
+def discover(
+    target: Target,
+    control: str = "none",
+    previous: RemoteMenu | None = None,
+    *,
+    scan: Scan | None = None,
+) -> RemoteMenu:
     # The catalogue belongs to the login. Older helpers require a path field.
     fields = {"revision": previous.revision} if previous and previous.revision else {}
-    reply = request(target, "list", control=control, path="", **fields)
+    reply = request(target, "list", control=control, scan=scan, path="", **fields)
     revision = reply.get("revision", "")
     if not isinstance(revision, str) or (revision and not icons.KEY.fullmatch(revision)):
         raise ValueError("Invalid remote menu revision")
@@ -193,17 +242,24 @@ def discover(target: Target, control: str = "none", previous: RemoteMenu | None 
     return RemoteMenu(apps, revision)
 
 
-def fetch_icons(target: Target, apps: tuple[RemoteApp, ...], control: str = "none") -> dict[str, bytes]:
+def fetch_icons(
+    target: Target, apps: tuple[RemoteApp, ...], control: str = "none", *, scan: Scan | None = None
+) -> dict[str, icons.Decoded]:
     desktops = "\n".join(app.desktop for app in apps)
-    data = request(target, "icons", control=control, desktops=desktops).get("icons")
+    data = request(target, "icons", control=control, scan=scan, desktops=desktops).get("icons")
     if not isinstance(data, dict):
         raise ValueError("Missing remote icons")
-    return {app.icon: pixels for app in apps if (pixels := icons.unpack(data.get(app.icon)))}
+    return {app.icon: image for app in apps if (image := icons.unpack(data.get(app.icon)))}
 
 
-def sessions(target: Target, control: str = "none") -> list[RemoteSession]:
+def sessions(target: Target, control: str = "none", *, scan: Scan | None = None) -> list[RemoteSession]:
     """One account-wide scan. The host can supply a folder, never another SSH endpoint."""
-    rows = request(target, "sessions", control=control, scope="device").get("sessions")
+    try:
+        rows = request(target, "sessions", control=control, scan=scan, scope="device").get("sessions")
+    except Rejected as error:
+        if str(error) == "'path'":  # Older helpers require one project per query.
+            raise Rejected("Update atowm-remote to recover windows across folders") from error
+        raise
     if not isinstance(rows, list):
         raise ValueError("Missing remote session list")
     windows = []

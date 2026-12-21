@@ -72,7 +72,7 @@ class Shell:
         self.catalogue = Catalogue()
         self.controllers = controllers
         self.pending: dict[int, tuple[Task, int | None, subprocess.Popen[bytes]]] = {}
-        self.viewers: dict[tuple[Target, str], tuple[RemoteSession, subprocess.Popen[bytes]]] = {}
+        self.viewers: dict[str, tuple[RemoteSession, subprocess.Popen[bytes]]] = {}
         self.placements: set[Placement] = set()
         self.closing: dict[str, Closing] = {}
         self.prompt: Overlay | None = None
@@ -666,8 +666,7 @@ class Shell:
             return None
         # Two viewers would compete to set the size of one remote display.
         remote = task.remote
-        key = viewer.key if viewer else None
-        if key in self.viewers:
+        if viewer and viewer.session in self.viewers:
             return None
         cwd = cwd or task.cwd
         variables: dict[str, str] = {}
@@ -689,16 +688,16 @@ class Shell:
                 raise
             self.notifications.error("Could not launch application", str(e))
             return
-        if key and viewer:
-            self.viewers[key] = (viewer, process)
+        if viewer:
+            self.viewers[viewer.session] = (viewer, process)
         if placement:
             self.placements.add(placement)
         else:
             self.pending[process.pid] = (task, anchor, process)
 
         def finished() -> None:
-            if key:
-                del self.viewers[key]
+            if viewer:
+                del self.viewers[viewer.session]
             if not placement:
                 self.pending.pop(process.pid, None)
                 if job := self.closing.get(task.id):

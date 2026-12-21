@@ -59,17 +59,19 @@ def close(target: Target, session: str, control: str = "none") -> None:
         _send(target, control, session)
 
 
-def flush(target: Target, control: str) -> None:
+def flush(target: Target, control: str) -> bool:
+    """Return False only when a delivery failed and needs backoff."""
     directory = pending(target)
     if not directory:
-        return
+        return True
     try:
         names = (entry.name for entry in directory.iterdir() if SESSION.fullmatch(entry.name))
         for batch in batched(names, 32):
             if not _send(target, control, *batch):
-                break
+                return False
             for name in batch:
                 (directory / name).unlink(missing_ok=True)
     except OSError:
         # Usually there is no queue. Cleanup must never block a login.
         pass
+    return True

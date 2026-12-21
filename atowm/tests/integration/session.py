@@ -1,18 +1,20 @@
 """A headless Sway session with the GTK shell and native Wayland clients."""
 
 import concurrent.futures
+import gc
 import json
 import os
 import socket
 import subprocess
 import time
+import weakref
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from itertools import batched
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 
 import cairo
 from atowm.integrations.waterfall import NAME, PATH
@@ -48,7 +50,7 @@ from atowm_common import icons
 from atowm_common.projects import DirectoryError, DirectoryIssue
 from atowm_remote.server import catalogue as remote_catalogue
 from atowm_viewer import Target
-from atowm_viewer.client import Rejected, RemoteApp, RemoteMenu, RemoteSession, RequestError
+from atowm_viewer.client import Rejected, RemoteApp, RemoteMenu, RemoteSession, RequestError, Scan
 
 from atowm import integrations
 
@@ -2225,19 +2227,29 @@ def exercise_app_cache() -> None:
         try:
             # A failed batch must not starve later batches. Missing artwork
             # retries even when the remote catalogue itself is unchanged.
-            fetch.side_effect = [RequestError("Timeout"), {last: bytes(icons.PIXELS)}]
+            pixels = bytes(range(256)) * (icons.PIXELS // 256)
+            decoded = icons.unpack(icons.pack(pixels))
+            assert decoded
+            fetch.side_effect = [RequestError("Timeout"), {last: decoded}]
             link.update("/test/master")
             pump(lambda: menu.pending is None, "Initial icon batches did not settle")
             assert set(menu.icons) == {last}
             saved = menu.icons[last]
+            assert saved.render(32, 1) is saved.thumbnail
+            assert saved.render(32, 2).get_width() == 64
+            assert saved.render(72, 2).get_pixels() == pixels
+            assert saved.thumbnail.get_width() == 64 and saved.source is decoded.compressed
             assert connections.sync({monitor: second})[monitor] is link
             assert connections.applications(second) is menu and menu.current == Ready(apps)
             connections.sync({})
             assert connections.sync({monitor: first})[monitor] is link
-            discover.assert_called_once_with(first.endpoint, "/test/master", None)
+            discover.assert_called_once_with(first.endpoint, "/test/master", None, scan=ANY)
 
-            def images(_: Target, batch: tuple[RemoteApp, ...], control: str) -> dict[str, bytes]:
-                return {app.icon: bytes(icons.PIXELS) for app in batch}
+            def images(
+                _: Target, batch: tuple[RemoteApp, ...], control: str, *, scan: Scan
+            ) -> dict[str, icons.Decoded]:
+                assert decoded
+                return {app.icon: decoded for app in batch}
 
             fetch.side_effect = images
             link.update()
@@ -2251,7 +2263,7 @@ def exercise_app_cache() -> None:
             link.update("/test/another")
             assert isinstance(menu.current, Checking)
             pump(lambda: menu.pending is None, "Reconnected menu did not settle")
-            discover.assert_called_with(first.endpoint, "/test/another", snapshot)
+            discover.assert_called_with(first.endpoint, "/test/another", snapshot, scan=ANY)
             assert menu.current == Ready(apps) and menu.icons[last] is saved
             assert [app for call in fetch.call_args_list[2:] for app in call.args[1]] == apps[:-1]
             fetch.reset_mock()
@@ -2273,7 +2285,7 @@ def exercise_app_cache() -> None:
                 menu.refresh(report)
             pump(lambda: menu.pending is None, "Manual refresh did not settle")
             assert discover.call_count == 5 and readings == [Ready(apps), Ready([changed, apps[-1]])]
-            fetch.assert_called_once_with(first.endpoint, (changed,), "/test/third")
+            fetch.assert_called_once_with(first.endpoint, (changed,), "/test/third", scan=ANY)
             assert set(menu.icons) == {changed.icon, last} and menu.icons[last] is saved
             report.assert_not_called()
             discover.side_effect = RequestError("Remote command failed", "Missing helper")
@@ -2313,12 +2325,16 @@ def exercise_remote() -> None:
     ready = Event()
     artwork = Event()
 
-    def fetch(_: Target, apps: tuple[RemoteApp, ...], control: str) -> dict[str, bytes]:
+    def fetch(
+        _: Target, apps: tuple[RemoteApp, ...], control: str, *, scan: Scan
+    ) -> dict[str, icons.Decoded]:
         assert apps == (row,) and control == "/test/master"
         assert artwork.wait(5)
-        return {row.icon: b"\xff" * icons.PIXELS}
+        decoded = icons.unpack(icons.pack(b"\xff" * icons.PIXELS))
+        assert decoded
+        return {row.icon: decoded}
 
-    def discover(_: object, control: str, previous: RemoteMenu | None) -> RemoteMenu:
+    def discover(_: object, control: str, previous: RemoteMenu | None, *, scan: Scan) -> RemoteMenu:
         assert control == "/test/master"
         assert ready.wait(5)
         return RemoteMenu([row])
@@ -2423,7 +2439,7 @@ def exercise_remote() -> None:
             assert again[3] != args[3] and again[4:] == [row.name, row.desktop]
         assert task.remote
         existing = subprocess.Popen(["sleep", "30"])
-        key = (task.remote, visible.session)
+        key = visible.session
         shell.viewers[key] = (visible, existing)
         assert [app.get_id() for _, _, app in picker.entries([])] == ["backend.desktop"]
         assert len(picker.entries([row])) == 2
@@ -2529,7 +2545,7 @@ def exercise_remote() -> None:
                 assert recovery.matches == [resume, other]
                 keys("-k", "Tab", "-k", "Return")
                 assert recovery.matches == [resume] and recovery.window.get_focus() == recovery.entry
-                scan.assert_called_once_with(target.endpoint, "/test/master")
+                scan.assert_called_once_with(target.endpoint, "/test/master", scan=ANY)
                 with patch.object(shell, "spawn") as spawn:
                     recovery.accept()
                     pump(lambda: spawn.called, "Recovery did not attach")
@@ -2627,6 +2643,7 @@ def exercise_recovery() -> None:
         assert not any(w.get_visible() for w in (empty.more, empty.notice, empty.details))
         shell.action("recover")
         pump(lambda: shell.prompt is None, "Recovery did not toggle closed")
+
     delayed = Target.parse("ssh://me@alpha:2222/a%20%23folder")
     offline = Target.parse("ssh://me@offline")
     first = RemoteSession("a", "Editor", "d" * 32, target)
@@ -2635,12 +2652,13 @@ def exercise_recovery() -> None:
     fourth = RemoteSession("d", "Browser", "1" * 32, delayed)
     gate = Event()
 
-    def scan(login: Target, control: str) -> list[RemoteSession]:
+    def scan(login: Target, control: str, *, scan: Scan) -> list[RemoteSession]:
         if login == offline:
             raise RequestError("SSH connection failed", "Connection refused")
         if login == delayed.endpoint:
             assert gate.wait(5)
-            return [second, third, fourth]
+            alias = RemoteSession("a", "Editor", first.session, delayed)
+            return [second, third, fourth, alias]
         assert login == target.endpoint
         return [first]
 
@@ -2653,6 +2671,21 @@ def exercise_recovery() -> None:
         ),
         patch("atowm.workspaces.recovery.sessions", side_effect=scan) as query,
     ):
+        # Dismiss with a populated list and another request still in flight.
+        # Neither GTK's header function nor the SSH callback may retain it.
+        shell.action("recover")
+        early = shell.prompt
+        assert isinstance(early, Recovery)
+        pump(lambda picker=early: picker.matches == [first], "Could not check dismissal during recovery")
+        pending = early.scan
+        early.dismiss()
+        pump(lambda: shell.prompt is None, "Recovery did not close during a lookup")
+        closed = weakref.ref(early)
+        del early
+        gc.collect()
+        assert closed() is None and pending.cancelled
+        query.reset_mock()
+
         keys("-M", "logo", "-M", "shift", "-k", "r", "-m", "shift", "-m", "logo")
         listing = shell.prompt
         assert isinstance(listing, Recovery)
