@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import signal
 import subprocess
@@ -10,7 +11,7 @@ from unittest.mock import call, patch
 
 from atowm_common.projects import DirectoryIssue
 from atowm_viewer import Target, zmx
-from atowm_viewer.__main__ import terminal
+from atowm_viewer.__main__ import main, terminal
 from atowm_viewer.terminal import SAVED_COMMAND, choose, run
 
 RETRY = ("Enter", "Retry now")
@@ -20,6 +21,26 @@ PLAIN = ("Enter", "Log in without the project")
 
 
 class Terminal(unittest.TestCase):
+    def test_invalid_arguments_fail_before_ssh_or_gtk(self) -> None:
+        invalid = "argument uri: Use ssh://[user@]host[:port][/directory]"
+        for entry, args, message in (
+            (terminal, ["atlas"], invalid),
+            (terminal, ["--cwd", "src", "ssh://atlas"], "Invalid remote directory"),
+            (main, ["atlas", "a" * 32, "Editor"], invalid),
+            (main, ["ssh://atlas", "bad", "Editor"], "Invalid display ID"),
+        ):
+            with (
+                self.subTest(args=args),
+                patch.object(sys, "argv", ["command", *args]),
+                patch.object(sys, "stdout", new_callable=io.StringIO) as stdout,
+                patch.object(sys, "stderr", new_callable=io.StringIO) as stderr,
+                self.assertRaises(SystemExit) as error,
+            ):
+                entry()
+            self.assertEqual(error.exception.code, 2)
+            self.assertEqual(stdout.getvalue(), "")
+            self.assertEqual(stderr.getvalue(), json.dumps({"error": message}) + "\n")
+
     def test_resumed_ssh_command_and_exit_status(self) -> None:
         args = ["atowm-ssh", "--cwd", "/work/sub", "ssh://dev:2222/work", "--", "tool", "--", ""]
         with patch.object(sys, "argv", args), patch("atowm_viewer.__main__.run") as start:

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import sqlite3
 import subprocess
@@ -17,7 +16,7 @@ from pathlib import Path
 from atowm_common import sway
 from atowm_common.desktop import GioUnix, GLib, description, installed, keywords
 from atowm_common.projects import DirectoryError, check_directory
-from atowm_common.protocol import OutcomeUnknown
+from atowm_common.protocol import DISPLAY_ID, OutcomeUnknown
 
 from atowm_remote import receipts
 from atowm_remote.receipts import Reply
@@ -134,7 +133,7 @@ def handle(message: dict[str, str]) -> dict[str, object]:
     if op == "sessions":
         return dict(status="ok", sessions=sessions(runtime, message["path"]))
     session = message["session"]
-    if not re.fullmatch("[0-9a-f]{32}", session):
+    if not DISPLAY_ID.fullmatch(session):
         raise ValueError("Invalid display ID")
     directory = runtime / f"atowm-vnc-{session}"
     if op in ("start", "close"):

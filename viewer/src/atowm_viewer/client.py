@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from atowm_common import icons
-from atowm_common.protocol import valid_text
+from atowm_common.protocol import DISPLAY_ID, valid_text
 
 from atowm_viewer import Target, ssh_environment
 
@@ -199,7 +199,7 @@ def sessions(target: Target, control: str = "none") -> list[RemoteSession]:
         if not all(v and _valid_text(v) for v in values):
             continue
         desktop, name, session = values
-        if re.fullmatch("[0-9a-f]{32}", session):
+        if DISPLAY_ID.fullmatch(session):
             windows.append(RemoteSession(desktop, name, session))
     return windows
 

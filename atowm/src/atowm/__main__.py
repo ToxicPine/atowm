@@ -3,8 +3,9 @@ import json
 import os
 from pathlib import Path
 
+from atowm_common.cli import Parser, fail
 from atowm_common.protocol import NotPlaced, OutcomeUnknown
-from atowm_tools.cli import TEXT_HELP, Parser, add_reports, fail, prepare_remember
+from atowm_tools.cli import TEXT_HELP, add_reports, prepare_remember
 from atowm_tools.ipc import request
 
 from atowm.scopes.protocol import BUTTONS, DIRECTIONS, POSITIONS, WINDOW_OPERATIONS

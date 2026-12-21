@@ -1,7 +1,9 @@
 """Wire limits and report names shared by clients and the workspace broker."""
 
+import re
 from typing import Literal, TypeGuard, get_args
 
+DISPLAY_ID = re.compile("[0-9a-f]{32}")
 MAX_REQUEST_BYTES = 1024 * 1024
 InactiveState = Literal["idle", "complete", "stopped", "failed"]
 RunState = Literal["working", InactiveState]

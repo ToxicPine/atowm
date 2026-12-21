@@ -1,32 +1,18 @@
 """Small, silent-on-success commands for shell and agent hooks."""
 
 import argparse
-import json
 import os
-import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal, Never
+from typing import Literal
 
+from atowm_common.cli import Parser, fail
 from atowm_common.protocol import OutcomeUnknown
 
 from . import RUN_ACTIONS, Report, ack, attention, lock, status, title, unlock
 from .ipc import request
 
 TEXT_HELP = "use -- before text that starts with a dash"
-
-
-def fail(message: str, code: int = 1, *, outcome: str | None = None) -> Never:
-    reply = {"error": message}
-    if outcome:
-        reply["outcome"] = outcome
-    print(json.dumps(reply), file=sys.stderr)
-    raise SystemExit(code)
-
-
-class Parser(argparse.ArgumentParser):
-    def error(self, message: str) -> Never:
-        fail(message, 2)
 
 
 class Arguments(argparse.Namespace):
@@ -36,7 +22,9 @@ class Arguments(argparse.Namespace):
 
 def add_reports(add: Callable[..., argparse.ArgumentParser]) -> None:
     remember = add("remember", help="save a launch command in workspace history")
-    remember.add_argument("--cwd", help="resume directory (defaults to the current directory)")
+    remember.add_argument(
+        "--cwd", help="resume directory (current folder, or remote project for local SSH frontends)"
+    )
     remember.add_argument("--title", default="", help="suggest a workspace title")
     remember.add_argument("command", nargs=argparse.REMAINDER, help="-- executable [arguments...]")
     add("lock")
@@ -56,7 +44,11 @@ def prepare_remember(args: argparse.Namespace) -> None:
         if args.cwd is None:
             del args.cwd
     else:
-        args.cwd = str(Path(args.cwd or ".").expanduser().resolve())
+        try:
+            args.cwd = str(Path(args.cwd or ".").expanduser().resolve())
+        except RuntimeError as error:
+            # expanduser() cannot resolve a nonexistent account.
+            raise ValueError(str(error)) from error
 
 
 def main() -> None:

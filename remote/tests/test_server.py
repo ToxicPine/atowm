@@ -1,6 +1,8 @@
+import io
 import json
 import os
 import sqlite3
+import sys
 import tempfile
 import time
 import unittest
@@ -11,6 +13,7 @@ from unittest.mock import patch
 
 from atowm_common.projects import DirectoryError
 from atowm_remote import receipts
+from atowm_remote.__main__ import main
 from atowm_remote.host import WayVNC, caption
 from atowm_remote.server import answer, application, handle
 
@@ -18,6 +21,27 @@ SESSION = "a" * 32
 
 
 class Server(unittest.TestCase):
+    def test_protocol_replies_and_usage_errors_use_separate_streams(self) -> None:
+        with (
+            patch.object(sys, "argv", ["atowm-remote"]),
+            patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"[]\n"))),
+            patch.object(sys, "stdout", new_callable=io.StringIO) as stdout,
+            patch.object(sys, "stderr", new_callable=io.StringIO) as stderr,
+        ):
+            main()
+            self.assertEqual(
+                stdout.getvalue(), '{"status": "error", "error": "Invalid remote request"}\n'
+            )
+            self.assertEqual(stderr.getvalue(), "")
+            stdout.seek(0)
+            stdout.truncate()
+            sys.argv.append("--bad")
+            with self.assertRaises(SystemExit) as error:
+                main()
+            self.assertEqual(error.exception.code, 2)
+            self.assertEqual(stdout.getvalue(), "")
+            self.assertEqual(stderr.getvalue(), '{"error": "unrecognized arguments: --bad"}\n')
+
     def test_caption(self) -> None:
         self.assertEqual(caption([], "Editor"), "Editor")
         self.assertEqual(caption([{"focused": True, "name": "  a\nb  "}], "Editor"), "a b")

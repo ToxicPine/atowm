@@ -7,6 +7,7 @@ import time
 from typing import TYPE_CHECKING
 
 import gi
+from atowm_common.cli import fail
 
 from atowm_viewer import Target, client
 from atowm_viewer.client import CloseResult, DisplayPending, Lookup, Tunnel
@@ -363,8 +364,10 @@ class Viewer:
         self.sync()
 
 
-def view(uri: str, session: str, name: str, desktop: str | None) -> None:
+def view(target: Target, session: str, name: str, desktop: str | None) -> None:
+    if Gdk.Display.get_default() is None:
+        fail("No graphical display available")
     with reports() as local:
-        viewer = Viewer(Target.parse(uri), session, name, desktop, local)
+        viewer = Viewer(target, session, name, desktop, local)
         viewer.window.connect("destroy", lambda *_: Gtk.main_quit())
         Gtk.main()

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from atowm_common import sway
+from atowm_common.cli import Parser, fail
 from atowm_common.desktop import command
 
 from atowm_remote.server import application
@@ -70,6 +71,11 @@ class WayVNC:
 
 def host() -> None:
     """Run inside the new Sway. Track its actual windows, including forked apps."""
+    Parser(description="Supervise a private atowm display inside Sway.").parse_args()
+    if not all(
+        k in os.environ for k in ("RUNTIME_DIRECTORY", "ATOWM_DESKTOP", "ATOWM_PROJECT", "SWAYSOCK")
+    ):
+        fail("Run inside an atowm remote display")
     directory = Path(os.environ["RUNTIME_DIRECTORY"])
     desktop = os.environ["ATOWM_DESKTOP"]
     app = application(desktop)

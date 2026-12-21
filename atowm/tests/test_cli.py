@@ -6,6 +6,46 @@ import unittest
 from unittest.mock import patch
 
 from atowm.__main__ import cli, main
+from atowm_tools.cli import main as hook
+
+
+class ControllerOutput(unittest.TestCase):
+    def test_history_and_report_streams(self) -> None:
+        refused = '{"error": "Invalid or expired scope"}'
+        lost = '{"error": "Lost broker reply. Inspect state before retrying.", "outcome": "unknown"}'
+        for name, run in (("atowm", cli), ("atowmctl", hook)):
+            for args, reply, code, out, err in (
+                (["remember", "--", "vim", "forecast.py"], b'{"result":null}', 0, "", ""),
+                (
+                    ["remember", "--cwd"],
+                    b"",
+                    2,
+                    "",
+                    '{"error": "argument --cwd: expected one argument"}',
+                ),
+                (["remember"], refused.encode(), 1, "", refused),
+                (["remember"], b"", 1, "", lost),
+                (["title", "Weather"], b'{"result":"Active"}', 0, "Active\n" if run is cli else "", ""),
+            ):
+                with (
+                    self.subTest(name=name, args=args, reply=reply),
+                    patch.object(sys, "argv", [name, *args]),
+                    patch.object(sys, "stdout", new_callable=io.StringIO) as stdout,
+                    patch.object(sys, "stderr", new_callable=io.StringIO) as stderr,
+                    patch.dict(os.environ, ATOWM_SOCKET="/test", ATOWM_TOKEN="remote"),
+                    patch("socket.socket") as socket,
+                ):
+                    client = socket.return_value.__enter__.return_value
+                    client.makefile.return_value.__enter__.return_value.readline.return_value = reply
+                    if code:
+                        with self.assertRaises(SystemExit) as exit:
+                            run()
+                        self.assertEqual(exit.exception.code, code)
+                    else:
+                        run()
+                    self.assertEqual(stdout.getvalue(), out)
+                    self.assertEqual(stderr.getvalue(), err + "\n" if err else "")
+                    self.assertEqual(client.sendall.call_count, 0 if code == 2 else 1)
 
 
 def parse(*args: str) -> dict[str, object]:
