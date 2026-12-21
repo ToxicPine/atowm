@@ -34,7 +34,7 @@ The controller can [capture, type and click in background windows](controllers.m
 
 ## Launch applications
 
-Press **Super+D** to browse installed applications on the focused monitor. Search by name, keyword, description or executable. If you move focus with **Tab**, typing returns you to the search box and continues your query. Use **↑ ↓** to select and **Enter** to launch, or click a result. **Esc** or a second **Super+D** closes the launcher. To [recover a remote window](remote.md#close-and-recover) after a viewer crash, use **⋯ → Recover remote windows…** in the workspace sidebar.
+Press **Super+D** to browse installed applications on the focused monitor. Search by name, keyword, description or executable. If you move focus with **Tab**, typing returns you to the search box and continues your query. Use **↑ ↓** to select and **Enter** to launch, or click a result. **Esc** or a second **Super+D** closes the launcher. To [recover a remote window](remote.md#recover-a-running-app) after a viewer crash, press **Super+Shift+R** or choose **⋯ → Recover remote windows…** in the remote workspace’s sidebar menu.
 
 The list comes from visible `.desktop` entries. To add a personal launcher, put its file in `~/.local/share/applications/`. Use **Super+Return** for commands without a desktop entry.
 
@@ -187,6 +187,7 @@ While the guide is open, windows dim and stop taking input. Each shows its app i
 | Shortcut | Action |
 | --- | --- |
 | Super+Return / Super+D | Open a terminal or the app launcher |
+| Super+R / Super+Shift+R | Open workspace history or recover remote windows |
 | `Super+\` / Super+− / Super+T | Add a terminal beside, below or in a tab |
 | Super+← / → or Super+[ / ] | Previous or next tab |
 | Super+W / Super+S / Super+E | Tabbed, stacked or split layout |

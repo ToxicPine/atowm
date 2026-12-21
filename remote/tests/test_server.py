@@ -89,6 +89,22 @@ class Server(unittest.TestCase):
                     handle(dict(op="sessions", path="/x"))["sessions"],
                     [dict(session=SESSION, desktop="a", name="A")],
                 )
+                home = runtime / ("atowm-vnc-" + "b" * 32)
+                home.mkdir()
+                (home / "app.json").write_text(json.dumps(dict(path="", desktop="b", name="B")))
+                self.assertEqual(
+                    handle(dict(op="sessions", path=""))["sessions"],
+                    [dict(session="b" * 32, desktop="b", name="B")],
+                )
+                windows = handle(dict(op="sessions", scope="device"))["sessions"]
+                assert isinstance(windows, list)
+                self.assertCountEqual(
+                    windows,
+                    [
+                        dict(session=SESSION, desktop="a", name="A", path="/x"),
+                        dict(session="b" * 32, desktop="b", name="B", path=""),
+                    ],
+                )
                 installed.assert_not_called()
                 with patch.object(Path, "glob", side_effect=AssertionError("Unexpected session scan")):
                     self.assertEqual(handle(dict(op="list", path=folder))["apps"], [])

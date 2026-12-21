@@ -51,7 +51,7 @@ def catalogue() -> list[dict[str, str]]:
     ]
 
 
-def sessions(runtime: Path, path: str) -> list[dict[str, str]]:
+def sessions(runtime: Path, path: str | None) -> list[dict[str, str]]:
     windows = []
     for file in runtime.glob("atowm-vnc-*/app.json"):
         try:
@@ -62,9 +62,13 @@ def sessions(runtime: Path, path: str) -> list[dict[str, str]]:
             isinstance(saved.get(key), str) for key in ("name", "desktop", "path")
         ):
             continue
-        if saved["path"] == path:
-            session = file.parent.name.removeprefix("atowm-vnc-")
-            windows.append(dict(desktop=saved["desktop"], name=saved["name"], session=session))
+        if path is not None and saved["path"] != path:
+            continue
+        session = file.parent.name.removeprefix("atowm-vnc-")
+        row = dict(desktop=saved["desktop"], name=saved["name"], session=session)
+        if path is None:
+            row["path"] = saved["path"]
+        windows.append(row)
     return windows
 
 
@@ -138,7 +142,10 @@ def handle(message: dict[str, str]) -> dict[str, object]:
         raise ValueError("Remote user session unavailable. XDG_RUNTIME_DIR is unset.")
     runtime = Path(os.environ["XDG_RUNTIME_DIR"])
     if op == "sessions":
-        return dict(status="ok", sessions=sessions(runtime, message["path"]))
+        # A pathless project means the login directory. Only an explicit
+        # device query includes sessions from every folder on this account.
+        path = None if message.get("scope") == "device" else message["path"]
+        return dict(status="ok", sessions=sessions(runtime, path))
     session = message["session"]
     if not DISPLAY_ID.fullmatch(session):
         raise ValueError("Invalid display ID")

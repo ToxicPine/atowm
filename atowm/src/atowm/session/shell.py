@@ -416,6 +416,7 @@ class Shell:
         if self.prompt:
             if (
                 (action == "history" and isinstance(self.prompt, History))
+                or (action == "recover" and isinstance(self.prompt, Recovery))
                 or (action == "controls" and isinstance(self.prompt, Controls))
                 or (action == "power" and isinstance(self.prompt, PowerMode))
                 or (action == "apps" and isinstance(self.prompt, Launcher))
@@ -455,6 +456,9 @@ class Shell:
             return
         if action == "switch":
             self.prompt = Switcher(self)
+            return
+        if action == "recover":
+            self.recover(self.current)
             return
         if action == "history":
             self.prompt = History(self)
@@ -504,7 +508,9 @@ class Shell:
         return sorted(self.catalogue.tasks, key=order)
 
     def location_changed(self) -> None:
-        if isinstance(self.prompt, (Switcher, History)) and self.prompt.entry.get_text().strip():
+        if isinstance(self.prompt, Recovery) or (
+            isinstance(self.prompt, (Switcher, History)) and self.prompt.entry.get_text().strip()
+        ):
             self.prompt.refresh()
 
     def sidebar(self, *, changed: bool = False) -> None:
@@ -520,9 +526,10 @@ class Shell:
             section.sync(self, groups[name], animate)
 
     def recover(self, task: Task) -> None:
-        if self.prompt or not task.remote or task.id in self.closing:
+        if self.prompt or task.id in self.closing:
             return
-        self.open(task)
+        if self.current is not task:
+            self.open(task)
         if self.current is task:
             self.prompt = Recovery(self, task)
 
@@ -634,9 +641,11 @@ class Shell:
         # Only a new launch supplies a desktop ID. Recovery must never start a
         # replacement if the original session ends while the picker is open.
         if isinstance(item, RemoteApp):
-            window = RemoteSession(item.desktop, item.name, secrets.token_hex(16))
+            window = RemoteSession(item.desktop, item.name, secrets.token_hex(16), task.remote)
             start = [item.desktop]
         else:
+            if item.target != task.remote:
+                return
             window = item
             start = []
         argv = ["atowm-viewer", "--", task.project, window.session, window.name, *start]
@@ -657,7 +666,7 @@ class Shell:
             return None
         # Two viewers would compete to set the size of one remote display.
         remote = task.remote
-        key = (remote, viewer.session) if remote and viewer else None
+        key = viewer.key if viewer else None
         if key in self.viewers:
             return None
         cwd = cwd or task.cwd

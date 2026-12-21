@@ -30,7 +30,7 @@
 .workspace .position, .workspaceTitle .projectPath, .workspace .keys,
 .workspace .primary label, .actions .secondary label,
 .summary .destination, .workspace .combo, .path, .appDetail, .tileDetail, .levelPicker label, .targetDetail,
-.levelPercent, .notice .message { font-size: 12px; }
+.recoveryDevice .workspaceDetail, .levelPercent, .notice .message { font-size: 12px; }
 
 /* Display type is reserved for chrome, notification titles and navigation. */
 .guideTitle .workspaceNumber, #guide .digit, .notice .subject { font-size: 14px; }

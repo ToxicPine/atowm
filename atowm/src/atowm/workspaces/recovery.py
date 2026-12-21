@@ -1,68 +1,316 @@
-"""Reattach a surviving remote display after its local viewer was lost."""
+"""Reattach surviving displays, scoped to the current SSH login or all known logins."""
 
 from __future__ import annotations
 
-from concurrent.futures import Future
+from collections import Counter
+from concurrent.futures import Future, ThreadPoolExecutor
+from functools import partial
 from typing import TYPE_CHECKING
 
+from atowm_viewer import Target
 from atowm_viewer.client import RemoteSession, RequestError, sessions
 
-from atowm.model import Task
-from atowm.ui.bindings import GLib, Gtk
+from atowm.model import Task, remote_project, uid
+from atowm.ui import glyphs
+from atowm.ui.bindings import Gdk, GLib, Gtk, Pango
 from atowm.ui.picker import Picker
-from atowm.ui.widgets import box, clipped_label, label
-from atowm.workspaces.activity import RemoteLocation
+from atowm.ui.widgets import TextLines, box, clipped_label, label
+from atowm.workspaces.activity import Device, remote_path
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
 
 
+def order(window: RemoteSession) -> tuple[str, int, str, str, str]:
+    target = window.target
+    return target.destination, target.port or 0, target.path, window.name.casefold(), window.session
+
+
+class SessionRow(Gtk.Box):
+    def __init__(self, item: RemoteSession, show_path: bool) -> None:
+        super().__init__(spacing=12)
+        self.item = item
+        columns = box(spacing=12)
+        columns.set_homogeneous(True)
+        columns.add(clipped_label(item.name, "taskTitle", 22 if show_path else 44))
+        if show_path:
+            columns.add(remote_path(item.target, "appDetail", 26))
+        self.pack_start(columns, True, True, 0)
+        self.add(label(item.session[:8], "savedTime"))
+
+
 class Recovery(Picker[RemoteSession]):
     def __init__(self, ui: Shell, task: Task) -> None:
-        super().__init__(
-            ui, "Recover remote windows", "atowm-recover", "Search by name or ID…", "Recover"
+        self.project = task.remote
+        self.destinations = self.workspaces(ui)
+        search = (
+            "Search by app, folder or ID…" if self.project else "Search by app, device, folder or ID…"
         )
-        self.task = task
-        target = task.remote
-        assert target
+        super().__init__(ui, "Recover remote windows", "atowm-recover", search, "Recover")
+        self.expanded = False
+        self.other_count = 0
         self.windows: list[RemoteSession] = []
-        self.message = "Checking for running windows…"
-        self.details.get_style_context().add_class("summary")
-        self.details.pack_start(RemoteLocation(target, ui.ssh), True, True, 0)
+        self.counts: Counter[Target] = Counter()
+        self.errors: dict[str, str] = {}
+        targets = {self.project.endpoint} if self.project else ui.catalogue.remote_endpoints()
+        self.known = bool(targets)
+        self.pending = len(targets)
+        self.empty.set_ellipsize(Pango.EllipsizeMode.END)
+        self.empty.set_max_width_chars(58)
         self.rows.set_activate_on_single_click(True)
+        self.rows.set_header_func(self.group)
+        self.notice = label("", "appDetail", 58)
+        self.fields.add(self.notice)
+        self.more = self.disclosure(False)
+        self.fields.add(self.more)
+        self.details.get_style_context().add_class("summary")
+        self.preview = TextLines()
+        self.title = clipped_label("", "taskTitle", 48)
+        self.title.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        self.preview.add(self.title)
+        self.details.pack_start(self.preview, True, True, 0)
+        # The overlay shows its entire tree after the first filter pass.
+        self.details.show_all()
+        for widget in (self.notice, self.more, self.details):
+            widget.set_no_show_all(True)
+        self.device: Device | None = None
+        self.endpoint: Target | None = None
+        self.action = "Recover"
+        self.window.connect("set-focus", self.focus_changed)
         self.present()
-        future = ui.pool.submit(sessions, target, ui.ssh.control_path(target))
-        future.add_done_callback(lambda f: GLib.idle_add(self.loaded, f))
 
-    def loaded(self, future: Future[list[RemoteSession]]) -> None:
+        # Bound fan-out independently of the desktop's worker pool. Closing
+        # the picker cancels queued lookups and ignores late SSH replies.
+        pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="recovery")
+        self.window.connect("destroy", lambda _: pool.shutdown(wait=False, cancel_futures=True))
+        for target in sorted(targets, key=lambda t: (t.destination, t.port or 0)):
+            future = pool.submit(sessions, target, ui.ssh.control_path(target))
+            future.add_done_callback(partial(self.complete, target))
+
+    def complete(self, target: Target, future: Future[list[RemoteSession]]) -> None:
+        if not future.cancelled():
+            GLib.idle_add(self.loaded, target, future)
+
+    def loaded(self, target: Target, future: Future[list[RemoteSession]]) -> None:
         if self.closing or not self.window.get_realized():
             return
+        self.pending -= 1
         try:
-            self.windows = [
-                w for w in future.result() if (self.task.remote, w.session) not in self.ui.viewers
-            ]
-            self.message = "No matching windows" if self.windows else "No windows to recover"
-        except Exception as error:
-            self.message = (
+            windows = future.result()
+            if windows:
+                self.ui.ssh.resolve(target)
+                self.windows.extend(windows)
+        except (OSError, ValueError) as error:
+            reason = (
                 error.summary if isinstance(error, RequestError) else "Could not check remote windows"
             )
-            self.empty.set_tooltip_text(str(error))
-        self.filter()
+            login = target.destination + (f":{target.port}" if target.port else "")
+            self.errors[f"{login} · {reason}"] = f"{login} · {error}"
+        self.refresh()
+
+    def disclosure(self, expanded: bool) -> Gtk.Button:
+        button = Gtk.Button()
+        button.get_style_context().add_class("recoveryMore")
+        row = box(spacing=8)
+        row.add(glyphs.Icon(glyphs.COLLAPSE if expanded else glyphs.EXPAND))
+        text = clipped_label("", "appDetail", 46, tooltip_target=button)
+        row.pack_start(text, True, True, 0)
+        row.add(label("Alt+1" if expanded else "Alt+2", "combo"))
+        button.add(row)
+        button.connect("clicked", lambda _: self.expand(not expanded))
+        if expanded:
+            assert self.project
+            text.set_text(f"Other projects on {self.project.host} · {self.other_count}")
+        else:
+            self.more_label = text
+        button.show_all()
+        return button
+
+    def expand(self, expanded: bool) -> None:
+        if self.project and self.expanded != expanded and (self.other_count or self.expanded):
+            self.entry.grab_focus_without_selecting()
+            self.expanded = expanded
+            self.refresh()
+
+    def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
+        if self.project and event.state & Gdk.ModifierType.MOD1_MASK:
+            if event.keyval in (Gdk.KEY_1, Gdk.KEY_2):
+                self.expand(event.keyval == Gdk.KEY_2)
+                return True
+        return super().key(win, event)
+
+    def group(self, row: Gtk.ListBoxRow, before: Gtk.ListBoxRow | None) -> None:
+        """GTK headers share the scroll area but never become search results."""
+        child = row.get_child()
+        if not isinstance(child, SessionRow):
+            return
+        target = child.item.target
+        prior = before.get_child() if before else None
+        previous = prior.item.target if isinstance(prior, SessionRow) else None
+        if self.project:
+            first = target != self.project and previous in (None, self.project)
+            row.set_header(self.disclosure(True) if first else None)
+            return
+        if previous and previous.endpoint == target.endpoint:
+            row.set_header(None)
+            return
+        header = box(spacing=8, style="recoveryDevice")
+        header.pack_start(Device(target, self.ui.ssh, live=False), True, True, 0)
+        count = self.counts[target.endpoint]
+        header.add(label(f"{count} window" if count == 1 else f"{count} windows", "savedTime"))
+        header.show_all()
+        row.set_header(header)
+
+    def refresh(self) -> None:
+        if not self.closing:
+            self.destinations = self.workspaces(self.ui)
+            self.filter()
+
+    def status(self, has_rows: bool, searching: bool) -> str:
+        """Keep successful results usable when another device is slow or offline."""
+        message = ""
+        if self.pending:
+            message = "Checking for running windows…"
+        elif len(self.errors) == 1:
+            message = next(iter(self.errors))
+        elif self.errors:
+            message = f"Could not check {len(self.errors)} devices"
+        self.notice.set_visible(bool(message and has_rows))
+        self.notice.set_text(message)
+        detail = "\n".join(self.errors.values()) or None
+        self.notice.set_tooltip_text(detail)
+        self.empty.set_tooltip_text(detail)
+        if message:
+            return message
+        if not self.known:
+            return "No known SSH devices"
+        if self.other_count:
+            return "No matches in this project" if searching else "No windows to recover in this project"
+        return "No matching windows" if searching else "No windows to recover"
 
     def filter(self, *_: object) -> None:
-        query = self.entry.get_text().casefold().strip()
-        self.replace(
-            [w for w in self.windows if query in f"{w.name} {w.session}".casefold()], self.message
-        )
+        keep = self.matches[self.index] if self.matches else None
+        words = self.entry.get_text().casefold().split()
+        matches, other = [], []
+        for window in self.windows:
+            if window.key in self.ui.viewers:
+                continue
+            target = window.target
+            if words:
+                name = self.ui.ssh.name(target)
+                task = self.destinations.get(target)
+                title = task.title if task else target.folder
+                text = f"{window.name} {window.session} {target.path} {name} {target.port or ''} {title}"
+                haystack = text.casefold()
+                if not all(word in haystack for word in words):
+                    continue
+            if self.project and target != self.project:
+                other.append(window)
+            else:
+                matches.append(window)
 
-    def content(self, item: RemoteSession) -> Gtk.Box:
-        row = box(spacing=12)
-        row.pack_start(clipped_label(item.name, "taskTitle", 44), True, True, 0)
-        row.add(label(item.session[:8], "appDetail"))
-        return row
+        matches.sort(key=order)
+        self.other_count = count = len(other)
+        self.more.set_visible(bool(count) and not self.expanded)
+        if self.expanded:
+            matches.extend(sorted(other, key=order))
+        elif count and self.project:
+            unit = (
+                ("match" if count == 1 else "matches")
+                if words
+                else ("window" if count == 1 else "windows")
+            )
+            extra = " more" if matches else ""
+            self.more_label.set_text(f"Show {count}{extra} {unit} on {self.project.host}")
+
+        self.counts = Counter(w.target.endpoint for w in matches)
+        self.rows.invalidate_headers()
+        self.details.set_visible(bool(matches or self.project))
+        empty = self.status(bool(matches), bool(words))
+        self.limit = self.scroll.height_limit(self.window, self.body)
+        self.replace(matches, empty, matches.index(keep) if keep in matches else 0)
+        self.focus_order = (self.entry, self.close)
+        if self.more.get_visible():
+            self.focus_order = (self.entry, self.more, self.close)
+        elif count and self.expanded:
+            first = self.rows.get_row_at_index(len(matches) - count)
+            if first and (button := first.get_header()):
+                self.focus_order = (self.entry, button, self.close)
+
+    def content(self, item: RemoteSession) -> SessionRow:
+        return SessionRow(item, show_path=item.target != self.project)
+
+    @staticmethod
+    def workspaces(ui: Shell) -> dict[Target, Task]:
+        # Prefer the focused workspace, then the most recently visited match.
+        destinations = {}
+        for task in ui.recent + ui.catalogue.tasks:
+            if task.id not in ui.closing and (target := task.remote):
+                destinations.setdefault(target, task)
+        return destinations
+
+    def selected(self, listing: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
+        super().selected(listing, row)
+        child = row.get_child() if row else None
+        target = child.item.target if isinstance(child, SessionRow) else self.project
+        action = "Recover"
+        if target:
+            if target == self.project:
+                self.title.set_text(target.path or "~")
+            elif task := self.destinations.get(target):
+                self.title.set_text(f"Recover in {task.title}")
+            else:
+                self.title.set_text(f"Create workspace “{target.folder}”")
+                action = "Create & recover"
+            if target.endpoint != self.endpoint:
+                if self.device:
+                    self.device.destroy()
+                self.endpoint = target.endpoint
+                self.device = Device(target, self.ui.ssh)
+                self.preview.add(self.device)
+                self.device.show()
+        self.action = action
+        self.focus_changed(self.window, self.window.get_focus())
+
+    def focus_changed(self, _: Gtk.Window, focus: Gtk.Widget | None) -> None:
+        if focus is self.close:
+            self.hints.set_hints(("Tab", "Search"), ("Enter", "Close"))
+        elif isinstance(focus, Gtk.Button):
+            self.hints.set_hints(("Space", "Collapse" if self.expanded else "Expand"), ("↑↓", "Results"))
+        elif self.matches:
+            self.hints.set_hints(("↑↓", "Select"), ("Enter", self.action))
+        elif self.more.get_visible():
+            self.hints.set_hints(("Enter", "Show matches"))
+        else:
+            self.hints.set_hints()
 
     def accept(self) -> None:
-        if not self.matches or self.closing:
+        if self.closing:
+            return
+        if not self.matches:
+            self.expand(True)
             return
         window = self.matches[self.index]
-        self.dismiss(after=lambda: self.ui.view_remote(self.task, window))
+        self.dismiss(after=lambda: self.recover(window))
+
+    def recover(self, window: RemoteSession) -> None:
+        if window.key in self.ui.viewers:
+            return
+        task = self.workspaces(self.ui).get(window.target)
+        if task is None:
+            if any(t.remote == window.target for t in self.ui.catalogue.tasks):
+                self.ui.notifications.error("Could not recover window", "The workspace is closing.")
+                return
+            # A surviving display can outlive the directory it was launched
+            # from. Attaching only needs its ID, never a fresh project launch.
+            projects = self.ui.catalogue.projects
+            uri = next((p for p in projects if remote_project(p) == window.target), window.target.uri)
+            task = Task.for_remote(uid(), uri)
+            try:
+                self.ui.catalogue.add_remote(task)
+            except OSError as error:
+                self.ui.notifications.error("Could not create workspace", str(error))
+                return
+        self.ui.open(task)
+        if self.ui.current is task:
+            self.ui.view_remote(task, window)

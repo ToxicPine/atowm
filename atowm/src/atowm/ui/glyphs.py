@@ -263,6 +263,8 @@ def draw_status_slash(cr: cairo.Context) -> None:
 CLOSE = Glyph(lambda cr: cross(cr, 5.5), 2.2, 16, cairo.LineCap.BUTT)
 PIN = Glyph(_pin, 1.4, 16)
 RECOVER = Glyph(_recover, 1.4, 16)
+EXPAND = Glyph(lambda cr: path(cr, ((-4, -2), (0, 2), (4, -2))), 1.5, 14)
+COLLAPSE = Glyph(lambda cr: path(cr, ((-4, 2), (0, -2), (4, 2))), 1.5, 14)
 DEVICE = Glyph(partial(_server, compact=True), 1, 14)
 BRANCH = Glyph(_branch, 1.25, 14, cairo.LineCap.BUTT)
 WORK = {

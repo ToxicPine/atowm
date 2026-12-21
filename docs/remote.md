@@ -336,12 +336,33 @@ another run.
   The viewer can’t tell **File → Quit** inside the app from a crash, or
   detect a cancelled save prompt after the host accepted a close.
   Launch failures still report the error, even before the first frame.
-- If the viewer crashes or the desktop restarts, the remote user manager
-  may still be running the app. Open the workspace’s **⋯** menu in the
-  sidebar and choose **Recover remote windows…**. Search by name or short
-  ID. This checks the same SSH destination, port and project path and
-  skips viewers already tracked by this desktop. Recovery needs the updated
-  remote helper. A viewer that’s still open reconnects on its own.
+
+### Recover a running app
+
+If the viewer crashes or the desktop restarts, an app can still be running
+on the host. Press **Super+Shift+R** to find displays without a viewer on
+this desktop. A viewer that’s already open reconnects on its own.
+
+- **From a remote workspace**, you see its project folder first. **Alt+2**
+  shows windows from other folders on the same SSH account and port.
+  **Alt+1** hides them. The workspace’s **⋯ → Recover remote windows…**
+  menu opens the same picker.
+- **From Home or a local project**, you get one list grouped by device.
+  Each row shows its folder, with windows from the same folder together.
+  atowm checks each SSH login in open workspaces, saved
+  projects and History once. Results arrive independently, so you can
+  recover a window while another host is offline.
+
+Search by app, workspace title, device, path or display ID. **↑ ↓** skip
+headings. If the only matches are in other folders, **Enter** reveals
+them first. Search and expansion use the results already fetched.
+
+Check the destination under the list, then press **Enter**. atowm prefers
+the current workspace, then the most recently visited one for that login
+and folder. **Create & recover** opens a new workspace if needed. Recovery
+attaches by display ID, so it works even if the original folder is gone.
+It never reruns a saved command or launches a replacement app. The host
+needs the updated `atowm-remote` helper.
 
 ### How the viewer checks a lost reply
 

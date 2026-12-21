@@ -18,12 +18,14 @@ from atowm_viewer.client import (
     Lookup,
     Rejected,
     RemoteApp,
+    RemoteSession,
     RequestError,
     attach,
     close_window,
     discover,
     fetch_icons,
     response,
+    sessions,
 )
 from atowm_viewer.project import check_project
 
@@ -31,6 +33,30 @@ SESSION = "a" * 32
 
 
 class Client(unittest.TestCase):
+    def test_sessions_stay_on_the_queried_login(self) -> None:
+        login = Target.parse("ssh://me@[::1]:2222")
+        folder = Target.parse("ssh://me@[::1]:2222/a%20%3F%23%25")
+        self.assertEqual(Target.parse(folder.uri), folder)
+        row = dict(desktop="a", name="Editor", session=SESSION, path=folder.path, destination="other")
+        rows = [
+            row,
+            dict(row, path="/duplicate"),
+            dict(row, path="", session="b" * 32),
+            dict(row, path="ssh://other", session="c" * 32),
+            dict(row, path="/bad\n", session="d" * 32),
+            dict(row, session="../other"),
+            None,
+        ]
+        with patch("atowm_viewer.client.request", return_value=dict(sessions=rows)) as request:
+            self.assertEqual(
+                sessions(login, "/master"),
+                [
+                    RemoteSession("a", "Editor", SESSION, folder),
+                    RemoteSession("a", "Editor", "b" * 32, login),
+                ],
+            )
+            request.assert_called_once_with(login, "sessions", control="/master", scope="device")
+
     def test_destination(self) -> None:
         uri = "ssh://me@DevBox:2222/work/space here"
         target = Target.parse(uri)

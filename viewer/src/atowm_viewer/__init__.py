@@ -6,8 +6,9 @@ import ipaddress
 import os
 import re
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 from typing import Literal
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 
 def ssh_environment() -> dict[str, str]:
@@ -43,6 +44,22 @@ class Target:
     def endpoint(self) -> Target:
         """Workspaces in different directories can share the same SSH connection."""
         return Target(self.destination, self.port, "") if self.path else self
+
+    @property
+    def host(self) -> str:
+        return self.destination.rpartition("@")[2]
+
+    @property
+    def folder(self) -> str:
+        return (PurePosixPath(self.path).name or "/") if self.path else "Home"
+
+    @property
+    def uri(self) -> str:
+        port = f":{self.port}" if self.port else ""
+        user, sep, host = self.destination.rpartition("@")
+        if ":" in host:
+            host = f"[{host}]"
+        return f"ssh://{user}{sep}{host}{port}{quote(self.path)}"
 
     def environment(self) -> dict[str, str]:
         # Empty means use OpenSSH configuration and the login directory respectively.

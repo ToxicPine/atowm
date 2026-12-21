@@ -34,6 +34,11 @@ class RemoteSession:
     desktop: str
     name: str
     session: str
+    target: Target
+
+    @property
+    def key(self) -> tuple[Target, str]:
+        return self.target, self.session
 
 
 class DisplayPending(ValueError):
@@ -197,10 +202,12 @@ def fetch_icons(target: Target, apps: tuple[RemoteApp, ...], control: str = "non
 
 
 def sessions(target: Target, control: str = "none") -> list[RemoteSession]:
-    rows = request(target, "sessions", control=control, path=target.path).get("sessions")
+    """One account-wide scan. The host can supply a folder, never another SSH endpoint."""
+    rows = request(target, "sessions", control=control, scope="device").get("sessions")
     if not isinstance(rows, list):
         raise ValueError("Missing remote session list")
     windows = []
+    seen = set()
     for row in rows:
         if not isinstance(row, dict):
             continue
@@ -208,8 +215,15 @@ def sessions(target: Target, control: str = "none") -> list[RemoteSession]:
         if not all(v and _valid_text(v) for v in values):
             continue
         desktop, name, session = values
-        if DISPLAY_ID.fullmatch(session):
-            windows.append(RemoteSession(desktop, name, session))
+        path = row.get("path")
+        if path != "" and not (
+            isinstance(path, str) and path.startswith("/") and _valid_text(path) and path.isprintable()
+        ):
+            continue
+        if DISPLAY_ID.fullmatch(session) and session not in seen:
+            seen.add(session)
+            project = Target(target.destination, target.port, path)
+            windows.append(RemoteSession(desktop, name, session, project))
     return windows
 
 

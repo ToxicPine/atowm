@@ -16,7 +16,7 @@ from unittest.mock import Mock, patch
 
 import cairo
 from atowm.integrations.waterfall import NAME, PATH
-from atowm.model import Catalogue, Launch, Task, Timer, uid
+from atowm.model import Catalogue, Launch, Task, Timer, terminal_command, uid
 from atowm.notifications.feed import Notice
 from atowm.notifications.inbox import Inbox
 from atowm.projects import Project
@@ -2307,8 +2307,9 @@ def exercise_remote() -> None:
     assert "backend.desktop" not in {a["desktop"] for a in remote_catalogue()}
     uri = "ssh://user@lab:2222/remote%20only"
     row = RemoteApp("editor.desktop", "A remote editor", "Remote", "editor", "1" * 32)
-    resume = RemoteSession(row.desktop, row.name, "a" * 32)
-    visible = RemoteSession(row.desktop, row.name, "b" * 32)
+    target = Target.parse(uri)
+    resume = RemoteSession(row.desktop, row.name, "a" * 32, target)
+    visible = RemoteSession(row.desktop, row.name, "b" * 32, target)
     ready = Event()
     artwork = Event()
 
@@ -2497,14 +2498,38 @@ def exercise_remote() -> None:
         pump(lambda: shell.prompt is None, "Cached launcher did not close")
         assert "ATOWM_SSH_DESTINATION=user@lab" in env and "ATOWM_REMOTE_PATH=/remote only" in env
         try:
-            with patch("atowm.workspaces.recovery.sessions", return_value=[visible, resume]):
+            other = RemoteSession(
+                "notes", "Notes", "c" * 32, Target.parse("ssh://user@lab:2222/elsewhere")
+            )
+            with patch(
+                "atowm.workspaces.recovery.sessions", return_value=[other, visible, resume]
+            ) as scan:
                 actions = shell.sections[task.section].members[sway.workspace(task)].actions
                 recover = actions.menu.get_children()[2]
                 assert recover.get_accessible().get_name() == "Recover remote windows…"
                 recover.activate()
                 recovery = shell.prompt
                 assert isinstance(recovery, Recovery)
+                assert not recovery.more.get_visible() and not recovery.notice.get_visible()
+                assert recovery.details.get_visible() and "Checking" in recovery.empty.get_text()
                 pump(lambda: recovery.matches == [resume], "Recovery should omit open viewers")
+                assert recovery.more.get_visible()
+                keys("-M", "alt", "-k", "2", "-m", "alt")
+                assert recovery.matches == [resume, other]
+                keys("-k", "Down")
+                assert recovery.matches[recovery.index] == other
+                keys("-M", "alt", "-k", "1", "-m", "alt")
+                assert recovery.matches == [resume]
+                recovery.entry.set_text("notes")
+                assert not recovery.matches and recovery.more.get_visible()
+                keys("-k", "Return")
+                assert recovery.matches == [other]
+                recovery.entry.set_text("no match")
+                recovery.entry.set_text("")
+                assert recovery.matches == [resume, other]
+                keys("-k", "Tab", "-k", "Return")
+                assert recovery.matches == [resume] and recovery.window.get_focus() == recovery.entry
+                scan.assert_called_once_with(target.endpoint, "/test/master")
                 with patch.object(shell, "spawn") as spawn:
                     recovery.accept()
                     pump(lambda: spawn.called, "Recovery did not attach")
@@ -2586,6 +2611,92 @@ def exercise_remote() -> None:
                 )
         assert history.error_id not in shell.notifications.feed.history
     print("Remote workspace, SSH status, discovery, viewer and history routing passed")
+
+
+def exercise_recovery() -> None:
+    recent = shell.current
+    target = recent.remote
+    assert target
+    local = next(t for t in shell.catalogue.tasks if not t.remote)
+    shell.open(local)
+    with patch.object(shell.catalogue, "remote_endpoints", return_value=set()):
+        shell.action("recover")
+        empty = shell.prompt
+        assert isinstance(empty, Recovery)
+        assert empty.empty.get_text() == "No known SSH devices"
+        assert not any(w.get_visible() for w in (empty.more, empty.notice, empty.details))
+        shell.action("recover")
+        pump(lambda: shell.prompt is None, "Recovery did not toggle closed")
+    delayed = Target.parse("ssh://me@alpha:2222/a%20%23folder")
+    offline = Target.parse("ssh://me@offline")
+    first = RemoteSession("a", "Editor", "d" * 32, target)
+    second = RemoteSession("b", "Notes", "e" * 32, delayed)
+    third = RemoteSession("c", "Clock", "f" * 32, delayed.endpoint)
+    fourth = RemoteSession("d", "Browser", "1" * 32, delayed)
+    gate = Event()
+
+    def scan(login: Target, control: str) -> list[RemoteSession]:
+        if login == offline:
+            raise RequestError("SSH connection failed", "Connection refused")
+        if login == delayed.endpoint:
+            assert gate.wait(5)
+            return [second, third, fourth]
+        assert login == target.endpoint
+        return [first]
+
+    with (
+        patch("atowm.session.ssh.Connection.run"),
+        patch.object(
+            shell.catalogue,
+            "remote_endpoints",
+            return_value={target.endpoint, delayed.endpoint, offline},
+        ),
+        patch("atowm.workspaces.recovery.sessions", side_effect=scan) as query,
+    ):
+        keys("-M", "logo", "-M", "shift", "-k", "r", "-m", "shift", "-m", "logo")
+        listing = shell.prompt
+        assert isinstance(listing, Recovery)
+        pump(lambda: listing.matches == [first], "A slow host blocked recovery")
+        gate.set()
+        pump(lambda: not listing.pending, "Recovery did not finish")
+        assert query.call_count == 3 and listing.matches == [third, fourth, second, first]
+        assert listing.index == 3 and not listing.more.get_visible()
+        assert listing.notice.get_visible() and "offline" in listing.notice.get_text()
+        assert "Connection refused" in (listing.notice.get_tooltip_text() or "")
+        # One heading per device. Each window carries its own folder.
+        assert [bool(row.get_header()) for _, row in listing.rows.entries] == [True, False, False, True]
+        for item, row in listing.rows.entries:
+            child = row.get_child()
+            assert isinstance(child, Gtk.Box) and isinstance(item, RemoteSession)
+            columns, _ = child.get_children()
+            assert isinstance(columns, Gtk.Box)
+            folder = columns.get_children()[1]
+            assert isinstance(folder, Gtk.Label) and folder.get_text() == (item.target.path or "~")
+        keys("-k", "Down")
+        assert listing.index == 0 and "Create workspace" in listing.title.get_text()
+        listing.entry.set_text("lab dddd")
+        assert listing.matches == [first] and recent.title in listing.title.get_text()
+        with patch.object(shell, "spawn") as spawn:
+            listing.accept()
+            pump(lambda: spawn.called, "Recovery missed an open workspace")
+            assert shell.current is recent and spawn.call_args.kwargs["viewer"] == first
+        shell.open(local)
+        shell.action("recover")
+        picker = shell.prompt
+        assert isinstance(picker, Recovery)
+        picker.entry.set_text("alpha 2222 folder notes")
+        pump(lambda: picker.matches == [second], "Missing cross-device search result")
+        with patch.object(shell, "spawn") as spawn:
+            picker.accept()
+            pump(lambda: spawn.called, "Recovery did not recreate a workspace")
+            spawn.assert_called_once_with(
+                shell.current,
+                ["atowm-viewer", "--", delayed.uri, second.session, second.name],
+                viewer=second,
+            )
+            assert shell.current.remote == delayed and shell.current.title == delayed.folder
+            assert shell.current.command == terminal_command(delayed.uri)
+    print("Global recovery, partial failure, selection and workspace routing passed")
 
 
 def exercise_launcher(task: Task) -> None:
@@ -3994,6 +4105,7 @@ try:
     exercise_app_cache()
     with patch.dict(shell.catalogue.appearance, motion=True):
         exercise_remote()
+        exercise_recovery()
 finally:
     provider = shell.bars.items["waterfall"]
     with patch.object(provider, "stop", wraps=provider.stop) as stop:

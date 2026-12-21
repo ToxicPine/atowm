@@ -13,6 +13,18 @@ from atowm_viewer.reports import reports
 
 
 class Remote(unittest.TestCase):
+    def test_recovery_accounts_include_history_and_deduplicate_projects(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            state = Catalogue(Path(folder))
+            state.projects = ["/local", "ssh://-invalid", "ssh://lab/one", "ssh://lab/two"]
+            state.add_remote(Task.for_remote("saved", "ssh://me@lab:2222/work"))
+            state.add(Task.for_remote("open", "ssh://other"))
+            state.remember(Launch.from_task(Task.for_remote("past", "ssh://old/path")))
+            self.assertEqual(
+                state.remote_endpoints(),
+                {Target.parse("ssh://" + name) for name in ("lab", "me@lab:2222", "other", "old")},
+            )
+
     def test_persistence(self) -> None:
         uri = "ssh://me@DevBox:2222/work/space here"
         target = Target.parse(uri)

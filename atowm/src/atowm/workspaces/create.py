@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from atowm_viewer import Target
 from atowm_viewer.project import check_project
 
-from atowm.model import Task, terminal_command, uid
+from atowm.model import Task, uid
 from atowm.projects import Project, directory, worktree_path
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer, Pango
 from atowm.ui.motion import RESIZE, enabled
@@ -384,19 +384,14 @@ class Create(Overlay):
 
         def prepare() -> Task:
             check_project(target, control)
-            return Task(self.task_id, "", uri, str(Path.home()), terminal_command(uri))
-
-        def register(task: Task) -> None:
-            folder = (Path(target.path).name or "/") if target.path else "Home"
-            task.title = catalogue.default_title(uri, folder)
-            catalogue.add(task, register=True)
+            return Task.for_remote(self.task_id, uri)
 
         def open_launcher(task: Task) -> None:
             self.ui.open(task)
             if self.ui.current is task:
                 self.ui.action("apps")
 
-        self.run_action("Cannot open project", prepare, register, open_launcher)
+        self.run_action("Cannot open project", prepare, catalogue.add_remote, open_launcher)
 
     def launch(
         self,

@@ -100,6 +100,8 @@ class PickerRows(Gtk.ListBox):
         count = 0
         for _, row in self.entries:
             height = row.get_preferred_height()[1]
+            if header := row.get_header():
+                height += header.get_preferred_height()[1]
             if used + height > limit:
                 break
             used += height
@@ -126,7 +128,7 @@ class PickerRows(Gtk.ListBox):
             bounds = rect.y, rect.height, self.scroll.get_allocated_height()
             if bounds != self.revealed:
                 self.revealed = bounds
-                self.scroll.reveal(row)
+                self.scroll.reveal(row, row.get_header())
 
 
 class Picker[T](SearchOverlay):

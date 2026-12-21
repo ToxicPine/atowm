@@ -104,6 +104,10 @@ class Task:
         return data
 
     @classmethod
+    def for_remote(cls, task_id: str, project: str) -> Task:
+        return cls(task_id, "", project, str(Path.home()), terminal_command(project))
+
+    @classmethod
     def restored(cls, raw: dict[str, Any]) -> Task:
         outcome = raw.get("outcome")
         fields = {k: v for k, v in raw.items() if k in cls.__dataclass_fields__ and k != "run"}
@@ -257,6 +261,17 @@ class Catalogue:
             title = f"{base} {number}"
             number += 1
         return title
+
+    def remote_endpoints(self) -> set[Target]:
+        """Only contact SSH destinations the user has opened in atowm."""
+        projects = [*self.projects, *(t.project for t in self.tasks), *(h.project for h in self.history)]
+        return {target.endpoint for uri in projects if (target := remote_project(uri))}
+
+    def add_remote(self, task: Task) -> None:
+        target = task.remote
+        assert target
+        task.title = self.default_title(task.project, target.folder)
+        self.add(task, register=True)
 
     def new_home(self) -> Task:
         return Task(uid(), self.default_title("", "Home"), "", str(Path.home()), [DEFAULT_TERMINAL])

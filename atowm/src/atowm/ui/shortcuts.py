@@ -72,6 +72,7 @@ LEFT = (
             *LAUNCH,
             ("Super+Shift+N", "Home workspace"),
             ("Super+R", "Workspace history"),
+            ("Super+Shift+R", "Recover remote windows"),
         ),
     ),
     ("Devices", tuple(DEVICES.values())),
