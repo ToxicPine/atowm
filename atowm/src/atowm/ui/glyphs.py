@@ -67,26 +67,30 @@ def cross(cr: cairo.Context, radius: float) -> None:
         path(cr, ((-radius, y), (radius, -y)))
 
 
-def _server(cr: cairo.Context) -> None:
-    for y in (-7, 1):
-        cr.rectangle(-8, y, 16, 6)
-        path(cr, ((-5, y + 3), (-4, y + 3)))
+def _server_rack(cr: cairo.Context) -> None:
+    # Leave two clear pixel rows between the trays at the bar's native size.
+    for y in (-6.5, 1.5):
+        cr.rectangle(-7.5, y, 15, 5)
+    cr.stroke()
 
 
-def _server_retry(cr: cairo.Context) -> None:
-    _server(cr)
-    for x in (0, 2.5, 5):
-        path(cr, ((x, 4), (x, 4)))
+def _server(cr: cairo.Context, *, retrying: bool = False) -> None:
+    _server_rack(cr)
+    cr.rectangle(-5, -5, 2, 2)
+    # The lower light becomes an ellipsis while SSH is connecting.
+    for x in (-5, -1, 3) if retrying else (-5,):
+        cr.rectangle(x, 3, 2, 2)
+    cr.fill()
 
 
 def _server_offline(cr: cairo.Context) -> None:
-    _server(cr)
-    path(cr, ((-8, -9), (8, 9)))
+    _server_rack(cr)
+    draw_status_slash(cr)
 
 
-SERVER = Glyph(_server, stroke=1.6, grid=20)
-SERVER_RETRY = Glyph(_server_retry, stroke=1.6, grid=20)
-SERVER_OFFLINE = Glyph(_server_offline, stroke=1.6, grid=20)
+SERVER = Glyph(_server, stroke=1.25, grid=20)
+SERVER_RETRY = Glyph(lambda cr: _server(cr, retrying=True), stroke=1.25, grid=20)
+SERVER_OFFLINE = Glyph(_server_offline, stroke=1.25, grid=20)
 
 
 def _activity(cr: cairo.Context) -> None:
