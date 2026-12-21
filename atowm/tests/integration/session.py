@@ -8,6 +8,7 @@ import subprocess
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from itertools import batched
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
@@ -28,7 +29,7 @@ from atowm.status import network as links
 from atowm.status.capture import Sink, Source
 from atowm.status.controls import Controls, tile_row_sizes
 from atowm.status.topbar import BarOptions, TopBar
-from atowm.theme import NOTICE, chrome, load_theme
+from atowm.theme import COLORS, NOTICE, chrome, load_theme
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, Gio, GLib, Gtk, Layer, Pango
 from atowm.ui.guide_surface import GuideSurface, application_icon
@@ -905,6 +906,27 @@ def exercise_home() -> None:
     print("Empty Home, first controller, concurrent close and last workspace guard passed")
 
 
+def check_section_join(section: rail.Section, *, stacked: bool) -> None:
+    # Sample the displayed frame. A fresh draw would miss a stale corner on
+    # a stationary header when the section above it opens or closes.
+    inner = rail.WIDTH - chrome.RIM
+    cyan = tuple(bytes.fromhex(COLORS["glassLight"][1:]))
+
+    def painted() -> bool:
+        y = section.get_allocation().y
+        region = f"{inner - 6},{y - 3} 12x9"
+        ppm = subprocess.check_output(["grim", "-t", "ppm", "-g", region, "-"])
+        pixels = batched(ppm.split(b"\n", 3)[3], 3)
+        rows = list(batched(pixels, 12))
+        if stacked:
+            # Both bevels run straight to the outer rim, with no stray selection corner.
+            return rows[7][0] == cyan and all(len(set(row)) == 1 for row in rows)
+        # The cyan stripe turns up into the divider beside a visible row.
+        return rows[7][0] == rows[0][10] == cyan and rows[7][10] != cyan
+
+    pump(painted, f"Incorrect join above {section.name} ({stacked=})")
+
+
 def exercise_sections() -> None:
     sections = shell.sections
     pinned, active, working, snoozed = sections.values()
@@ -989,6 +1011,11 @@ def exercise_sections() -> None:
     )
     (bar,) = shell.bars.views.values()
     assert pinned.header.get_allocated_height() == bar.window.get_allocated_height()
+    check_section_join(active, stacked=True)
+    # Pinning the current workspace leaves a row even with Pinned folded.
+    shell.change(home, "pin")
+    check_section_join(active, stacked=False)
+    shell.change(home, "pin")
     shell.change(saved, "pin")
     shell.change(saved, "idle")
     assert not pinned.get_visible()
@@ -1029,8 +1056,10 @@ def exercise_sections() -> None:
     with patch.dict(shell.catalogue.appearance, motion=False):
         working.header.clicked()
         assert not working.scroll.get_visible() and working.fold.tick is None
+        check_section_join(snoozed, stacked=True)
         working.header.clicked()
         assert working.scroll.get_visible() and working.fold.tick is None
+        check_section_join(snoozed, stacked=False)
     del shell.catalogue.tasks[2:]
     shell.sidebar()
     assert not working.get_visible() and not snoozed.get_visible()

@@ -12,7 +12,7 @@ from atowm_common.colors import accent
 from atowm.model import SECTIONS, Catalogue, Task
 from atowm.theme import chrome
 from atowm.ui import glyphs
-from atowm.ui.bindings import GLib, Gtk, Layer
+from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.motion import RESIZE, Transition, ease_in_out, enabled
 from atowm.ui.shortcuts import LEGEND
 from atowm.ui.widgets import ActionMenu, TextLines, box, label, optical_label, set_class
@@ -62,36 +62,47 @@ class RailBody(Gtk.Box):
 
     def add_section(self, section: Gtk.Widget, header: Gtk.Widget, *, expand: bool = False) -> None:
         self._headers.append(header)
+        section.connect("size-allocate", self.redraw_join)
         self.pack_start(section, expand, True, 0)
+
+    def redraw_join(self, section: Gtk.Widget, area: Gdk.Rectangle) -> None:
+        # A fold can change the trim on a stationary neighbour (e.g. Snoozed
+        # below Working). GTK only invalidates the moving section by default.
+        width = chrome.RIM + chrome.JOIN
+        edge = area.y + area.height
+        self.queue_draw_area(area.x + area.width - width, edge - chrome.JOIN, width, 2 * chrome.JOIN)
 
     def paint(self, widget: Gtk.Widget, cr: cairo.Context) -> None:
         chrome.rail(self, cr)
         _, top, _, bottom = cr.clip_extents()
-        first = True
+        # A repaint can cover only one side of a join. Measure both neighbours
+        # before clipping, including rows that stay visible in a folded section.
+        bands = []
         for header in self._headers:
             if not header.get_mapped():
                 continue
             origin = header.translate_coordinates(self, 0, 0)
             if origin is None:
                 continue
-            # Both bevels turn 10px into the divider outside the header.
-            height = header.get_allocated_height()
-            if origin[1] - chrome.JOIN >= bottom:
+            y = origin[1]
+            bands.append((header, y, y + header.get_allocated_height()))
+
+        for i, (header, y, end) in enumerate(bands):
+            if y - chrome.JOIN >= bottom:
                 break
-            if origin[1] + height + chrome.JOIN <= top:
-                first = False
+            if end + chrome.JOIN <= top:
                 continue
             cr.save()
-            cr.translate(0, origin[1])
+            cr.translate(0, y)
             chrome.band(
                 cr,
                 self.get_allocated_width(),
-                height,
-                first=first,
+                end - y,
+                above=y - bands[i - 1][2] if i else None,
+                below=bands[i + 1][1] - end if i + 1 < len(bands) else None,
                 hover=bool(header.get_state_flags() & Gtk.StateFlags.PRELIGHT),
             )
             cr.restore()
-            first = False
 
 
 def grip(toggle: Callable[[], None], *, collapsed: bool) -> Gtk.Button:
@@ -255,6 +266,9 @@ class Section(Gtk.Box):
         # On-screen workspaces stay visible even when their section is folded.
         self.members: dict[str, Row] = {}
         self.onscreen = box(True)
+        # GTK gives an empty box a pixel to draw in. Keep its selection
+        # corner off the next header until there is a selected row.
+        self.onscreen.set_no_show_all(True)
         self.onscreen.set_margin_end(chrome.RIM)
         self.onscreen.connect_after("draw", chrome.selection_corner)
         self.add(self.onscreen)
@@ -361,6 +375,7 @@ class Section(Gtk.Box):
                             parent.remove(row)
                         group.add(row)
                     group.reorder_child(row, index)
+        self.onscreen.set_visible(bool(fixed))
         if self.limit:
             self.fit()
 

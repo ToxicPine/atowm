@@ -65,25 +65,33 @@ def rail(widget: Gtk.Widget, cr: cairo.Context) -> None:
     fill(cr, "enamelEdge", w - 2, BAR_HEIGHT, 1, h - BAR_HEIGHT)
 
 
-def _join(cr: cairo.Context, x: int, y: int, *, upper: bool) -> None:
-    """Turn both ends of the band into the same inner rail bevel."""
+def _join(cr: cairo.Context, x: int, y: int, gap: int | None, *, upper: bool) -> None:
+    """Turn into the ribbed rail only when both bevels fit between headers."""
     cr.save()
     cr.translate(x, y)
     if not upper:
         cr.scale(1, -1)
+    light = _SHOULDER if upper else "enamelEdge"
+    if gap is not None and gap < 2 * JOIN:
+        bevel(cr, light, (-x, 1.5), (RIM - 2, 1.5))
+        if upper:
+            bevel(cr, "glassLight", (-x, 4), (RIM - 2, 4), width=2)
+        cr.restore()
+        return
     # Mirror the bevel, but keep the cut parallel to the ribs on both sides.
     left, right = (-4, -JOIN) if upper else (-JOIN, -4)
     path(cr, ((-x, 0), (0, 0), (0, left), (6, right), (6, 6), (-x, 6)))
     cr.clip()
     fill(cr, "enamelDeep", 1, -JOIN, RIM - 3, JOIN)
-    light = _SHOULDER if upper else "enamelEdge"
     bevel(cr, light, (-x, 1.5), (-1.5, 1.5), (1.5, -1.5), (1.5, -JOIN))
     if upper:
         bevel(cr, "glassLight", (-x, 4), (-0.5, 4), (4, -0.5), (4, -JOIN), width=2)
     cr.restore()
 
 
-def band(cr: cairo.Context, w: int, h: int, *, first: bool, hover: bool) -> None:
+def band(
+    cr: cairo.Context, w: int, h: int, *, above: int | None, below: int | None, hover: bool
+) -> None:
     """The paired strokes follow the shoulder to the inner edge of the divider."""
     metal = ramp(
         h,
@@ -95,6 +103,7 @@ def band(cr: cairo.Context, w: int, h: int, *, first: bool, hover: bool) -> None
     )
     inner = w - RIM
     turn = w - 17
+    first = above is None
     top = ((turn, 0), (w - 2, 15)) if first else ((w - 2, 0),)
     outline = ((0, 0), *top, (w - 2, h), (0, h))
     path(cr, outline)
@@ -116,8 +125,8 @@ def band(cr: cairo.Context, w: int, h: int, *, first: bool, hover: bool) -> None
         bevel(cr, "glassLight", (0, 4), (turn - 1, 4), (w, 22), width=2)
         cr.restore()
     else:
-        _join(cr, inner, 0, upper=True)
-    _join(cr, inner, h, upper=False)
+        _join(cr, inner, 0, above, upper=True)
+    _join(cr, inner, h, below, upper=False)
     # The upper trim occupies 6px and the lower trim 3px. Leave 2px of
     # exposed metal on either side of the count's three-pixel outline.
     y1, y2 = 6 + 3.5, h - 3 - 3.5
