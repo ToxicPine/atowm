@@ -82,8 +82,10 @@ class Task:
             self.pinned = not self.pinned
         elif action == "snooze":
             self.status = "snoozed"
-        elif action == "wake":
+        elif action in ("wake", "activate"):
             self.status = "active"
+            if action == "activate":
+                self.attention = ""
         else:
             raise ValueError("Unknown action")
 
@@ -174,6 +176,30 @@ class Catalogue:
         except OSError:
             self.tasks.pop(0)
             self.projects = previous
+            raise
+
+    def update_task(self, task: Task, action: str, value: str = "") -> bool:
+        # Rows, controllers and windows share this object. Roll back in place.
+        before = vars(task).copy()
+        task.update(action, value)
+        if action in RUN_ACTIONS and vars(task) == before:
+            return False
+        # A running clock is session-only. Persist only a change of outcome.
+        if task.project and (action not in RUN_ACTIONS or task.outcome != before["outcome"]):
+            try:
+                self.save()
+            except OSError:
+                vars(task).update(before)
+                raise
+        return True
+
+    def set_collapsed(self, collapsed: bool) -> None:
+        previous = self.appearance
+        self.appearance = {**previous, "collapsed": collapsed}
+        try:
+            self.save()
+        except OSError:
+            self.appearance = previous
             raise
 
     def remember(self, entry: Launch) -> None:

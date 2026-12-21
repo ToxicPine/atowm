@@ -15,7 +15,7 @@ def git(path: Path, *args: str) -> str:
         env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
     )
     if result.returncode:
-        raise ValueError(os.fsdecode(result.stderr).strip() or "Git command failed")
+        raise ValueError(result.stderr.decode(errors="replace").strip() or "Git command failed")
     return os.fsdecode(result.stdout)
 
 
@@ -66,9 +66,12 @@ class Project:
             return directory(choice)
         if mode != "new" or not choice or choice not in self.branches:
             raise ValueError("That checkout is unavailable. Refresh the project and try again.")
+        branch = f"atowm/{task_id}"
+        if f"refs/heads/{branch}" in self.branches:
+            raise ValueError(f"Branch already exists: {branch}")
         target = worktree_path(task_id)
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        git(self.path, "worktree", "add", "--no-track", "-b", f"atowm/{task_id}", str(target), choice)
+        git(self.path, "worktree", "add", "--quiet", "--no-track", "-b", branch, str(target), choice)
         return target
 
 

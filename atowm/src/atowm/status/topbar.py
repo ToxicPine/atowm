@@ -196,6 +196,7 @@ class TopBars:
         action: Callable[[str, Gdk.Monitor], None],
         status_items: list[str],
         *,
+        report_error: Callable[[str, str], object],
         options: BarOptions,
     ) -> None:
         self.options = options
@@ -212,7 +213,7 @@ class TopBars:
         self.recording = False
         self.sources: frozenset[Source] | None = None
         self.capture_controls = {
-            source: CaptureControl(source, pool, self.refresh_indicators)
+            source: CaptureControl(source, pool, self.refresh_indicators, report_error)
             for source in (Source.MIC, Source.CAMERA)
         }
         self.items = integrations.load(status_items, self.items_changed)

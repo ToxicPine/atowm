@@ -17,6 +17,7 @@ from atowm.integrations.waterfall import NAME, PATH
 from atowm.model import App, Catalogue, Launch, Task, uid
 from atowm.notifications.feed import Notice
 from atowm.notifications.inbox import Inbox
+from atowm.projects import Project
 from atowm.scopes.desktop import Desktop
 from atowm.session import sway
 from atowm.session.launcher import Launcher
@@ -182,6 +183,18 @@ def exercise_capture_controls() -> None:
             pump(lambda: not first.off and not second.off, "Shortcut did not restore the device")
             assert changes == [(source, False), (source, True)]
             changes.clear()
+            # The system may accept a write without applying it. Report the
+            # confirmed state once, even with two outputs and a second click.
+            with (
+                patch("atowm.status.indicators.device_state", return_value=True),
+                patch.object(shell.notifications, "error") as report,
+            ):
+                first.button.clicked()
+                second.button.clicked()
+                pump(lambda: control.ready, "Rejected toggle did not unlock")
+                report.assert_called_once()
+                assert source.lower() in report.call_args.args[0]
+                assert not first.off and not second.off
             state[source] = False
             pump(lambda: first.off and second.off, "External device change missed")
             state[source] = None
@@ -818,6 +831,26 @@ def exercise_sections() -> None:
     sections = shell.sections
     pinned, active, working, snoozed = sections.values()
     (saved,) = shell.catalogue.tasks
+    visible = shell.rail.get_visible_child()
+    with (
+        patch.object(shell.catalogue, "save", side_effect=OSError("Disk full")),
+        patch.object(shell.notifications, "error") as report,
+    ):
+        shell.toggle()
+        assert shell.rail.get_visible_child() is visible
+        report.assert_called_once_with("Could not save sidebar preference", "Disk full")
+        assert not shell.edit_workspace(saved, "pin") and not saved.pinned
+        report.assert_called_with("Could not update workspace", "Disk full")
+    # A failed window lookup is not evidence that we need a second controller.
+    with (
+        patch.object(sway, "command"),
+        patch.object(sway, "subtree", side_effect=ValueError("Lookup failed")),
+        patch.object(shell, "spawn") as spawn,
+        patch.object(shell.notifications, "error") as report,
+    ):
+        shell.open(saved)
+        report.assert_called_once_with("Could not open workspace", "Lookup failed")
+        spawn.assert_not_called()
     assert [name for name, group in sections.items() if group.get_visible()] == ["Active"]
     assert [name for name, group in sections.items() if group.header.get_active()] == ["Active"]
     assert len(active.rows.get_children()) == 1
@@ -2017,11 +2050,60 @@ def exercise_keyboard() -> None:
     assert form.window.get_focus() is form.submit, form.window.get_focus()
     keys("-M", "shift", "-k", "Tab", "-m", "shift")
     pump(lambda: form.choice.get_style_context().has_class("current-field"), "Shift+Tab lost focus")
+    plan = form.status.get_text(), form.detail.get_text()
+    release = Event()
+
+    def rejected(*_: object) -> None:
+        release.wait(5)
+        raise ValueError("Git rejected the checkout")
+
+    with patch.object(Project, "checkout", side_effect=rejected) as checkout:
+        try:
+            form.submit.clicked()
+            pump(lambda: checkout.called, "Checkout did not start")
+            assert form.busy and not any(
+                control.is_sensitive() for control in (*form.detail_order, form.back, form.close)
+            )
+            form.submit.clicked()
+            form.back.clicked()
+            form.close.clicked()
+            keys("-k", "Return", "-M", "ctrl", "-k", "Return", "-m", "ctrl", "-k", "Escape")
+            assert form.busy and not form.closing and not form.picking
+            assert (form.status.get_text(), form.detail.get_text()) == plan
+            checkout.assert_called_once()
+        finally:
+            release.set()
+        check_error(form, "Could not create workspace")
+    assert shell.notifications.feed.history[form.error_id].body == "Git rejected the checkout"
+    assert shell.form is None and not form.window.get_mapped()
+    assert not target.exists() and not any(t.id == form.task_id for t in shell.catalogue.tasks)
+
+    def new_checkout() -> Create:
+        dialog = Create(shell)
+        dialog.choose(str(repo))
+        pump(lambda: dialog.project is not None, "Could not reopen project")
+        dialog.mode.set_active_id("new")
+        return dialog
+
+    # A failed catalogue write must leave the real checkout intact and discoverable.
+    saving = new_checkout()
+    created = Path(saving.detail.get_text())
+    with patch.object(shell.catalogue, "save", side_effect=OSError("Disk full")):
+        saving.create()
+        check_error(saving, "Could not create workspace")
+    assert shell.form is None and not any(t.id == saving.task_id for t in shell.catalogue.tasks)
+    reason = shell.notifications.feed.history[saving.error_id].body
+    assert "Disk full" in reason and "Existing worktree" in reason and saving.task_id in reason
+    assert str(created) in Project.inspect(repo).worktrees
+
+    form = new_checkout()
+    target = Path(form.detail.get_text())
     keys("-M", "ctrl", "-k", "Return", "-m", "ctrl")
     pump(
         lambda: shell.current and shell.current.id == form.task_id, "Ctrl+Enter did not create workspace"
     )
     assert shell.current and shell.current.cwd == str(target)
+    assert sum(t.id == form.task_id for t in shell.catalogue.tasks) == 1
     assert shell.current.title == "Terminal" and shell.current.section == "Active"
     assert (
         subprocess.check_output(
@@ -2059,19 +2141,24 @@ def exercise_keyboard() -> None:
     pump(lambda: shell.form is not None, "Workspace did not reopen")
     invalid = shell.form
     assert invalid is not None
-    keys(str(repo / "missing"), "-M", "ctrl", "-k", "Return", "-m", "ctrl")
-    check_error(invalid, "Could not create workspace")
-    first_error = invalid.error_id
-    assert invalid.selector.hint.get_use_markup()
-    assert "Ctrl+Enter" in invalid.selector.hint.get_text()
-    assert invalid.picking and invalid.window.get_focus() is invalid.selector.entry
-    keys("-k", "Return")
+    keys(str(repo / "missing"), "-k", "Return")
     check_error(invalid, "Cannot open project")
-    assert invalid.error_id == first_error
+    first_error = invalid.error_id
     assert invalid.picking and invalid.window.get_focus() is invalid.selector.entry
     assert invalid.selector.entry.get_text() == str(repo / "missing")
-    keys("-k", "Escape")
-    pump(lambda: shell.form is None, "Escape did not dismiss the modal")
+    hint = invalid.selector.hint.get_label()
+    assert invalid.selector.hint.get_use_markup() and "Ctrl+Enter" in hint
+    keys("-M", "ctrl", "-k", "Return", "-m", "ctrl")
+    check_error(invalid, "Could not create workspace")
+    assert invalid.error_id == first_error and shell.form is None
+    assert invalid.selector.hint.get_label() == hint
+    # Enter can arrive before the first inspection callback reaches GTK.
+    early = Create(shell)
+    early.choose(str(repo / "missing"))
+    early.create()
+    assert early.busy and not early.title.is_sensitive()
+    check_error(early, "Could not create workspace")
+    assert shell.form is None
     original = shell.catalogue.file.read_bytes()
     keys("-M", "logo", "-k", "n", "-m", "logo", "-s", "250", "-k", "Return")
     pump(lambda: shell.form is None and shell.current and not shell.current.project, "Home failed")

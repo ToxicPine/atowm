@@ -54,6 +54,8 @@ class Projects(unittest.TestCase):
             self.assertEqual(head.read_text().strip(), "ref: refs/heads/atowm/abc")
             p = Project.inspect(path)
             self.assertEqual(p.checkout("existing", str(tree), ""), tree)
+            with self.assertRaisesRegex(ValueError, "Branch already exists.*atowm/abc"):
+                p.checkout("new", "refs/heads/main", "abc")
             self.assertEqual(
                 subprocess.check_output(["git", "-C", str(tree), "branch", "--show-current"]).strip(),
                 b"atowm/abc",

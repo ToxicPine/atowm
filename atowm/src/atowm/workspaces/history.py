@@ -46,7 +46,7 @@ class History(Picker[Launch]):
         self.present(self.submit)
 
     def refresh(self) -> None:
-        if self.closing:
+        if self.busy or self.closing:
             return
         origin = self.matches[self.index].origin if self.matches else None
         self.filter(origin=origin)
@@ -97,22 +97,23 @@ class History(Picker[Launch]):
         self.command.set_tooltip_text(self.command.get_text())
 
     def accept(self) -> None:
-        if not self.matches or self.closing:
+        if not self.matches or self.busy or self.closing:
             return
         entry = self.matches[self.index]
-        task = entry.recreate()
-        cwd = Path(task.cwd)
-        exe = task.command[0]
-        try:
+
+        def prepare() -> Task:
+            task = entry.recreate()
+            cwd = Path(task.cwd)
             if not cwd.is_dir() or not os.access(cwd, os.X_OK):
                 raise ValueError("Directory unavailable. Check the worktree path.")
+            if not task.command or not task.command[0]:
+                raise ValueError("No launch command was saved for this workspace.")
+            exe = task.command[0]
             if not shutil.which(str(cwd / exe) if "/" in exe else exe):
                 raise ValueError(f"Command unavailable · {exe}")
-            self.ui.catalogue.add(task)
-        except (OSError, ValueError) as exc:
-            self.notify_error("Could not resume workspace", str(exc))
-            return
-        self.dismiss(after=lambda: self.ui.open(task))
+            return task
+
+        self.run_action("Could not resume workspace", prepare, self.ui.catalogue.add, self.ui.open)
 
 
 class ConfirmClose(Overlay):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
 import cairo
@@ -10,7 +11,7 @@ import cairo
 from atowm.session import outputs
 from atowm.theme.paint import bevel, fill
 from atowm.ui import glyphs
-from atowm.ui.bindings import Gdk, Gtk, Layer
+from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.motion import ENTER, EXIT, FEEDBACK, RESIZE, Transition, ease_in, enabled, phase
 from atowm.ui.widgets import KeyHints, box, optical_label, position_text, search_entry
 
@@ -46,7 +47,7 @@ class Overlay:
         Layer.set_exclusive_zone(win, -1)
         for edge in (Layer.Edge.LEFT, Layer.Edge.RIGHT, Layer.Edge.TOP, Layer.Edge.BOTTOM):
             Layer.set_anchor(win, edge, True)
-        win.connect("key-press-event", self.key)
+        win.connect("key-press-event", lambda w, e: self.busy or self.closing or self.key(w, e))
         win.connect("delete-event", lambda *_: self.dismiss() or True)
         win.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
         win.connect("button-press-event", self.outside)
@@ -94,6 +95,63 @@ class Overlay:
 
     def notify_error(self, title: str, detail: str) -> None:
         self.error_id = self.ui.notifications.error(title, detail, self.error_id)
+
+    def dismiss_error(self, title: str, detail: str) -> None:
+        self.dismiss(after=lambda: self.notify_error(title, detail))
+
+    def freeze(self) -> None:
+        self.busy = True
+        # Inherited sensitivity preserves each field's own disabled state and content.
+        self.body.set_sensitive(False)
+
+    def run_action[T](
+        self,
+        error_title: str,
+        prepare: Callable[[], T],
+        commit: Callable[[T], None],
+        after: Callable[[T], None],
+        *,
+        dismiss_on_error: bool = False,
+    ) -> None:
+        """Run one blocking operation off-thread, then commit and dismiss on GTK."""
+        if self.busy or self.closing:
+            return
+        focus = self.window.get_focus()
+        self.freeze()
+
+        def failed(error: Exception) -> None:
+            self.busy = False
+            detail = str(error) or "The operation could not be completed."
+            if dismiss_on_error:
+                self.dismiss_error(error_title, detail)
+                return
+            self.body.set_sensitive(True)
+            if isinstance(focus, Gtk.Entry):
+                focus.grab_focus_without_selecting()
+            elif focus:
+                focus.grab_focus()
+            self.notify_error(error_title, detail)
+
+        def complete(result: Future[T]) -> None:
+            if not self.window.get_realized():  # Output disconnected during a lookup.
+                return
+            try:
+                value = result.result()
+                commit(value)
+            except Exception as error:
+                failed(error)
+                return
+            if self.error_id:
+                self.ui.notifications.remove(self.error_id)
+            self.busy = False
+            self.dismiss(after=lambda: after(value))
+
+        try:
+            future = self.ui.pool.submit(prepare)
+        except RuntimeError as error:
+            failed(error)
+            return
+        future.add_done_callback(lambda result: GLib.idle_add(complete, result))
 
     def draw_edge(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
         width = widget.get_allocated_width()

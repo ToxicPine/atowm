@@ -28,9 +28,7 @@ class Create(Overlay):
         super().__init__(ui, "Workspace", "atowm-create", 528, ui.clear_form, title_button=self.back)
         ui.form = self
         self.picking = True
-        self.revision = 0
-        self.pending_submit = False
-        self.inspecting = False
+        self.inspection: Future[Project] | None = None
         self.task_id = uid()
         self.project: Project | None = None
         self.pages = Gtk.Stack()
@@ -58,7 +56,7 @@ class Create(Overlay):
         self.pages.add_named(self.selector.page, "pick")
         details = box(True)
         self.pages.add_named(details, "details")
-        body = self.fields = box(True, 12, "fields")
+        body = box(True, 12, "fields")
         details.add(body)
 
         def field(title: str, widget: Gtk.Widget) -> None:
@@ -148,9 +146,7 @@ class Create(Overlay):
     def show_picker(self, *_: object) -> None:
         if self.busy or self.closing:
             return
-        self.revision += 1
-        self.pending_submit = False
-        self.inspecting = False
+        self.inspection = None
         self.project = None
         self.picking = True
         self.folder.set_reveal_child(False)
@@ -177,19 +173,15 @@ class Create(Overlay):
         self.back.set_sensitive(True)
         self.back.set_tooltip_text(f"Change project  ·  Esc\n{path}")
         self.close.set_tooltip_text("Close workspace dialog")
-        self.revision += 1
-        self.pending_submit = False
         self.project = None
-        self.inspecting = True
         self.submit.set_sensitive(False)
         self.git.set_sensitive(False)
         self.reveal.set_reveal_child(False)
         self.report("Checking project…", path)
         self.pages.set_visible_child_full("details", Gtk.StackTransitionType.SLIDE_LEFT)
         self.title.grab_focus()
-        rev = self.revision
-        future = self.ui.pool.submit(Project.inspect, path)
-        future.add_done_callback(lambda f: GLib.idle_add(self.refresh, f, rev))
+        self.inspection = self.ui.pool.submit(Project.inspect, path)
+        self.inspection.add_done_callback(lambda f: GLib.idle_add(self.refresh, f))
 
     def focus_changed(self, _: Gtk.Window, focus: Gtk.Widget | None) -> None:
         for control in self.pick_order + self.detail_order:
@@ -200,8 +192,6 @@ class Create(Overlay):
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
         key = event.keyval
-        if self.busy or self.closing:
-            return True
         if self.pages.get_visible_child_name() == "browse":
             if key == Gdk.KEY_Escape:
                 self.show_picker()
@@ -273,15 +263,25 @@ class Create(Overlay):
             line.set_text(value)
             line.set_tooltip_text(value)
 
-    def refresh(self, future: Future[Project], rev: int) -> None:
-        if self.closing or rev != self.revision:
+    def refresh(self, future: Future[Project]) -> None:
+        if self.closing or future is not self.inspection:
             return
-        self.inspecting = False
+        self.inspection = None
+        # Enter during discovery commits the defaults. Never flash the Git
+        # controls or replace the summary after accepting that submission.
+        submitted, self.busy = self.busy, False
         try:
             project = future.result()
         except (ValueError, OSError, RuntimeError) as exc:
-            self.show_picker()
-            self.notify_error("Cannot open project", str(exc))
+            if submitted:
+                self.dismiss_error("Could not create workspace", str(exc))
+            else:
+                self.show_picker()
+                self.notify_error("Cannot open project", str(exc))
+            return
+        if submitted:
+            controller = self.initial_app.get_active_id() or next(iter(self.ui.controllers))
+            self.launch(project.path, controller, title=self.title.get_text().strip())
             return
         self.mode.remove_all()
         self.mode.append("current", "Current checkout")
@@ -296,8 +296,6 @@ class Create(Overlay):
         self.reveal.set_reveal_child(show_git)
         self.submit.set_sensitive(True)
         self.preview()
-        if self.pending_submit:
-            self.create()
 
     def choices(self, *_: object) -> None:
         mode = self.mode.get_active_id()
@@ -308,6 +306,7 @@ class Create(Overlay):
         titles = {"current": "BRANCH", "existing": "WORKTREE", "new": "BASE BRANCH"}
         self.choice_label.set_text(titles[mode])
         self.choice.set_sensitive(mode != "current")
+        set_class(self.choice, "fixed", mode == "current")
         if mode == "current":
             self.choice.append("current", project.branch or "Detached HEAD")
         else:
@@ -347,10 +346,10 @@ class Create(Overlay):
             else:
                 self.launch(Path(path), next(iter(self.ui.controllers)))
             return
+        if self.inspection:
+            self.freeze()
+            return
         if not self.project:
-            self.pending_submit = self.inspecting
-            if not self.inspecting:
-                self.show_picker()
             return
         mode, choice = self.mode.get_active_id(), self.choice.get_active_id()
         controller = self.initial_app.get_active_id()
@@ -373,48 +372,27 @@ class Create(Overlay):
         choice: str | None = None,
         title: str = "",
     ) -> None:
-        c, task_id = self.ui.catalogue, self.task_id
+        catalogue, task_id = self.ui.catalogue, self.task_id
         argv = self.ui.controllers[controller]
-        self.busy = True
-        controls = (
-            (self.selector.page, self.close)
-            if self.picking
-            else (self.fields, self.back, self.close, self.submit)
-        )
-        for control in controls:
-            control.set_sensitive(False)
-        if self.picking:
-            self.selector.hint.set_text("Opening workspace…")
-        else:
-            self.report(
-                "Creating worktree…" if mode == "new" else "Opening workspace…", self.detail.get_text()
-            )
 
-        def checkout() -> Path:
-            if mode == "current":
-                return directory(path)
-            return Project.inspect(path).checkout(mode, choice, task_id)
+        def prepare() -> Task:
+            cwd = directory(path) if mode == "current" else Project.inspect(path).checkout(mode, choice, task_id)
+            root = str(cwd if mode == "current" else path)
+            return Task(task_id, title, root, str(cwd), argv)
 
-        def complete(future: Future[Path]) -> None:
-            self.busy = False
+        def register(task: Task) -> None:
+            if not task.title:
+                task.title = catalogue.default_title(task.project, controller)
             try:
-                cwd = future.result()
-                project = str(cwd if mode == "current" else path)
-                name = title or c.default_title(project, controller)
-                task = Task(task_id, name, project, str(cwd), argv)
-                c.add(task, register=True)
-            except (OSError, ValueError, RuntimeError) as exc:
-                for control in controls:
-                    control.set_sensitive(True)
-                if self.picking:
-                    self.selector.update_actions()
-                    self.selector.entry.grab_focus()
-                else:
-                    self.preview()
-                    self.title.grab_focus()
-                self.notify_error("Could not create workspace", str(exc))
-                return
-            self.dismiss(after=lambda: self.ui.open(task))
+                catalogue.add(task, register=True)
+            except OSError as error:
+                if mode != "new":
+                    raise
+                # The checkout is real even though the workspace was rolled back.
+                raise ValueError(
+                    f"Worktree saved. Choose Existing worktree to reopen {short_path(task.cwd)}.\n{error}"
+                ) from error
 
-        future = self.ui.pool.submit(checkout)
-        future.add_done_callback(lambda f: GLib.idle_add(complete, f))
+        self.run_action(
+            "Could not create workspace", prepare, register, self.ui.open, dismiss_on_error=True
+        )

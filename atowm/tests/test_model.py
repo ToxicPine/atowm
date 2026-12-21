@@ -98,6 +98,26 @@ class History(unittest.TestCase):
 
 
 class Tasks(unittest.TestCase):
+    def test_failed_edits_restore_shared_task_and_sidebar_preference(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            catalogue = Catalogue(Path(d))
+            task = Task("one", "Terminal", d, d, ["kitty"], status="snoozed", attention="Review")
+            catalogue.add(task)
+            saved = Catalogue(Path(d)).tasks[0]
+            with patch.object(catalogue, "save", side_effect=OSError("Disk full")):
+                for action in ("pin", "activate", "title", "ack", "complete"):
+                    with self.subTest(action=action), self.assertRaises(OSError):
+                        catalogue.update_task(task, action, "Changed")
+                    self.assertIs(catalogue.tasks[0], task)
+                    self.assertEqual(task, saved)
+                with self.assertRaises(OSError):
+                    catalogue.set_collapsed(False)
+                self.assertNotIn("collapsed", catalogue.appearance)
+            catalogue.update_task(task, "activate")
+            self.assertEqual(task.status, "active")
+            self.assertFalse(task.attention)
+            self.assertEqual(Catalogue(Path(d)).tasks, [task])
+
     def test_unnamed_workspaces_start_idle_and_keep_distinct_titles(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             catalogue = Catalogue(Path(d))

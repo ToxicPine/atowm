@@ -125,7 +125,7 @@ def button(
     return widget
 
 
-def menu(anchor: Gtk.Widget, items: Iterable[tuple[str, Callable[[], None]]]) -> None:
+def menu(anchor: Gtk.Widget, items: Iterable[tuple[str, Callable[[], object]]]) -> None:
     popup = Gtk.Menu()
     for text, callback in items:
         item = Gtk.MenuItem(label=text)

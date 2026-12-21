@@ -126,7 +126,8 @@ filechooser .view:disabled { color: @textSubtle; }
 
 .workspace combobox:disabled button label { color: @textSecondary; }
 .workspace combobox:disabled button { opacity: 1; }
-.workspace combobox:disabled arrow { opacity: 0; }
+.workspace combobox:disabled arrow { opacity: .55; }
+.workspace combobox.fixed arrow { opacity: 0; }
 
 .shortcutHeading { margin-bottom: 4px; }
 .workspace .shortcutHeading .field { letter-spacing: 0; color: @textStrong; }

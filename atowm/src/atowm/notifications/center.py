@@ -85,11 +85,13 @@ class Notifications:
 
     def remove(self, ident: int) -> None:
         item = self.feed.history.get(ident)
-        self.feed.remove(ident)
         if item and item.task:
             for task in self.ui.catalogue.tasks:
                 if task.id == item.task and task.attention:
-                    self.ui.change(task, "ack")
+                    if not self.ui.edit_workspace(task, "ack"):
+                        return
+                    break
+        self.feed.remove(ident)
         self.changed()
 
     def actions(self, item: Notice) -> tuple[tuple[str, str], ...]:

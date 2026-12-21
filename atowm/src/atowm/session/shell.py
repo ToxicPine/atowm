@@ -13,7 +13,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from atowm.model import DEFAULT_TERMINAL, RUN_ACTIONS, Catalogue, Task, Tile, View, uid
+from atowm.model import DEFAULT_TERMINAL, Catalogue, Task, Tile, View, uid
 from atowm.notifications.center import Notifications
 from atowm.notifications.feed import Policy
 from atowm.notifications.inbox import Inbox
@@ -95,7 +95,12 @@ class Shell:
         self.rail.collapse(self.catalogue.appearance.get("collapsed", True))
         win.show()
         self.bars = TopBars(
-            self.catalogue, self.pool, self.action, status_items or [], options=bar_options
+            self.catalogue,
+            self.pool,
+            self.action,
+            status_items or [],
+            report_error=lambda title, detail: self.notifications.error(title, detail),
+            options=bar_options,
         )
         self.bars.sync(outputs.monitors(win.get_display()))
         if os.environ.pop("ATOWM_LOGIN_ANIMATION", "") == "1" and enabled(self.catalogue):
@@ -125,9 +130,12 @@ class Shell:
 
     def toggle(self) -> None:
         collapsed = self.rail.get_visible_child() == self.rail.body
+        try:
+            self.catalogue.set_collapsed(collapsed)
+        except OSError as error:
+            self.notifications.error("Could not save sidebar preference", str(error))
+            return
         self.rail.collapse(collapsed)
-        self.catalogue.appearance["collapsed"] = collapsed
-        self.catalogue.save()
 
     def create(self) -> None:
         if not self.form:
@@ -358,8 +366,8 @@ class Shell:
         if task.attention:
             actions.append(("Dismiss attention", "ack"))
         actions.append(("Wake", "wake") if task.status == "snoozed" else ("Snooze", "snooze"))
-        items: list[tuple[str, Callable[[], None]]] = [
-            (name, lambda a=action: self.change(task, a)) for name, action in actions
+        items: list[tuple[str, Callable[[], object]]] = [
+            (name, lambda a=action: self.edit_workspace(task, a)) for name, action in actions
         ]
 
         def confirm() -> None:
@@ -377,14 +385,18 @@ class Shell:
         job = self.closing[key] = Closing(self, task, plain_id)
         job.start()
 
+    def edit_workspace(self, task: Task, action: str) -> bool:
+        """Show UI failures here. Controller requests receive the exception over IPC."""
+        try:
+            self.change(task, action)
+        except (OSError, ValueError) as error:
+            self.notifications.error("Could not update workspace", str(error))
+            return False
+        return True
+
     def change(self, task: Task, action: str, value: str = "") -> None:
-        previous = (task.working, task.outcome)
-        task.update(action, value)
-        if action in RUN_ACTIONS and previous == (task.working, task.outcome):
+        if not self.catalogue.update_task(task, action, value):
             return
-        # Running time and working state are intentionally session-only.
-        if task.project and (action not in RUN_ACTIONS or task.outcome != previous[1]):
-            self.catalogue.save()
         if action == "attention":
             self.notifications.attention(task)
         elif action == "ack":
@@ -402,12 +414,20 @@ class Shell:
     def activate(self, task: Task) -> None:
         if task.status == "active" and not task.attention:
             return
-        task.update("wake")
-        task.update("ack")
-        self.catalogue.save()
+        try:
+            self.catalogue.update_task(task, "activate")
+        except OSError as error:
+            self.notifications.error("Could not save workspace state", str(error))
+            return
         self.notifications.acknowledge(task)
 
     def open(self, task: Task) -> None:
+        try:
+            self._open(task)
+        except (OSError, ValueError) as error:
+            self.notifications.error("Could not open workspace", str(error))
+
+    def _open(self, task: Task) -> None:
         if task not in self.catalogue.tasks:
             return
         if task.id in self.closing:
@@ -416,11 +436,14 @@ class Shell:
             return
         try:
             directory(task.cwd)
-        except ValueError:
+        except (OSError, ValueError, RuntimeError):
             self.notifications.error("Directory unavailable", task.cwd)
             return
-        self.activate(task)
         sway.command("workspace --no-auto-back-and-forth " + sway.workspace(task))
+        # sync activates a newly focused task. Reopening the current one
+        # must acknowledge it too, but never attempt the same save twice.
+        if self.current is task:
+            self.activate(task)
         self.sync(force=True)
         if task.agent:
             if task.id not in self.agents:

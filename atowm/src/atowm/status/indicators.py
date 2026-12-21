@@ -28,13 +28,20 @@ INDICATORS = {
 class CaptureControl:
     """One state per device across outputs. Only GTK's thread publishes changes."""
 
-    def __init__(self, source: Source, pool: ThreadPoolExecutor, changed: Callable[[], None]) -> None:
+    def __init__(
+        self,
+        source: Source,
+        pool: ThreadPoolExecutor,
+        changed: Callable[[], None],
+        report_error: Callable[[str, str], object],
+    ) -> None:
         self.source = source
         self.pool = pool
         self.changed = changed
+        self.report_error = report_error
         self.enabled: bool | None = None
         self.pending: Future[bool | None] | None = None
-        self.busy = False
+        self.target: bool | None = None
 
     def refresh(self) -> None:
         if self.pending is None:
@@ -42,30 +49,38 @@ class CaptureControl:
 
     @property
     def ready(self) -> bool:
-        return self.enabled is not None and not self.busy
+        return self.enabled is not None and self.target is None
 
     def toggle(self) -> None:
         if self.ready:
-            self.busy = True
             self.request(not self.enabled)
             self.changed()
 
     def request(self, target: bool | None) -> None:
         self.pending = self.pool.submit(device_state, self.source, target)
+        self.target = target
         self.pending.add_done_callback(lambda f: GLib.idle_add(self.finish, f))
 
     def finish(self, result: Future[bool | None]) -> None:
         if result is not self.pending:
             return  # A click superseded this poll.
         self.pending = None
+        target, self.target = self.target, None
         state = result.result()
-        if self.busy or state != self.enabled:
-            self.busy = False
+        if target is not None or state != self.enabled:
             self.enabled = state
             self.changed()
+        if target is not None and state != target:
+            if state is None:
+                detail = "The system could not verify the device state."
+            elif self.source == Source.MIC:
+                detail = "The microphone is still unmuted." if state else "The microphone is still muted."
+            else:
+                detail = "Cameras are still enabled." if state else "Cameras are still disabled."
+            self.report_error(f"Could not confirm {self.source.lower()} change", detail)
 
     def action(self) -> str:
-        if self.busy:
+        if self.target is not None:
             return "Updating…"
         if self.enabled is None:
             return "Control unavailable"
