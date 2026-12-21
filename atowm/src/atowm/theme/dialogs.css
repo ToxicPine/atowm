@@ -164,15 +164,10 @@ filechooser .view:disabled { color: @textSubtle; }
 }
 #pickerRows row:selected .combo { color: @glassHighlight; }
 
-/* Recess the tile and icon together. Only checked controls catch light from above. */
+/* Only the icon changes depth. Keep the surrounding tile raised in both states. */
 .workspace .controlTile {
   padding: 18px;
   border: 1px solid @shadow;
-  background: linear-gradient(alpha(@shadow, .6), transparent 48%, alpha(@enamel, .45)),
-              @enamelDeep;
-  box-shadow: inset 2px 2px 4px @shadow, inset -1px -1px @enamelEdge;
-}
-.workspace .controlTile:checked {
   background: linear-gradient(alpha(@enamelRaised, .52), transparent 52%, alpha(@shadow, .22)),
               @enamelShade;
   box-shadow: inset 1px 1px @enamelEdge, inset -1px -1px @enamelDeep, 0 1px @shadow;
@@ -180,8 +175,8 @@ filechooser .view:disabled { color: @textSubtle; }
 .controlTile label { text-shadow: 0 1px @shadow; }
 .controlTile .tileIcon {
   padding: 16px;
-  background: linear-gradient(@surfaceInset, @enamelDeep 55%, @enamelShade);
-  box-shadow: inset 2px 2px 4px @shadow, inset -1px -1px @enamelLight, 0 0 0 1px @shadow;
+  background: linear-gradient(@enamelShade, @enamel 45%, @enamelRaised);
+  box-shadow: inset 1px 1px @enamelDeep, inset -1px -1px @enamelLight, 0 0 0 1px @shadow;
 }
 .controlTile .glyph { color: @textSecondary; }
 .controlTile:checked .tileIcon {
