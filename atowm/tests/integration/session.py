@@ -99,7 +99,7 @@ def exercise_network() -> None:
         with patch.object(links, "read", side_effect=replies):
             network.display(*links.connection())
         assert network.name.get_text() == ssid and network.name.get_max_width_chars() == 26
-        assert network.signal.get_visible() and network.bars == 3
+        assert network.signal.get_visible() and network.signal.glyph is glyphs.SIGNAL[3]
         assert network.name.get_tooltip_text() == f"{ssid} · 68%\nwlan0 · 10.0.0.1"
         with (
             patch.object(links, "read", side_effect=GLib.Error("No service")),
@@ -123,7 +123,7 @@ def exercise_network() -> None:
         assert links.cellular("ppp0") == links.Link("5G", 40)
         with patch.object(links, "local_interface", return_value=("10.0.0.2", "wwan0")):
             network.display(*links.connection())
-        assert network.name.get_text() == "5G" and network.bars == 2
+        assert network.name.get_text() == "5G" and network.signal.glyph is glyphs.SIGNAL[2]
     modem["SignalQuality"] = GLib.Variant("(ub)", (40, False))
     modem["AccessTechnologies"] = GLib.Variant("u", 1 << 14)
     with patch.object(links, "read", return_value=GLib.Variant("(a{oa{sa{sv}}})", (objects,))):
@@ -395,6 +395,16 @@ def check_dividers(bar: TopBar) -> None:
 def exercise_topbar() -> None:
     ((monitor, bar),) = shell.bars.views.items()
     check_dividers(bar)
+    icons = (
+        bar.network.signal,
+        bar.server.icon,
+        bar.bell,
+        bar.controls.get_child(),
+        *bar.lamps.values(),
+    )
+    for icon in icons:
+        assert isinstance(icon, glyphs.Icon)
+        assert icon.size == icon.glyph.grid == glyphs.STATUS_GRID
     # Unmapped bars exercise both extremes without reserving extra screen space.
     provider = shell.bars.items["waterfall"]
     compact = TopBar(
@@ -429,6 +439,7 @@ def exercise_topbar() -> None:
         assert other.clock.get_tooltip_text() == time.strftime("%A, %d %B %Y · %Z", instant)
     assert other.battery is not None
     other.battery.display(battery.Battery(73, 2, 1))
+    assert other.battery.icon.get_pixel_size() == 16
     assert other.battery.percent.get_visible() and other.battery.percent.get_text() == "73%"
     check_dividers(other)
     other.window.destroy()
@@ -2624,7 +2635,8 @@ def exercise_waterfall() -> None:
                 assert button.get_label() == "Skydiving"
                 image = button.get_image()
                 if value == "muted":
-                    assert image and image.get_visible()
+                    assert isinstance(image, glyphs.Icon) and image.get_visible()
+                    assert image.size == glyphs.STATUS_GRID
                     assert image.get_style_context().get_color(image.get_state_flags()) == (
                         button.get_style_context().get_color(button.get_state_flags())
                     )

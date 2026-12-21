@@ -67,8 +67,8 @@ class Connection:
 
     def stop(self) -> None:
         self.stopped.set()
-        if self.process:
-            self.process.terminate()
+        if process := self.process:
+            process.terminate()
 
     def watch(self, name: str, control: Path) -> bool:
         # OpenSSH publishes the control socket only after login. -N runs no
@@ -122,7 +122,7 @@ class Connection:
 
 class Server(Gtk.Box):
     def __init__(self) -> None:
-        super().__init__(spacing=6)
+        super().__init__(spacing=4)
         self.previous: tuple[str, int | None, str] | None = None
         self.add(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
         self.icon = glyphs.Icon(glyphs.SERVER)

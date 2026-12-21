@@ -28,7 +28,8 @@ class Link:
 
     @property
     def bars(self) -> int:
-        return (self.strength + 24) // 25 if self.strength is not None else 0
+        strength = min(100, max(0, self.strength or 0))
+        return (strength + 24) // 25
 
 
 def local_interface() -> tuple[str, str] | None:

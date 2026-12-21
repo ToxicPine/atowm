@@ -239,6 +239,8 @@ Define custom symbols in [glyphs.py](../atowm/src/atowm/ui/glyphs.py) with a pat
 
 Use [ActionMenu](../atowm/src/atowm/ui/widgets.py) for **⋯** menus. Add each command with `add_action` and mark destructive commands with `destructive=True`. GTK keeps the trigger highlighted, opens the menu beside it and adjusts the position at screen edges.
 
+Top-bar glyphs use the same 24-pixel grid. Draw the longest side at 16 logical pixels, including the stroke. Leave the inset for badges and glows. The surrounding button provides the 30-pixel click target.
+
 Choose a role by what the element communicates. Keep gradient stops, opacity and transitions in the component.
 
 | Use | Roles |

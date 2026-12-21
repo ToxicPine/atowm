@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from math import cos, pi, sin, tau
 
 import cairo
@@ -9,6 +10,9 @@ from atowm_common.colors import rgb
 
 from atowm.theme.paint import path
 from atowm.ui.bindings import Gdk, Gtk
+
+# Leave room around 16px symbols for badges and glows. Buttons own their hit targets.
+STATUS_GRID = 24
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,26 +62,16 @@ class Icon(Gtk.DrawingArea):
             cr.set_line_join(cairo.LineJoin.ROUND)
         cr.set_line_cap(glyph.cap)
         glyph.path(cr)
-        cr.stroke()
+        self.stroke(cr)
         cr.restore()
+
+    def stroke(self, cr: cairo.Context) -> None:
+        cr.stroke()
 
 
 def cross(cr: cairo.Context, radius: float) -> None:
     for y in (-radius, radius):
         path(cr, ((-radius, y), (radius, -y)))
-
-
-def _server(cr: cairo.Context) -> None:
-    # Leave two clear pixel rows between the trays at the bar's native size.
-    for y in (-4, 4):
-        cr.rectangle(-7.5, y - 2.5, 15, 5)
-    cr.stroke()
-    for y in (-4, 4):
-        cr.rectangle(-5, y - 1, 2, 2)
-    cr.fill()
-
-
-SERVER = Glyph(_server, stroke=1.25, grid=20)
 
 
 def _activity(cr: cairo.Context) -> None:
@@ -148,6 +142,27 @@ def _speaker(cr: cairo.Context, *, muted: bool) -> None:
             cr.arc(-1, 0, radius, -0.73, 0.73)
 
 
+def _signal(cr: cairo.Context, *, bars: int) -> None:
+    for i, x in enumerate((-7, -3, 1, 5), start=1):
+        cr.rectangle(x, 8 - 4 * i, 2, 4 * i)
+        if i == bars:
+            cr.fill()
+    if bars < 4:
+        # Only the dim bars are still in the path. Keep GTK's foreground color.
+        cr.clip()
+        cr.paint_with_alpha(0.21)
+
+
+def _server(cr: cairo.Context) -> None:
+    # Leave two clear pixel rows between the trays at the bar's native size.
+    for y in (-4, 4):
+        cr.rectangle(-7.5, y - 2.5, 15, 5)
+    cr.stroke()
+    for y in (-4, 4):
+        cr.rectangle(-5, y - 1, 2, 2)
+    cr.fill()
+
+
 def _sliders(cr: cairo.Context) -> None:
     for x, y in ((-3, -3.5), (3, 3.5)):
         path(cr, ((-7.5, y), (x - 2.5, y)))
@@ -157,35 +172,35 @@ def _sliders(cr: cairo.Context) -> None:
 
 
 def _bell(cr: cairo.Context) -> None:
-    path(cr, ((-6.5, 4), (-4.5, 0)))
-    cr.arc(0, -2, 4.5, pi, tau)
-    cr.line_to(4.5, 0)
-    cr.line_to(6.5, 4)
+    path(cr, ((-7.25, 4), (-4.75, 0)))
+    cr.arc(0, -2.5, 4.75, pi, tau)
+    cr.line_to(4.75, 0)
+    cr.line_to(7.25, 4)
     cr.close_path()
     cr.new_sub_path()
     cr.arc(0, 5.8, 1.6, 0.25, pi - 0.25)
 
 
-def screen(cr: cairo.Context) -> None:
-    cr.rectangle(-7.5, -5.5, 15, 10)
+def _screen(cr: cairo.Context) -> None:
+    cr.rectangle(-7.25, -5.5, 14.5, 10)
     path(cr, ((-3.5, 6.8), (3.5, 6.8)))
 
 
-def camera(cr: cairo.Context) -> None:
-    cr.rectangle(-7.5, -4.5, 10, 9)
-    path(cr, ((3, -1.75), (7.5, -4), (7.5, 4), (3, 1.75)))
+def _camera(cr: cairo.Context) -> None:
+    cr.rectangle(-7.25, -5.25, 9.5, 10.5)
+    path(cr, ((3, -2), (7.25, -4.5), (7.25, 4.5), (3, 2)))
 
 
-def microphone(cr: cairo.Context, *, compact: bool = False) -> None:
-    r, h, arc = (2, 3.5, 4.75) if compact else (2.5, 4, 5.5)
+def _microphone(cr: cairo.Context, *, compact: bool = False) -> None:
+    r, h, arc = (2, 3.5, 5) if compact else (2.5, 4, 5.5)
     cr.arc(0, -h, r, pi, tau)
     cr.arc(0, 0, r, 0, pi)
     cr.close_path()
     if compact:
-        # Leave space for the mute cross inside a 16px status item.
+        # Leave space for the mute cross beside the microphone.
         cr.move_to(arc, -0.5)
         cr.arc(0, 0, arc, 0, 0.06 * pi)
-        cr.move_to(2, 4.3)
+        cr.new_sub_path()
         cr.arc(0, 0, arc, 0.36 * pi, pi)
         cr.line_to(-arc, -0.5)
     else:
@@ -197,8 +212,8 @@ def microphone(cr: cairo.Context, *, compact: bool = False) -> None:
 
 def _muted_mic(cr: cairo.Context) -> None:
     cr.translate(-2, -1)
-    microphone(cr, compact=True)
-    cr.translate(6.5, 5)
+    _microphone(cr, compact=True)
+    cr.translate(7, 5.5)
     cross(cr, 2)
 
 
@@ -229,9 +244,14 @@ WORK = {
     "stopped": Glyph(lambda cr: cr.rectangle(-3.5, -3.5, 7, 7), 2, 14),
     "failed": Glyph(lambda cr: cross(cr, 3.5), 2, 14),
 }
-SLIDERS = Glyph(_sliders, 1.5, 24)
-BELL = Glyph(_bell, 1.4, 24)
-MUTED_MIC = Glyph(_muted_mic, 1.7, 16)
+SIGNAL = tuple(Glyph(partial(_signal, bars=i), grid=STATUS_GRID) for i in range(5))
+SERVER = Glyph(_server, 1.25, STATUS_GRID)
+SLIDERS = Glyph(_sliders, 1.5, STATUS_GRID)
+BELL = Glyph(_bell, 1.4, STATUS_GRID)
+SCREEN = Glyph(_screen, 1.45, STATUS_GRID)
+MIC = Glyph(_microphone, 1.45, STATUS_GRID)
+CAMERA = Glyph(_camera, 1.45, STATUS_GRID)
+MUTED_MIC = Glyph(_muted_mic, 1.7, STATUS_GRID)
 CHECK = Glyph(lambda cr: path(cr, ((-11, 0), (-4, 7), (11, -8))), 2.8)
 BACK = Glyph(lambda cr: path(cr, ((5, -10), (-5, 0), (5, 10))), 3)
 NEXT = Glyph(lambda cr: path(cr, ((-5, -10), (5, 0), (-5, 10))), 3)

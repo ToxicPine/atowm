@@ -48,22 +48,13 @@ class BarOptions:
 
 class Network(Gtk.Box):
     def __init__(self) -> None:
-        super().__init__(spacing=7)
+        super().__init__(spacing=4)
         self.name = label("", "linkName", 26)
-        self.signal = Gtk.DrawingArea()
-        self.signal.set_size_request(17, 12)
-        self.signal.set_valign(Gtk.Align.CENTER)
+        self.signal = glyphs.Icon(glyphs.SIGNAL[0])
+        self.signal.get_style_context().add_class("signal")
         self.signal.set_no_show_all(True)
-        self.signal.connect("draw", self.draw_signal)
         self.add(self.signal)
         self.add(self.name)
-        self.bars = 0
-
-    def draw_signal(self, _: Gtk.DrawingArea, cr: cairo.Context) -> None:
-        for i, height in enumerate((3, 6, 9, 12)):
-            cr.set_source_rgba(*rgb("signalInfo"), 1 if i < self.bars else 0.21)
-            cr.rectangle(i * 5, 12 - height, 2, height)
-            cr.fill()
 
     def display(self, link: Link, interface: str, address: str) -> None:
         tip = f"{interface} · {address}" if interface else link.label
@@ -78,9 +69,7 @@ class Network(Gtk.Box):
         self.name.set_tooltip_text(tip)
         self.signal.set_tooltip_text(tip)
         self.signal.set_visible(link.strength is not None)
-        if self.bars != link.bars:
-            self.bars = link.bars
-            self.signal.queue_draw()
+        self.signal.display(glyphs.SIGNAL[link.bars])
 
 
 class TopBar:
@@ -252,6 +241,8 @@ class TopBars:
         self.refresh_clocks()
 
     def workspaces(self, remotes: dict[Gdk.Monitor, Target]) -> None:
+        if remotes == self.remotes:
+            return
         self.remotes = remotes
         targets = set(remotes.values())
         for target, link in self.connections.items():
@@ -265,7 +256,7 @@ class TopBars:
         self.refresh_servers()
 
     def control_path(self, target: Target) -> str:
-        link = self.connections.get(Target(target.destination, target.port, ""))
+        link = self.connections.get(target.endpoint)
         return link.control if link else "none"
 
     def refresh_servers(self) -> None:

@@ -93,6 +93,7 @@ button.grip, button.grip:hover, button.grip:active {
 .topbar { padding: 0 13px; }
 .topbar .linkName, .topbar .clock, .guideTitle .taskTitle { color: @steelText; }
 .topbar .linkName { font-weight: 600; }
+.topbar .signal { color: @signalInfo; }
 .topbar .ssh-connected { color: @signalSuccess; }
 .topbar .ssh-retrying { color: @signalRetry; }
 .topbar .ssh-unreachable { color: @signalDanger; }
@@ -126,7 +127,7 @@ button.grip, button.grip:hover, button.grip:active {
 }
 /* An unavailable device control can still report active capture. */
 .topbar .indicators button.live:disabled { opacity: 1; }
-.topbar .battery box { padding: 0 7px; }
+.topbar .battery box { padding: 0 3px; }
 .topbar .battery image { color: @textSecondary; }
 .topbar .battery label { min-width: 38px; font-weight: 700; }
 .topbar .battery.low image, .topbar .battery.low label { color: @warning; }
