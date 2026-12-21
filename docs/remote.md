@@ -21,11 +21,37 @@ hosts and identity files in `~/.ssh/config`. Use a bracketed IPv6 address.
 Keep passwords out of the address. The address is saved with the workspace
 and in recent projects.
 
+## Open a terminal over SSH
+
+**Super+Return**, **Super+T** and both split shortcuts start Kitty on your
+computer. Kitty immediately runs SSH for this workspace. It uses your SSH
+configuration and can prompt for a password. Terminal shortcuts work
+independently of the remote app list and VNC.
+
+Logging out or typing `exit` closes Kitty. Closing the window ends that
+SSH session. Kitty may ask for confirmation while SSH is running. If the
+connection fails or drops, Kitty shows the error and waits for your choice.
+The retry menu counts as an idle prompt and never opens a local shell.
+
+| Key | What happens |
+| --- | --- |
+| **Enter** | Reconnect once, or skip the current retry delay. |
+| **A** | Try now and keep reconnecting after failures. The delay grows from 2 seconds to 4, 8 and then 15 seconds. |
+| **P** | Pause automatic retries during the wait and return to the choices. |
+| **Q** or **Ctrl+D** | Close the terminal at either prompt. |
+
+Each terminal owns its connection. SSH checks a quiet connection every
+five seconds and allows two missed replies. Reconnecting opens a **new
+shell** in the same window and project directory. The previous shell’s
+variables and jobs do not automatically return. Use a remote multiplexer
+such as `tmux` if you want to reattach to a running terminal session.
+
 Without a path, the terminal requests a normal SSH login with the host’s
 default shell. With a path, the local `atowm-ssh` command asks the host’s
 `sh` to enter that directory and start the login shell. If the host lacks
 `sh` or the path is unavailable, press **Enter** after the error to try a
-plain login. Local wrappers always get the original destination and decoded
+plain login. Later reconnects in that window keep using the plain login.
+Local wrappers always get the original destination and decoded
 project path, regardless of shell support.
 
 ## Read the connection indicator

@@ -51,7 +51,12 @@ class Client(unittest.TestCase):
                 Target.parse("ssh://" + invalid)
 
     def test_ordinary_login_and_project_directory_need_no_remote_helper(self) -> None:
-        self.assertEqual(Target.parse("ssh://me@lab").terminal(), ["ssh", "-t", "--", "me@lab"])
+        login = Target.parse("ssh://me@lab").terminal()
+        self.assertEqual(login[:2], ["ssh", "-t"])
+        self.assertEqual(login[-2:], ["--", "me@lab"])
+        self.assertIn("-oControlPath=none", login)
+        self.assertIn("-oServerAliveInterval=5", login)
+        self.assertIn("-oServerAliveCountMax=2", login)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder).resolve() / "space ' $(false) é"
             path.mkdir()

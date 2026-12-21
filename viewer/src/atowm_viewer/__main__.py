@@ -1,9 +1,7 @@
 import argparse
-import subprocess
 
 from atowm_viewer import Target
-from atowm_viewer.client import ssh_environment
-from atowm_viewer.reports import reports
+from atowm_viewer.terminal import run
 
 
 def terminal() -> None:
@@ -14,21 +12,9 @@ def terminal() -> None:
     )
     args = parser.parse_args()
     target = Target.parse(args.uri)
-    # Keep errors readable in Kitty. A plain login works even when the host
-    # has no POSIX sh or the project directory has been moved.
     try:
-        project_shell = bool(target.path or args.reports)
-        if project_shell:
-            with reports() as local:
-                result = subprocess.run(target.terminal(local), env=ssh_environment())
-        else:
-            result = subprocess.run(target.terminal(), env=ssh_environment())
-        if result.returncode and project_shell and result.returncode != 255:
-            input("Press Enter for a plain SSH login, or Ctrl+D to close. ")
-            result = subprocess.run(target.ssh_args(terminal=True), env=ssh_environment())
-        if result.returncode:
-            input("SSH exited. Press Enter to close. ")
-    except (EOFError, KeyboardInterrupt):
+        run(target, project_shell=bool(target.path or args.reports))
+    except KeyboardInterrupt:
         pass
 
 

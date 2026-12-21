@@ -29,6 +29,13 @@ def remote_project(uri: str) -> Target | None:
         return None  # A malformed saved address must not prevent shell startup.
 
 
+def terminal_command(project: str) -> list[str]:
+    if remote_project(project):
+        # Kitty owns a local SSH session, even if the guest also offers Kitty.
+        return [DEFAULT_TERMINAL, "-o", "close_on_child_death=yes", "atowm-ssh", project]
+    return [DEFAULT_TERMINAL]
+
+
 def uid() -> str:
     return secrets.token_hex(6)
 

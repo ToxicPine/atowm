@@ -46,7 +46,18 @@ class Target:
         if self.port:
             args.extend(["-p", str(self.port)])
         if terminal:
-            return [*args, "-t", "--", self.destination]
+            # A terminal owns its transport. A dead shared master must not
+            # strand the shell or keep a reporting forward alive after logout.
+            return [
+                *args,
+                "-t",
+                "-oControlPath=none",
+                "-oConnectTimeout=10",
+                "-oServerAliveInterval=5",
+                "-oServerAliveCountMax=2",
+                "--",
+                self.destination,
+            ]
         return [
             *args,
             "-T",
@@ -78,16 +89,14 @@ class Target:
         script = 'if [ -n "$1" ]; then cd "$(printf "%b" "$1")" || exit 1; fi; '
         if reports:
             remote = "/tmp/atowm-" + secrets.token_hex(16)
-            # Do not leave a forwarding on an unrelated shared SSH master.
-            args[1:1] = ["-oControlPath=none", "-oExitOnForwardFailure=no", "-R", f"{remote}:{reports}"]
+            args[1:1] = ["-oExitOnForwardFailure=no", "-R", f"{remote}:{reports}"]
             script = (
-                f'if [ -S {remote} ] && chmod 600 {remote}; then '
+                f"if [ -S {remote} ] && chmod 600 {remote}; then "
                 f'trap "rm -f {remote}" EXIT; '
-                f'export ATOWM_SOCKET={remote} ATOWM_TOKEN=remote; fi; '
-                + script
-                + '"${SHELL:-sh}" -l'
+                f"export ATOWM_SOCKET={remote} ATOWM_TOKEN=remote; fi; " + script
             )
-        else:
-            script += 'exec "${SHELL:-sh}" -l'
+        # Logging out can return the last command's failure status. Only a
+        # failed shell invocation should offer a fallback after a successful cd.
+        script += '"${SHELL:-sh}" -l; case $? in 126|127) exit 126;; esac'
         args.append(f"sh -c '{script}' sh '{encoded}'")
         return args

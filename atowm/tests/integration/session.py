@@ -2048,9 +2048,13 @@ def exercise_remote() -> None:
         )
         env = proof.read_text().splitlines()
         assert "ATOWM_SSH_DESTINATION=user@lab" in env and "ATOWM_REMOTE_PATH=/remote only" in env
-        with patch.object(shell, "spawn") as spawn:
-            shell.action("terminal")
-            assert spawn.call_args.args[1] == ["kitty", "atowm-ssh", uri]
+        terminal = ["kitty", "-o", "close_on_child_death=yes", "atowm-ssh", uri]
+        assert task.command == terminal
+        for action in ("terminal", "tab", "horizontal", "vertical"):
+            with patch.object(shell, "spawn") as spawn:
+                shell.action(action)
+                assert spawn.call_args.args == (task, terminal)
+                assert spawn.call_args.kwargs["tab"] == (action == "tab")
         shell.open(previous)
         assert not server.get_visible() and connection.expires
         shell.open(task)

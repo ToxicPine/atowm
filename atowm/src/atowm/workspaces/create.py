@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from atowm_viewer import Target
 
-from atowm.model import DEFAULT_TERMINAL, Task, uid
+from atowm.model import Task, terminal_command, uid
 from atowm.projects import Project, directory, worktree_path
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer, Pango
 from atowm.ui.motion import RESIZE, enabled
@@ -382,7 +382,7 @@ class Create(Overlay):
                 title,
                 uri,
                 str(Path.home()),
-                [DEFAULT_TERMINAL, "atowm-ssh", uri],
+                terminal_command(uri),
             )
             catalogue.add(task, register=True)
         except (ValueError, OSError) as error:

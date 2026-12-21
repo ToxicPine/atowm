@@ -15,7 +15,7 @@ from pathlib import Path
 from atowm_viewer import Target
 from atowm_viewer.client import RemoteApp
 
-from atowm.model import DEFAULT_TERMINAL, LAST_WORKSPACE, SECTIONS, Catalogue, Task
+from atowm.model import DEFAULT_TERMINAL, LAST_WORKSPACE, SECTIONS, Catalogue, Task, terminal_command
 from atowm.notifications.center import Notifications
 from atowm.notifications.feed import Policy
 from atowm.notifications.inbox import Inbox
@@ -390,7 +390,7 @@ class Shell:
         task = self.current
         self.spawn(
             task,
-            [DEFAULT_TERMINAL, "atowm-ssh", task.project] if task.remote else [DEFAULT_TERMINAL],
+            terminal_command(task.project),
             tab=action == "tab",
             controller=task.id not in self.control.owners and self.empty(task),
         )
