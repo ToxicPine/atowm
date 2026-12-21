@@ -45,7 +45,7 @@ class Viewer:
         self.pending_close = False
         self.close_error = ""
         self.start_error = ""
-        self.opening = f"Opening {name}…"
+        self.opening = f"Opening {name}"
         self.waiting = (self.opening, "")
         self.delay = 1
         self.starting = desktop is not None
@@ -252,7 +252,7 @@ class Viewer:
             self.delay = 1
             self.freeze(self.opening)
         else:
-            self.freeze("Reconnecting…")
+            self.freeze("Reconnecting")
         GLib.timeout_add_seconds(self.delay, self.connect)
         self.delay = min(15, self.delay * 2)
 

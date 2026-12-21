@@ -80,11 +80,11 @@ try:
     ):
         with patch("atowm_viewer.viewer.attach", side_effect=ValueError("Waiting for remote display")):
             viewer = Viewer(target, session, "Kitty", "kitty.desktop")
-            assert viewer.pause.heading.get_text() == "Opening Kitty…"
-            assert not viewer.pause.detail.get_visible()
+            assert viewer.pause.heading.get_text() == "Opening Kitty"
+            assert viewer.pause.spinner.get_property("active") and not viewer.pause.detail.get_visible()
             pump(lambda: viewer.delay == 2)
-            assert viewer.pause.heading.get_text() == "Opening Kitty…"
-            assert not viewer.pause.detail.get_visible()
+            assert viewer.pause.heading.get_text() == "Opening Kitty"
+            assert viewer.pause.spinner.get_property("active") and not viewer.pause.detail.get_visible()
         pump(lambda: viewer.online)
         pump(guest_matches)
         assert viewer.display.get_allocated_height() == viewer.window.get_allocated_height()
@@ -145,7 +145,8 @@ try:
         tunnel.process.send_signal(signal.SIGSTOP)
         pump(lambda: not viewer.online)
         subprocess.run(["swaymsg", "output HEADLESS-1 mode 1440x900"], check=True)
-        pump(lambda: viewer.pause.heading.get_text() == "Reconnecting…")
+        pump(lambda: viewer.pause.heading.get_text() == "Reconnecting")
+        assert viewer.pause.spinner.get_property("active")
         assert not viewer.pause.detail.get_visible() and not viewer.pause.buttons.get_visible()
         pump(lambda: viewer.online)
         assert viewer.tunnel is not tunnel and tunnel.process.poll() is not None
@@ -184,7 +185,7 @@ try:
             patch("atowm_viewer.viewer.attach", side_effect=[OSError("Offline"), None]),
         ):
             interrupted = Viewer(target, session, "Editor", "editor.desktop")
-            pump(lambda: interrupted.pause.heading.get_text() == "Reconnecting…")
+            pump(lambda: interrupted.pause.heading.get_text() == "Reconnecting")
             assert not interrupted.pause.detail.get_visible()
             pump(lambda: interrupted.ended and len(notices) == 2)
             assert notices[-1].title == "Remote window closed" and "Editor" in notices[-1].body

@@ -238,7 +238,7 @@ pauses while the message is visible. Input sent before the pause may still
 reach the app. A fresh frame restores control.
 
 After twelve seconds of silence the viewer reconnects automatically.
-A broken connection goes straight to **Reconnecting…**. The viewer retries
+A broken connection goes straight to **Reconnecting**. The viewer retries
 in the background until the picture returns or the host confirms the app ended.
 
 ## What runs on the server
