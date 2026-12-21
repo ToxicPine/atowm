@@ -88,25 +88,27 @@ filechooser .view:disabled { color: @textSubtle; }
   box-shadow: inset 0 1px @glassLight, inset 0 -1px @glassDeep, 0 0 0 1px @shadow;
 }
 .workspace .actions .keys { color: @glassText; }
-.workspace .actions button { padding: 6px 12px; }
-/* On a glass footer, light and dark faces distinguish primary and secondary actions. */
-.actions .primary, .actions .secondary {
+/* Primary actions keep the same glass face in the command preview and footer. */
+.workspace .primary, .actions .secondary {
+  padding: 6px 12px;
   border-color: @glassDeep;
+}
+.actions .secondary {
   box-shadow: inset 0 1px @glassLight, inset 0 -1px @glassDeep, 0 1px @glassDeep;
   background: linear-gradient(@glassRaised, @glass 48%, @glassDeep);
 }
 .actions .secondary label { color: @glassHighlight; }
 .actions .secondary:hover { background: @glassRaised; }
 .actions .secondary:active { background: @glassDeep; }
-.actions .primary {
+.workspace .primary {
   background: linear-gradient(alpha(@reflection, .28), alpha(@reflection, .1) 48%, transparent 52%),
     @glassLight;
   box-shadow: inset 0 1px @glassHighlight, inset 0 -1px @glassEdge, 0 1px @glassDeep;
 }
-.actions .primary label { color: @glassDeep; }
-.actions .primary:hover { background-color: @accentHighlight; }
-.actions .primary:active { background: @glassLight; box-shadow: inset 0 1px @glassEdge; }
-.workspace .actions button:focus, .workspace .actions button.current-field {
+.workspace .primary label { color: @glassDeep; }
+.workspace .primary:hover { background-color: @accentHighlight; }
+.workspace .primary:active { background: @glassLight; box-shadow: inset 0 1px @glassEdge; }
+.workspace .primary:focus, .workspace .actions button:focus, .workspace .actions button.current-field {
   border-color: @glassDeep;
   box-shadow: 0 0 0 1px @glassDeep, 0 0 0 2px @focus;
 }
