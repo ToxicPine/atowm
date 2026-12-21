@@ -15,6 +15,7 @@ class History(unittest.TestCase):
             shell = Mock()
             shell.activity.worktrees.branches = {d + "/work tree": "feature/review"}
             c = shell.catalogue = Catalogue(Path(d))
+            home = c.add_home()
             task = Task("old", "Session", d, d, ["kitty"], pinned=True, agent=True)
             c.tasks.append(task)
             task.update("working")
@@ -38,7 +39,7 @@ class History(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "expired"):
                 ctl.prepare({"token": token, "op": "remember"})
             restored = Catalogue(Path(d))
-            self.assertFalse(restored.tasks)
+            self.assertEqual(restored.tasks, [home])
             (entry,) = restored.history
             self.assertEqual(entry.branch, "feature/review")
             fresh = entry.recreate()
@@ -50,7 +51,7 @@ class History(unittest.TestCase):
             self.assertTrue(fresh.agent)
             self.assertFalse(fresh.pinned or fresh.working)
 
-    def test_migration_and_automatic_fallback(self) -> None:
+    def test_migration_preserves_old_history_without_adding_closed_projects(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             c = Catalogue(Path(d))
             c.tasks = [
@@ -63,16 +64,40 @@ class History(unittest.TestCase):
             self.assertEqual(c.history[0].title, "From disk")
             self.assertEqual(c.history[0].command, ["kitty"])
             self.assertEqual(live.command, ["foot", "--custom", "vim"])
+            home = c.add_home()
             c.close(live)
             restored = Catalogue(Path(d))
-            self.assertFalse(restored.tasks)
-            self.assertEqual([h.origin for h in restored.history], ["live", "old"])
-            self.assertEqual(restored.history[0].command, live.command)
+            self.assertEqual(restored.tasks, [home])
+            self.assertEqual([h.origin for h in restored.history], ["old"])
             self.assertNotIn("settled", c.file.read_text())
+
+    def test_home_persists_and_only_explicit_history_survives_close(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            state = Path(d) / "atowm"
+            c = Catalogue(state)
+            self.assertFalse(state.exists(), "Loading the catalogue should require no writes")
+            home = c.add_home()
+            c.update_task(home, "title", "Scratch")
+            c.update_task(home, "pin")
+            c = Catalogue(state)
+            self.assertEqual(c.tasks, [home])
+            self.assertFalse(c.projects)
+            with self.assertRaisesRegex(ValueError, "Create another workspace"):
+                c.close(home)
+            self.assertEqual(Catalogue(state).tasks, [home])
+            other = c.add_home()
+            c.close(home)
+            self.assertFalse(Catalogue(state).history)
+            entry = Launch.from_task(other, command=["kitty", "vim"])
+            c.remember(entry)
+            c.add_home()
+            c.close(other)
+            self.assertEqual(Catalogue(state).history, [entry])
 
     def test_failed_write_keeps_workspace(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             c = Catalogue(Path(d))
+            home = c.add_home()
             task = Task("one", "Title", d, d, ["kitty"])
             c.tasks.append(task)
             with patch.object(c, "save", side_effect=OSError("Disk full")):
@@ -80,7 +105,7 @@ class History(unittest.TestCase):
                     c.close(task)
                 with self.assertRaises(OSError):
                     c.remember(Launch.from_task(task))
-            self.assertEqual(c.tasks, [task])
+            self.assertEqual(c.tasks, [home, task])
             self.assertFalse(c.history)
 
     def test_failed_registration_leaves_no_task_project_or_partial_file(self) -> None:

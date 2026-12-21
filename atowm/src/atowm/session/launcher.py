@@ -103,7 +103,7 @@ class Launcher(Picker[GioUnix.DesktopAppInfo]):
         self.dismiss(after=lambda: self.launch(app))
 
     def launch(self, app: GioUnix.DesktopAppInfo) -> None:
-        if self.task and self.task not in self.ui.catalogue.tasks:
+        if self.task not in self.ui.catalogue.tasks:
             return
         try:
             if app.get_commandline():

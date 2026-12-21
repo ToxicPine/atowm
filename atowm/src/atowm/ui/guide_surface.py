@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from atowm.session import outputs, sway
-from atowm.session.targets import Pane, Workspace, window_panes
+from atowm.session.targets import Pane, window_panes
 from atowm.theme import BAR_HEIGHT, chrome
 from atowm.ui.bindings import Gdk, Gio, GioUnix, Gtk, Layer
 from atowm.ui.motion import FEEDBACK, Transition, enabled
@@ -42,7 +42,7 @@ class GuideSurface(Gtk.Window):
         monitor: Gdk.Monitor,
         tree: sway.Node,
         focused: sway.Node,
-        workspaces: list[Workspace],
+        workspaces: list[Task],
         *,
         rail: bool,
     ) -> None:
@@ -94,13 +94,10 @@ class GuideSurface(Gtk.Window):
             ):
                 continue
             if not rail:
-                output = ui.visible[desktop["name"]]
-                for index, workspace in enumerate(workspaces):
-                    if workspace.output == output:
-                        self.identify(workspace.task, workspace.title, index)
+                for index, task in enumerate(workspaces):
+                    if sway.workspace(task) == desktop["name"]:
+                        self.identify(task, index)
                         break
-                else:
-                    self.identify(None, desktop["name"])
             self.panes = window_panes(ui, desktop, {"x": geometry.x, "y": geometry.y}, focused)
             for pane in self.panes:
                 self.add_icon(pane, left, geometry.width, geometry.height)
@@ -112,15 +109,15 @@ class GuideSurface(Gtk.Window):
             self.overlay.set_opacity(0)
             Transition(self.overlay, self.overlay.set_opacity).play(1, FEEDBACK)
 
-    def identify(self, task: Task | None, title: str, index: int | None = None) -> None:
+    def identify(self, task: Task, index: int) -> None:
         for child in self.heading.get_children():
             child.destroy()
-        state = self.ui.activity.status(task, show_time=False) if task else box()
+        state = self.ui.activity.status(task, show_time=False)
         state.set_size_request(14, -1)
         self.heading.add(state)
-        name = optical_label(title, "taskTitle", 48)
+        name = optical_label(task.title, "taskTitle", 48)
         self.heading.add(name)
-        if task and task.project and self.available >= 220:
+        if task.project and self.available >= 220:
             folder = Gtk.Image.new_from_icon_name("folder-symbolic", Gtk.IconSize.MENU)
             folder.set_pixel_size(14)
             folder.get_style_context().add_class("project")
@@ -132,9 +129,8 @@ class GuideSurface(Gtk.Window):
                 branch = self.ui.activity.worktrees.attach(task.cwd)
                 branch.set_margin_start(9)
                 self.heading.add(branch)
-        if index is not None:
-            number = optical_label(str(index % 9 + 1), "workspaceNumber")
-            self.heading.pack_end(number, False, False, 0)
+        number = optical_label(str(index % 9 + 1), "workspaceNumber")
+        self.heading.pack_end(number, False, False, 0)
         self.heading.show_all()
 
     def add_icon(self, pane: Pane, left: int, width: int, height: int) -> None:

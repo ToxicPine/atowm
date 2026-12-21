@@ -170,7 +170,7 @@ class Help(Overlay):
         self.scroll.set_propagate_natural_height(True)
         self.scroll.set_max_content_height(max(140, (geometry.height if geometry else 720) - 180))
 
-        left = LEFT + LEGACY_DISPLAY if ui.current and ui.current.agent else LEFT
+        left = LEFT + LEGACY_DISPLAY if ui.current.agent else LEFT
         right = RIGHT + tuple(item.shortcuts for item in ui.bars.items.values() if item.shortcuts)
         columns = box(spacing=32, style="fields")
         columns.set_homogeneous(True)

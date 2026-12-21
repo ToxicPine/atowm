@@ -57,7 +57,7 @@ To try it with OpenCode 1.19.3, copy the file to `~/.config/opencode/plugins/ato
 
 ## Resume a session
 
-Closing a project saves its launch command, directory and latest title. A temporary Home workspace only enters history on request. Run `atowm remember` to replace that entry while the workspace is open. The directory defaults to the caller’s current directory. **Super+R** opens history.
+Open workspaces persist across logins. To save a separate entry in **Super+R** history, run `atowm remember` from the controller or its hook. This works the same way for Home, projects and worktrees. The directory defaults to the caller’s current directory. Calling `remember` again replaces the entry for that workspace. Closing the workspace leaves history unchanged.
 
 This Bash exit hook saves a command to reopen the current checkout in Vim. It ignores further hangups during the save and disconnects from the closing terminal.
 
@@ -127,7 +127,7 @@ Use a separate Wayland instance. Later windows on the private display stay in th
 
 ## Previously saved independent displays
 
-Older workspaces and history entries with independent displays still open with their original layout tools. The controller lock applies to the whole workspace. A tile-scoped controller can only operate on its own subtree and cannot close the whole workspace.
+Older workspaces and history entries with independent displays retain their original layout tools. To launch the viewer in an empty legacy workspace, choose **⋯ → Start independent display** in the sidebar. Restoring a legacy entry from History starts the viewer directly. The controller lock applies to the whole workspace. A tile-scoped controller can only operate on its own subtree and cannot close the whole workspace.
 
 Inside the agent window, use **Ctrl+Alt+T** for a terminal tab, **Ctrl+Alt+H/V** for a split, **Ctrl+Alt+[ / ]** to switch tabs and **Ctrl+Alt+Q** to close a tab. Drag dividers to resize. **Ctrl+Alt+F** expands a focused tile and **Ctrl+Alt+Escape** restores its parent. These operations can be repeated at any depth. The window toolbar provides a command picker and scope selector.
 

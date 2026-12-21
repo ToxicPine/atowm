@@ -1,4 +1,4 @@
-"""Sway owns the desktop. Only opaque task IDs ever enter its command syntax."""
+"""Sway IPC and native window placement."""
 
 from __future__ import annotations
 
@@ -73,6 +73,35 @@ def command(text: str) -> None:
     for result in query("command", text):
         if not result["success"]:
             raise ValueError(result.get("error", "Sway rejected command"))
+
+
+def switch(task: Task) -> None:
+    command("workspace --no-auto-back-and-forth " + workspace(task))
+
+
+def adopt(node: Node, task: Task) -> None:
+    # Sway supplies numbered names at startup. For arbitrary external
+    # names, avoid putting command syntax or variable references into IPC.
+    name = node["name"]
+    if re.fullmatch(r'[^"\\$]+', name) and name.lower() not in ("to", "number"):
+        command(f'rename workspace "{name}" to {workspace(task)}')
+    elif node["focused"]:
+        command("rename workspace to " + workspace(task))
+    elif node["visible"]:
+        focused = next((w["output"] for w in query("get_workspaces") if w["focused"]), "")
+        if not all(re.fullmatch(r"[\w.-]+", o) for o in (focused, node["output"])):
+            raise ValueError("Invalid output name")
+        command(
+            f"focus output {node['output']}; rename workspace to {workspace(task)}; "
+            f"focus output {focused}"
+        )
+    else:
+        # Only populated desktops survive off screen.
+        root = next((n for n in nodes(query("get_tree")) if n["id"] == node["id"]), Node())
+        clients = windows(root)
+        if not clients:
+            raise ValueError("The desktop has disappeared")
+        command(f"[con_id={clients[0]['id']}] rename workspace to {workspace(task)}")
 
 
 def edit(text: str) -> None:

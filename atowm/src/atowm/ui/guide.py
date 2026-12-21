@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from atowm.model import Task
 from atowm.session import outputs, sway
-from atowm.session.targets import Pane, Tab, Workspace, panes, select_tab, tabs, workspaces
+from atowm.session.targets import Pane, Tab, panes, select_tab, tabs
 from atowm.theme import chrome
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.guide_surface import GuideSurface
@@ -25,12 +26,12 @@ class Guide:
         self.ui = ui
         self.kind = kind
         tree = sway.query("get_tree")
-        self.targets: list[Workspace | Pane | Tab] = []
+        self.targets: list[Task | Pane | Tab] = []
         path = sway.focus_path(tree)
         self.bounds = next((n["rect"] for n in path if n["type"] == "output"), {})
         display = ui.window.get_display()
         primary = outputs.leftmost(display) if kind == "workspaces" else outputs.focused(display)
-        catalog = workspaces(ui, tree)
+        catalog = ui.workspaces()
         self.surfaces = {
             monitor: GuideSurface(
                 ui,
@@ -44,14 +45,14 @@ class Guide:
         }
         assert primary is not None
         self.window = self.surfaces[primary]
-        if kind == "panes":
-            self.targets.extend(self.window.panes)
-        elif kind == "tabs":
-            self.targets.extend(tabs(ui, tree))
-        else:
+        if kind == "workspaces":
             self.targets.extend(catalog)
-        self.index = next((i for i, target in enumerate(self.targets) if target.selected), 0)
-        self.moved = False
+            self.initial = catalog.index(ui.current)
+        else:
+            items = self.window.panes if kind == "panes" else tabs(ui, tree)
+            self.targets.extend(items)
+            self.initial = next((i for i, item in enumerate(items) if item.selected), 0)
+        self.index = self.initial
         self.badges: list[CornerNumber] = []
         self.page: Gtk.Widget | None = None
         # Swallow input from the start of the hold. Sway still dispatches the
@@ -79,12 +80,9 @@ class Guide:
 
     def highlight(self) -> None:
         if self.kind == "workspaces":
-            if self.targets:
-                target = self.targets[self.index]
-                assert isinstance(target, Workspace)
-                self.window.identify(target.task, target.title, self.index)
-            else:
-                self.window.identify(None, "No workspaces yet")
+            target = self.targets[self.index]
+            assert isinstance(target, Task)
+            self.window.identify(target, self.index)
         for index, badge in enumerate(self.badges, self.offset):
             frame = badge.get_parent() if self.kind == "workspaces" else badge
             assert frame is not None
@@ -99,7 +97,7 @@ class Guide:
             rail = RailBody()
             self.page = rail
             self.window.overlay.add_overlay(rail)
-            self.draw_workspaces(rail, [t for t in page if isinstance(t, Workspace)])
+            self.draw_workspaces(rail, [t for t in page if isinstance(t, Task)])
         else:
             canvas = Gtk.Fixed()
             self.page = canvas
@@ -118,35 +116,36 @@ class Guide:
             canvas.show_all()
         self.highlight()
 
-    def draw_workspaces(self, rail: RailBody, page: list[Workspace]) -> None:
+    def draw_workspaces(self, rail: RailBody, page: list[Task]) -> None:
         rail.set_halign(Gtk.Align.START)
         details: list[Gtk.Widget] = []
         rows: list[WorkspaceRow] = []
         docked = False
         group = ""
         for number, target in enumerate(page, 1):
-            if not docked and target.group not in ("Pinned", "Active"):
+            if not docked and target.section not in ("Pinned", "Active"):
                 rail.pack_start(box(), True, True, 0)
                 docked = True
-            first_in_group = group != target.group
+            first_in_group = group != target.section
             if first_in_group:
-                group = target.group
+                group = target.section
                 band = box(style="band")
                 band.pack_start(optical_label(group.upper(), "section"), True, True, 0)
-                total = sum(t.group == group for t in self.targets if isinstance(t, Workspace))
+                total = sum(t.section == group for t in self.targets if isinstance(t, Task))
                 count = optical_label(f"{total:02}", "count")
                 count.set_xalign(0.5)
                 band.add(count)
                 rail.add_section(band, band)
-            row = box(spacing=10, style="selected" if target.output else "row")
+            output = self.ui.output(target)
+            row = box(spacing=10, style="selected" if output else "row")
             row.get_style_context().add_class("target")
-            if target.output:
+            if output:
                 if first_in_group:
                     row.connect_after("draw", chrome.selection_corner)
-                self.ui.monitors.apply(row, target.output)
-                if not target.selected:
+                self.ui.monitors.apply(row, output)
+                if target is not self.ui.current:
                     row.get_style_context().add_class("secondary-output")
-            content = target.content(self.ui)
+            content = self.ui.activity.content(target)
             # Preserve the normal project and timer positions. Clip only text
             # on lines where the number could cover the last few characters.
             _, headline, *extra = content.get_children()
@@ -213,7 +212,6 @@ class Guide:
             return
         previous = self.offset
         index %= len(self.targets)
-        self.moved = self.moved or index != self.index
         self.index = index
         if previous != self.offset:
             self.draw()
@@ -236,22 +234,22 @@ class Guide:
         if not self.targets:
             return
         target = self.targets[self.index]
-        if isinstance(target, Workspace):
-            return target.focus(self.ui)
+        if isinstance(target, Task):
+            return self.ui.open(target)
         tree = sway.query("get_tree")
         if isinstance(target, Tab):
             return select_tab(self.ui, tree, target)
         if not any(p.window == target.window and p.tile == target.tile for p in panes(self.ui, tree)):
             return
         sway.command(f"[con_id={target.window}] focus")
-        if target.tile and self.ui.current:
+        if target.tile:
             view = self.ui.views[self.ui.current.id]
             view.focus = view.visible.find(target.tile)
             self.ui.agents[self.ui.current.id].refocus()
 
     def release(self) -> None:
-        # Just looking must never launch a dormant workspace.
-        if self.moved and not self.targets[self.index].selected:
+        # Holding and releasing without moving must leave focus alone.
+        if self.index != self.initial:
             self.confirm()
         else:
             self.close()

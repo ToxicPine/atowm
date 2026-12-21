@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from atowm.model import Launch, Task
-from atowm.session.closing import focused
 from atowm.ui.bindings import Gdk, Gtk, Pango
 from atowm.ui.overlay import Overlay
 from atowm.ui.picker import Picker
@@ -90,7 +89,7 @@ class History(Picker[Launch]):
             self.location.set_text(
                 "Clear the search to show all entries."
                 if self.ui.catalogue.history
-                else "Close a workspace to save its launch details."
+                else "Run atowm remember from a workspace controller."
             )
             self.command.set_text("")
         self.location.set_tooltip_text(self.location.get_text())
@@ -113,17 +112,16 @@ class History(Picker[Launch]):
                 raise ValueError(f"Command unavailable · {exe}")
             return task
 
-        self.run_action("Could not resume workspace", prepare, self.ui.catalogue.add, self.ui.open)
+        self.run_action("Could not resume workspace", prepare, self.ui.catalogue.add, self.ui.start)
 
 
 class ConfirmClose(Overlay):
-    def __init__(self, ui: Shell, task: Task | None) -> None:
+    def __init__(self, ui: Shell, task: Task) -> None:
         super().__init__(ui, "Close workspace", "atowm-close", 480, ui.clear_prompt)
         self.task = task
-        self.plain_id = None if task else focused()["id"]
         body = box(True, 10, "fields")
         body.add(label("Close every window here? Unsaved work may be lost."))
-        if task and (task.project or any(e.origin == task.id for e in ui.catalogue.history)):
+        if any(e.origin == task.id for e in ui.catalogue.history):
             body.add(label("Reopen from History  ·  Super+R", "path"))
         self.body.add(body)
         footer = box(spacing=8, style="actions")
@@ -144,4 +142,7 @@ class ConfirmClose(Overlay):
         return super().key(win, event)
 
     def accept(self, *_: object) -> None:
-        self.dismiss(after=lambda: self.ui.close_workspace(self.task, self.plain_id))
+        def close() -> None:
+            self.ui.close_workspace(self.task)
+
+        self.dismiss(after=close)
