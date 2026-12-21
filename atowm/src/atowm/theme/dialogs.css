@@ -166,19 +166,17 @@ filechooser .view:disabled { color: @textSubtle; }
 }
 #pickerRows row:selected .combo { color: @glassHighlight; }
 
-/* The icon shows the toggle state. Keep the raised face independent of it. */
+/* Keep the tile flat. Only the icon rises when checked. */
 .workspace .controlTile {
   padding: 18px;
-  border: 1px solid @shadow;
-  background: linear-gradient(alpha(@enamelRaised, .52), transparent 52%, alpha(@shadow, .22)),
-              @enamelShade;
-  box-shadow: inset 1px 1px @enamelEdge, inset -1px -1px @enamelDeep, 0 1px @shadow;
+  border: 1px solid @border;
+  background: @surface;
 }
 .controlTile label { text-shadow: 0 1px @shadow; }
 .controlTile .tileIcon {
   padding: 16px;
-  background: linear-gradient(@enamelRaised, @enamel 55%, @enamelShade);
-  box-shadow: inset 1px 1px @enamelLight, inset -1px -1px @enamelDeep, 0 0 0 1px @shadow;
+  background: @enamelDeep;
+  box-shadow: inset 1px 1px @shadow, inset -1px -1px @enamelEdge, 0 0 0 1px @shadow;
 }
 .controlTile .glyph { color: @textSecondary; }
 .controlTile:checked .tileIcon {
@@ -189,9 +187,9 @@ filechooser .view:disabled { color: @textSubtle; }
 .controlTile:checked label { color: @textStrong; }
 .workspace .controlTile:disabled { opacity: 1; }
 .controlTile:disabled label, .controlTile:disabled .glyph { opacity: .6; }
-.workspace .controlTile:hover { background-color: @enamel; }
+.workspace .controlTile:hover { background-color: @surfaceHover; }
 .workspace .controlTile:focus { outline: none; border-color: @focus; }
-.workspace .controlTile:active { background-color: @surfacePressed; }
+.workspace .controlTile:active { background-color: @surfaceInset; }
 .controlLevel {
   background: @surfaceInset;
   border: 1px solid @border;
