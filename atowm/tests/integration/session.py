@@ -23,7 +23,7 @@ from atowm.projects import Project
 from atowm.session import sway
 from atowm.session.launcher import Launcher
 from atowm.session.shell import Shell
-from atowm.session.ssh import login
+from atowm.session.ssh import Connection, login
 from atowm.session.targets import Pane, Tab, panes
 from atowm.status import battery, displays, power, system
 from atowm.status import network as links
@@ -2006,6 +2006,50 @@ def check_leading(first: Gtk.Label, second: Gtk.Label) -> None:
     assert abs(gap - 22) <= 0.5, (first.get_text(), second.get_text(), gap)
 
 
+def exercise_app_cache() -> None:
+    first = Target.parse("ssh://user@lab/one")
+    second = Target.parse("ssh://user@lab/two")
+    apps = [
+        RemoteApp(f"{i}.desktop", f"App {i:03}", "", "", f"{i:032x}") for i in range(icons.BATCH + 2)
+    ]
+    last = apps[-1].icon
+    with (
+        patch.object(Connection, "run"),
+        patch("atowm.session.applications.discover", return_value=apps) as discover,
+        patch("atowm.session.applications.check_menu_path") as check,
+        patch("atowm.session.applications.fetch_icons") as fetch,
+    ):
+        link = Connection(first.endpoint, lambda: None)
+        menu = link.apps
+        try:
+            # Transport errors retry. A successful reply without one requested
+            # revision means the helper could not render that particular file.
+            fetch.side_effect = [RequestError("Timeout"), {last: bytes(icons.PIXELS)}]
+            link.show({first})
+            link.update("/test/master")
+            pump(lambda: menu.pending is None, "Initial icon batches did not settle")
+            assert menu.icons[last] and menu.icons[apps[-2].icon] is None
+            assert apps[0].icon not in menu.icons
+            fetch.side_effect = None
+            fetch.return_value = {}
+            link.show({second})
+            pump(lambda: menu.pending is None, "Second folder did not load")
+            assert fetch.call_count == 3 and fetch.call_args.args[1] == tuple(apps[:icons.BATCH])
+            link.show({first})
+            assert menu.menu(first) == apps
+            pump(lambda: menu.pending is None, "First folder did not revalidate")
+            discover.reset_mock()
+            link.show({first, second})
+            pump(lambda: menu.pending is None, "Shared menu did not settle")
+            assert discover.call_count == check.call_count == 1
+            assert {discover.call_args.args[0], check.call_args.args[0]} == {first, second}
+            assert fetch.call_count == 3
+            link.update()
+            assert isinstance(menu.menu(first), RequestError) and set(menu.icons) == {last}
+        finally:
+            link.stop()
+
+
 def exercise_remote() -> None:
     alias = Target.parse("ssh://lab:2222")
     config = subprocess.CompletedProcess([], 0, b"host lab\nuser sam\n")
@@ -2167,6 +2211,19 @@ def exercise_remote() -> None:
         assert row not in warm.matches and download.call_count == 1
         warm.entry.set_text("item")
         assert warm.matches == many and len(warm.rows.entries) < len(many)
+        # Offscreen batches and delayed icons allocate the list again. A manual
+        # scroll should survive that layout pass even with row zero selected.
+        pump(lambda: not warm.filling and warm.scroll.resize_motion.tick is None, "Rows did not settle")
+        scroll = warm.scroll.get_vadjustment()
+        scroll.set_value(600)
+        allocated = Event()
+        handler = warm.rows.connect("size-allocate", lambda *_: allocated.set())
+        warm.rows.queue_resize()
+        pump(allocated.is_set, "Rows did not resize")
+        warm.rows.disconnect(handler)
+        assert scroll.get_value() == 600
+        warm.entry.set_text("item 0")
+        assert len(warm.rows.entries) == len(many) and not warm.filling
         warm.entry.set_text("item 079")
         assert warm.matches == [many[-1]]
         warm.entry.set_text("item")
@@ -2214,7 +2271,7 @@ def exercise_remote() -> None:
         GLib.source_remove(shell.ssh.idle[endpoint])
         shell.ssh.expire(endpoint)
         assert connection.stopped.is_set()
-        assert not menu.menus and not menu.icons and not menu.timer and menu.pending is None
+        assert not menu.checked and not menu.icons and not menu.timer and menu.pending is None
         connection.update("/test/master")
         assert not server.get_visible() and not shell.ssh.links
 
@@ -3614,6 +3671,7 @@ try:
     with patch.dict(shell.catalogue.appearance, motion=True):
         exercise_pickers()
     exercise_notifications()
+    exercise_app_cache()
     exercise_remote()
 finally:
     provider = shell.bars.items["waterfall"]

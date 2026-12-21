@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from atowm_common import icons
+from atowm_common.protocol import valid_text
 
 from atowm_viewer import Target, ssh_environment
 
@@ -64,9 +65,9 @@ def response(data: bytes) -> dict[str, Any]:
     if status == "pending" or reply.get("error") == "Waiting for remote display":
         # Older helpers only sent the error text.
         raise DisplayPending("Waiting for remote display")
-    if status == "error" and isinstance(message := reply.get("error"), str):
+    if status == "error" and valid_text(message := reply.get("error")):
         summary = reply.get("summary")
-        raise Rejected(summary if isinstance(summary, str) else "Remote request failed", message)
+        raise Rejected(summary if valid_text(summary) else "Remote request failed", message)
     if status not in ("ok", "gone", "ready", "reports"):
         raise RequestError("Invalid reply from atowm-remote")
     return reply
@@ -112,7 +113,7 @@ def close_window(target: Target, session: str) -> CloseResult:
 
 def _valid_text(value: object) -> bool:
     # A remote entry may become a label or a process argument.
-    return isinstance(value, str) and "\0" not in value and len(value) < 8192
+    return valid_text(value) and len(value) < 8192
 
 
 def discover(target: Target, control: str = "none") -> list[RemoteApp]:
@@ -120,6 +121,7 @@ def discover(target: Target, control: str = "none") -> list[RemoteApp]:
     if not isinstance(rows, list):
         raise ValueError("Missing remote application list")
     apps = []
+    seen = set()
     for row in rows:
         # Older hosts mixed existing sessions into the application catalogue.
         if not isinstance(row, dict) or "session" in row:
@@ -128,11 +130,17 @@ def discover(target: Target, control: str = "none") -> list[RemoteApp]:
         if not all(_valid_text(v) for v in values):
             continue
         desktop, name, detail, search = values
-        if desktop and name:
+        if desktop and name and desktop not in seen:
+            seen.add(desktop)
             key = row.get("icon")
             icon = key if isinstance(key, str) and icons.KEY.fullmatch(key) else ""
             apps.append(RemoteApp(desktop, name, detail, search, icon))
     return apps
+
+
+def check_menu_path(target: Target, control: str) -> None:
+    """Other visible folders share this login's menu. Older helpers return the full list."""
+    request(target, "list", control=control, path=target.path, check_only="1")
 
 
 def fetch_icons(target: Target, apps: tuple[RemoteApp, ...], control: str = "none") -> dict[str, bytes]:

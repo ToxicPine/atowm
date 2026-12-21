@@ -203,6 +203,8 @@ class Client(unittest.TestCase):
         self.assertNotIn(target.path, terminal.command(target)[-1])
         rows = [
             dict(desktop="id", name="App", command="untrusted"),
+            dict(desktop="id", name="Duplicate"),
+            dict(desktop="malformed", name="\ud800"),
             dict(desktop="bad", name="Broken", session=".."),
             dict(desktop="id", name="Running copy", session=SESSION),
             dict(desktop="bad", name=None),
@@ -213,14 +215,17 @@ class Client(unittest.TestCase):
             patch("subprocess.run", return_value=result) as run,
         ):
             (app,) = discover(target)
-        self.assertEqual(app.desktop, "id")
+        self.assertEqual((app.desktop, app.name), ("id", "App"))
         self.assertNotIn(target.path, " ".join(run.call_args.args[0]))
         self.assertNotIn("ATOWM_TOKEN", run.call_args.kwargs["env"])
         self.assertEqual(json.loads(run.call_args.kwargs["input"]), dict(op="list", path=target.path))
 
     def test_artwork_is_optional_and_only_requested_revisions_are_accepted(self) -> None:
         target = Target.parse("ssh://box")
-        rows = [dict(desktop="app", name="App", icon=value) for value in ("../path", None, [], "a" * 32)]
+        rows = [
+            dict(desktop=f"app-{index}", name="App", icon=value)
+            for index, value in enumerate(("../path", None, [], "a" * 32))
+        ]
         with patch("atowm_viewer.client.request", return_value=dict(apps=rows)):
             self.assertEqual([app.icon for app in discover(target)], ["", "", "", "a" * 32])
         a = RemoteApp("a.desktop", "A", "", "", "a" * 32)

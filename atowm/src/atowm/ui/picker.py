@@ -21,6 +21,7 @@ class PickerRows(Gtk.ListBox):
         self.scroll = scroll
         self.entries: list[tuple[object, Gtk.ListBoxRow]] = []
         self.filtered: dict[int, Gtk.ListBoxRow] | None = None
+        self.revealed: tuple[int, int, int] | None = None
         self.set_name("pickerRows")
         self.connect("size-allocate", self.reveal)
         scroll.add(self)
@@ -108,11 +109,18 @@ class PickerRows(Gtk.ListBox):
             self.emit("row-selected", row)
         else:
             self.select_row(row)
+        self.revealed = None
         self.reveal()
 
     def reveal(self, *_: object) -> None:
         if row := self.get_selected_row():
-            self.scroll.reveal(row)
+            # Appending offscreen rows also allocates the list. Leave a user's
+            # scroll position alone unless the selection or viewport moved.
+            rect = row.get_allocation()
+            bounds = rect.y, rect.height, self.scroll.get_allocated_height()
+            if bounds != self.revealed:
+                self.revealed = bounds
+                self.scroll.reveal(row)
 
 
 class Picker[T](SearchOverlay):
@@ -151,7 +159,14 @@ class Picker[T](SearchOverlay):
 
     def replace(self, matches: list[T], empty: str, index: int = 0) -> None:
         self.matches = matches
-        self.rows.replace(matches[: self.batch_size] if self.batch_size else matches, self.content)
+        # Leave an already displayed prefix in place as the search narrows.
+        end = self.batch_size
+        if end and len(self.rows.entries) > end:
+            for i, (prior, _) in enumerate(self.rows.entries):
+                if i >= len(matches) or matches[i] is not prior:
+                    break
+                end = max(end, i + 1)
+        self.rows.replace(matches[:end] if end else matches, self.content)
         if len(self.rows.entries) < len(matches) and not self.filling:
             self.filling = True
             self.rows.add_tick_callback(self.fill_rows)

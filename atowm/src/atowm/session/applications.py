@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from atowm_common import icons
 from atowm_viewer import Target
-from atowm_viewer.client import RemoteApp, RequestError, discover, fetch_icons
+from atowm_viewer.client import RemoteApp, RequestError, check_menu_path, discover, fetch_icons
 
 from atowm.ui.bindings import Gdk, GdkPixbuf, GLib, Gtk
 
@@ -25,7 +25,7 @@ def icon_sources(apps: list[RemoteApp]) -> dict[str, RemoteApp]:
     """Fetch shared artwork once, in launcher order, with a bounded working set."""
     sources = {}
     for app in sorted(apps, key=lambda a: a.name.casefold()):
-        if app.icon:
+        if app.icon and "\n" not in app.desktop:
             sources.setdefault(app.icon, app)
             if len(sources) == MAX_ICONS:
                 break
@@ -42,20 +42,29 @@ def pixbuf(pixels: bytes) -> GdkPixbuf.Pixbuf:
 class Applications:
     """GTK owns the snapshot. Workers only publish results for the current visit."""
 
-    def __init__(self, link: Connection, pool: ThreadPoolExecutor) -> None:
+    def __init__(self, link: Connection) -> None:
         self.link = link
-        self.pool = pool
-        self.menus: dict[Target, list[RemoteApp] | RequestError] = {}
+        # One slow host cannot occupy the shell's shared pool on repeated visits.
+        self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="remote-menu")
+        self.entries: list[RemoteApp] = []
+        self.checked: dict[Target, RequestError | None] = {}
         self.listeners: set[Callable[[], None]] = set()
         self.keys: dict[str, str] = {}
-        self.icons: dict[str, GdkPixbuf.Pixbuf] = {}
+        self.icons: dict[str, GdkPixbuf.Pixbuf | None] = {}
         self.images: set[RemoteImage] = set()
         self.timer = 0
         self.pending: threading.Event | None = None
 
+    def menu(self, target: Target) -> list[RemoteApp] | RequestError | None:
+        if target not in self.checked:
+            return self.link.error
+        return self.checked[target] or self.entries
+
     def stop(self) -> None:
         self.cancel()
-        self.menus.clear()
+        self.worker.shutdown(wait=False, cancel_futures=True)
+        self.entries.clear()
+        self.checked.clear()
         self.keys.clear()
         self.icons.clear()
         self.images.clear()
@@ -71,11 +80,10 @@ class Applications:
 
     def restart(self) -> None:
         """A login or the set of visible projects changed. Retire old replies."""
-        projects = self.link.projects
-        if self.link.error:
-            self.menus = dict.fromkeys(projects, self.link.error)
-        elif projects:
-            self.menus = {t: m for t, m in self.menus.items() if t in projects and isinstance(m, list)}
+        if not self.link.control:
+            self.checked.clear()
+            # Retry unreadable files on a fresh login, keeping successful artwork.
+            self.icons = {key: image for key, image in self.icons.items() if image is not None}
         self.refresh()
         self.changed()
 
@@ -84,70 +92,83 @@ class Applications:
         if not self.link.projects or not self.link.control or self.link.stopped.is_set():
             return
         self.pending = threading.Event()
-        self.pool.submit(self.load, self.pending, self.link.projects, self.link.control, set(self.icons))
+        self.worker.submit(
+            self.load, self.pending, frozenset(self.link.projects), self.link.control, set(self.icons)
+        )
 
     def load(
-        self, cancelled: threading.Event, targets: set[Target], control: str, cached: set[str]
+        self, cancelled: threading.Event, targets: frozenset[Target], control: str, cached: set[str]
     ) -> None:
         try:
-            artwork: dict[str, RemoteApp] = {}
+            sources: dict[str, RemoteApp] | None = None
             for target in targets:
                 if cancelled.is_set():
                     return
                 try:
-                    apps = discover(target, control)
+                    if sources is None:
+                        apps = discover(target, control)
+                        sources = icon_sources(apps)
+                        GLib.idle_add(self.publish, cancelled, target, apps, set(sources))
+                    else:
+                        check_menu_path(target, control)
+                        GLib.idle_add(self.checked_path, cancelled, target, None)
                 except (OSError, ValueError) as error:
-                    issue = (
-                        error
-                        if isinstance(error, RequestError)
-                        else RequestError("Remote apps unavailable", str(error))
+                    summary = (
+                        error.summary if isinstance(error, RequestError) else "Remote apps unavailable"
                     )
-                    GLib.idle_add(self.publish, cancelled, target, issue)
-                else:
-                    GLib.idle_add(self.publish, cancelled, target, apps)
-                    # Directories have separate validity checks but share one desktop.
-                    if not artwork:
-                        artwork = icon_sources(apps)
-            missing = (app for key, app in artwork.items() if key not in cached)
-            for batch in batched(missing, icons.BATCH):
-                if cancelled.is_set():
-                    return
-                pixels = fetch_icons(self.link.target, batch, control)
-                images = {key: pixbuf(data) for key, data in pixels.items()}
-                GLib.idle_add(self.received, cancelled, images)
-        except (OSError, ValueError):
-            pass  # Icon transport is optional. Retry missing artwork on the next refresh.
+                    GLib.idle_add(
+                        self.checked_path, cancelled, target, RequestError(summary, str(error))
+                    )
+            if sources:
+                self.load_icons(cancelled, control, sources, cached)
         finally:
             GLib.idle_add(self.finished, cancelled)
 
+    def load_icons(
+        self, cancelled: threading.Event, control: str, sources: dict[str, RemoteApp], cached: set[str]
+    ) -> None:
+        missing = (app for key, app in sources.items() if key not in cached)
+        for batch in batched(missing, icons.BATCH):
+            if cancelled.is_set():
+                return
+            try:
+                pixels = fetch_icons(self.link.target, batch, control)
+            except (OSError, ValueError):
+                continue  # Retry this batch next time. Later batches may still succeed.
+            # A successful reply can omit a broken file. Remember the miss
+            # until the revision changes or we reconnect.
+            images = {a.icon: pixbuf(pixels[a.icon]) if a.icon in pixels else None for a in batch}
+            GLib.idle_add(self.received, cancelled, images)
+
+    def checked_path(
+        self, cancelled: threading.Event, target: Target, error: RequestError | None
+    ) -> None:
+        if not cancelled.is_set():
+            self.checked[target] = error
+            self.changed()
+
     def publish(
-        self, cancelled: threading.Event, target: Target, menu: list[RemoteApp] | RequestError
+        self, cancelled: threading.Event, target: Target, apps: list[RemoteApp], keep: set[str]
     ) -> None:
         if cancelled.is_set():
             return
-        previous = self.menus.get(target)
-        if isinstance(menu, list):
-            if menu == previous:
-                return
-            if isinstance(previous, list):
-                # Picker rows follow object identity. Keep unchanged entries intact.
-                old = {app: app for app in previous}
-                menu = [old.get(app, app) for app in menu]
+        if apps != self.entries:
+            # Picker rows follow object identity. Keep unchanged entries intact.
+            old = {app: app for app in self.entries}
+            self.entries = [old.get(app, app) for app in apps]
             old_keys = self.keys
-            self.keys = {app.desktop: app.icon for app in menu if app.icon}
-            keep = icon_sources(menu)
+            self.keys = {app.desktop: app.icon for app in apps if app.icon in keep}
             self.icons = {k: value for k, value in self.icons.items() if k in keep}
             for image in self.images:
                 if old_keys.get(image.desktop) != self.keys.get(image.desktop):
                     image.refresh()
-        self.menus[target] = menu
-        self.changed()
+        self.checked_path(cancelled, target, None)
 
     def changed(self) -> None:
         for update in self.listeners.copy():
             update()
 
-    def received(self, cancelled: threading.Event, images: dict[str, GdkPixbuf.Pixbuf]) -> None:
+    def received(self, cancelled: threading.Event, images: dict[str, GdkPixbuf.Pixbuf | None]) -> None:
         if cancelled.is_set():
             return
         self.icons.update(images)

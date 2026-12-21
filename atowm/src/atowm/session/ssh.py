@@ -38,12 +38,12 @@ def login(target: Target) -> str:
 
 
 class Connection:
-    def __init__(self, target: Target, pool: ThreadPoolExecutor, changed: Callable[[], None]) -> None:
+    def __init__(self, target: Target, changed: Callable[[], None]) -> None:
         self.target = target
         self.projects: set[Target] = set()
         self.control: str | None = None
         self.error: RequestError | None = None
-        self.apps = Applications(self, pool)
+        self.apps = Applications(self)
         self.name = target.destination
         self.changed = changed
         self.stopped = threading.Event()
@@ -177,7 +177,7 @@ class Connections:
             if timer := self.idle.pop(target, None):
                 GLib.source_remove(timer)
             if target not in self.links:
-                self.links[target] = Connection(target, self.pool, self.changed)
+                self.links[target] = Connection(target, self.changed)
                 self.resolve(target, self.links[target].rename)
             self.links[target].show(projects)
         for target in self.links.keys() - active - self.idle.keys():

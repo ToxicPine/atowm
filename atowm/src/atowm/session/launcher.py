@@ -43,15 +43,17 @@ class Launcher(Picker[App]):
             if not self.target or app.get_commandline()
         ]
         self.apps = self.entries([])
-        self.menu = ui.ssh.applications(self.target) if self.target else None
+        self.remote_apps = ui.ssh.applications(self.target) if self.target else None
         if self.target:
             self.status = label(f"Checking remote apps on {self.target.destination}…", "appDetail", 54)
             self.details.get_style_context().add_class("summary")
             self.details.add(self.status)
-            if menu := self.menu:
+            if menu := self.remote_apps:
                 menu.listeners.add(self.updated)
                 self.window.connect("destroy", lambda *_: menu.listeners.discard(self.updated))
                 self.updated()
+            else:
+                self.status.set_text(f"SSH connection unavailable · {self.target.destination}")
         self.rows.retain_snapshot(self.window)
         self.rows.set_activate_on_single_click(True)
         self.present()
@@ -62,10 +64,10 @@ class Launcher(Picker[App]):
         return sorted(apps, key=lambda entry: entry[0])
 
     def updated(self) -> None:
-        if self.closing or not self.menu or not self.target:
+        if self.closing or not self.remote_apps or not self.target:
             return
         host = self.target.destination
-        menu = self.menu.menus.get(self.target)
+        menu = self.remote_apps.menu(self.target)
         if isinstance(menu, RequestError):
             self.status.set_text(f"{menu.summary} · {host}")
             self.status.set_tooltip_text(str(menu))
@@ -81,15 +83,10 @@ class Launcher(Picker[App]):
         selected = self.matches[self.index] if self.matches else None
         self.apps = apps
         if self.window.get_realized():
-            self.filter()
+            self.filter(preserve=selected)
             self.rows.prune({id(app) for _, _, app in apps})
-            if selected:
-                for index, app in enumerate(self.matches):
-                    if type(app) is type(selected) and app.get_id() == selected.get_id():
-                        self.select(index)
-                        break
 
-    def filter(self, *_: object) -> None:
+    def filter(self, *_: object, preserve: App | None = None) -> None:
         query = self.entry.get_text().strip().casefold()
         words = query.split()
         prefixes, names, details = [], [], []
@@ -101,12 +98,19 @@ class Launcher(Picker[App]):
             elif all(word in text for word in words):
                 details.append(app)
         empty = "No matching applications" if self.apps else "No applications found"
-        self.replace(prefixes + names + details, empty)
+        matches = prefixes + names + details
+        selected = 0
+        if preserve:
+            for index, app in enumerate(matches):
+                if type(app) is type(preserve) and app.get_id() == preserve.get_id():
+                    selected = index
+                    break
+        self.replace(matches, empty, selected)
 
     def content(self, app: App) -> Gtk.Box:
         row = box(spacing=12)
         if isinstance(app, RemoteApp):
-            row.add(RemoteImage(self.menu, app.desktop, 32))
+            row.add(RemoteImage(self.remote_apps, app.desktop, 32))
             name = app.name
             detail = f"Remote · VNC  ·  {app.detail}"
         else:

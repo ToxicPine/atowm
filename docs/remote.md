@@ -164,16 +164,21 @@ arrives. A monitor symbol fills the icon slot while the artwork loads. Your
 search and selection stay in place.
 
 The host looks up icons in its own GTK theme, including full-color icons and
-files named by desktop entries. The launcher and guide share the results.
-Missing artwork leaves the monitor symbol in place. To bound memory, atowm
-caches up to 512 distinct icons per SSH connection. This limit leaves every
-app searchable.
+files named by desktop entries. GTK tints symbolic icons for the dark
+background. The launcher and guide share up to 512 distinct icons per SSH
+connection. All other entries stay searchable with a monitor symbol.
 
 The workspace checks again 30 seconds after each refresh and when SSH
-reconnects. It downloads only missing or changed artwork. If the connection
-or directory check fails, local wrappers stay available and remote launch
-actions disappear until a check succeeds. Each project directory is checked
-separately, even when two workspaces share a host.
+reconnects. It downloads only missing or changed artwork. If one batch
+fails, the rest can still load. A failed transfer retries on the next check.
+If the host can’t read an icon file, atowm tries that icon again when the
+file changes or SSH reconnects.
+
+Folders on the same SSH connection share one menu. When you return to a
+folder that passed its last check, its apps appear immediately while atowm
+checks the directory again. A missing directory hides remote apps in that
+workspace. Losing SSH hides them across the connection until a fresh check
+succeeds. Local wrappers remain available in both cases.
 
 When you switch away from the last visible workspace on a host, polling
 stops. The menu stays in memory for the SSH connection’s 30-second grace

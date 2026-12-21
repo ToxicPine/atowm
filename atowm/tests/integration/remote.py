@@ -4,6 +4,7 @@ import json
 import os
 import signal
 import subprocess
+import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -190,10 +191,20 @@ try:
         subprocess.run(["swaymsg", "output HEADLESS-1 mode 1152x792"], check=True)
         pump(lambda: viewer.display.get_allocated_width() < 1200 and guest_matches())
         assert [w.session for w in sessions(target)] == [session]
-        (kitty,) = [app for app in discover(target) if app.desktop == "kitty.desktop"]
-        assert kitty.icon
-        pixels = fetch_icons(target, (kitty,))[kitty.icon]
-        assert pixels[0::4] != pixels[1::4] and 0 in pixels[3::4] and 255 in pixels[3::4]
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, XDG_DATA_HOME=folder):
+            entries = Path(folder) / "applications"
+            entries.mkdir()
+            (entries / "settings.desktop").write_text(
+                "[Desktop Entry]\nType=Application\nName=Settings\nExec=true\nIcon=preferences-system-symbolic\n"
+            )
+            apps = {app.desktop: app for app in discover(target)}
+            kitty, settings = apps["kitty.desktop"], apps["settings.desktop"]
+            artwork = fetch_icons(target, (kitty, settings))
+            pixels = artwork[kitty.icon]
+            assert pixels[0::4] != pixels[1::4] and 0 in pixels[3::4] and 255 in pixels[3::4]
+            # A dark symbolic SVG must still be readable on the launcher's dark rows.
+            symbol = artwork[settings.icon]
+            assert any(symbol[i] > 200 and symbol[i + 3] == 255 for i in range(0, len(symbol), 4))
         assert viewer.tunnel
         # A real stall has no EOF. Stop only the transport, leaving both
         # desktops and the connection alive, then recover on the same socket.

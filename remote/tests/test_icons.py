@@ -6,7 +6,7 @@ from unittest.mock import patch
 from atowm_common import icons
 from atowm_common.desktop import GioUnix
 from atowm_remote.icons import Artwork, GdkPixbuf, fetch
-from atowm_remote.server import catalogue
+from atowm_remote.server import catalogue, handle
 
 
 class Icons(unittest.TestCase):
@@ -19,7 +19,7 @@ class Icons(unittest.TestCase):
             )
             app = GioUnix.DesktopAppInfo.new_from_filename(str(entry))
             assert app and (desktop := app.get_id())
-            self.assertFalse(Artwork().key(app))
+            self.assertIsNone(Artwork().lookup(app))
             image = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 2, 1)
             assert image
             image.fill(0x1288FFFF)
@@ -43,6 +43,20 @@ class Icons(unittest.TestCase):
                 self.assertEqual(fetch(desktop), {})
                 path.unlink()
                 self.assertEqual(catalogue()[0]["icon"], "")
+
+    def test_menu_without_gtk_and_directory_only_check(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            entry = Path(folder) / "text.desktop"
+            entry.write_text("[Desktop Entry]\nType=Application\nName=Text\nExec=true\nIcon=editor\n")
+            app = GioUnix.DesktopAppInfo.new_from_filename(str(entry))
+            with (
+                patch("atowm_remote.server.installed", return_value=[app]) as scan,
+                patch("atowm_remote.icons.Artwork", side_effect=ValueError("Missing typelib")),
+            ):
+                self.assertEqual(handle(dict(op="list", path=folder, check_only="1")), {"status": "ok"})
+                scan.assert_not_called()
+                (row,) = catalogue()
+                self.assertEqual((row["name"], row["icon"]), ("Text", ""))
 
     def test_batch_limit(self) -> None:
         with self.assertRaises(ValueError):

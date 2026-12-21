@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 from atowm_common import sway
-from atowm_common.desktop import GioUnix, description, installed, keywords
+from atowm_common.desktop import GioUnix, GLib, description, installed, keywords
 from atowm_common.projects import DirectoryError, check_directory
 
 
@@ -25,16 +25,19 @@ def application(desktop: str) -> GioUnix.DesktopAppInfo:
 
 
 def catalogue() -> list[dict[str, str]]:
-    from atowm_remote.icons import Artwork
+    try:
+        from atowm_remote.icons import Artwork
 
-    artwork = Artwork()
+        artwork = Artwork()
+    except (ImportError, ValueError, GLib.Error):
+        artwork = None  # Hosts without the GTK typelibs can still serve the menu.
     return [
         dict(
             desktop=app.get_id() or "",
             name=app.get_display_name(),
             detail=description(app),
             search=keywords(app),
-            icon=artwork.key(app),
+            icon=source.key if artwork and (source := artwork.lookup(app)) else "",
         )
         for app in installed(False)
         if app.get_id()
@@ -111,6 +114,8 @@ def handle(message: dict[str, str]) -> dict[str, object]:
     op = message["op"]
     if op == "list":
         project_directory(message["path"])
+        if message.get("check_only") == "1":
+            return dict(status="ok")
         return dict(status="ok", apps=catalogue())
     if op == "icons":
         from atowm_remote.icons import fetch
@@ -172,6 +177,6 @@ def serve() -> None:
         # CalledProcessError includes the whole command and its environment flags.
         reason = (error.stderr or "").strip()[:512] or f"Exit status {error.returncode}"
         reply = dict(status="error", error=f"Remote command failed · {reason}")
-    except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
+    except (ValueError, KeyError, OSError, subprocess.SubprocessError, GLib.Error) as error:
         reply = dict(status="error", error=str(error))
     print(json.dumps(reply), flush=True)

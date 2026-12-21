@@ -2,7 +2,7 @@
 
 from typing import TypedDict, cast
 
-from atowm_common.protocol import RUN_ACTIONS
+from atowm_common.protocol import RUN_ACTIONS, valid_text
 
 
 class Request(TypedDict, total=False):
@@ -84,17 +84,6 @@ _OPERATIONS = (
 )
 
 
-def _text(value: object) -> bool:
-    if not isinstance(value, str) or "\0" in value:
-        return False
-    # JSON escapes can represent unpaired surrogates that GTK cannot render.
-    try:
-        value.encode("utf-8")
-    except UnicodeEncodeError:
-        return False
-    return True
-
-
 def parse_request(data: object) -> Request:
     """Validate the socket boundary before queueing any GTK or Sway work."""
     if not isinstance(data, dict):
@@ -113,7 +102,7 @@ def parse_request(data: object) -> Request:
         raise ValueError(f"Unexpected field for {op}")
     for name, value in fields.items():
         if name == "command":
-            valid = isinstance(value, list) and all(_text(arg) for arg in value)
+            valid = isinstance(value, list) and all(valid_text(arg) for arg in value)
         elif name in ("anchor", "other", "window"):
             valid = type(value) is int and 0 < value < 2**32
         elif name in _LAUNCH_OPTIONS or name == "remote":
@@ -131,7 +120,7 @@ def parse_request(data: object) -> Request:
         elif name == "direction":
             valid = value in DIRECTIONS
         else:
-            valid = _text(value)
+            valid = valid_text(value)
         if not valid:
             raise ValueError(f"Invalid {name} field")
 
