@@ -13,6 +13,7 @@ from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import cairo
 from atowm.integrations.waterfall import NAME, PATH
 from atowm.model import Catalogue, Launch, Task, Timer, uid
 from atowm.notifications.feed import Notice
@@ -30,7 +31,7 @@ from atowm.status.topbar import BarOptions, TopBar
 from atowm.theme import NOTICE, chrome, load_theme
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, Gio, GLib, Gtk, Layer, Pango
-from atowm.ui.guide_surface import application_icon
+from atowm.ui.guide_surface import GuideSurface, application_icon
 from atowm.ui.overlay import Overlay
 from atowm.ui.widgets import Wheel
 from atowm.workspaces import rail
@@ -1140,6 +1141,32 @@ def exercise_sections() -> None:
     print("Sidebar defaults, grouping, disclosure and overflow passed")
 
 
+def check_guide_shade(window: GuideSurface) -> None:
+    pump(lambda: window.overlay.get_opacity() == 1, "Guide did not finish fading in")
+    surface = cairo.ImageSurface(
+        cairo.FORMAT_A8, window.get_allocated_width(), window.get_allocated_height()
+    )
+    window.draw(cairo.Context(surface))
+    surface.flush()
+    pixels = surface.get_data()
+    stride = surface.get_stride()
+    if not window.panes:
+        y = window.get_allocated_height() // 2
+        assert not any(pixels[y * stride + rail.WIDTH : (y + 1) * stride])
+        return
+
+    # Sample both clients away from the icons and workspace list.
+    left, right = window.panes
+    y = max(left.top, right.top) + 10
+    row = pixels[y * stride : (y + 1) * stride]
+    assert 0 < row[max(rail.WIDTH, left.left) + 10] == row[right.left] < 255
+    assert not pixels[(right.top - 1) * stride + right.left]
+    if right.floating_frame:
+        assert left.left < right.left < left.right and not row[right.left - 1]
+    else:
+        assert left.right < right.left and not any(row[left.right : right.left])
+
+
 def hold(key: str, *sequence: str) -> None:
     args = ["-M", "logo"]
     if key:
@@ -1157,6 +1184,8 @@ def hold(key: str, *sequence: str) -> None:
         if not sequence:
             pump(guide.window.has_toplevel_focus, "Held keys still go to the client")
             pump(lambda: all(b.get_allocated_width() > 1 for b in guide.badges), "Numbers never mapped")
+            if not key:
+                check_guide_shade(guide.window)
             if key == "p":
                 icons = guide.window.icons.get_children()
                 assert len(icons) == len(guide.targets)
@@ -1637,6 +1666,7 @@ def exercise() -> None:
     assert all(w["border"] == "normal" and w["current_border_width"] == 1 for w in native())
     assert native()[0]["rect"]["x"] != native()[1]["rect"]["x"]
     left, right = native()
+    hold("")
     shortcut("h")
     pump(lambda: native()[0]["focused"], "Super+H did not focus left")
     shortcut("l")
@@ -1706,6 +1736,8 @@ def exercise() -> None:
     assert len(sway.subtree(other)["floating_nodes"]) == 1
     floating = sway.subtree(other)["floating_nodes"][0]
     assert (floating["border"], floating["current_border_width"]) == ("normal", 1)
+    sway.command("resize set width 480 px height 320 px, move position center")
+    hold("")
     sway.command("floating toggle")
     sway.command("layout tabbed")
     assert any(node["layout"] == "tabbed" for node in sway.nodes(sway.subtree(other)))

@@ -16,6 +16,7 @@ class Pane:
     right: int
     bottom: int
     selected: bool = False
+    floating_frame: tuple[int, int, int, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -71,18 +72,25 @@ def window_panes(desktop: sway.Node, bounds: dict[str, int], focused: sway.Node)
     for node in sway.windows(desktop):
         if not node.get("visible"):
             continue
-        rect = node["rect"]
+        # Sway's client offsets account for title bars and hidden borders.
+        rect, client = node["rect"], node["window_rect"]
         x, y = (rect[k] - bounds[k] for k in ("x", "y"))
-        border = node.get("current_border_width", 0)
+        frame = None
+        if node["type"] == "floating_con":
+            title = node["deco_rect"]["height"]
+            frame = x, y - title, rect["width"], rect["height"] + title
+        x += client["x"]
+        y += client["y"]
         result.append(
             Pane(
                 node["id"],
                 node.get("app_id") or "",
-                x + border,
-                y + border,
-                x + rect["width"] - border,
-                y + rect["height"] - border,
+                x,
+                y,
+                x + client["width"],
+                y + client["height"],
                 selected=node is focused,
+                floating_frame=frame,
             )
         )
     return result

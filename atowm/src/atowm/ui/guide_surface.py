@@ -5,6 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import cairo
+from atowm_common.colors import rgb
+
 from atowm.session import outputs, sway
 from atowm.session.targets import Pane, window_panes
 from atowm.theme import BAR_HEIGHT, chrome
@@ -65,12 +68,10 @@ class GuideSurface(Gtk.Window):
         left = WIDTH if rail else origin
         self.overlay = Gtk.Overlay()
         self.add(self.overlay)
-        shade = box(style="shade")
-        shade.set_margin_start(left)
-        shade.set_margin_top(BAR_HEIGHT)
+        self.shade = cairo.Region()
         self.icons = Gtk.Fixed()
-        shade.pack_start(self.icons, True, True, 0)
-        self.overlay.add(shade)
+        self.icons.connect("draw", self.draw_shade)
+        self.overlay.add(self.icons)
 
         # Paint our own opaque strip above the normal bar, including when
         # a fullscreen client has covered it. Never change the reserved area.
@@ -100,7 +101,7 @@ class GuideSurface(Gtk.Window):
                         break
             self.panes = window_panes(desktop, {"x": geometry.x, "y": geometry.y}, focused)
             for pane in self.panes:
-                self.add_icon(pane, left, geometry.width, geometry.height)
+                self.add_pane(pane, left, geometry.width, geometry.height)
             break
 
     def reveal(self) -> None:
@@ -133,15 +134,29 @@ class GuideSurface(Gtk.Window):
         self.heading.pack_end(number, False, False, 0)
         self.heading.show_all()
 
-    def add_icon(self, pane: Pane, left: int, width: int, height: int) -> None:
+    def draw_shade(self, _: Gtk.Fixed, cr: cairo.Context) -> None:
+        # Paint overlapping panes once, leaving gaps and empty desktops clear.
+        Gdk.cairo_region(cr, self.shade)
+        cr.set_source_rgba(*rgb("scrim"), 0.62)
+        cr.fill()
+
+    def add_pane(self, pane: Pane, left: int, width: int, height: int) -> None:
+        # Sway lists floating windows back to front. Clear the underlying
+        # shade from the whole frame before adding just the client area.
+        if pane.floating_frame:
+            self.shade.subtract(cairo.RectangleInt(*pane.floating_frame))
         # Clip floating windows and windows behind the temporary workspace list.
         x, y = max(left, pane.left), max(BAR_HEIGHT, pane.top)
         w, h = min(width, pane.right) - x, min(height, pane.bottom) - y
+        if w <= 0 or h <= 0:
+            return
+        self.shade.union(cairo.RectangleInt(x, y, w, h))
         size = min(72, w // 2, h // 2)
         if size < 12:
             return
         image = Gtk.Image.new_from_gicon(application_icon(pane.app_id), Gtk.IconSize.DIALOG)
+        image.get_style_context().add_class("appIcon")
         image.set_pixel_size(size)
         image.set_size_request(size, size)
         image.get_accessible().set_name(pane.app_id or "Application")
-        self.icons.put(image, x - left + (w - size) // 2, y - BAR_HEIGHT + (h - size) // 2)
+        self.icons.put(image, x + (w - size) // 2, y + (h - size) // 2)
