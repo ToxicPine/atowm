@@ -20,6 +20,8 @@ from atowm.model import Catalogue, Launch, Task, Timer, uid
 from atowm.notifications.feed import Notice
 from atowm.notifications.inbox import Inbox
 from atowm.projects import Project
+from atowm.remote.client import RemoteApp
+from atowm.remote.server import catalogue as remote_catalogue
 from atowm.session import sway
 from atowm.session.launcher import Launcher
 from atowm.session.shell import Shell
@@ -1960,6 +1962,56 @@ def check_leading(first: Gtk.Label, second: Gtk.Label) -> None:
     assert abs(gap - 22) <= 0.5, (first.get_text(), second.get_text(), gap)
 
 
+def exercise_remote() -> None:
+    assert "backend.desktop" not in {a["desktop"] for a in remote_catalogue(Path.home(), "")}
+    uri = "ssh://user@lab:2222/remote only"
+    row = RemoteApp("editor.desktop", "A remote editor", "Remote", "editor")
+    resume = RemoteApp("editor.desktop", "A remote editor", "Remote", "reconnect", "a" * 32)
+    ready = Event()
+
+    def discover(_: object) -> list[RemoteApp]:
+        assert ready.wait(5)
+        return [row, resume]
+
+    with patch("atowm.session.launcher.discover", discover):
+        form = Create(shell)
+        form.selector.entry.set_text(uri)
+        form.selector.accept()
+        pump(lambda: isinstance(shell.prompt, Launcher), "Remote creation did not open the launcher")
+        picker = shell.prompt
+        assert isinstance(picker, Launcher)
+        task = shell.current
+        assert task.project == uri and task.cwd == str(Path.home())
+        assert [app.get_id() for app in picker.matches] == ["backend.desktop"]
+        ready.set()
+        pump(lambda: row in picker.matches, "Remote discovery did not finish")
+        assert picker.matches[picker.index].get_id() == "backend.desktop"
+        with patch.object(shell, "spawn") as spawn:
+            picker.launch(row)
+            args = spawn.call_args.args[1]
+            assert args[:4] == ["atowm", "remote-view", "--", uri]
+            assert len(args[4]) == 32 and args[5:] == [row.name, row.desktop]
+            picker.launch(resume)
+            assert spawn.call_args.args[1] == ["atowm", "remote-view", "--", uri, resume.session, row.name]
+        offline: concurrent.futures.Future[list[RemoteApp]] = concurrent.futures.Future()
+        offline.set_exception(OSError("No route"))
+        picker.loaded(offline)
+        assert [app.get_id() for app in picker.matches] == ["backend.desktop"]
+        assert "offline" in picker.status.get_text()
+        picker.accept()
+        proof = Path.home() / "backend-env"
+        pump(
+            lambda: proof.exists() and "ATOWM_SSH_PORT=2222" in proof.read_text(),
+            "Missing backend environment",
+        )
+        env = proof.read_text().splitlines()
+        assert "ATOWM_SSH_DESTINATION=user@lab" in env and "ATOWM_REMOTE_PATH=/remote only" in env
+        with patch.object(shell, "spawn") as spawn:
+            shell.action("terminal")
+            assert spawn.call_args.args[1][:2] == ["kitty", "ssh"]
+    print("Remote workspace, asynchronous discovery, wrapper and viewer routing passed")
+
+
 def exercise_launcher(task: Task) -> None:
     keys("-M", "logo", "-k", "d", "-m", "logo", "-s", "100", "fix")
     picker = shell.prompt
@@ -3313,6 +3365,7 @@ try:
     with patch.dict(shell.catalogue.appearance, motion=True):
         exercise_pickers()
     exercise_notifications()
+    exercise_remote()
 finally:
     provider = shell.bars.items["waterfall"]
     with patch.object(provider, "stop", wraps=provider.stop) as stop:

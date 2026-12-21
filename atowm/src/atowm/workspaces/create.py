@@ -6,8 +6,9 @@ from concurrent.futures import Future
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from atowm.model import Task, uid
+from atowm.model import DEFAULT_TERMINAL, Task, uid
 from atowm.projects import Project, directory, worktree_path
+from atowm.remote import Target
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer, Pango
 from atowm.ui.motion import RESIZE, enabled
 from atowm.ui.overlay import Overlay
@@ -167,6 +168,9 @@ class Create(Overlay):
             return
         if path is None:
             self.dismiss(after=self.ui.home)
+            return
+        if path.startswith("ssh://"):
+            self.create_remote(path)
             return
         self.heading.set_text("WORKSPACE")
         self.picking = False
@@ -344,8 +348,8 @@ class Create(Overlay):
             return
         if self.picking:
             path = self.selector.selected_path()
-            if path is None:
-                self.choose(None)
+            if path is None or path.startswith("ssh://"):
+                self.choose(path)
             else:
                 self.launch(Path(path), next(iter(self.ui.controllers)))
             return
@@ -365,6 +369,31 @@ class Create(Overlay):
             choice=choice,
             title=self.title.get_text().strip(),
         )
+
+    def create_remote(self, uri: str) -> None:
+        # A workspace is useful offline too. Discovery belongs to the launcher.
+        catalogue = self.ui.catalogue
+        try:
+            target = Target.parse(uri)
+            title = catalogue.default_title(uri, target.destination)
+            task = Task(
+                self.task_id,
+                title,
+                uri,
+                str(Path.home()),
+                [DEFAULT_TERMINAL, *target.ssh(terminal=True)],
+            )
+            catalogue.add(task, register=True)
+        except (ValueError, OSError) as error:
+            self.notify_error("Could not create remote workspace", str(error))
+            return
+
+        def open_launcher() -> None:
+            self.ui.open(task)
+            if self.ui.current is task:
+                self.ui.action("apps")
+
+        self.dismiss(after=open_launcher)
 
     def launch(
         self,

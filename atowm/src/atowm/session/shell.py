@@ -377,7 +377,9 @@ class Shell:
         task = self.current
         self.spawn(
             task,
-            [DEFAULT_TERMINAL],
+            [DEFAULT_TERMINAL, *remote.ssh(terminal=True)]
+            if (remote := task.remote)
+            else [DEFAULT_TERMINAL],
             tab=action == "tab",
             controller=task.id not in self.control.owners and self.empty(task),
         )
@@ -524,6 +526,8 @@ class Shell:
         try:
             variables = self.control.grant(task, controller=controller)
             env = {**os.environ, **variables, "PWD": cwd}
+            if remote := task.remote:
+                env.update(remote.environment())
             process = (
                 placement.spawn(argv, env)
                 if placement

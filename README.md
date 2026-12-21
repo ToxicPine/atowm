@@ -21,7 +21,7 @@ The brushed steel, burgundy panels and cyan highlights are inspired by 2Advanced
 Prophecy v4.
 
 [Try it in a window](#try-it-in-a-window) · [Install on NixOS](#install) ·
-[Desktop guide](docs/desktop.md)
+[Desktop guide](docs/desktop.md) · [Remote workspaces](docs/remote.md)
 
 You start on an empty Home workspace. Press `Super+Return` for a terminal, then
 `Super+D` to pick a browser from the app launcher. Sway tiles the two windows

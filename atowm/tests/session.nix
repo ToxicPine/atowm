@@ -1,7 +1,7 @@
 { runCommand, atowm, sway, makeFontsConf, dejavu_fonts, dbus, mesa
 , stdenv, wayland, wayland-scanner, wayland-protocols, wlroots_0_20, libxkbcommon
 , gdk-pixbuf, librsvg, orbitron, jetbrains-mono
-, gtk3, gtk-layer-shell, gobject-introspection, grim, wtype, util-linux, kitty, xmessage, gitMinimal, libnotify }:
+, gtk3, gtk-layer-shell, gtk-vnc, gobject-introspection, grim, wtype, util-linux, kitty, xmessage, gitMinimal, libnotify }:
 let
   probe = runCommand "atowm-placement-probe" {
     nativeBuildInputs = [ stdenv.cc wayland-scanner ];
@@ -28,7 +28,7 @@ in runCommand "atowm-session-test" {
     atowm sway dbus libnotify grim wtype util-linux kitty xmessage gitMinimal gobject-introspection
     atowm.env probe
   ];
-  buildInputs = [ gtk3 gtk-layer-shell ];
+  buildInputs = [ gtk3 gtk-layer-shell gtk-vnc ];
   __EGL_VENDOR_LIBRARY_FILENAMES = "${mesa}/share/glvnd/egl_vendor.d/50_mesa.json";
   FONTCONFIG_FILE = makeFontsConf { fontDirectories = [ dejavu_fonts orbitron jetbrains-mono ]; };
 } ''
@@ -48,6 +48,6 @@ in runCommand "atowm-session-test" {
   export GDK_PIXBUF_MODULE_FILE="$TMPDIR/loaders.cache"
   ${gdk-pixbuf.dev}/bin/gdk-pixbuf-query-loaders \
     ${librsvg}/lib/gdk-pixbuf-2.0/*/loaders/*.so > "$GDK_PIXBUF_MODULE_FILE"
-  dbus-run-session --config-file=${dbus}/share/dbus-1/session.conf -- bash ${./integration/session.sh} ${./integration/session.py} ${atowm}/share/atowm/sway.conf
+  dbus-run-session --config-file=${dbus}/share/dbus-1/session.conf -- bash ${./integration/session.sh} ${./integration/session.py} ${atowm}/share/atowm/sway.conf ${./integration/remote.py}
   touch "$out"
 ''

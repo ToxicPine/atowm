@@ -44,7 +44,7 @@ class Selector:
         self.options: list[str | None] = []
         self.body = box(True, 12, "fields")
         search = box(spacing=8)
-        self.entry = search_entry("Project name or path…")
+        self.entry = search_entry("Project, path or ssh://user@host…")
         self.entry.get_accessible().set_name("Project search or directory")
         search.pack_start(self.entry, True, True, 0)
         self.browse_button = button("Browse…", browse, style="secondary")
@@ -75,7 +75,7 @@ class Selector:
         self.options = []
         if not query:
             self.options.append(None)
-        if query.startswith(("/", "~", "./", "../")) or query in (".", ".."):
+        if query.startswith(("/", "~", "./", "../", "ssh://")) or query in (".", ".."):
             self.options.append(query)
         excluded = set(self.options)
         self.options.extend(p for p in matches(self.projects, query) if p not in excluded)
@@ -89,7 +89,9 @@ class Selector:
         inner = box(spacing=10)
         name = "Home" if path is None else Path(path).name or path
         detail = "Terminal in ~   ·   Super+Shift+N" if path is None else short_path(path)
-        if path is not None and path not in self.projects:
+        if path and path.startswith("ssh://"):
+            name = "Remote workspace"
+        elif path is not None and path not in self.projects:
             name = "Use directory"
             if not path.startswith(("/", "~")):
                 detail = str(Path("~") / path)
@@ -111,13 +113,13 @@ class Selector:
         home = self.options[self.index] is None
         action = ("Esc", "Close") if home else ("Ctrl+Enter", "Open defaults")
         self.hint.set_hints(("↑↓", "Select"), action)
-        caption = "Open" if home else "Continue"
+        caption = "Open" if home or (self.options[self.index] or "").startswith("ssh://") else "Continue"
         if self.go.get_label() != caption:
             self.go.set_label(caption)
 
     def selected_path(self) -> str | None:
         path = self.options[self.index]
-        if path is not None and not path.startswith(("/", "~")):
+        if path is not None and not path.startswith(("/", "~", "ssh://")):
             return str(Path.home() / path)
         return path
 

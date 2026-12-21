@@ -2,37 +2,18 @@
 
 from __future__ import annotations
 
-import re
-from pathlib import Path
+import secrets
+from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
-from atowm.model import DEFAULT_TERMINAL
+from atowm.desktop import command, description, installed, keywords
+from atowm.remote.client import RemoteApp, discover
 from atowm.ui.bindings import Gio, GioUnix, GLib, Gtk
 from atowm.ui.picker import Picker
-from atowm.ui.widgets import TextLines, box, clipped_label
+from atowm.ui.widgets import TextLines, box, clipped_label, label
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
-
-
-def command(app: GioUnix.DesktopAppInfo) -> list[str]:
-    # Shell.spawn needs the actual child PID for window placement and grants.
-    # Split before expanding so a translated name or filename stays one argument.
-    _, args = GLib.shell_parse_argv(app.get_commandline() or "")
-    fields = {"%c": app.get_name(), "%k": app.get_filename() or "", "%%": "%"}
-    argv = []
-    for arg in args:
-        if arg == "%i":
-            if icon := app.get_string("Icon"):
-                argv.extend(["--icon", icon])
-            continue
-        # No files or URLs were supplied. Omit their placeholders and deprecated codes.
-        value = re.sub(r"%[%a-zA-Z]", lambda m: fields.get(m[0], ""), arg)
-        if value or not arg:
-            argv.append(value)
-    if not argv:
-        raise ValueError("Missing application command")
-    return [DEFAULT_TERMINAL, "--", *argv] if app.get_boolean("Terminal") else argv
 
 
 def icon_for(app: GioUnix.DesktopAppInfo) -> Gtk.Image:
@@ -46,31 +27,60 @@ def icon_for(app: GioUnix.DesktopAppInfo) -> Gtk.Image:
     return image
 
 
-class Launcher(Picker[GioUnix.DesktopAppInfo]):
+type App = GioUnix.DesktopAppInfo | RemoteApp
+
+
+class Launcher(Picker[App]):
     def __init__(self, ui: Shell) -> None:
         super().__init__(ui, "Launch application", "atowm-apps", "Search applications…", "Launch")
         self.task = ui.current
-        # Desktop entries are a snapshot for the lifetime of this dialog.
-        # Read and normalize their metadata once, outside the keystroke path.
-        self.apps = []
-        for app in Gio.AppInfo.get_all():
-            if not isinstance(app, GioUnix.DesktopAppInfo) or not app.should_show():
-                continue
-            name = app.get_display_name().casefold()
-            text = " ".join(
-                (
-                    name,
-                    app.get_generic_name() or "",
-                    app.get_description() or "",
-                    Path(app.get_executable() or "").name,
-                    *app.get_keywords(),
-                )
-            ).casefold()
-            self.apps.append((name, text, app))
+        self.target = self.task.remote
+        self.apps: list[tuple[str, str, App]] = [
+            (app.get_display_name().casefold(), keywords(app), app)
+            for app in installed(True if self.target else None)
+            if not self.target or app.get_commandline()
+        ]
         self.apps.sort(key=lambda entry: entry[0])
-        self.rows.retain_snapshot()
+        if self.target:
+            self.status = label(f"Connecting to {self.target.destination}…", "appDetail", 54)
+            self.details.get_style_context().add_class("summary")
+            self.details.add(self.status)
+        else:
+            self.rows.retain_snapshot()
         self.rows.set_activate_on_single_click(True)
         self.present()
+        self.lookup()
+
+    def lookup(self) -> None:
+        if self.target and not self.closing and self.window.get_realized():
+            future = self.ui.pool.submit(discover, self.target)
+            future.add_done_callback(lambda f: GLib.idle_add(self.loaded, f))
+
+    def loaded(self, future: Future[list[RemoteApp]]) -> None:
+        if self.closing or not self.window.get_realized() or not self.target:
+            return
+        host = self.target.destination
+        try:
+            remote = future.result()
+        except Exception as error:
+            self.status.set_text(f"{host} offline  ·  Retrying…")
+            self.status.set_tooltip_text(str(error))
+            remote = []
+        else:
+            self.status.set_text(f"Connected to {host}")
+            self.status.set_tooltip_text(self.task.project)
+        # Keep only one lookup in flight. Drop stale sessions on an outage.
+        GLib.timeout_add_seconds(10, self.lookup)
+        apps = [row for row in self.apps if not isinstance(row[2], RemoteApp)]
+        apps.extend((app.name.casefold(), app.search.casefold(), app) for app in remote)
+        apps.sort(key=lambda entry: entry[0])
+        if apps == self.apps:
+            return
+        selected = self.matches[self.index] if self.matches else None
+        self.apps = apps
+        self.filter()
+        if selected in self.matches:
+            self.select(self.matches.index(selected))
 
     def filter(self, *_: object) -> None:
         query = self.entry.get_text().strip().casefold()
@@ -86,12 +96,20 @@ class Launcher(Picker[GioUnix.DesktopAppInfo]):
         empty = "No matching applications" if self.apps else "No applications found"
         self.replace(prefixes + names + details, empty)
 
-    def content(self, app: GioUnix.DesktopAppInfo) -> Gtk.Box:
+    def content(self, app: App) -> Gtk.Box:
         row = box(spacing=12)
-        row.add(icon_for(app))
+        if isinstance(app, RemoteApp):
+            row.add(Gtk.Image.new_from_icon_name("computer-symbolic", Gtk.IconSize.DND))
+            name = app.name
+            prefix = "Reconnect" if app.session else "Remote · VNC"
+            detail = f"{prefix}  ·  {app.detail}"
+        else:
+            row.add(icon_for(app))
+            name, detail = app.get_display_name(), description(app)
+            if self.target:
+                detail = f"Local · SSH backend  ·  {detail}"
         text = TextLines()
-        text.add(clipped_label(app.get_display_name(), "taskTitle", 48))
-        detail = app.get_description() or app.get_generic_name() or app.get_id() or ""
+        text.add(clipped_label(name, "taskTitle", 48))
         text.add(clipped_label(" ".join(detail.split()), "appDetail", 60))
         row.pack_start(text, True, True, 0)
         return row
@@ -102,8 +120,15 @@ class Launcher(Picker[GioUnix.DesktopAppInfo]):
         app = self.matches[self.index]
         self.dismiss(after=lambda: self.launch(app))
 
-    def launch(self, app: GioUnix.DesktopAppInfo) -> None:
+    def launch(self, app: App) -> None:
         if self.task not in self.ui.catalogue.tasks:
+            return
+        if isinstance(app, RemoteApp):
+            session = app.session or secrets.token_hex(16)
+            argv = ["atowm", "remote-view", "--", self.task.project, session, app.name]
+            if not app.session:
+                argv.append(app.desktop)
+            self.ui.spawn(self.task, argv)
             return
         try:
             if app.get_commandline():

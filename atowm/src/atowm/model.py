@@ -13,6 +13,8 @@ from typing import Any, TypeIs, get_args
 
 from atowm_common.protocol import RUN_ACTIONS, InactiveState
 
+from atowm.remote import Target
+
 TASK_ACTIONS = (*RUN_ACTIONS, "attention", "ack", "title", "remember", "close")
 SECTIONS = ("Pinned", "Active", "Working", "Snoozed")
 DEFAULT_TERMINAL = "kitty"
@@ -83,6 +85,10 @@ class Task:
         outcome = raw.get("outcome")
         fields = {k: v for k, v in raw.items() if k in cls.__dataclass_fields__ and k != "run"}
         return cls(**fields, run=outcome if is_inactive(outcome) else "idle")
+
+    @property
+    def remote(self) -> Target | None:
+        return Target.parse(self.project) if self.project.startswith("ssh://") else None
 
     @property
     def is_home(self) -> bool:

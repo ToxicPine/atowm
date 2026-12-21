@@ -1,18 +1,20 @@
 { lib, callPackage, stdenvNoCC, makeWrapper, python3, gtk3, gtk-layer-shell
 , gobject-introspection, sway-unwrapped, grim, pipewire, wireplumber, systemd, brightnessctl, ddcutil, gitMinimal, iw, util-linux
 , kitty, adwaita-icon-theme, gsettings-desktop-schemas, wrapGAppsHook3
+, openssh, gtk-vnc, wayvnc, socat, dbus, xwayland, mesa
 , pythonSet }:
 let
   palette = callPackage ../common/palette.nix { };
   env = pythonSet.mkVirtualEnv "atowm-env" { atowm = [ ]; };
   desktopData = lib.makeSearchPath "share" [ kitty adwaita-icon-theme ];
-  tools = [ sway-unwrapped grim pipewire wireplumber systemd brightnessctl ddcutil gitMinimal iw util-linux kitty ];
+  tools = [ sway-unwrapped grim pipewire wireplumber systemd brightnessctl ddcutil gitMinimal iw util-linux kitty
+    openssh wayvnc socat dbus xwayland ];
 in stdenvNoCC.mkDerivation {
   pname = "atowm";
   version = (builtins.fromTOML (builtins.readFile ./pyproject.toml)).project.version;
   dontUnpack = true;
   nativeBuildInputs = [ makeWrapper gobject-introspection wrapGAppsHook3 gitMinimal ];
-  buildInputs = [ gtk3 gtk-layer-shell adwaita-icon-theme gsettings-desktop-schemas ];
+  buildInputs = [ gtk3 gtk-layer-shell gtk-vnc adwaita-icon-theme gsettings-desktop-schemas ];
   passthru = {
     inherit env desktopData;
     runtimeTools = tools;
@@ -34,6 +36,7 @@ in stdenvNoCC.mkDerivation {
   '';
   preFixup = ''
     makeWrapper ${env}/bin/atowm $out/bin/atowm \
+      --set ATOWM_HEADLESS_EGL "${mesa}/share/glvnd/egl_vendor.d/50_mesa.json" \
       "''${gappsWrapperArgs[@]}" --suffix XDG_DATA_DIRS : "${desktopData}" \
       --prefix PATH : "$out/bin:${lib.makeBinPath tools}"
   '';

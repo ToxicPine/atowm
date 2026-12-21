@@ -124,7 +124,10 @@ class WorkspaceRow(TextLines):
     def __init__(self, project: str, title: str) -> None:
         super().__init__("workspaceRow")
         self.metadata = box(spacing=8)
-        self.project = label((Path(project).name or "/") if project else "~", "project", 32)
+        name = (Path(project).name or "/") if project else "~"
+        if project.startswith("ssh://"):
+            name = project
+        self.project = label(name, "project", 32)
         self.project.set_tooltip_text(project or str(Path.home()))
         self.metadata.pack_start(self.project, True, True, 0)
         self.add(self.metadata)
@@ -221,7 +224,8 @@ class Activity:
         row = WorkspaceRow(task.project, task.title)
         if task.attention or task.working or task.outcome:
             row.metadata.add(self.status(task))
-        row.add(self.worktrees.attach(task.cwd))
+        if not task.remote:
+            row.add(self.worktrees.attach(task.cwd))
         if task.attention:
             row.add(label(task.attention, "request", 32))
         return row

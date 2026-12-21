@@ -1,0 +1,113 @@
+# Remote workspaces
+
+Press **Super+N**, type `ssh://dev/home/sam/project` and press **Enter**. The
+workspace opens its app launcher. **Super+D** opens it again. **Super+Return**
+opens an SSH terminal. The tab and split shortcuts use SSH too.
+
+Use `ssh://[user@]host[:port][/absolute/path]`. Omit the path to use your
+remote home. Spaces are fine. Encode a literal `#`, `?` or `%` as `%23`,
+`%3F` or `%25`. SSH aliases work, so you can keep hostnames, ports, jump
+hosts and identity files in `~/.ssh/config`. Use a bracketed IPv6 address.
+Keep passwords out of the address. The address is saved with the workspace
+and in recent projects.
+
+## Set up the two computers
+
+- Install the same atowm package on both. The remote account needs SSH access,
+  a working systemd user manager and `atowm` on the non-interactive SSH path.
+  It can run without a monitor or a desktop login.
+- Connect with `ssh dev` first to verify the host key. Check that
+  `ssh -T -o BatchMode=yes dev atowm --help` succeeds without a password
+  prompt. Use a key or an unlocked agent. The launcher checks in the background
+  and never asks for credentials. Hover over its connection status for errors.
+- If the host stops your user services after the last logout, ask its
+  administrator about [user lingering](https://man7.org/linux/man-pages/man1/loginctl.1.html).
+  The remote user manager must stay alive to keep apps running across a long
+  disconnect. atowm leaves that policy alone.
+
+## Choose where the app runs
+
+| Launcher row | What happens |
+| --- | --- |
+| Local · SSH backend | A local wrapper opens the UI on your computer and gets the SSH destination in its environment. These entries remain available offline. |
+| Remote · VNC | The remote computer starts a new copy of an app from its own desktop menu. A local window shows the app and its dialogs. |
+| Reconnect | Open another view of an existing display. The short ID distinguishes copies of the same app. |
+
+The launcher checks the remote menu on opening and every ten seconds while
+open. If a check fails it removes the remote rows and keeps trying. Local
+workspaces still show all visible local desktop entries.
+
+## Disconnect, close and recover
+
+- **Disconnect** closes just this viewer. To return, open the launcher in a
+  workspace with the same SSH account and remote path and search for
+  **Reconnect**. This also works after you remove and recreate the workspace.
+  A detached app still uses remote resources.
+- **Super+Q** in a connected viewer offers **Cancel**, **Close remote window**
+  and **Disconnect**. The close request goes to the focused window inside that
+  remote display once. Finish any save prompt there. For apps with several
+  windows, use the app's own Quit command to close them all. A workspace close
+  also asks each viewer. If a window remains open, atowm keeps the workspace.
+- During a network outage, leave the viewer open to retry automatically or
+  disconnect. atowm never queues an offline quit. If a close reply was lost,
+  check the app before trying again. If the app exited while you were offline,
+  the viewer closes once the host confirms the display is gone.
+
+Each launch gets a private headless Sway display and a separate session bus.
+VNC runs through SSH over a user-private Unix socket. No VNC network port is
+needed. The viewer requests a resize and can scale the image to fit.
+
+Apps run with your remote account’s permissions. A separate display provides
+no additional security boundary. Apps that reuse a process on a different
+display, require a GPU or depend on desktop portals may fail to show up.
+A reboot or a stopped user manager ends running displays. Reconnecting never
+restarts a program.
+
+VNC can send physical key positions. Use matching keyboard layouts on both
+ends. Tools such as `wtype` that assign temporary keycodes to characters can
+produce different text in the remote app.
+
+## Add a local wrapper
+
+Unmarked entries are local-only on the computer where they are installed.
+Mark an entry with `X-Atowm-RemoteBackend=true` and provide an `Exec` line
+to offer it as a local frontend in remote workspaces. The launcher uses the
+local home directory unless the entry sets `Path`. Remote apps use the
+remote project directory, also respecting their own `Path`.
+
+| Environment variable | Value in a remote workspace |
+| --- | --- |
+| `ATOWM_SSH_DESTINATION` | One OpenSSH destination, such as `dev` or `sam@dev` |
+| `ATOWM_SSH_PORT` | Explicit decimal port, or empty to use SSH configuration |
+| `ATOWM_REMOTE_PATH` | Decoded absolute directory, or empty for the login directory |
+
+For example, install a file named `atowm-code.desktop` under
+`~/.local/share/applications/` and put the executable script `atowm-code` on
+your local PATH. This example uses the
+[VS Code Remote - SSH command line](https://code.visualstudio.com/docs/remote/troubleshooting#_connect-to-a-remote-host-from-the-terminal).
+Configure any custom port in the SSH alias for this wrapper.
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=Code with SSH support
+Exec=atowm-code
+Icon=code
+X-Atowm-RemoteBackend=true
+```
+
+```sh
+#!/bin/sh
+if [ -z "$ATOWM_SSH_DESTINATION" ]; then
+    exec code --new-window .
+fi
+if [ -n "$ATOWM_SSH_PORT" ]; then
+    echo "Use an SSH alias with Port configured for this wrapper" >&2
+    exit 1
+fi
+set -- code --new-window --remote "ssh-remote+$ATOWM_SSH_DESTINATION"
+if [ -n "$ATOWM_REMOTE_PATH" ]; then
+    set -- "$@" "$ATOWM_REMOTE_PATH"
+fi
+exec "$@"
+```
