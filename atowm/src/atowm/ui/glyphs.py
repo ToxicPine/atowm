@@ -2,8 +2,9 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import partial
+from functools import lru_cache, partial
 from math import cos, pi, sin, tau
+from typing import NamedTuple
 
 import cairo
 from atowm_common.colors import rgb
@@ -15,6 +16,13 @@ from atowm.ui.bindings import Gdk, Gtk
 STATUS_GRID = 24
 
 
+class IconSize(NamedTuple):
+    size: int
+    width: int
+    height: int
+    scale: int
+
+
 @dataclass(frozen=True, slots=True)
 class Glyph:
     """A path and its optical stroke at the design size."""
@@ -24,6 +32,24 @@ class Glyph:
     grid: int = 32
     cap: cairo.LineCap = cairo.LineCap.ROUND
     scale: float = 1.0
+
+    @lru_cache(maxsize=128)
+    def mask(self, bounds: IconSize, stroke: float | None = None) -> cairo.ImageSurface:
+        """Share read-only alpha masks across widgets. GTK supplies the color at paint time."""
+        size, width, height, scale = bounds
+        surface = cairo.ImageSurface(cairo.FORMAT_A8, width * scale, height * scale)
+        surface.set_device_scale(scale, scale)
+        cr = cairo.Context(surface)
+        cr.translate(width / 2, height / 2)
+        zoom = size / self.grid * self.scale
+        cr.scale(zoom, zoom)
+        cr.set_line_width(self.stroke if stroke is None else stroke)
+        if self.cap == cairo.LineCap.ROUND:
+            cr.set_line_join(cairo.LineJoin.ROUND)
+        cr.set_line_cap(self.cap)
+        self.path(cr)
+        cr.stroke()
+        return surface
 
 
 class Icon(Gtk.DrawingArea):
@@ -45,28 +71,21 @@ class Icon(Gtk.DrawingArea):
             self.queue_draw()
 
     def paint(self, _: Gtk.DrawingArea, cr: cairo.Context) -> None:
-        glyph = self.glyph
-        # Later draw handlers (e.g. the unread badge) use widget coordinates.
+        width, height = self.get_allocated_width(), self.get_allocated_height()
+        # Cache only the symbol, independent of its hit area. Native glyphs
+        # follow half-pixel centers. Scaled controls snap to whole pixels.
+        w = h = self.size + self.size % 2
+        if self.size == self.glyph.grid:
+            w += width % 2
+            h += height % 2
         cr.save()
-        Gdk.cairo_set_source_rgba(cr, self.get_style_context().get_color(self.get_state_flags()))
-        x, y = self.get_allocated_width() / 2, self.get_allocated_height() / 2
-        # Scaled controls snap their origin to the pixel grid. Native-size
-        # symbols follow the exact center of the surrounding line or button.
-        if self.size != glyph.grid:
-            x, y = int(x), int(y)
-        cr.translate(x, y)
-        scale = self.size / glyph.grid * glyph.scale
-        cr.scale(scale, scale)
-        cr.set_line_width(glyph.stroke)
-        if glyph.cap == cairo.LineCap.ROUND:
-            cr.set_line_join(cairo.LineJoin.ROUND)
-        cr.set_line_cap(glyph.cap)
-        glyph.path(cr)
-        self.stroke(cr)
+        cr.translate((width - w) // 2, (height - h) // 2)
+        self.render(cr, IconSize(self.size, w, h, self.get_scale_factor()))
         cr.restore()
 
-    def stroke(self, cr: cairo.Context) -> None:
-        cr.stroke()
+    def render(self, cr: cairo.Context, bounds: IconSize) -> None:
+        Gdk.cairo_set_source_rgba(cr, self.get_style_context().get_color(self.get_state_flags()))
+        cr.mask_surface(self.glyph.mask(bounds))
 
 
 def cross(cr: cairo.Context, radius: float) -> None:
@@ -161,12 +180,12 @@ def _signal(cr: cairo.Context, *, bars: int) -> None:
 
 def _server(cr: cairo.Context, *, compact: bool = False) -> None:
     # Keep the trays on whole pixels at both the sidebar and top bar sizes.
-    width, height, offset = (11, 3, 3) if compact else (15, 5, 4)
+    width, height, offset, light = (11, 4, 3.5, 1) if compact else (15, 5, 4, 2)
     for y in (-offset, offset):
         cr.rectangle(-width / 2, y - height / 2, width, height)
     cr.stroke()
     for y in (-offset, offset):
-        cr.rectangle(-4 if compact else -5, y - 1, 1 if compact else 2, 2)
+        cr.rectangle(-4 if compact else -5, y - light / 2, light, light)
     cr.fill()
 
 

@@ -235,7 +235,7 @@ Each color family uses the same tone numbers, which are OKLCH lightness percenta
 
 [GTK CSS](../atowm/src/atowm/theme/style.css) owns typography, material layers and interaction states. Each monitor overrides only `@outputAccent` using the generated connector color. [Cairo primitives](../atowm/src/atowm/theme/paint.py) draw the continuous frame and joins. Treat shared gradient patterns as read-only.
 
-Define custom symbols in [glyphs.py](../atowm/src/atowm/ui/glyphs.py) with a path, stroke and logical size. The shared icon widget takes its foreground from GTK. Use the native icon theme for application and system icons. Keep action button labels text-only and put key combinations in the shortcut hints.
+Define custom symbols in [glyphs.py](../atowm/src/atowm/ui/glyphs.py) with a path, stroke and logical size. The shared icon widget caches the shape as an alpha mask at each display scale and takes its foreground from GTK at draw time. Reuse the same glyph across states that only change color. Keep badges and animated effects in the widget’s `render` method. Use the native icon theme for application and system icons. Keep action button labels text-only and put key combinations in the shortcut hints.
 
 Use [ActionMenu](../atowm/src/atowm/ui/widgets.py) for **⋯** menus. Add each command with `add_action` and mark destructive commands with `destructive=True`. GTK keeps the trigger highlighted, opens the menu beside it and adjusts the position at screen edges.
 

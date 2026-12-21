@@ -131,18 +131,16 @@ class Lamp(glyphs.Icon):
             set_class(target, "live", active)
             self.transition.play(float(active), FEEDBACK if enabled(self.catalogue) else 0)
 
-    def stroke(self, cr: cairo.Context) -> None:
+    def render(self, cr: cairo.Context, bounds: glyphs.IconSize) -> None:
         level = self.transition.value
         color = self.color
         if level:
-            cr.save()
             for width, opacity in ((9, 0.045), (5, 0.12), (3, 0.21)):
-                cr.set_line_width(width)
                 cr.set_source_rgba(*color, opacity * level)
-                cr.stroke_preserve()
-            cr.restore()
+                cr.mask_surface(self.glyph.mask(bounds, width))
         cr.set_source_rgb(*(a + (b - a) * level for a, b in zip(rgb("iconMuted"), color, strict=True)))
-        cr.stroke()
+        cr.mask_surface(self.glyph.mask(bounds))
+        cr.translate(bounds.width / 2, bounds.height / 2)
         if self.source == Source.SCREEN:
             cr.arc(0, -0.5, 2.2, 0, tau)
             cr.fill()

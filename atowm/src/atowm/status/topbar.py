@@ -72,6 +72,35 @@ class Network(Gtk.Box):
         self.signal.display(glyphs.SIGNAL[link.bars])
 
 
+class Bell(glyphs.Icon):
+    def __init__(self) -> None:
+        super().__init__(glyphs.BELL)
+        self.unread = False
+        self.quiet = False
+
+    def update(self, unread: bool, quiet: bool) -> None:
+        if self.unread == unread and self.quiet == quiet:
+            return
+        self.unread, self.quiet = unread, quiet
+        set_class(self, "unread", unread)
+        self.queue_draw()
+
+    def render(self, cr: cairo.Context, bounds: glyphs.IconSize) -> None:
+        super().render(cr, bounds)
+        if not (self.quiet or self.unread):
+            return
+        cr.translate(bounds.width / 2, bounds.height / 2)
+        if self.quiet:
+            glyphs.draw_status_slash(cr)
+        if self.unread:
+            cr.set_source_rgb(*rgb("primaryShade"))
+            cr.arc(5, -5, 4.2, 0, tau)
+            cr.fill()
+            cr.set_source_rgb(*rgb("primaryHighlight"))
+            cr.arc(5, -5, 2.8, 0, tau)
+            cr.fill()
+
+
 class TopBar:
     def __init__(
         self,
@@ -82,8 +111,6 @@ class TopBar:
         *,
         options: BarOptions,
     ) -> None:
-        self.count = 0
-        self.quiet = False
         win = self.window = Gtk.Window(title="atowm status", decorated=False)
         Layer.init_for_window(win)
         Layer.set_namespace(win, "atowm-status")
@@ -114,8 +141,7 @@ class TopBar:
         self.inbox = Gtk.Button()
         self.inbox.set_name("inboxButton")
         self.inbox.set_can_focus(False)
-        self.bell = glyphs.Icon(glyphs.BELL)
-        self.bell.connect_after("draw", self.draw_badge)
+        self.bell = Bell()
         self.inbox.add(self.bell)
         indicators = box(style="indicators")
         self.lamps = {source: Lamp(source, catalogue, controls.get(source)) for source in Source}
@@ -143,28 +169,12 @@ class TopBar:
             bar.add(section)
 
     def unread(self, count: int, quiet: bool) -> None:
-        if bool(count) != bool(self.count) or self.quiet != quiet:
-            set_class(self.bell, "unread", bool(count))
-            self.bell.queue_draw()
-        self.count, self.quiet = count, quiet
+        self.bell.update(bool(count), quiet)
         tip = f"Notifications  ·  {count} unread  ·  Super+I"
         if quiet:
             tip += "  ·  Do Not Disturb"
         self.inbox.set_tooltip_text(tip)
         self.inbox.get_accessible().set_name(tip)
-
-    def draw_badge(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
-        cr.translate(widget.get_allocated_width() / 2, widget.get_allocated_height() / 2)
-        if self.quiet:
-            Gdk.cairo_set_source_rgba(cr, widget.get_style_context().get_color(widget.get_state_flags()))
-            glyphs.draw_status_slash(cr)
-        if self.count:
-            cr.set_source_rgb(*rgb("primaryShade"))
-            cr.arc(5, -5, 4.2, 0, tau)
-            cr.fill()
-            cr.set_source_rgb(*rgb("primaryHighlight"))
-            cr.arc(5, -5, 2.8, 0, tau)
-            cr.fill()
 
     def set_time(self, now: time.struct_time) -> None:
         if self.clock is None:
