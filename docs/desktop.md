@@ -38,8 +38,6 @@ The list comes from visible `.desktop` entries. To add a personal launcher, put 
 
 atowm runs the entry’s `Exec` command in the workspace directory unless the entry specifies a different `Path`. Entries with `Terminal=true` open in Kitty. Apps activated only through D-Bus or an existing process may use their own working directory.
 
-[Browse applications](images/launcher.png) · [Filter by name](images/launcher-search.png)
-
 ## System controls
 
 Press **Super+C** on the focused monitor or click the sliders beside the bell on any monitor. **Tab** and **Shift+Tab** move between available controls. Press **Space** to toggle or **← →** to adjust a slider. **Super+C**, the close button or an outside click closes the panel.
@@ -56,8 +54,6 @@ Changes appear immediately. If a device rejects a change, the control returns to
 - **Brightness** — The main slider starts on the display where you opened the panel. Adjust another display directly in the list, or select its name to use it on the main slider until you close the panel. An unavailable display stays dimmed. If you unplug the selected display, choose another before using the main slider.
 
 Wi-Fi and Mobile Data use NetworkManager. Bluetooth uses the first BlueZ adapter. The built-in display needs a matching kernel backlight. External displays require DDC/CI enabled on the monitor, the Linux `i2c-dev` module and permission to access its I²C device. atowm includes `ddcutil` and leaves system permissions unchanged. A nested desktop can affect host audio and radios. Its virtual display does not control the host backlight.
-
-[System controls](images/system-controls.png) · [Mobile Data and mute](images/system-controls-muted.png) · [Sound output](images/system-controls-audio.png) · [Brightness](images/system-controls-brightness.png)
 
 ## Sidebar and monitors
 
@@ -83,9 +79,9 @@ Snoozing leaves processes running. Snoozing the focused workspace returns you to
 
 Each monitor shows network status and capture indicators. Red indicates screen capture, amber indicates microphone use and green indicates camera use. Detection uses PipeWire plus checks for `wf-recorder` and `wl-screenrec`. Apps that bypass these sources may go undetected.
 
-The [24-hour clock](images/topbar-clock.png) and [laptop battery](images/battery.png) are on by default. Hover for the full date and time zone or the battery’s charge and status. Under `programs.atowm.topBar`, set `clock.enable` or `battery.enable` to `false` to hide either.
+The 24-hour clock and laptop battery are on by default. Hover for the full date and time zone or the battery’s charge and status. Under `programs.atowm.topBar`, set `clock.enable` or `battery.enable` to `false` to hide either.
 
-This example keeps the [date and charge percentage](images/clock-date-battery.png) visible.
+This example keeps the date and charge percentage visible.
 
 ```nix
 programs.atowm.topBar = {
@@ -172,7 +168,7 @@ Set **Editor Position** in **General → Command Editor**. The prompt defaults t
 
 ## Window controls
 
-Press **Super+/** for [keyboard shortcuts](images/shortcuts.png), including enabled integrations. Use **Home** or **End** to jump to either end and **Esc** to close.
+Press **Super+/** for keyboard shortcuts, including enabled integrations. Use **Home** or **End** to jump to either end and **Esc** to close.
 
 Hold **Super** for 300 ms to reveal numbered workspaces, even with the sidebar hidden. Press **↑/↓** to browse. You can start moving immediately with **Super+↑/↓**. Release **Super** to switch, or press **Esc** while holding it to cancel. A hold without movement leaves the current workspace alone.
 
@@ -213,7 +209,7 @@ Switching workspaces keeps previews and their timers running. A dialog or keyboa
 
 Hover to pause the preview timers. With reduced motion enabled, previews show the full text immediately and skip the moving countdown. They expire on the same schedule.
 
-Scroll to browse the stack. **Super+Esc** hides previews and **Super+I** opens the [notification inbox](images/scroll-inbox.png). Search or use **↑ ↓** to select a message.
+Scroll to browse the stack. **Super+Esc** hides previews and **Super+I** opens the notification inbox. Search or use **↑ ↓** to select a message.
 
 Press **Enter** to run the default action. **Tab** and **Shift+Tab** cycle through search, the message’s actions and the **×** button. The focused action scrolls into view. Press **Enter** to activate it, or use **Delete** to dismiss the selected message. In the search field, **Delete** edits the query when text is selected or follows the cursor.
 

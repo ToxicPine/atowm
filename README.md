@@ -23,23 +23,19 @@ Prophecy v4.
 [Try it in a window](#try-it-in-a-window) · [Install on NixOS](#install) ·
 [Desktop guide](docs/desktop.md)
 
-![Kitty and qutebrowser tiled side by side, with the sidebar tucked into a tab at the bottom left](docs/images/collapsed.png)
-
 You start on an empty Home workspace. Press `Super+Return` for a terminal, then
 `Super+D` to pick a browser from the app launcher. Sway tiles the two windows
 side by side.
 
 Press `Super+Shift+N` for a fresh workspace with its own terminal. `Super+Space`
-opens the [workspace switcher](docs/images/switcher.png). `Super+Tab` takes you
-straight back to the browser and terminal.
+opens the workspace switcher. `Super+Tab` takes you straight back to the browser
+and terminal.
 
 ## See what’s happening elsewhere
 
-Press `Super+B` to open the sidebar. The session tests have been running for two
-minutes. The green check beside “Launcher search” means it’s done. “Audio
-settings” is waiting for you to choose an input device.
-
-![The sidebar shows a timer beside Session tests, a green check beside Launcher search and an amber request under Audio settings](docs/images/desktop.png)
+Press `Super+B` to open the sidebar. A timer shows how long a task has been
+running. A green check means it’s done, and an amber mark means it needs your
+input.
 
 By default, the first terminal in a workspace is its
 [controller](docs/controllers.md). Programs you start there can update the
@@ -69,14 +65,10 @@ With Git, each workspace can have its own worktree. Suppose you’re writing the
 desktop guide and want to check the keyboard shortcuts on `main` without
 disturbing your edits.
 
-| Choose the project or enter a folder                                    | Create a worktree from `main`                                                                     |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| ![The workspace picker with ~/atowm selected](docs/images/projects.png) | ![Review keyboard shortcuts set to open a terminal in a new Git worktree](docs/images/create.png) |
-
-Select atowm and press `Enter`. Name the workspace “Review keyboard shortcuts”,
-choose “New worktree” from `main` and click Create. The terminal opens in a
-fresh checkout on its own branch. “Desktop guide” still uses your original
-checkout.
+Press `Super+N`, select atowm and press `Enter`. Name the workspace “Review
+keyboard shortcuts”, choose “New worktree” from `main` and click Create. The
+terminal opens in a fresh checkout on its own branch. “Desktop guide” still
+uses your original checkout.
 
 You can also use the current checkout or an existing worktree. Home and project
 workspaces stay in the list across logins, even after you close their last
