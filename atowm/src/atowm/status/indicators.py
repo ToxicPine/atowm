@@ -103,7 +103,7 @@ class Lamp(Gtk.DrawingArea):
             self.button.connect("clicked", lambda _: control.toggle())
         self.active = False
         self.off = False
-        self.set_size_request(30, 26)
+        self.set_size_request(30, 24)
         self.transition = Transition(self, lambda _: self.queue_draw())
         self.connect("draw", self.draw_icon)
         self.update(False, False)
