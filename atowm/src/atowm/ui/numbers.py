@@ -23,7 +23,6 @@ class CornerNumber(Gtk.Overlay):
         digit.set_halign(Gtk.Align.END)
         digit.set_valign(Gtk.Align.END)
         digit.set_margin_end(13 if large else 11)
-        digit.set_margin_bottom(8 if large else 3)
         if large:
             digit.get_style_context().add_class("large")
         self.add_overlay(digit)

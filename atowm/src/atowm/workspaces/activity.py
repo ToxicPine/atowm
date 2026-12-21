@@ -11,7 +11,7 @@ from atowm.model import Launch, Task
 from atowm.projects import linked_head
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gio, GLib, Gtk, Pango
-from atowm.ui.widgets import box, label
+from atowm.ui.widgets import TextLines, box, label
 
 STATUS_NAMES = {
     "attention": "Needs input",
@@ -118,12 +118,11 @@ class Worktrees:
             monitor.cancel()
 
 
-class WorkspaceRow(Gtk.Box):
+class WorkspaceRow(TextLines):
     """Project and status share a baseline. Only extra details extend the row."""
 
     def __init__(self, project: str, title: str) -> None:
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=3)
-        self.get_style_context().add_class("workspaceRow")
+        super().__init__("workspaceRow")
         self.metadata = box(spacing=8)
         self.project = label((Path(project).name or "/") if project else "~", "project", 32)
         self.project.set_tooltip_text(project or str(Path.home()))
@@ -223,12 +222,10 @@ class Activity:
         if not self.clocks:
             self.cancel_timer()
 
-    def content(self, task: Task, *, compact: bool = False) -> WorkspaceRow:
+    def content(self, task: Task) -> WorkspaceRow:
         row = WorkspaceRow(task.project, task.title)
         if task.attention or task.working or task.outcome:
             row.metadata.add(self.status(task))
-        if compact:
-            return row
         row.add(self.worktrees.attach(task.cwd))
         if task.attention:
             row.add(label(task.attention, "request", 32))

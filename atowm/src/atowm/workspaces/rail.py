@@ -14,7 +14,7 @@ from atowm.theme import chrome
 from atowm.ui.bindings import GLib, Gtk, Layer
 from atowm.ui.motion import RESIZE, Transition, ease_in_out, enabled
 from atowm.ui.shortcuts import LEGEND
-from atowm.ui.widgets import box, button, label, optical_label, set_class
+from atowm.ui.widgets import TextLines, box, button, label, optical_label, set_class
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -109,7 +109,7 @@ def footer(toggle: Gtk.Button) -> Gtk.Overlay:
     area = Gtk.Overlay()
     base = box(style="grain")
     base.set_margin_end(chrome.RIM)
-    legend = box(True, 1, "legend")
+    legend = TextLines("legend")
     legend.set_margin_start(6)
     legend.set_margin_end(4)
     legend.set_margin_top(6)

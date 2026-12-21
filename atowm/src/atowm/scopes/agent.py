@@ -12,7 +12,7 @@ from atowm.model import DEFAULT_TERMINAL, App, Split, Task, Tile, View
 from atowm.scopes.desktop import Desktop
 from atowm.ui.bindings import Gdk, GLib, Gtk, GtkVnc, GVnc
 from atowm.ui.overlay import Overlay
-from atowm.ui.widgets import KeyHints, box, button, label, picker
+from atowm.ui.widgets import KeyHints, box, button, field_group, label, picker
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -293,8 +293,7 @@ class AgentWindow:
         body = box(True, 10, "fields")
         popup.body.add(body)
         entry = Gtk.Entry(text=DEFAULT_TERMINAL)
-        body.add(label("APPLICATION AND ARGUMENTS", "field"))
-        body.add(entry)
+        body.add(field_group("Application and arguments", entry))
         scope = picker([("tile", "Control this tile"), ("workspace", "Control workspace")])
         body.add(scope)
 

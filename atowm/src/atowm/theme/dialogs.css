@@ -10,19 +10,18 @@
 }
 .workspaceTitle {
   min-height: 50px;
-  padding: 0 14px 0 17px;
+  padding: 0 20px 0 14px;
   background: linear-gradient(@enamelDeep, @enamel 18%, @enamelRaised 46%, @enamel 79%, @enamelDeep);
   box-shadow: inset 0 -1px @shadow, inset 0 -2px @enamelEdge;
 }
 .workspaceTitle .heading {
-  font-size: 16px; font-weight: 700;
+  font-weight: 700;
   letter-spacing: 1px;
   color: @textStrong;
   text-shadow: 0 2px 1px @shadow;
   margin: 0;
 }
 .workspace .position {
-  font-size: 12px;
   color: @glassHighlight;
   text-shadow: 0 1px @shadow;
 }
@@ -40,14 +39,15 @@
 .workspaceTitle .dismiss:focus { border-color: @focus; }
 .workspaceTitle .back { padding: 0; border: 0; background: transparent; opacity: 1; }
 .workspaceTitle .projectPath {
-  font-size: 12px;
   color: @textOnFill;
   text-shadow: 0 1px 3px @primaryShadow;
 }
 .workspaceTitle .back:hover .projectPath { color: @accentHighlight; }
 .workspaceTitle .back:hover .chevron { color: @textStrong; }
 
+/* The right inset clears the 6px rail. Keep title, fields and footer on the same edges. */
 .workspace .fields { padding: 14px 20px 14px 14px; }
+.workspace .summary, .workspace .actions { margin: 0 20px 14px 14px; }
 .workspace entry {
   background: @surfaceInset;
   border-color: @border;
@@ -74,24 +74,19 @@ filechooser .view:disabled { color: @textSubtle; }
 .workspace .field {
   color: @text;
   font-weight: 700;
-  font-size: 11px;
-  letter-spacing: 1.1px;
+  letter-spacing: 1px;
+  min-height: 16px;
   text-shadow: 0 1px @shadow;
 }
 
 .workspace .actions {
-  margin: 0 20px 14px 14px;
-  padding: 7px 12px;
-  min-height: 21px;
+  padding: 8px 12px;
+  min-height: 20px;
   background: @glass;
   box-shadow: inset 0 1px @glassLight, inset 0 -1px @glassDeep, 0 0 0 1px @shadow;
 }
-.workspace .actions .keys {
-  color: @glassText;
-  font-size: 11px;
-}
+.workspace .actions .keys { color: @glassText; }
 .workspace .actions button { padding: 5px 10px; }
-.workspace .actions button label { font-size: 12px; }
 /* On a glass footer, light and dark faces distinguish primary and secondary actions. */
 .actions .primary, .actions .secondary {
   border-color: @glassDeep;
@@ -117,12 +112,11 @@ filechooser .view:disabled { color: @textSubtle; }
 /* Keep the launch plan visible while editable controls are busy. */
 .workspace .summary {
   background: @surfaceInset;
-  margin: 0 20px 14px 14px;
   border: 1px solid @borderSubtle;
   padding: 10px 12px;
 }
-.summary .status { font-size: 13px; font-weight: bold; color: @info; }
-.summary .destination { font-size: 12px; color: @textSecondary; }
+.summary .status { font-weight: bold; color: @info; }
+.summary .destination { color: @textSecondary; }
 
 .workspace combobox:disabled button label { color: @textSecondary; }
 .workspace combobox:disabled button { opacity: 1; }
@@ -132,9 +126,8 @@ filechooser .view:disabled { color: @textSubtle; }
 .shortcutHeading { margin-bottom: 4px; }
 .workspace .shortcutHeading .field { letter-spacing: 0; color: @textStrong; }
 .shortcutHeading separator { background: @borderEmphasis; min-height: 1px; }
-.workspace .binding { padding: 2px 0; }
 .workspace .binding .combo { color: @glassText; }
-.workspace .combo { color: @accentHighlight; font-size: 12px; }
+.workspace .combo { color: @accentHighlight; }
 
 /* Reserve a pixel for separate dark seams around the list and its scrollbar. */
 .workspace .helpScroll { margin: 14px 20px 14px 14px; }
@@ -150,19 +143,15 @@ filechooser .view:disabled { color: @textSubtle; }
   margin-left: 6px;
   box-shadow: 0 0 0 1px @shadow;
 }
-.path { color: @textMuted; font-size: 12px; }
+.path, .appDetail { color: @textMuted; }
 .workspace .emptyState { padding: 18px 12px; color: @textHint; }
 
 /* The project's top line and title align with the rail's 3px stripe + 10px inset. */
 #pickerRows { background: @surfaceInset; }
-#pickerRows row { padding: 9px 13px 10px; }
+#pickerRows row { padding: 8px 13px; }
 #pickerRows .group {
-  font-size: 10px;
   color: @textSecondary;
   letter-spacing: 1px;
-}
-#pickerRows .savedTime, #pickerRows .combo {
-  font-size: 11px;
 }
 #pickerRows .savedTime { color: @textMuted; }
 #pickerRows row:not(:selected) .combo { color: @outputAccent; }
@@ -175,14 +164,13 @@ filechooser .view:disabled { color: @textSubtle; }
 
 /* The icon shows the toggle state. Keep the raised face independent of it. */
 .workspace .controlTile {
-  padding: 18px 16px 16px;
+  padding: 16px;
   border: 1px solid @shadow;
   background: linear-gradient(alpha(@enamelRaised, .52), transparent 52%, alpha(@shadow, .22)),
               @enamelShade;
   box-shadow: inset 1px 1px @enamelEdge, inset -1px -1px @enamelDeep, 0 1px @shadow;
 }
 .controlTile label { text-shadow: 0 1px @shadow; }
-.controlTile .tileDetail { font-size: 11px; }
 .controlTile .tileIcon {
   padding: 16px;
   background: linear-gradient(@enamelRaised, @enamel 55%, @enamelShade);
@@ -241,9 +229,8 @@ filechooser .view:disabled { color: @textSubtle; }
 .controlLevel.muted scale highlight, .controlLevel.muted button { background: @accentSurface; }
 .controlLevel:disabled scale slider, .controlLevel:disabled scale highlight { background: transparent; }
 
-.workspace .controlTile.compact { padding: 10px 10px 10px 12px; }
+.workspace .controlTile.compact { padding: 10px 12px; }
 .controlTile.compact .tileIcon { padding: 10px; }
-.controlTile.compact .tileDetail { margin-right: 6px; }
 @keyframes controlPulse {
   from { opacity: 1; }
   to { opacity: .64; }
@@ -259,7 +246,6 @@ filechooser .view:disabled { color: @textSubtle; }
   border-left: none;
   background: @surfaceHigh;
 }
-.levelPicker label { font-size: 12px; }
 .controlTile label.tileDetail, .levelPicker label, .levelPicker .glyph,
 .levelBack label, .levelBack .glyph { color: @textSecondary; }
 .levelChoice .glyph { color: @info; }
@@ -279,8 +265,8 @@ filechooser .view:disabled { color: @textSubtle; }
 }
 .workspace .levelRow.chosen.focused { box-shadow: inset 3px 0 @info, inset 0 0 0 1px @focus; }
 .levelRow.chosen .controlLevel:not(.adjusting) { border-color: @glassDeep; }
-.workspace .targetDetail { color: @textMuted; font-size: 11px; }
-.workspace .levelPercent { font-size: 12px; color: @accentHighlight; }
+.workspace .targetDetail { color: @textMuted; }
+.workspace .levelPercent { color: @accentHighlight; }
 .levelRow .controlLevel button, .levelRow .controlLevel .levelIcon { padding: 4px 7px; }
 .levelRow .controlLevel scale trough { min-height: 32px; }
 .levelRow .controlLevel scale slider { min-height: 30px; }

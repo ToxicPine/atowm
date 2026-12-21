@@ -15,17 +15,17 @@
   background: transparent;
 }
 .section {
-  font-size: 12px; font-weight: 700; letter-spacing: 1px; color: @text;
+  font-weight: 700; letter-spacing: 1px; color: @text;
   text-shadow: 0 1px @primaryShadow;
 }
-.chevron { color: @accentHighlight; font-weight: 700; font-size: 15px; }
+.chevron { color: @accentHighlight; font-weight: 700; }
 .band .fold {
   background: linear-gradient(@shadow, @enamel);
   border: 1px solid @shadow;
   box-shadow: 0 1px @enamelLight;
 }
 .count {
-  min-width: 35px; font-size: 11px; font-weight: 700;
+  min-width: 35px; font-weight: 700;
   color: @glassText; letter-spacing: 1px;
 }
 
@@ -49,10 +49,10 @@
   to { opacity: 1; }
 }
 .stripe.arriving { animation: stripeReveal 110ms ease-out; }
-.rail .row button, .rail .selected button { padding: 8px 13px 9px 10px; border: 0; }
+.rail .row button, .rail .selected button { padding: 8px 13px 8px 10px; border: 0; }
 .rail .row button:hover, .rail .selected button:hover { background: transparent; }
 .rail .row button.actions, .rail .selected button.actions {
-  margin: 25px 7px 0 0; padding: 0 6px; min-height: 18px;
+  margin: 28px 7px 0 0; padding: 0 6px; min-height: 18px;
 }
 .rail button.actions label { color: @textSubtle; opacity: 0; transition: opacity 90ms ease-out; }
 .rail button:hover + button.actions label, .rail button.actions:hover label,
@@ -64,9 +64,7 @@
 }
 .taskTitle { font-weight: 700; color: @text; }
 .rail button .taskTitle { margin-right: 24px; }
-.workspaceRow .project { min-height: 16px; }
-.muted, .project, .branch { font-size: 11px; color: @textMuted; }
-.elapsed, .attention, .request { font-size: 11px; }
+.muted, .project, .branch { color: @textMuted; }
 .running, .elapsed { color: @info; }
 .elapsed { margin-left: 4px; }
 .complete { color: @success; }
@@ -85,7 +83,6 @@
 /* Center the text between the left bevel and the straight part of the grip notch. */
 .rail .legend { padding: 10px 20px 10px 10px; }
 .legend label {
-  font-size: 11px;
   color: @glassText; text-shadow: 0 1px @glassDeep;
 }
 .legend .shortcut { color: @glassHighlight; }
@@ -97,7 +94,7 @@ button.grip, button.grip:hover, button.grip:active {
 /* Status strip above the native window frames. */
 .topbar { padding: 0 13px; }
 .topbar .linkName, .topbar .clock, .guideTitle .taskTitle { color: @steelText; }
-.topbar .linkName { font-size: 11px; font-weight: 600; }
+.topbar .linkName { font-weight: 600; }
 .topbar button {
   border: none;
   border-radius: 0;
@@ -110,7 +107,7 @@ button.grip, button.grip:hover, button.grip:active {
   transition: background-color 90ms ease-out, color 140ms ease;
 }
 .topbar .statusItem * { color: inherit; }
-.topbar .statusItem label { font-size: 12px; font-weight: 700; }
+.topbar .statusItem label { font-weight: 700; }
 .topbar .statusItem.muted { color: @textSecondary; }
 .topbar .statusItem.pending { color: @info; }
 .topbar .statusItem.warning { color: @warning; }
@@ -130,12 +127,11 @@ button.grip, button.grip:hover, button.grip:active {
 .topbar .indicators button.live:disabled { opacity: 1; }
 .topbar .battery box { padding: 0 7px; }
 .topbar .battery image { color: @textSecondary; }
-.topbar .battery label { min-width: 38px; font-size: 12px; font-weight: 700; }
+.topbar .battery label { min-width: 38px; font-weight: 700; }
 .topbar .battery.low image, .topbar .battery.low label { color: @warning; }
 .topbar .clock {
   margin: 3px 0;
   padding-left: 5px;
-  font-size: 15px;
   font-weight: bold;
   letter-spacing: 1px;
 }
@@ -146,28 +142,28 @@ button.grip, button.grip:hover, button.grip:active {
 /* Temporary keyboard labels never reserve space in the normal layout. */
 #guide { background: transparent; }
 #guide .band { padding-left: 29px; }
-#guide .target { padding: 8px 13px 9px; }
+#guide .target { padding: 8px 13px; }
 #guide .compact .target { padding: 4px 13px; }
+/* The digit shares the bottom inset of the row's last text line. */
+#guide .rail .digit, #guide .digit.large { margin-bottom: 8px; }
+#guide .rail.compact .digit { margin-bottom: 4px; }
 #guide .page {
   background: linear-gradient(@surfaceHigh, @surface);
   border: 1px solid @borderStrong;
   box-shadow: inset 0 1px @borderSubtle, 0 2px 6px alpha(@scrim, .48);
   padding: 8px 13px;
 }
-.guideTitle .taskTitle { font-size: 12px; }
 .guideTitle .project, .guideTitle .branch, .guideTitle .stopped { color: @steelSecondary; }
 .guideTitle .workspaceNumber {
-  font-size: 14px;
   font-weight: bold;
   color: @focus;
 }
 #guide .digit {
+  margin-bottom: 3px;
   color: @text;
-  font-size: 14px;
   font-weight: bold;
   text-shadow: 0 1px 2px @shadow;
 }
-#guide .digit.large { font-size: 20px; }
 #guide .cursor .row { background-color: @surfaceHover; }
 #guide .cursor .taskTitle { color: @focus; }
 #guide .cursor .digit {

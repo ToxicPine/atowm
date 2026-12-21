@@ -14,7 +14,7 @@ from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, Gtk, Pango
 from atowm.ui.motion import enabled
 from atowm.ui.overlay import VerticalScroll
-from atowm.ui.widgets import box, label, position_text, selection_index, set_class
+from atowm.ui.widgets import TextLines, box, label, position_text, selection_index, set_class
 
 if TYPE_CHECKING:
     from atowm.status.controls import Controls
@@ -105,7 +105,7 @@ class LevelRow:
         self.choose.connect("clicked", lambda _: group.choose(target))
         self.choose.connect("notify::has-focus", self.focus_changed)
         caption = box(spacing=7)
-        lines = box(True, 3)
+        lines = TextLines()
         lines.set_valign(Gtk.Align.CENTER)
         for text, style in ((target.name, "targetName"), (target.detail, "targetDetail")):
             if text:

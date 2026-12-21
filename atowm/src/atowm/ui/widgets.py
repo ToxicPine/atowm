@@ -8,6 +8,10 @@ from html import escape
 from atowm.theme import COLORS
 from atowm.ui.bindings import Gdk, Gtk, Pango
 
+BODY_LINE = 20
+_body_attributes = Pango.AttrList()
+_body_attributes.insert(Pango.attr_line_height_new_absolute(BODY_LINE * Pango.SCALE))
+
 
 def set_class(widget: Gtk.Widget, name: str, active: bool) -> None:
     style = widget.get_style_context()
@@ -24,6 +28,39 @@ def box(vertical: bool = False, spacing: int = 0, style: str | None = None) -> G
     if style:
         widget.get_style_context().add_class(style)
     return widget
+
+
+class TextLines(Gtk.Box):
+    """Stack single-line captions, titles and details on a 20px baseline grid."""
+
+    def __init__(self, style: str | None = None) -> None:
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.get_style_context().add_class("textLines")
+        if style:
+            self.get_style_context().add_class(style)
+
+
+def wrap_body(text: Gtk.Label) -> None:
+    """Match wrapped prose to the baseline spacing of separate text lines."""
+    text.set_single_line_mode(False)
+    text.set_line_wrap(True)
+    text.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+    text.set_attributes(_body_attributes)
+
+
+def field_group(
+    title: str | Gtk.Label, control: Gtk.Widget, *, focus: Gtk.Widget | None = None
+) -> Gtk.Box:
+    """Keep the label close to its input, including compound search controls."""
+    caption = label(title.upper(), "field") if isinstance(title, str) else title
+    # Tracked spaces can make GTK reserve two lines for an unwrapped caption.
+    caption.set_single_line_mode(True)
+    caption.set_ellipsize(Pango.EllipsizeMode.END)
+    caption.set_mnemonic_widget(focus or control)
+    group = box(True, 6)
+    group.add(caption)
+    group.add(control)
+    return group
 
 
 def search_entry(placeholder: str) -> Gtk.Entry:

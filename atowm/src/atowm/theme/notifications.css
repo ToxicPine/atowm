@@ -12,7 +12,6 @@
 }
 .noticeText { padding: 0 14px 9px 32px; }
 .notice .source, .inboxRow .source, .inboxRow .time, .notice .time {
-  font-size: 11px;
   letter-spacing: .7px;
   font-weight: bold;
   color: @info;
@@ -25,8 +24,8 @@
 }
 .notice .time, .inboxRow .time { color: @textMuted; font-weight: normal; }
 .notice .time { min-height: 18px; color: @textSecondary; }
-.notice .subject { margin-top: 3px; color: @textStrong; font-size: 14px; font-weight: bold; }
-.notice .message { color: @textSecondary; font-size: 12px; }
+.notice .subject { margin-top: 3px; color: @textStrong; font-weight: bold; }
+.notice .message { color: @textSecondary; }
 .urgent .source { color: @warning; }
 
 /* Eighteen four-pixel ribs in the fixed slot. Keep GTK's theme margins
@@ -57,7 +56,7 @@
 .inboxRow.unread:not(.chosen) {
   box-shadow: inset 2px 0 @primaryHighlight, inset 0 1px @border, inset 0 -1px @enamelDeep;
 }
-.inboxRow .noticeHeadline { border: 0; padding: 10px 14px 9px; }
+.inboxRow .noticeHeadline { border: 0; padding: 8px 14px; }
 .inboxRow .subject { color: @textStrong; font-weight: bold; }
 .inboxRow .noticeBody { margin: 0 14px; }
 .workspace .inboxRow scrolledwindow, .workspace .inboxRow viewport { background: transparent; }
@@ -86,7 +85,6 @@
   background-image: none;
 }
 .inboxRow .noticeChoices .actionLabel {
-  font-size: 12px;
   font-weight: bold;
   text-shadow: 0 1px @glassDeep;
 }

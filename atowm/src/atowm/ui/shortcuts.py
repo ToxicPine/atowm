@@ -6,9 +6,9 @@ from typing import TYPE_CHECKING
 
 from atowm.session import outputs
 from atowm.status.capture import Source
-from atowm.ui.bindings import Gdk, Gtk, Pango
+from atowm.ui.bindings import Gdk, Gtk
 from atowm.ui.overlay import Overlay, VerticalScroll
-from atowm.ui.widgets import KeyHints, box, clipped_label
+from atowm.ui.widgets import KeyHints, box, clipped_label, wrap_body
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -146,9 +146,7 @@ def section(shortcuts: Shortcuts) -> Gtk.Box:
     for keys, description in bindings:
         row = box(spacing=8, style="binding")
         action = clipped_label(" ".join(description.splitlines()), "description", 1)
-        action.set_single_line_mode(False)
-        action.set_line_wrap(True)
-        action.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        wrap_body(action)
         action.set_lines(2)
         row.pack_start(action, True, True, 0)
         combo = clipped_label(keys, "combo", 22)

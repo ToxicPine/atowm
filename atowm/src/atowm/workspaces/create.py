@@ -11,7 +11,17 @@ from atowm.projects import Project, directory, worktree_path
 from atowm.ui.bindings import Gdk, GLib, Gtk, Pango
 from atowm.ui.motion import RESIZE, enabled
 from atowm.ui.overlay import Overlay
-from atowm.ui.widgets import KeyHints, box, button, label, optical_label, picker, set_class
+from atowm.ui.widgets import (
+    KeyHints,
+    TextLines,
+    box,
+    button,
+    field_group,
+    label,
+    optical_label,
+    picker,
+    set_class,
+)
 from atowm.workspaces.selector import FolderBrowser, Selector, short_path
 
 if TYPE_CHECKING:
@@ -59,17 +69,9 @@ class Create(Overlay):
         body = box(True, 12, "fields")
         details.add(body)
 
-        def field(title: str, widget: Gtk.Widget) -> None:
-            group = box(True, 5)
-            caption = label(title.upper(), "field")
-            caption.set_mnemonic_widget(widget)
-            group.add(caption)
-            group.add(widget)
-            body.add(group)
-
         self.title = Gtk.Entry()
         self.title.set_max_length(160)
-        field("Workspace name  ·  Optional", self.title)
+        body.add(field_group("Workspace name  ·  Optional", self.title))
 
         self.git = box(spacing=12)
         self.reveal = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN)
@@ -80,14 +82,10 @@ class Create(Overlay):
         self.choice = Gtk.ComboBoxText()
         self.choice_label = label("BRANCH", "field")
         for caption, combo in (
-            (label("CHECKOUT", "field"), self.mode),
+            ("Checkout", self.mode),
             (self.choice_label, self.choice),
         ):
-            column = box(True, 5)
-            caption.set_mnemonic_widget(combo)
-            column.add(caption)
-            column.add(combo)
-            self.git.pack_start(column, True, True, 0)
+            self.git.pack_start(field_group(caption, combo), True, True, 0)
         self.git.set_homogeneous(True)
 
         self.initial_app = picker((k, k) for k in ui.controllers)
@@ -98,9 +96,9 @@ class Create(Overlay):
                 cell.set_property("max-width-chars", limit)
         if len(ui.controllers) > 1:
             self.initial_app.get_accessible().set_name("Open with")
-            field("Open with", self.initial_app)
+            body.add(field_group("Open with", self.initial_app))
 
-        summary = box(True, 4, "summary")
+        summary = TextLines("summary")
         self.status = label("", "status", 54)
         self.detail = label("", "destination", 58)
         self.detail.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
