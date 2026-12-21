@@ -2042,6 +2042,9 @@ def exercise_keyboard() -> None:
     assert isinstance(folder, Gtk.Image)
     assert isinstance(project, Gtk.Label) and project.get_text() == repo.name
     assert isinstance(branch, Branch) and branch.name.get_text() == "topic/renamed"
+    for detail in (folder, project, *branch.get_children()):
+        style = detail.get_style_context()
+        assert style.get_color(detail.get_state_flags()) == style.lookup_color("steelSecondary")[1]
     guide.close()
     keys("-M", "logo", "-k", "n", "-m", "logo")
     pump(lambda: shell.form is not None, "Workspace did not reopen for quick launch")

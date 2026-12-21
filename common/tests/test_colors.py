@@ -46,7 +46,8 @@ class SharedPalette(unittest.TestCase):
     def test_semantic_hierarchy(self) -> None:
         ui = ui_colors()
         for roles in (
-            ("steelDeep", "steelShade", "steel", "steelLight", "steelEdge", "iconMuted", "steelText"),
+            ("steelDeep", "steelShade", "steel", "steelLight", "steelEdge", "iconMuted"),
+            ("iconMuted", "steelSecondary", "steelText"),
             ("textSecondary", "steelText", "reflection"),
             ("textHint", "glassText", "glassHighlight"),
             ("enamelDeep", "enamelShade", "enamel", "enamelRaised", "enamelEdge", "enamelLight"),
@@ -79,7 +80,8 @@ class SharedPalette(unittest.TestCase):
     def test_ui_contrast(self) -> None:
         light = {key: self.luminance(color) + 0.05 for key, color in ui_colors().items()}
         for background, foregrounds in (
-            ("steelLight", ("textSecondary", "steelText", "glassHighlight")),
+            ("steelLight", ("textSecondary", "steelSecondary", "steelText", "glassHighlight")),
+            ("steelLight", ("focus", "info", "success", "warning", "danger")),
             ("surfaceInset", ("textHint", "glassText")),
             ("enamelRaised", ("text", "glassText", "warning")),
             ("enamelShade", ("textMuted", "text", "danger")),

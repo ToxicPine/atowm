@@ -87,7 +87,10 @@ def _scales() -> dict[str, dict[int, str]]:
 # Material names describe the finish, independent of the source color family.
 # The same roles feed CSS, vector drawing and native frame templates.
 MATERIALS = {
-    "steel": ("steel", {"Deep": 22, "Shade": 28, "": 36, "Light": 40, "Edge": 48, "Text": 96}),
+    "steel": (
+        "steel",
+        {"Deep": 22, "Shade": 28, "": 36, "Light": 40, "Edge": 48, "Secondary": 84, "Text": 96},
+    ),
     "enamel": ("oxide", {"Deep": 20, "Shade": 26, "": 32, "Raised": 40, "Edge": 52, "Light": 60}),
     "glass": (
         "glacier",

@@ -232,7 +232,7 @@ Choose a role by what the element communicates. Keep gradient stops, opacity and
 | Use | Roles |
 | --- | --- |
 | Neutral backgrounds and warm panels | `canvas` or `surface`, with `Inset`, `Raised` and `High` variants |
-| Metal surfaces | `steel` for gray panels and `steelText` for their high-contrast labels. Use `enamel` for red plates and `glass` for cyan surfaces. |
+| Metal surfaces | Use `steel` for gray panels, `steelText` for primary labels and `steelSecondary` for supporting text and icons. Use `enamel` for red plates and `glass` for cyan surfaces. |
 | Search and cyan surfaces | `textHint` for placeholders, `glassText` for search icons, body text and secondary actions, and `glassHighlight` for headings, default actions and interaction feedback |
 | Interaction | `surfaceHover`, `surfacePressed`, `selection`, `selectionMuted` and keyboard `focus` |
 | Text | `textStrong`, `text`, `textSecondary`, `textMuted` or `textSubtle`. Reserve `textOnFill` and `textOnFillMuted` for warm red fills |
