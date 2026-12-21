@@ -151,19 +151,40 @@ remote lookup error.
 | Local · SSH backend | A local wrapper opens the UI on your computer and gets the SSH destination in its environment. These entries remain available offline. |
 | Remote · VNC | The remote computer starts a new copy of an app from its own desktop menu. A local window shows the app and its dialogs. |
 
-**Super+D** only lists applications to launch. Each remote launch requests
-a new display. The launcher checks the remote menu on opening and every
-ten seconds while open. If a check fails it keeps local wrappers available,
-removes stale remote entries and keeps trying. Local workspaces still show
-all visible local desktop entries. Use the pane and tab guides
-(**Super+P** and **Super+Backtick**) to switch to an open window.
+**Super+D** starts a new app. Use the pane and tab guides (**Super+P** and
+**Super+Backtick**) to switch to an open window. Local workspaces still show
+all visible local desktop entries.
+
+### How the menu stays up to date
+
+When a remote workspace is visible and SSH connects, atowm asks the host for
+its menu. You can open the launcher at any time. Local wrappers are ready
+immediately, and you can search and launch remote entries as soon as the list
+arrives. A monitor symbol fills the icon slot while the artwork loads. Your
+search and selection stay in place.
+
+The host looks up icons in its own GTK theme, including full-color icons and
+files named by desktop entries. The launcher and guide share the results.
+Missing artwork leaves the monitor symbol in place. To bound memory, atowm
+caches up to 512 distinct icons per SSH connection. This limit leaves every
+app searchable.
+
+The workspace checks again 30 seconds after each refresh and when SSH
+reconnects. It downloads only missing or changed artwork. If the connection
+or directory check fails, local wrappers stay available and remote launch
+actions disappear until a check succeeds. Each project directory is checked
+separately, even when two workspaces share a host.
+
+When you switch away from the last visible workspace on a host, polling
+stops. The menu stays in memory for the SSH connection’s 30-second grace
+period so you can switch back quickly. Closing the launcher leaves this
+background work alone.
 
 ## Work in the app
 
 The guest fills the window. Its title follows the focused remote window,
 including document changes and dialogs. Hold the workspace shortcut to see
-the remote address in the guide. When the same desktop entry is installed
-locally the guide can also use its icon.
+the remote address and the app’s icon in the guide.
 
 ## Report progress from the other computer
 

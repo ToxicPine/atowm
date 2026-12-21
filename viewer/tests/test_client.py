@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import socket
@@ -5,18 +6,22 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 from unittest.mock import patch
 
+from atowm_common import icons
 from atowm_common.projects import DirectoryError, DirectoryIssue
 from atowm_viewer import Target, ssh_environment, terminal
 from atowm_viewer.client import (
     DisplayPending,
     Rejected,
+    RemoteApp,
     RequestError,
     attach,
     close_window,
     discover,
+    fetch_icons,
     response,
 )
 from atowm_viewer.project import check_project
@@ -212,6 +217,29 @@ class Client(unittest.TestCase):
         self.assertNotIn(target.path, " ".join(run.call_args.args[0]))
         self.assertNotIn("ATOWM_TOKEN", run.call_args.kwargs["env"])
         self.assertEqual(json.loads(run.call_args.kwargs["input"]), dict(op="list", path=target.path))
+
+    def test_artwork_is_optional_and_only_requested_revisions_are_accepted(self) -> None:
+        target = Target.parse("ssh://box")
+        rows = [dict(desktop="app", name="App", icon=value) for value in ("../path", None, [], "a" * 32)]
+        with patch("atowm_viewer.client.request", return_value=dict(apps=rows)):
+            self.assertEqual([app.icon for app in discover(target)], ["", "", "", "a" * 32])
+        a = RemoteApp("a.desktop", "A", "", "", "a" * 32)
+        b = RemoteApp("b.desktop", "B", "", "", "b" * 32)
+        pixels = bytes(icons.PIXELS)
+        encoded = icons.pack(pixels)
+        for invalid in (
+            123,
+            "!",
+            encoded[:-4],
+            encoded * 2,
+            base64.b64encode(zlib.compress(pixels + b"x")).decode(),
+        ):
+            reply = {a.icon: encoded, b.icon: invalid, "c" * 32: encoded}
+            with patch("atowm_viewer.client.request", return_value=dict(icons=reply)) as send:
+                self.assertEqual(fetch_icons(target, (a, b), "/master"), {a.icon: pixels})
+                send.assert_called_once_with(
+                    target, "icons", control="/master", desktops="a.desktop\nb.desktop"
+                )
 
     def test_display_pending_is_distinct_from_a_transport_error(self) -> None:
         for reply in ({"status": "pending"}, {"status": "error", "error": "Waiting for remote display"}):

@@ -9,6 +9,7 @@ import cairo
 from atowm_common.colors import rgb
 
 from atowm.session import outputs, sway
+from atowm.session.applications import RemoteImage
 from atowm.session.targets import Pane, window_panes
 from atowm.theme import BAR_HEIGHT, chrome
 from atowm.ui.bindings import Gdk, Gio, GioUnix, Gtk, Layer
@@ -156,15 +157,15 @@ class GuideSurface(Gtk.Window):
         size = min(72, width // 2, height // 2)
         if size < 12:
             return
-        # Match our own viewer PID. Resolve the guest desktop ID against local
-        # icons only, without letting it impersonate another Wayland client.
-        app_id = pane.app_id
-        name = app_id
-        for app, process in self.ui.viewers.values():
+        # Use only the SSH endpoint that owns this viewer, even after a move.
+        for (target, _), (app, process) in self.ui.viewers.items():
             if process.pid == pane.pid and process.poll() is None:
-                app_id, name = app.desktop, app.name
+                name = app.name
+                image = RemoteImage(self.ui.ssh.applications(target), app.desktop, size)
                 break
-        image = Gtk.Image.new_from_gicon(application_icon(app_id), Gtk.IconSize.DIALOG)
+        else:
+            name = pane.app_id
+            image = Gtk.Image.new_from_gicon(application_icon(pane.app_id), Gtk.IconSize.DIALOG)
         image.get_style_context().add_class("appIcon")
         image.set_pixel_size(size)
         image.set_size_request(size, size)

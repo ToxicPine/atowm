@@ -42,6 +42,7 @@ from atowm.workspaces.create import Create
 from atowm.workspaces.history import ConfirmClose, History
 from atowm.workspaces.recovery import Recovery
 from atowm.workspaces.switcher import Switcher
+from atowm_common import icons
 from atowm_common.projects import DirectoryError, DirectoryIssue
 from atowm_remote.server import catalogue as remote_catalogue
 from atowm_viewer import Target
@@ -2021,18 +2022,25 @@ def exercise_remote() -> None:
     previous = shell.current
     assert "backend.desktop" not in {a["desktop"] for a in remote_catalogue()}
     uri = "ssh://user@lab:2222/remote%20only"
-    row = RemoteApp("editor.desktop", "A remote editor", "Remote", "editor")
+    row = RemoteApp("editor.desktop", "A remote editor", "Remote", "editor", "1" * 32)
     resume = RemoteSession(row.desktop, row.name, "a" * 32)
     visible = RemoteSession(row.desktop, row.name, "b" * 32)
     ready = Event()
+    artwork = Event()
+
+    def fetch(_: Target, apps: tuple[RemoteApp, ...], control: str) -> dict[str, bytes]:
+        assert apps == (row,) and control == "/test/master"
+        assert artwork.wait(5)
+        return {row.icon: b"\xff" * icons.PIXELS}
 
     def discover(_: object, control: str) -> list[RemoteApp]:
-        assert control == "none"
+        assert control == "/test/master"
         assert ready.wait(5)
         return [row]
 
     with (
-        patch("atowm.session.launcher.discover", discover),
+        patch("atowm.session.applications.discover", side_effect=discover) as lookup,
+        patch("atowm.session.applications.fetch_icons", side_effect=fetch) as download,
         patch("atowm.session.ssh.Connection.run"),
         patch("atowm.workspaces.create.check_project") as check,
     ):
@@ -2083,7 +2091,9 @@ def exercise_remote() -> None:
         assert server.icon.get_style_context().has_class("ssh-connected")
         assert shell.ssh.control_path(Target.parse("ssh://user@lab:2222/elsewhere")) == "/test/master"
         assert shell.ssh.control_path(Target.parse("ssh://user@lab:2223")) == "none"
-        connection.update()
+        connection.update(detail="No route to host")
+        assert "SSH connection failed" in picker.status.get_text()
+        assert picker.status.get_tooltip_text() == "No route to host"
         assert server.icon.get_style_context().has_class("ssh-retrying")
         assert connection.lost is not None
         connection.lost -= 16
@@ -2091,8 +2101,19 @@ def exercise_remote() -> None:
         assert server.icon.get_style_context().has_class("ssh-unreachable")
         assert [app.get_id() for app in picker.matches] == ["backend.desktop"]
         ready.set()
+        connection.update("/test/master")
         pump(lambda: row in picker.matches, "Remote discovery did not finish")
         assert picker.matches[picker.index].get_id() == "backend.desktop"
+        menu = connection.apps
+        (image,) = menu.images
+        assert image.get_storage_type() == Gtk.ImageType.ICON_NAME
+        picker.entry.set_text("editor")
+        assert picker.matches == [row]
+        artwork.set()
+        pump(lambda: menu.pending is None, "Remote artwork did not finish")
+        assert image.get_storage_type() == Gtk.ImageType.SURFACE and image in menu.images
+        assert picker.matches == [row] and picker.entry.get_text() == "editor"
+        picker.entry.set_text("")
         with patch.object(shell, "spawn") as spawn:
             picker.launch(row)
             args = spawn.call_args.args[1]
@@ -2112,9 +2133,9 @@ def exercise_remote() -> None:
             Rejected("atowm-remote unavailable", "Command not found"),
             RequestError("SSH connection failed", "No route"),
         ):
-            failed: concurrent.futures.Future[list[RemoteApp]] = concurrent.futures.Future()
-            failed.set_exception(error)
-            picker.loaded(failed)
+            lookup.side_effect = error
+            menu.refresh()
+            pump(lambda: menu.pending is None, "Remote menu check did not finish")
             assert [app.get_id() for app in picker.matches] == ["backend.desktop"]
             assert error.summary in picker.status.get_text()
             assert picker.status.get_tooltip_text() == str(error)
@@ -2125,7 +2146,38 @@ def exercise_remote() -> None:
             "Missing backend environment",
         )
         env = proof.read_text().splitlines()
-        assert not picker.refresh_timer
+        assert not menu.listeners and not menu.images
+        # Preload with no launcher. Reopening must not issue another request.
+        lookup.side_effect = discover
+        menu.refresh()
+        pump(lambda: menu.pending is None, "Background menu check did not finish")
+        count = lookup.call_count
+        shell.action("apps")
+        warm = shell.prompt
+        assert isinstance(warm, Launcher) and row in warm.matches and lookup.call_count == count
+        assert next(iter(menu.images)).get_storage_type() == Gtk.ImageType.SURFACE
+        assert download.call_count == 1
+        # A new desktop entry can share artwork. Search and keyboard navigation
+        # must reach every item before the remaining rows have even been built.
+        many = [RemoteApp(f"{i}.desktop", f"Item {i:03}", "", "", row.icon) for i in range(80)]
+        lookup.side_effect = None
+        lookup.return_value = many
+        menu.refresh()
+        pump(lambda: menu.pending is None, "Menu update did not finish")
+        assert row not in warm.matches and download.call_count == 1
+        warm.entry.set_text("item")
+        assert warm.matches == many and len(warm.rows.entries) < len(many)
+        warm.entry.set_text("item 079")
+        assert warm.matches == [many[-1]]
+        warm.entry.set_text("item")
+        warm.select(-1)
+        assert warm.matches[warm.index] == many[-1]
+        lookup.return_value = []
+        menu.refresh()
+        pump(lambda: menu.pending is None, "Menu removal did not finish")
+        assert not warm.matches and not menu.icons and not menu.images
+        warm.dismiss()
+        pump(lambda: shell.prompt is None, "Cached launcher did not close")
         assert "ATOWM_SSH_DESTINATION=user@lab" in env and "ATOWM_REMOTE_PATH=/remote only" in env
         try:
             with patch("atowm.workspaces.recovery.sessions", return_value=[visible, resume]):
@@ -2155,12 +2207,14 @@ def exercise_remote() -> None:
         shell.open(previous)
         endpoint = connection.target
         assert not server.get_visible() and endpoint in shell.ssh.idle
+        assert not menu.timer and menu.pending is None
         shell.open(task)
         assert shell.ssh.links[endpoint] is connection and not shell.ssh.idle
         shell.open(previous)
         GLib.source_remove(shell.ssh.idle[endpoint])
         shell.ssh.expire(endpoint)
         assert connection.stopped.is_set()
+        assert not menu.menus and not menu.icons and not menu.timer and menu.pending is None
         connection.update("/test/master")
         assert not server.get_visible() and not shell.ssh.links
 

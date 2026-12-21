@@ -25,12 +25,16 @@ def application(desktop: str) -> GioUnix.DesktopAppInfo:
 
 
 def catalogue() -> list[dict[str, str]]:
+    from atowm_remote.icons import Artwork
+
+    artwork = Artwork()
     return [
         dict(
             desktop=app.get_id() or "",
             name=app.get_display_name(),
             detail=description(app),
             search=keywords(app),
+            icon=artwork.key(app),
         )
         for app in installed(False)
         if app.get_id()
@@ -108,6 +112,10 @@ def handle(message: dict[str, str]) -> dict[str, object]:
     if op == "list":
         project_directory(message["path"])
         return dict(status="ok", apps=catalogue())
+    if op == "icons":
+        from atowm_remote.icons import fetch
+
+        return dict(status="ok", icons=fetch(message["desktops"]))
     if not os.environ.get("XDG_RUNTIME_DIR"):
         raise ValueError("Remote user session unavailable. XDG_RUNTIME_DIR is unset.")
     runtime = Path(os.environ["XDG_RUNTIME_DIR"])

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
 from atowm_common.desktop import command, description, installed, keywords
-from atowm_viewer.client import RemoteApp, RequestError, discover
+from atowm_viewer.client import RemoteApp, RequestError
 
+from atowm.session.applications import RemoteImage
 from atowm.ui.bindings import Gio, GioUnix, GLib, Gtk
 from atowm.ui.picker import Picker
 from atowm.ui.widgets import TextLines, box, clipped_label, label
@@ -19,8 +19,8 @@ if TYPE_CHECKING:
 type App = GioUnix.DesktopAppInfo | RemoteApp
 
 
-def icon_for(app: App) -> Gtk.Image:
-    icon = Gio.ThemedIcon.new("computer-symbolic") if isinstance(app, RemoteApp) else app.get_icon()
+def icon_for(app: GioUnix.DesktopAppInfo) -> Gtk.Image:
+    icon = app.get_icon()
     if isinstance(icon, Gio.FileIcon) and not icon.get_file().query_exists():
         icon = None
     if not icon or not Gtk.IconTheme.get_default().lookup_by_gicon(icon, 32, Gtk.IconLookupFlags(0)):
@@ -31,6 +31,8 @@ def icon_for(app: App) -> Gtk.Image:
 
 
 class Launcher(Picker[App]):
+    batch_size = 24
+
     def __init__(self, ui: Shell) -> None:
         super().__init__(ui, "Launch application", "atowm-apps", "Search applications…", "Launch")
         self.task = ui.current
@@ -41,59 +43,51 @@ class Launcher(Picker[App]):
             if not self.target or app.get_commandline()
         ]
         self.apps = self.entries([])
-        self.refresh_timer = 0
+        self.menu = ui.ssh.applications(self.target) if self.target else None
         if self.target:
-            self.window.connect("destroy", self.stop_refresh)
             self.status = label(f"Checking remote apps on {self.target.destination}…", "appDetail", 54)
             self.details.get_style_context().add_class("summary")
             self.details.add(self.status)
-        else:
-            self.rows.retain_snapshot(self.window)
+            if menu := self.menu:
+                menu.listeners.add(self.updated)
+                self.window.connect("destroy", lambda *_: menu.listeners.discard(self.updated))
+                self.updated()
+        self.rows.retain_snapshot(self.window)
         self.rows.set_activate_on_single_click(True)
         self.present()
-        self.lookup()
 
     def entries(self, remote: list[RemoteApp]) -> list[tuple[str, str, App]]:
         apps = self.local.copy()
         apps.extend((app.name.casefold(), app.search.casefold(), app) for app in remote)
         return sorted(apps, key=lambda entry: entry[0])
 
-    def stop_refresh(self, *_: object) -> None:
-        if self.refresh_timer:
-            GLib.source_remove(self.refresh_timer)
-            self.refresh_timer = 0
-
-    def lookup(self) -> None:
-        self.refresh_timer = 0
-        if self.target and not self.closing and self.window.get_realized():
-            future = self.ui.pool.submit(discover, self.target, self.ui.ssh.control_path(self.target))
-            future.add_done_callback(lambda f: GLib.idle_add(self.loaded, f))
-
-    def loaded(self, future: Future[list[RemoteApp]]) -> None:
-        if self.closing or not self.window.get_realized() or not self.target:
+    def updated(self) -> None:
+        if self.closing or not self.menu or not self.target:
             return
         host = self.target.destination
-        try:
-            remote = future.result()
-        except Exception as error:
-            summary = error.summary if isinstance(error, RequestError) else "Remote apps unavailable"
-            self.status.set_text(f"{summary} · {host}")
-            self.status.set_tooltip_text(str(error))
-            remote = []
+        menu = self.menu.menus.get(self.target)
+        if isinstance(menu, RequestError):
+            self.status.set_text(f"{menu.summary} · {host}")
+            self.status.set_tooltip_text(str(menu))
+        elif menu is None:
+            self.status.set_text(f"Checking remote apps on {host}…")
+            self.status.set_tooltip_text(None)
         else:
             self.status.set_text(f"Connected to {host}")
             self.status.set_tooltip_text(self.task.project)
-        # Keep only one lookup in flight. Drop stale apps on an outage.
-        if not self.refresh_timer:
-            self.refresh_timer = GLib.timeout_add_seconds(10, self.lookup)
-        apps = self.entries(remote)
+        apps = self.entries(menu if isinstance(menu, list) else [])
         if apps == self.apps:
             return
         selected = self.matches[self.index] if self.matches else None
         self.apps = apps
-        self.filter()
-        if selected in self.matches:
-            self.select(self.matches.index(selected))
+        if self.window.get_realized():
+            self.filter()
+            self.rows.prune({id(app) for _, _, app in apps})
+            if selected:
+                for index, app in enumerate(self.matches):
+                    if type(app) is type(selected) and app.get_id() == selected.get_id():
+                        self.select(index)
+                        break
 
     def filter(self, *_: object) -> None:
         query = self.entry.get_text().strip().casefold()
@@ -111,11 +105,12 @@ class Launcher(Picker[App]):
 
     def content(self, app: App) -> Gtk.Box:
         row = box(spacing=12)
-        row.add(icon_for(app))
         if isinstance(app, RemoteApp):
+            row.add(RemoteImage(self.menu, app.desktop, 32))
             name = app.name
             detail = f"Remote · VNC  ·  {app.detail}"
         else:
+            row.add(icon_for(app))
             name, detail = app.get_display_name(), description(app)
             if self.target:
                 detail = f"Local · SSH backend  ·  {detail}"

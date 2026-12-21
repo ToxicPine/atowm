@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from atowm_common import icons
+
 from atowm_viewer import Target, ssh_environment
 
 
@@ -20,6 +22,7 @@ class RemoteApp:
     name: str
     detail: str
     search: str
+    icon: str = ""
 
     def get_id(self) -> str:
         return self.desktop
@@ -126,8 +129,18 @@ def discover(target: Target, control: str = "none") -> list[RemoteApp]:
             continue
         desktop, name, detail, search = values
         if desktop and name:
-            apps.append(RemoteApp(desktop, name, detail, search))
+            key = row.get("icon")
+            icon = key if isinstance(key, str) and icons.KEY.fullmatch(key) else ""
+            apps.append(RemoteApp(desktop, name, detail, search, icon))
     return apps
+
+
+def fetch_icons(target: Target, apps: tuple[RemoteApp, ...], control: str = "none") -> dict[str, bytes]:
+    desktops = "\n".join(app.desktop for app in apps)
+    data = request(target, "icons", control=control, desktops=desktops).get("icons")
+    if not isinstance(data, dict):
+        raise ValueError("Missing remote icons")
+    return {app.icon: pixels for app in apps if (pixels := icons.unpack(data.get(app.icon)))}
 
 
 def sessions(target: Target, control: str = "none") -> list[RemoteSession]:

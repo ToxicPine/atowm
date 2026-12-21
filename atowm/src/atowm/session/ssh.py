@@ -10,9 +10,12 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import BinaryIO
 
 from atowm_viewer import Target, ssh_environment, zmx
+from atowm_viewer.client import RequestError
 
+from atowm.session.applications import Applications
 from atowm.ui.bindings import Gdk, GLib
 
 
@@ -35,13 +38,16 @@ def login(target: Target) -> str:
 
 
 class Connection:
-    def __init__(self, target: Target, changed: Callable[[], None]) -> None:
+    def __init__(self, target: Target, pool: ThreadPoolExecutor, changed: Callable[[], None]) -> None:
         self.target = target
+        self.projects: set[Target] = set()
+        self.control: str | None = None
+        self.error: RequestError | None = None
+        self.apps = Applications(self, pool)
         self.name = target.destination
         self.changed = changed
         self.stopped = threading.Event()
         self.process: subprocess.Popen[bytes] | None = None
-        self.control = "none"
         self.lost: float | None = time.monotonic()
         threading.Thread(target=self.run, daemon=True).start()
 
@@ -55,10 +61,17 @@ class Connection:
             self.name = name
             self.changed()
 
-    def update(self, control: str | None = None) -> None:
+    def show(self, projects: set[Target]) -> None:
+        if self.projects != projects:
+            self.projects = projects
+            self.apps.restart()
+
+    def update(self, control: str | None = None, detail: str = "") -> None:
         if self.stopped.is_set():
             return
-        self.control = control or "none"
+        self.control = control
+        self.error = None if control else RequestError("SSH connection failed", detail)
+        self.apps.restart()
         if control:
             self.lost = None
         elif self.lost is None:
@@ -67,10 +80,11 @@ class Connection:
 
     def stop(self) -> None:
         self.stopped.set()
+        self.apps.stop()
         if process := self.process:
             process.terminate()
 
-    def watch(self, control: Path) -> bool:
+    def watch(self, control: Path, diagnostic: BinaryIO) -> bool:
         # OpenSSH publishes the control socket only after login. -N runs no
         # remote command. Protocol keepalives catch a stalled TCP connection.
         args = self.target.ssh_args(
@@ -81,7 +95,7 @@ class Connection:
             env=ssh_environment(),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stderr=diagnostic,
         ) as ssh:
             self.process = ssh
             try:
@@ -107,12 +121,17 @@ class Connection:
         delay = 1
         while not self.stopped.is_set():
             try:
-                with tempfile.TemporaryDirectory(prefix="atowm-ssh-") as directory:
-                    if self.watch(Path(directory) / "master"):
+                with (
+                    tempfile.TemporaryDirectory(prefix="atowm-ssh-") as directory,
+                    tempfile.TemporaryFile() as log,
+                ):
+                    if self.watch(Path(directory) / "master", log):
                         delay = 1
-            except OSError:
-                pass
-            GLib.idle_add(self.update)
+                    log.seek(0)
+                    detail = log.read(512).decode(errors="replace").strip()
+            except OSError as error:
+                detail = str(error)
+            GLib.idle_add(self.update, None, detail)
             self.stopped.wait(delay)
             delay = min(15, delay * 2)
 
@@ -151,20 +170,28 @@ class Connections:
 
     def sync(self, remotes: dict[Gdk.Monitor, Target]) -> dict[Gdk.Monitor, Connection]:
         endpoints = {monitor: target.endpoint for monitor, target in remotes.items()}
-        active = set(endpoints.values())
-        for target in active:
+        active: dict[Target, set[Target]] = {}
+        for monitor, endpoint in endpoints.items():
+            active.setdefault(endpoint, set()).add(remotes[monitor])
+        for target, projects in active.items():
             if timer := self.idle.pop(target, None):
                 GLib.source_remove(timer)
             if target not in self.links:
-                self.links[target] = Connection(target, self.changed)
+                self.links[target] = Connection(target, self.pool, self.changed)
                 self.resolve(target, self.links[target].rename)
+            self.links[target].show(projects)
         for target in self.links.keys() - active - self.idle.keys():
+            self.links[target].show(set())
             self.idle[target] = GLib.timeout_add_seconds(30, self.expire, target)
         return {monitor: self.links[target] for monitor, target in endpoints.items()}
 
+    def applications(self, target: Target) -> Applications | None:
+        link = self.links.get(target.endpoint)
+        return link.apps if link else None
+
     def control_path(self, target: Target) -> str:
         link = self.links.get(target.endpoint)
-        return link.control if link else "none"
+        return link.control if link and link.control else "none"
 
     def expire(self, target: Target) -> None:
         del self.idle[target]

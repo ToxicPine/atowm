@@ -14,7 +14,7 @@ from atowm.notifications.feed import Notice
 from atowm_common.gtk import BODY_LINE, NOTICE
 from atowm_remote import server
 from atowm_viewer import Target
-from atowm_viewer.client import DisplayPending, discover, request, sessions
+from atowm_viewer.client import DisplayPending, discover, fetch_icons, request, sessions
 from atowm_viewer.viewer import Viewer
 from gi.repository import Gtk, Pango
 
@@ -190,7 +190,10 @@ try:
         subprocess.run(["swaymsg", "output HEADLESS-1 mode 1152x792"], check=True)
         pump(lambda: viewer.display.get_allocated_width() < 1200 and guest_matches())
         assert [w.session for w in sessions(target)] == [session]
-        assert sum(app.desktop == "kitty.desktop" for app in discover(target)) == 1
+        (kitty,) = [app for app in discover(target) if app.desktop == "kitty.desktop"]
+        assert kitty.icon
+        pixels = fetch_icons(target, (kitty,))[kitty.icon]
+        assert pixels[0::4] != pixels[1::4] and 0 in pixels[3::4] and 255 in pixels[3::4]
         assert viewer.tunnel
         # A real stall has no EOF. Stop only the transport, leaving both
         # desktops and the connection alive, then recover on the same socket.

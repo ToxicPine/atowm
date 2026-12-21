@@ -38,6 +38,12 @@ class PickerRows(Gtk.ListBox):
                 row.destroy()
             self.filtered.clear()
 
+    def prune(self, current: set[int]) -> None:
+        """Release parked rows when a live menu removes or replaces an entry."""
+        if self.filtered:
+            for key in self.filtered.keys() - current:
+                self.filtered.pop(key).destroy()
+
     def replace[T](self, items: Sequence[T], content: Callable[[T], Gtk.Widget]) -> None:
         # Filtering keeps the same model objects. A new snapshot (including a
         # live workspace update) gets fresh widgets even if its title matches.
@@ -59,20 +65,27 @@ class PickerRows(Gtk.ListBox):
         self.entries = []
         for index, item in enumerate(items):
             row = old.pop(id(item), None)
-            if row is None and self.filtered:
-                row = self.filtered.pop(id(item), None)
-                if row is not None:
-                    self.insert(row, index)
             if row is None:
-                row = Gtk.ListBoxRow()
-                row.set_can_focus(False)
-                row.add(content(item))
-                self.insert(row, index)
-                row.show_all()
+                row = self.insert_item(index, item, content)
             elif row.get_index() != index:
                 self.remove(row)
                 self.insert(row, index)
             self.entries.append((item, row))
+
+    def insert_item[T](self, index: int, item: T, content: Callable[[T], Gtk.Widget]) -> Gtk.ListBoxRow:
+        row = self.filtered.pop(id(item), None) if self.filtered else None
+        if row is None:
+            row = Gtk.ListBoxRow()
+            row.set_can_focus(False)
+            row.add(content(item))
+            row.show_all()
+        self.insert(row, index)
+        return row
+
+    def extend_to[T](self, items: Sequence[T], end: int, content: Callable[[T], Gtk.Widget]) -> None:
+        for index in range(len(self.entries), min(end, len(items))):
+            item = items[index]
+            self.entries.append((item, self.insert_item(index, item, content)))
 
     def fit(self, limit: int) -> int:
         # Leave the last visible row intact when more results require scrolling.
@@ -103,10 +116,15 @@ class PickerRows(Gtk.ListBox):
 
 
 class Picker[T](SearchOverlay):
+    # Large application menus can make all results searchable immediately
+    # while creating offscreen GTK rows a few at a time.
+    batch_size: int | None = None
+
     def __init__(self, ui: Shell, title: str, namespace: str, placeholder: str, verb: str) -> None:
         hints = (("↑↓", "Select"), ("Enter", verb))
         super().__init__(ui, title, namespace, placeholder, hints)
         self.matches: list[T] = []
+        self.filling = False
         self.rows = PickerRows(self.scroll)
         self.rows.connect("row-selected", self.selected)
         self.rows.connect("row-activated", lambda *_: self.accept())
@@ -133,15 +151,28 @@ class Picker[T](SearchOverlay):
 
     def replace(self, matches: list[T], empty: str, index: int = 0) -> None:
         self.matches = matches
-        self.rows.replace(matches, self.content)
+        self.rows.replace(matches[: self.batch_size] if self.batch_size else matches, self.content)
+        if len(self.rows.entries) < len(matches) and not self.filling:
+            self.filling = True
+            self.rows.add_tick_callback(self.fill_rows)
         self.empty.set_text(empty)
         self.empty.show()
         self.select(index)
         self.page_size = self.rows.fit(self.limit)
 
+    def fill_rows(self, _: Gtk.Widget, clock: Gdk.FrameClock) -> bool:
+        if not self.closing and self.batch_size:
+            self.rows.extend_to(self.matches, len(self.rows.entries) + self.batch_size, self.content)
+            if len(self.rows.entries) < len(self.matches):
+                return True
+        self.filling = False
+        return False
+
     def select(self, index: int) -> None:
         if self.matches:
-            self.rows.select(index % len(self.matches))
+            index %= len(self.matches)
+            self.rows.extend_to(self.matches, index + 1, self.content)
+            self.rows.select(index)
         else:
             self.selected(self.rows, None)
 
