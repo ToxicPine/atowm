@@ -79,7 +79,7 @@ Hover a row and open **⋯** to pin, dismiss attention, snooze, wake or close a 
 
 Snoozing leaves processes running. Snoozing the focused workspace returns you to the last workspace you visited this session that is still open and awake. If there is none, you land in a new, empty Home workspace. Snoozing a background workspace leaves focus alone. Selecting a snoozed workspace or receiving an attention request wakes it.
 
-Each monitor shows network status. “Offline” means the check found no connection. If the check fails, the bar shows “Network status unknown”. Hover for details. A single temporary notification explains the failure unless Do Not Disturb is on. The next successful check clears it.
+Each monitor shows network status. “Offline” means the check found no connection. If the check fails, the network area stays blank. A single temporary notification explains the failure unless Do Not Disturb is on. The next successful check clears it.
 
 Red indicates screen capture, amber indicates microphone use and green indicates camera use. Detection uses PipeWire plus checks for `wf-recorder` and `wl-screenrec`. Apps that bypass these sources may go undetected.
 
@@ -98,7 +98,9 @@ Click the battery or press **Super+Shift+B** to see the modes the system offers.
 
 The module enables `services.power-profiles-daemon` by default unless another power manager is configured.
 
-Click the microphone (**Super+M**) to mute the default input or the camera (**Super+V**) to disable WirePlumber cameras. Click again to restore them. Both shortcuts work during workspace updates and cancel an unfinished guide selection. A slash shows what’s off. The glow tracks activity independently, including other inputs. Hover over the microphone to distinguish a missing input from a failed status check.
+Click the microphone (**Super+M**) to mute the default input or the camera (**Super+V**) to disable WirePlumber cameras. Click again to restore them. Both shortcuts work during workspace updates and cancel an unfinished guide selection. A slash shows what’s off. The glow tracks activity independently, including other inputs.
+
+Hover over a disabled microphone or camera control to see why it’s unavailable. Using its shortcut also shows the reason in a notification. If the camera service fails, the camera control stays unavailable until the service recovers.
 
 With per-user PipeWire, the NixOS module runs camera discovery separately for all sessions. Disabling it survives restarts and logins. Apps that open video devices directly can still use them.
 

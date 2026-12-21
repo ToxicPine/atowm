@@ -36,7 +36,8 @@ class Devices(unittest.TestCase):
             self.assertEqual(run.call_args_list[0], call("systemctl", "--user", "stop", CAMERA))
             self.assertTrue(disabled.exists())
             run.return_value = "LoadState=loaded\nActiveState=failed"
-            self.assertIs(device_state(Source.CAMERA), False)
+            with self.assertRaisesRegex(ValueError, "Camera service failed"):
+                device_state(Source.CAMERA)
             run.return_value = "LoadState=loaded\nActiveState=active"
             self.assertIs(device_state(Source.CAMERA, True), True)
             self.assertEqual(run.call_args_list[-2], call("systemctl", "--user", "start", CAMERA))

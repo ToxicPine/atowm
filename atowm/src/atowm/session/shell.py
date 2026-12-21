@@ -334,15 +334,15 @@ class Shell:
         if action in PRIVACY:
             # Preserve completed gestures even if their delivery is delayed.
             self.desktops.cancel_trailing(UNCOMMITTED)
-            return self.action(action)
+            return self.desktops.dispatch(action)
         if not self.desktops.has_waiting_actions:
             if action in ("sidebar", "hide-notifications"):
-                return self.action(action)
+                return self.desktops.dispatch(action)
             # Resolve a visible guide's input against its displayed targets.
             if self.guide and (
                 action in BROWSE or action.isdigit() or action in ("guide-accept", "super-release")
             ):
-                return self.action(action)
+                return self.desktops.dispatch(action)
             if action == "super-release":
                 return
         self.desktops.when_focused(action)
