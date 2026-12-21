@@ -58,7 +58,8 @@ PATH. The check and the shell share one SSH login.
 **Closing Kitty also asks zmx to end that terminal and its jobs.** Kitty
 sends a hangup when the window closes. The local SSH wrapper uses the
 window’s authenticated connection to run `zmx kill NAME` for its unique
-session. A network failure alone leaves the session running.
+session. A terminal crash can send the same hangup. A network failure
+alone leaves the session running.
 
 If delivery fails, or you close the disconnected terminal with **Q**,
 **Ctrl+D** or the window close shortcut, Kitty can disappear immediately.
@@ -86,11 +87,11 @@ network name. If you leave out the username, atowm asks OpenSSH which user
 it would use for the alias. Hover for the status in words and any explicit port.
 
 Visible workspaces for the same destination and port share an authenticated
-SSH connection. It runs no command on the server. OpenSSH sends keepalives
+SSH connection. Checking reachability needs no remote command. OpenSSH sends keepalives
 after three seconds of inactivity and allows two missed replies. The bar
 turns orange after a loss, then red after 15 seconds. It keeps retrying.
 The connection stays open for 30 seconds after switching away for quick
-returns. Remote app discovery can reuse it.
+returns. Remote app discovery and pending zmx closes can reuse it.
 
 A green icon with **Remote apps unavailable** is normal on an SSH-only
 machine. Local wrappers still work. Hover over the launcher status for the
