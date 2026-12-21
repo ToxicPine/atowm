@@ -33,11 +33,8 @@ class Link:
 
 def local_interface() -> tuple[str, str] | None:
     """Prefer a default-route interface, then a LAN without a gateway."""
-    try:
-        defaults = netifaces.gateways().get("default", {})
-        interfaces = netifaces.interfaces()
-    except OSError:
-        return None
+    defaults = netifaces.gateways().get("default", {})
+    interfaces = netifaces.interfaces()
     candidates = []
     for name in interfaces:
         try:

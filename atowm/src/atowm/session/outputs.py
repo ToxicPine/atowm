@@ -18,10 +18,10 @@ def leftmost(display: Gdk.Display) -> Gdk.Monitor | None:
     )
 
 
-def focused(display: Gdk.Display) -> Gdk.Monitor | None:
+def focused(display: Gdk.Display, workspaces: list[sway.Node]) -> Gdk.Monitor | None:
     # Mouse position is independent of keyboard focus. Sway includes the reserved
     # edges in output coordinates but excludes them from the workspace rectangle.
-    for workspace in sway.query("get_workspaces"):
+    for workspace in workspaces:
         if workspace["focused"]:
             rect = workspace["rect"]
             return display.get_monitor_at_point(

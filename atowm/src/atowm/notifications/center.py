@@ -20,7 +20,7 @@ class Notifications:
         self.ui = ui
         self.bus = NotificationBus(self.push, self.withdraw)
         self.feed = Feed(policy, self.bus.closed)
-        self.previews = Previews(ui.catalogue, self.feed, self.open)
+        self.previews = Previews(ui.catalogue, self.feed, self.open, lambda: ui.focused_monitor)
 
     def update_count(self) -> None:
         self.ui.bars.unread(
@@ -34,7 +34,7 @@ class Notifications:
         self.previews.render()
 
     def push(self, item: Notice, replace: int = 0) -> int:
-        preview = not self.ui.bars.quiet
+        preview = not self.ui.system.quiet
         ident = self.feed.push(item, replace, preview)
         if item.transient and not preview and not isinstance(self.ui.prompt, Inbox):
             self.feed.remove(ident, 1)

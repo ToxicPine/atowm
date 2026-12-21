@@ -30,7 +30,7 @@ class Guide:
         path = sway.focus_path(tree)
         self.bounds = next((n["rect"] for n in path if n["type"] == "output"), {})
         display = ui.window.get_display()
-        primary = outputs.leftmost(display) if kind == "workspaces" else outputs.focused(display)
+        primary = outputs.leftmost(display) if kind == "workspaces" else ui.focused_monitor
         catalog = ui.workspaces()
         self.surfaces = {
             monitor: GuideSurface(

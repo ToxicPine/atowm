@@ -27,6 +27,7 @@ from atowm.session.targets import select_tab, tabs
 from atowm.status.capture import Source
 from atowm.status.controls import Controls
 from atowm.status.power import PowerMode
+from atowm.status.state import SystemState
 from atowm.status.topbar import BarOptions, TopBars
 from atowm.theme import load_theme
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
@@ -85,12 +86,12 @@ class Shell:
         self.rail.show_all()
         self.rail.collapse(self.catalogue.appearance.get("collapsed", True))
         win.show()
+        self.system = SystemState(self.device_error, battery=bar_options.battery_enabled)
         self.bars = TopBars(
             self.catalogue,
-            self.pool,
+            self.system,
             self.action,
             status_items or [],
-            report_error=lambda title, detail: self.notifications.error(title, detail),
             options=bar_options,
         )
         self.bars.sync(outputs.monitors(win.get_display()))
@@ -99,13 +100,23 @@ class Shell:
             for surface in (win, *(bar.window for bar in self.bars.views.values())):
                 surface.set_opacity(0)
                 Transition(surface, surface.set_opacity).play(1, 280)
+        self.focused_monitor: Gdk.Monitor | None = None
         self.notifications = Notifications(self, policy or Policy())
         self.sync(force=True)
         self.monitor_signal = win.get_screen().connect("monitors-changed", self.reposition)
 
+    def device_error(self, title: str, detail: str) -> None:
+        if isinstance(self.prompt, (Controls, PowerMode)) and not self.prompt.closing:
+            self.prompt.notify_error(title, detail)
+        else:
+            self.notifications.error(title, detail)
+
     def reposition(self, *_: object) -> None:
+        self.system.schedule(self.system.light.refresh)
         display = self.window.get_display()
         monitors = outputs.monitors(display)
+        if self.focused_monitor not in monitors:
+            self.focused_monitor = outputs.leftmost(display)
         for overlay in (self.prompt, self.form, self.help):
             if overlay and Layer.get_monitor(overlay.window) not in monitors:
                 # An unmapped surface no longer gets frame ticks for a dismissal.
@@ -150,6 +161,8 @@ class Shell:
         self.help = None
 
     def event(self, event: sway.Event) -> None:
+        if event.get("change") in ("reload", "unspecified"):
+            self.system.schedule(self.system.light.refresh)
         if event.get("change") == "reload":
             for item in self.bars.items.values():
                 item.reload()
@@ -209,6 +222,7 @@ class Shell:
 
     def sync(self, force: bool = False) -> None:
         desktops = sway.query("get_workspaces")
+        self.focused_monitor = outputs.focused(self.window.get_display(), desktops)
         tasks = {sway.workspace(t): t for t in self.catalogue.tasks}
         names = {w["name"] for w in desktops}
         homes = (t for name, t in tasks.items() if name not in names and self.available(t) and t.is_home)
@@ -257,7 +271,7 @@ class Shell:
             if self.guide:
                 self.guide.close()
             source = Source.MIC if action == "microphone" else Source.CAMERA
-            return self.bars.capture_controls[source].toggle()
+            return self.system.controls[source].toggle()
         if self.form:
             return
         if action == "super-release":
@@ -591,6 +605,7 @@ class Shell:
         for job in self.closing.values():
             GLib.source_remove(job.timer)
         self.window.get_screen().disconnect(self.monitor_signal)
+        self.system.stop()
         self.notifications.stop()
         self.bars.stop()
         self.activity.stop()

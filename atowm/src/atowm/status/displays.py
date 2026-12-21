@@ -19,7 +19,6 @@ class Display:
     output: str
     name: str
     detail: str
-    here: bool
     connector: Path | None = None
     edid: bytes = b""
     backlight: str = ""
@@ -88,43 +87,44 @@ def match_output(output: str, serial: str) -> tuple[Path, bytes] | None:
     return None
 
 
-def discover(origin: tuple[int, int] | None) -> tuple[Display, ...]:
+@dataclass(frozen=True)
+class Output:
+    display: Display
+    origin: tuple[int, int]
+    powered: bool = True
+
+
+def discover() -> tuple[Output, ...]:
     outputs = json.loads(system.run("swaymsg", "-r", "-t", "get_outputs"))
-    result: list[Display] = []
+    result: list[Output] = []
     for item in outputs:
         if not item.get("active"):
             continue
         output = item["name"]
         rect = item["rect"]
-        here = origin == (rect["x"], rect["y"])
+        origin = (rect["x"], rect["y"])
+        powered = item.get("power", True)
         name = item.get("model")
         if not name or name == "Unknown":
             name = output
-        detail = "This display" if here else output
-        fallback = Display(output, name, detail, here)
-        try:
-            match = match_output(output, item.get("serial") or "")
-            if not match:
-                result.append(fallback)
-                continue
-            path, edid = match
-            if internal(path):
-                display = Display(
-                    output,
-                    "Built-in",
-                    "This display" if here else "Laptop panel",
-                    here,
-                    path,
-                    edid,
-                    backlight=backlight(path),
-                )
-            else:
-                display = Display(
-                    output, name, detail, here, path, edid, bus=ddc_bus(path) if edid else ""
-                )
-            result.append(display)
-        except OSError:
+        fallback = Output(Display(output, name, output), origin, powered)
+        match = match_output(output, item.get("serial") or "")
+        if not match:
             result.append(fallback)
+            continue
+        path, edid = match
+        if internal(path):
+            display = Display(
+                output,
+                "Built-in",
+                "Laptop panel",
+                path,
+                edid,
+                backlight=backlight(path),
+            )
+        else:
+            display = Display(output, name, output, path, edid, bus=ddc_bus(path) if edid else "")
+        result.append(Output(display, origin, powered))
     return tuple(result)
 
 
@@ -135,7 +135,15 @@ def brightness(
     if not path or not connected(path) or (path / "edid").read_bytes() != display.edid:
         raise ValueError("Cannot identify display")
     if display.backlight and backlight(path) == display.backlight:
-        return system.brightness(display.backlight, percent)
+        if percent is not None:
+            return system.brightness(display.backlight, percent)
+        # Passive sampling needs neither a process nor write privileges.
+        device = BACKLIGHT / display.backlight
+        maximum = int((device / "max_brightness").read_text())
+        current = int((device / "brightness").read_text())
+        if maximum <= 0 or not 0 <= current <= maximum:
+            raise ValueError("Invalid backlight level")
+        return system.Level(round(current * 100 / maximum), maximum=maximum)
     if not display.bus or ddc_bus(path) != display.bus:
         raise ValueError("No brightness control")
     device = Path(f"/dev/i2c-{display.bus}")
@@ -147,7 +155,7 @@ def brightness(
         result = system.run(*args, "getvcp", "10")
         match = re.search(r"^VCP 10 C (\d+) ([1-9]\d*)$", result, re.MULTILINE)
         if not match:
-            raise ValueError("No brightness control")
+            raise ValueError("Unrecognized brightness response")
         return int(match[1]), int(match[2])
 
     if percent is None:

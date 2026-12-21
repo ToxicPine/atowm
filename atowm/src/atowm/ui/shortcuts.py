@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from atowm.session import outputs
 from atowm.status.capture import Source
 from atowm.ui.bindings import Gdk, Gtk
 from atowm.ui.overlay import Overlay, VerticalScroll
@@ -144,7 +143,7 @@ def section(shortcuts: Shortcuts) -> Gtk.Box:
 
 class Help(Overlay):
     def __init__(self, ui: Shell) -> None:
-        monitor = outputs.focused(ui.window.get_display())
+        monitor = ui.focused_monitor
         geometry = monitor.get_geometry() if monitor else None
         width = 828
         narrow = geometry is not None and geometry.width < width + 32

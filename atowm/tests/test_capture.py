@@ -31,6 +31,7 @@ class Capture(unittest.TestCase):
                 set(),
                 {Source.SCREEN},
                 {Source.SCREEN, Source.MIC},
+                {Source.SCREEN, Source.MIC},  # One of two inputs disappeared.
                 set(Source),
                 {Source.CAMERA, Source.MIC},
                 set(),
@@ -51,6 +52,33 @@ class Capture(unittest.TestCase):
         sink = Sink(7, 94, "Headphones", "Bluetooth", 1)
         self.assertEqual([s.sinks for s in changes(lines, 1)], [(sink,), (), (sink,), ()])
         self.assertNotEqual(next(changes(lines, 2)).sinks, (sink,))
+
+    def test_only_relevant_parameter_and_routing_changes_are_published(self) -> None:
+        def node(volume: float, latency: int) -> dict[str, object]:
+            return {
+                "id": 2,
+                "type": "PipeWire:Interface:Node",
+                "info": {
+                    "props": {"media.class": "Audio/Sink", "object.serial": 55},
+                    "params": {"Props": [{"channelVolumes": [volume], "latency": latency}]},
+                },
+            }
+
+        default = {
+            "id": 8,
+            "type": "PipeWire:Interface:Metadata",
+            "metadata": [{"key": "default.audio.sink", "value": {"name": "USB"}}],
+        }
+        batches = [[node(0.1, 0)], [node(0.1, 1)], [node(0.2, 1)], [default], [default]]
+        lines = "\n".join(json.dumps(b, indent=2) for b in batches).splitlines(keepends=True)
+        first, louder, routed = changes(lines, 0)
+        self.assertEqual(first.sinks, louder.sinks)
+        self.assertNotEqual(first.levels, louder.levels)
+        self.assertEqual(routed.defaults["default.audio.sink"], {"name": "USB"})
+
+    def test_missing_process_table_cannot_confirm_inactivity(self) -> None:
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(FileNotFoundError):
+            direct_recorder(Path(d) / "missing")
 
     def test_direct_recording(self) -> None:
         with tempfile.TemporaryDirectory() as d:

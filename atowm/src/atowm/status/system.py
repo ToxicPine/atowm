@@ -8,7 +8,6 @@ import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from threading import Event
 
 from atowm.status import network
 from atowm.status.capture import Sink
@@ -30,27 +29,11 @@ def set_flag(service: str, path: str, interface: str, name: str, value: bool) ->
 
 @dataclass(frozen=True)
 class RadioState:
-    enabled: bool
+    enabled: bool | None  # None means present but blocked, with a reason below.
     detail: str = ""
 
 
 type RadioOperation = Callable[[bool | None], RadioState | None]
-
-
-def change_radio(operation: RadioOperation, enabled: bool, superseded: Event) -> RadioState:
-    """Some adapters acknowledge the request before their state changes."""
-    deadline = time.monotonic() + 5
-    state = operation(enabled)
-    while True:
-        if state is None:
-            raise ValueError("Adapter unavailable")
-        if state.enabled == enabled:
-            return state
-        if time.monotonic() >= deadline:
-            raise ValueError("The device did not confirm the change.")
-        if superseded.wait(0.25):
-            return state
-        state = operation(None)
 
 
 def radio(
@@ -62,8 +45,6 @@ def radio(
         set_flag(NM, NM_PATH, NM, key, enabled)
     args = GLib.Variant("(s)", (NM,))
     (props,) = bus_call(NM, NM_PATH, PROPERTIES, "GetAll", args, "(a{sv})").unpack()
-    if not props[kind + "HardwareEnabled"] or not props["NetworkingEnabled"]:
-        return None
     args = GLib.Variant("(ss)", (NM + ".Device", "DeviceType"))
     devices = [
         path
@@ -72,13 +53,17 @@ def radio(
     ]
     if not devices:
         return None
+    if not props["NetworkingEnabled"]:
+        return RadioState(None, "Networking disabled")
+    if not props[kind + "HardwareEnabled"]:
+        return RadioState(None, "Hardware blocked")
     if not props[key]:
         return RadioState(False)
     # Metadata is optional. A failed lookup must not hide a working switch.
     try:
         return RadioState(True, detail(devices))
-    except GLib.Error:
-        return RadioState(True)
+    except (GLib.Error, KeyError):
+        return RadioState(True, "Connection unknown")
 
 
 def wireless(enabled: bool | None = None) -> RadioState | None:
@@ -96,6 +81,8 @@ def bluetooth(enabled: bool | None = None) -> RadioState | None:
     for path in sorted(objects):
         if ADAPTER not in objects[path]:
             continue
+        if objects[path][ADAPTER].get("PowerState") == "off-blocked":
+            return RadioState(None, "Hardware blocked")
         powered = objects[path][ADAPTER]["Powered"]
         if enabled is not None:
             set_flag(BLUEZ, path, ADAPTER, "Powered", enabled)
