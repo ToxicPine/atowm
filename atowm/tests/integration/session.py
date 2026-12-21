@@ -993,6 +993,20 @@ def exercise_sections() -> None:
             bottom = frame.translate_coordinates(guide.window, 0, frame.get_allocated_height())
             assert bottom and bottom[1] <= height
             guide.close()
+        # At 500px four headers leave room for titles alone. Keep digit 9 on screen.
+        mixed = [Task(uid(), str(i), saved.project, saved.cwd, ["kitty"]) for i in range(9)]
+        mixed[0].update("pin")
+        mixed[-2].update("working")
+        mixed[-1].update("snooze")
+        with patch.object(shell.catalogue, "tasks", mixed):
+            shell.action("workspaces")
+            guide = shell.guide
+            assert guide and len(guide.badges) == 9
+            last_badge = guide.badges[-1]
+            pump(lambda: last_badge.get_mapped(), "Last guide number did not map")
+            bottom = last_badge.translate_coordinates(guide.window, 0, last_badge.get_allocated_height())
+            assert bottom and 0 < bottom[1] <= 500
+            guide.close()
     finally:
         sway.command(f"output HEADLESS-1 mode {original.width}x{original.height}")
         pump(lambda: monitor.get_geometry().height == original.height, "Output did not recover")

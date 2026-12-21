@@ -141,7 +141,8 @@ button.grip, button.grip:hover, button.grip:active {
 
 /* Temporary keyboard labels never reserve space in the normal layout. */
 #guide { background: transparent; }
-#guide .band { padding-left: 29px; }
+/* Reserve the sidebar's 8px inset, 21px fold button and 8px gap. */
+#guide .band { padding-left: 37px; }
 #guide .target { padding: 8px 13px; }
 #guide .compact .target { padding: 4px 13px; }
 /* The digit shares the bottom inset of the row's last text line. */

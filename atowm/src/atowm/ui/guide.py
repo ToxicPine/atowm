@@ -118,6 +118,7 @@ class Guide:
     def draw_workspaces(self, rail: RailBody, page: list[Workspace]) -> None:
         rail.set_halign(Gtk.Align.START)
         details: list[Gtk.Widget] = []
+        metadata: list[Gtk.Widget] = []
         docked = False
         group = ""
         for number, target in enumerate(page, 1):
@@ -146,6 +147,7 @@ class Guide:
             # Preserve the normal project and timer positions. Clip only text
             # on lines where the number could cover the last few characters.
             _, headline, *extra = content.get_children()
+            metadata.append(content.metadata)
             details.extend(extra)
             for line in (headline, *extra):
                 line.set_margin_end(18)
@@ -164,8 +166,15 @@ class Guide:
         for line in details:
             if overflow or not line.get_visible():
                 line.destroy()
-        if overflow and rail.get_preferred_height()[1] > height:
-            rail.get_style_context().add_class("compact")
+        if not overflow:
+            return
+        # GTK applies the compact style on the next frame. It saves 4px per
+        # edge. If even that won't fit, keep every title and number visible
+        # and let the top bar identify the highlighted project.
+        if rail.get_preferred_height()[1] - 8 * len(page) > height:
+            for line in metadata:
+                line.destroy()
+        set_class(rail, "compact", rail.get_preferred_height()[1] > height)
 
     def draw_tabs(self, canvas: Gtk.Fixed, page: list[Tab]) -> None:
         if any(t.anchor is None for t in page):
