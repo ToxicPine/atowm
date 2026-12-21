@@ -69,9 +69,12 @@ class GuideSurface(Gtk.Window):
         self.overlay = Gtk.Overlay()
         self.add(self.overlay)
         self.shade = cairo.Region()
+        backdrop = Gtk.DrawingArea()
+        backdrop.connect("draw", self.draw_shade)
+        self.overlay.add(backdrop)
+        # An icon centered off screen must not enlarge the guide.
         self.icons = Gtk.Fixed()
-        self.icons.connect("draw", self.draw_shade)
-        self.overlay.add(self.icons)
+        self.overlay.add_overlay(self.icons)
 
         # Paint our own opaque strip above the normal bar, including when
         # a fullscreen client has covered it. Never change the reserved area.
@@ -101,7 +104,7 @@ class GuideSurface(Gtk.Window):
                         break
             self.panes = window_panes(desktop, {"x": geometry.x, "y": geometry.y}, focused)
             for pane in self.panes:
-                self.add_pane(pane, left, geometry.width, geometry.height)
+                self.add_pane(pane)
             break
 
     def reveal(self) -> None:
@@ -134,24 +137,21 @@ class GuideSurface(Gtk.Window):
         self.heading.pack_end(number, False, False, 0)
         self.heading.show_all()
 
-    def draw_shade(self, _: Gtk.Fixed, cr: cairo.Context) -> None:
+    def draw_shade(self, _: Gtk.DrawingArea, cr: cairo.Context) -> None:
         # Paint overlapping panes once, leaving gaps and empty desktops clear.
         Gdk.cairo_region(cr, self.shade)
         cr.set_source_rgba(*rgb("scrim"), 0.62)
         cr.fill()
 
-    def add_pane(self, pane: Pane, left: int, width: int, height: int) -> None:
+    def add_pane(self, pane: Pane) -> None:
         # Sway lists floating windows back to front. Clear the underlying
         # shade from the whole frame before adding just the client area.
         if pane.floating_frame:
             self.shade.subtract(cairo.RectangleInt(*pane.floating_frame))
-        # Clip floating windows and windows behind the temporary workspace list.
-        x, y = max(left, pane.left), max(BAR_HEIGHT, pane.top)
-        w, h = min(width, pane.right) - x, min(height, pane.bottom) - y
-        if w <= 0 or h <= 0:
-            return
-        self.shade.union(cairo.RectangleInt(x, y, w, h))
-        size = min(72, w // 2, h // 2)
+        # The heading and workspace list cover the client without resizing it.
+        width, height = pane.right - pane.left, pane.bottom - pane.top
+        self.shade.union(cairo.RectangleInt(pane.left, pane.top, width, height))
+        size = min(72, width // 2, height // 2)
         if size < 12:
             return
         image = Gtk.Image.new_from_gicon(application_icon(pane.app_id), Gtk.IconSize.DIALOG)
@@ -159,4 +159,4 @@ class GuideSurface(Gtk.Window):
         image.set_pixel_size(size)
         image.set_size_request(size, size)
         image.get_accessible().set_name(pane.app_id or "Application")
-        self.icons.put(image, x + (w - size) // 2, y + (h - size) // 2)
+        self.icons.put(image, pane.left + (width - size) // 2, pane.top + (height - size) // 2)
