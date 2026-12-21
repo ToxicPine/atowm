@@ -118,6 +118,7 @@ in {
         openFirewall = mkDefault false;
       };
 
+      hardware.bluetooth.enable = mkDefault true;
       networking.networkmanager.enable = mkDefault true;
       networking.firewall.interfaces = mkIf remoteAccess {
         ${tailscale.interfaceName}.allowedTCPPorts =
