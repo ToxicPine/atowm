@@ -25,6 +25,12 @@ def add_reports(add: Callable[..., argparse.ArgumentParser]) -> None:
     remember.add_argument(
         "--cwd", help="resume directory (current folder, or remote project for local SSH frontends)"
     )
+    remember.add_argument(
+        "--frontend",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="resume a local application in this SSH workspace",
+    )
     remember.add_argument("--title", default="", help="suggest a workspace title")
     remember.add_argument("command", nargs=argparse.REMAINDER, help="-- executable [arguments...]")
     add("refresh-apps", help="refresh this SSH workspace’s remote applications and icons")

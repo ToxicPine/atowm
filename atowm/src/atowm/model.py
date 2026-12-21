@@ -191,6 +191,7 @@ class Launch:
     command: list[str]
     saved: float = field(default_factory=time.time)
     branch: str = ""
+    frontend: bool = False
 
     @classmethod
     def from_task(
@@ -201,6 +202,7 @@ class Launch:
         command: list[str] | None = None,
         *,
         branch: str = "",
+        frontend: bool = False,
     ) -> Launch:
         # History records the program and directory on the computer where
         # they run. The local Kitty wrapper belongs only to a live task.
@@ -212,6 +214,7 @@ class Launch:
             cwd or (remote.path if remote else task.cwd),
             list(command or ([] if remote else task.command)),
             branch=branch,
+            frontend=frontend,
         )
 
     @cached_property
@@ -245,7 +248,12 @@ class Launch:
             cwd = self.cwd if self.cwd != target.path else ""
             if cwd and (not cwd.startswith("/") or not cwd.isprintable()):
                 raise ValueError("Invalid remote directory")
-            argv = terminal_command(self.project, cwd, self.command)
+            if self.frontend is True:
+                if cwd or not self.command:
+                    raise ValueError("Expected a local frontend for the saved SSH project")
+                argv = self.command.copy()
+            else:
+                argv = terminal_command(self.project, cwd, self.command)
             return Task(uid(), self.title, self.project, str(Path.home()), argv)
         return Task(uid(), self.title, self.project, self.cwd, self.command.copy())
 
@@ -312,8 +320,11 @@ class Catalogue:
     def new_home(self) -> Task:
         return Task(uid(), self.default_title("", "Home"), "", str(Path.home()), [DEFAULT_TERMINAL])
 
-    def add_home(self) -> Task:
+    def add_home(self, controller: str = "", command: list[str] | None = None) -> Task:
         task = self.new_home()
+        if command:
+            task.title = self.default_title("", controller)
+            task.command = command.copy()
         self.add(task)
         return task
 

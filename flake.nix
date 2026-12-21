@@ -58,6 +58,11 @@
         # The pinned 26.05 package set doesn't include zmx yet.
         zmx = pkgs.zmx or inputs.nixpkgs-unstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.zmx;
       };
+      codexFor = pkgs: inputs.nixpkgs-unstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.codex;
+      clientFor = pkgs: codex: pkgs.callPackage ./codex/package.nix {
+        inherit codex;
+        pythonSet = workspaceFor pkgs;
+      };
       viewerFor = build ./viewer/package.nix;
       toolsFor = build ./tools/package.nix;
       kittyThemeFor = build ./kitty-theme/package.nix;
@@ -74,8 +79,10 @@
         wm.imports = [
           (import ./atowm/module.nix { inherit packageFor; })
           self.nixosModules.kitty
+          self.nixosModules.codex
           ./skydive/module.nix
         ];
+        codex = import ./codex/module.nix { inherit clientFor codexFor; };
         kitty = import ./kitty-theme/module.nix { themeFor = kittyThemeFor; };
         nushell = import ./nushell-theme/module.nix { themeFor = nushellThemeFor; };
         plymouth = ./plymouth-theme;
@@ -104,6 +111,7 @@
         };
       } // lib.optionalAttrs pkgs.stdenv.isLinux {
         default = packageFor pkgs;
+        codex = clientFor pkgs (codexFor pkgs);
         remote = remoteFor pkgs;
         viewer = viewerFor pkgs;
         sway = pkgs.callPackage ./atowm/sway { };
@@ -147,6 +155,7 @@
         '';
       } // lib.optionalAttrs pkgs.stdenv.isLinux {
         inherit (packages) default remote viewer;
+        codex = pkgs.callPackage ./codex/check.nix { client = packages.codex; };
         types = pkgs.callPackage ./check-python.nix { inherit (packages.default) devEnv; };
         sway-focus = pkgs.callPackage ./atowm/sway/upstream/check.nix {
           sway = pkgs.callPackage ./atowm/sway/upstream { };

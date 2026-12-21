@@ -86,8 +86,13 @@ class Control:
             raise ValueError("A resume directory must be an absolute path")
         if remote and (not cwd.isprintable() or (argv and not argv[0].isprintable())):
             raise ValueError("Invalid remote directory or executable")
+        frontend = req.get("frontend", False)
+        if frontend and (req.get("remote") or not remote or not argv or cwd != remote.path):
+            raise ValueError("Only a local frontend can save a launch for the SSH project directory")
         branch = "" if remote else self.ui.activity.worktrees.branch(cwd)
-        self.ui.catalogue.remember(Launch.from_task(task, cwd, title, argv, branch=branch))
+        self.ui.catalogue.remember(
+            Launch.from_task(task, cwd, title, argv, branch=branch, frontend=frontend)
+        )
         self.ui.history_changed()
 
     def prepare(self, req: Request) -> object:

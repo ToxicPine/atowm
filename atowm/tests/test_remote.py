@@ -59,6 +59,23 @@ class Remote(unittest.TestCase):
                 self.assertEqual((entry.cwd, entry.command), ("/work", []))
                 self.assertEqual(entry.recreate().command, terminal_command(uri))
 
+    def test_only_local_controllers_can_save_an_ssh_frontend(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            ui = Mock(catalogue=Catalogue(Path(root)))
+            control = Control(Path(root) / "broker", ui, lambda f: f())
+            task = Task.for_remote("r", "ssh://lab/work")
+            token = control.grant(task, controller=True)["ATOWM_TOKEN"]
+            argv = ["kitty", "--", "example", "resume", "1"]
+            control.prepare(dict(op="remember", token=token, command=argv, frontend=True))
+            entry = Catalogue(Path(root)).history[0]
+            self.assertEqual(entry.recreate().command, argv)
+            self.assertEqual(entry.recreate().remote, task.remote)
+            self.assertEqual(entry.recreate().cwd, str(Path.home()))
+            with self.assertRaises(ValueError):
+                control.prepare(
+                    dict(op="remember", token=token, command=argv, remote=True, frontend=True)
+                )
+
     def test_remote_reports_share_one_local_lock_without_exporting_full_control(self) -> None:
         ui = Mock()
         ui.change.side_effect = Task.update
@@ -100,7 +117,12 @@ class Remote(unittest.TestCase):
                 self.assertIn(
                     "result",
                     send(
-                        "remember", cwd="/srv/sub", command=argv, project="ssh://another", remote=False
+                        "remember",
+                        cwd="/srv/sub",
+                        command=argv,
+                        project="ssh://another",
+                        remote=False,
+                        frontend=True,
                     ),
                 )
                 entry = ui.catalogue.remember.call_args.args[0]

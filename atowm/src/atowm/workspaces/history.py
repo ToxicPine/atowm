@@ -159,7 +159,7 @@ class History(Picker[Launch]):
 
         def prepare() -> Task:
             task = entry.recreate()
-            if target:
+            if target and not entry.frontend:
                 executable = entry.command[0] if entry.command else ""
                 check_project(target, control, cwd=entry.cwd, executable=executable)
                 return task

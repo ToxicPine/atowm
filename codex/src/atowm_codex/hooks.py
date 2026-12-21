@@ -1,0 +1,160 @@
+"""Translate native local hooks and per-client app-server events into controller reports."""
+
+import json
+import os
+import socket
+import sys
+from collections.abc import Callable
+from typing import Any
+from uuid import UUID
+
+from atowm_common import DEFAULT_TERMINAL
+from atowm_tools.ipc import request
+
+EVENTS = ("UserPromptSubmit", "PermissionRequest", "PostToolUse", "Stop")
+APPROVALS = {
+    "item/commandExecution/requestApproval",
+    "item/fileChange/requestApproval",
+    "item/permissions/requestApproval",
+    "item/tool/requestUserInput",
+    "mcpServer/elicitation/request",
+}
+type Message = dict[str, Any]
+
+
+def main() -> None:
+    """The native hook never needs the controller token or the full transcript."""
+    path = os.getenv("ATOWM_CODEX_EVENTS")
+    if not path:
+        return
+    try:
+        event = json.load(sys.stdin)
+        if event.get("agent_id") or event.get("hook_event_name") not in EVENTS:
+            return
+        data = {k: event.get(k) for k in ("hook_event_name", "session_id", "turn_id", "cwd")}
+        data["prompt"] = event.get("prompt", "")[:256]
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as channel:
+            channel.settimeout(1)
+            channel.sendto(json.dumps(data).encode(), path)
+    except (ValueError, OSError):
+        pass  # A closed workspace must not block a turn.
+
+
+class Reports:
+    """One foreground conversation per wrapper. Never accept an executable from the peer."""
+
+    def __init__(self, remote: bool) -> None:
+        self.remote = remote
+        self.session = self.turn = ""
+        self.waiting = False
+        self.cwd = ""
+
+    def send(self, op: str, **fields: object) -> bool:
+        try:
+            request({"op": op, **fields}, timeout=3)
+            return True
+        except (ValueError, OSError):
+            return False
+
+    def remember(self, name: str) -> None:
+        title = " ".join(name.replace("\0", "").split())[:72] or "Codex"
+        self.send("title", value=title)
+        argv = [DEFAULT_TERMINAL, "--", "atowm-codex", "resume", self.session]
+        if self.remote:
+            self.send("remember", frontend=True, command=argv)
+        else:
+            self.send("remember", cwd=self.cwd, command=argv)
+
+    def handle(self, event: Message) -> None:
+        session = event.get("session_id")
+        if not isinstance(session, str):
+            return
+        try:
+            session = str(UUID(session))
+        except ValueError:
+            return
+        kind, turn = event.get("hook_event_name"), event.get("turn_id")
+        if kind == "UserPromptSubmit":
+            if not self.send("lock"):
+                return
+            if self.waiting:
+                self.send("ack")
+                self.waiting = False
+            if self.session != session:
+                self.session = session
+                self.cwd = event.get("cwd") or os.getcwd()
+                self.remember(event.get("prompt") or "Codex")
+            self.turn = turn
+            self.send("working")
+        elif session == self.session and kind == "Rename":
+            self.remember(event["prompt"])
+        elif session == self.session and self.turn and turn == self.turn:
+            if kind == "PermissionRequest":
+                self.waiting = True
+                self.send("attention", value="Codex needs your input.")
+            elif kind in ("PostToolUse", "Stop", "Failed", "Interrupted"):
+                if self.waiting:
+                    self.send("ack")
+                    self.waiting = False
+                if kind != "PostToolUse":
+                    self.turn = ""
+                    self.send({"Stop": "complete", "Failed": "failed", "Interrupted": "stopped"}[kind])
+
+    def close(self) -> None:
+        if self.waiting:
+            self.send("ack")
+        if self.turn:
+            self.send("stopped")
+
+
+class AppServerHooks:
+    """Correlate replies on this connection. Other clients may broadcast thread notifications."""
+
+    def __init__(self, emit: Callable[[Message], object]) -> None:
+        self.emit = emit
+        self.pending: dict[int | str, tuple[str, str]] = {}
+        self.session = self.turn = ""
+        self.waiting: set[int | str] = set()
+
+    def event(self, kind: str, prompt: str = "") -> None:
+        self.emit(dict(hook_event_name=kind, session_id=self.session, turn_id=self.turn, prompt=prompt))
+
+    def observe(self, outgoing: bool, data: str | bytes) -> None:
+        match outgoing, json.loads(data):
+            case True, {
+                "id": ident,
+                "method": "turn/start",
+                "params": {"threadId": str(s), "input": list(items)},
+            }:
+                text = next((i["text"] for i in items if isinstance(i.get("text"), str)), "")
+                self.pending[ident] = s, text[:256]
+            case False, {"id": ident} as reply if "method" not in reply and ident in self.pending:
+                session, prompt = self.pending.pop(ident)
+                match reply:
+                    case {"result": {"turn": {"id": str(turn)}}}:
+                        self.session, self.turn = session, turn
+                        self.waiting.clear()
+                        self.event("UserPromptSubmit", prompt)
+            case False, {"method": method, "params": {"threadId": thread} as params} as msg if (
+                thread == self.session
+            ):
+                match method, params:
+                    case "thread/name/updated", {"threadName": str(name)} if name.strip():
+                        self.event("Rename", name)
+                    case "turn/completed", {"turn": {"id": turn, "status": status}} if turn == self.turn:
+                        self.event(
+                            {"completed": "Stop", "interrupted": "Interrupted"}.get(status, "Failed")
+                        )
+                        self.turn = ""
+                        self.waiting.clear()
+                    case "serverRequest/resolved", {"requestId": ident} if ident in self.waiting:
+                        self.waiting.remove(ident)
+                        if not self.waiting:
+                            self.event("PostToolUse")
+                    case _, _ if (
+                        method in APPROVALS
+                        and self.turn
+                        and params.get("turnId", self.turn) == self.turn
+                    ):
+                        self.waiting.add(msg["id"])
+                        self.event("PermissionRequest")

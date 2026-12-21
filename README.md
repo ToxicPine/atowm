@@ -96,6 +96,10 @@ guide. The plugin puts the conversation title in the sidebar, starts the timer
 and alerts you if OpenCode needs approval. Press `Super+R` to
 [resume the conversation](docs/controllers.md#resume-a-session) later.
 
+The optional [Codex integration](codex/README.md) runs locally or connects
+to an SSH project. You can [bind a key](docs/controllers.md#one-key-workspaces)
+to start a new workspace with Codex or another configured application.
+
 ## Try it in a window
 
 On a Linux Wayland desktop with Nix, run this from the repository root.

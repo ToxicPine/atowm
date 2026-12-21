@@ -22,6 +22,7 @@ in stdenvNoCC.mkDerivation {
     devEnv = pythonSet.mkVirtualEnv "atowm-dev" {
       atowm = [ ];
       atowm-remote = [ ];
+      atowm-codex = [ ];
       pygobject-stubs = [ ];
     };
   };

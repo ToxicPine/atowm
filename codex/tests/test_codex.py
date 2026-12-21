@@ -1,0 +1,201 @@
+import asyncio
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+from uuid import uuid4
+
+from atowm_codex.client import child, local_argv, relay, target, tunnel
+from atowm_codex.hooks import AppServerHooks, Message, Reports
+from atowm_viewer import Target
+from websockets.asyncio.client import unix_connect
+from websockets.asyncio.connection import Connection
+from websockets.asyncio.server import unix_serve
+
+
+class Hooks(unittest.TestCase):
+    def test_interleaved_clients(self) -> None:
+        a, b = str(uuid4()), str(uuid4())
+        reports = Reports(remote=True)
+        with patch.object(reports, "send", return_value=True) as send:
+            first, other = AppServerHooks(reports.handle), AppServerHooks(Mock())
+            for client, ident in ((first, a), (other, b)):
+                params = {"threadId": ident, "input": [{"type": "text", "text": "Fix\n  tabs"}]}
+                client.observe(True, json.dumps(dict(id=1, method="turn/start", params=params)))
+                client.observe(False, json.dumps(dict(id=1, result={"turn": {"id": "turn"}})))
+            send.assert_any_call("title", value="Fix tabs")
+            send.assert_any_call(
+                "remember", frontend=True, command=["kitty", "--", "atowm-codex", "resume", a]
+            )
+            for thread in (b, a):
+                first.observe(
+                    False,
+                    json.dumps(
+                        dict(
+                            id=4,
+                            method="item/commandExecution/requestApproval",
+                            params={"threadId": thread, "turnId": "turn"},
+                        )
+                    ),
+                )
+            for thread, turn in ((b, "turn"), (a, "old"), (a, "turn")):
+                first.observe(
+                    False,
+                    json.dumps(
+                        dict(
+                            method="turn/completed",
+                            params={"threadId": thread, "turn": {"id": turn, "status": "completed"}},
+                        )
+                    ),
+                )
+            self.assertEqual(
+                [c.args[0] for c in send.call_args_list],
+                ["lock", "title", "remember", "working", "attention", "ack", "complete"],
+            )
+
+    def test_failed_lock_and_lost_connection(self) -> None:
+        reports = Reports(remote=True)
+        event = dict(hook_event_name="UserPromptSubmit", session_id=str(uuid4()), turn_id="a")
+        with patch.object(reports, "send", return_value=False) as send:
+            reports.handle(event)
+            send.assert_called_once_with("lock")
+            send.return_value = True
+            reports.handle(event)
+            reports.close()
+            send.assert_called_with("stopped")
+
+    def test_native_hook(self) -> None:
+        with (
+            tempfile.TemporaryDirectory(dir="/tmp") as folder,
+            socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as receiver,
+        ):
+            path = folder + "/events"
+            receiver.bind(path)
+            receiver.settimeout(1)
+            session = str(uuid4())
+            for agent in ("subagent", None):
+                event = dict(
+                    session_id=session,
+                    turn_id="t",
+                    hook_event_name="UserPromptSubmit",
+                    cwd=folder,
+                    prompt="hello",
+                    agent_id=agent,
+                )
+                subprocess.run(
+                    ["atowm-codex-hook"],
+                    input=json.dumps(event).encode(),
+                    env=dict(os.environ, ATOWM_CODEX_EVENTS=path),
+                    check=True,
+                )
+            report = Reports(remote=False)
+            with patch.object(report, "send", return_value=True) as send:
+                report.handle(json.loads(receiver.recv(8192)))
+                send.assert_any_call(
+                    "remember", cwd=folder, command=["kitty", "--", "atowm-codex", "resume", session]
+                )
+            receiver.setblocking(False)
+            with self.assertRaises(BlockingIOError):
+                receiver.recv(1)
+
+    def test_target(self) -> None:
+        with patch.dict(os.environ, ATOWM_SSH_DESTINATION=""):
+            self.assertIsNone(target())
+            os.environ.update(
+                ATOWM_SSH_DESTINATION="dev", ATOWM_SSH_PORT="2222", ATOWM_REMOTE_PATH="/a b"
+            )
+            self.assertEqual(target(), Target("dev", 2222, "/a b"))
+            for port in ("0", "65536", "-V"):
+                os.environ["ATOWM_SSH_PORT"] = port
+                with self.assertRaises(ValueError):
+                    target()
+
+
+# Run the packaged helper and real Codex proxy, replacing just SSH and systemd.
+BACKEND = """
+import os, runpy, subprocess
+assert 'ATOWM_TOKEN' not in os.environ
+subprocess.run = lambda *args, **kwargs: None
+runpy.run_path('codex/server.py', run_name='__main__')
+"""
+
+
+async def rpc(client: Connection, ident: int, method: str, **params: object) -> Message:
+    await client.send(json.dumps(dict(id=ident, method=method, params=params)))
+    while True:
+        reply = json.loads(await asyncio.wait_for(client.recv(), 15))
+        if reply.get("id") == ident:
+            if "error" in reply:
+                raise AssertionError(reply["error"])
+            return reply["result"]
+
+
+class SharedServer(unittest.IsolatedAsyncioTestCase):
+    async def test_local_config_preserves_user_hooks(self) -> None:
+        with tempfile.TemporaryDirectory(dir="/tmp") as root, patch.dict(os.environ, CODEX_HOME=root):
+            path = str(Path(root) / "control.sock")
+            config = Path(root) / "hooks.json"
+            saved = '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo existing"}]}]}}'
+            config.write_text(saved)
+            async with child([*local_argv(), "app-server", "--listen", "unix://" + path]) as proc:
+                async with asyncio.timeout(10):
+                    while not Path(path).exists():
+                        self.assertIsNone(proc.returncode)
+                        await asyncio.sleep(0.02)
+                async with unix_connect(path) as client:
+                    await rpc(
+                        client,
+                        1,
+                        "initialize",
+                        clientInfo=dict(name="test", version="1"),
+                        capabilities={"experimentalApi": True},
+                    )
+                    await client.send('{"method":"initialized"}')
+                    result = await rpc(client, 2, "hooks/list", cwds=[root])
+                    commands = [h.get("command") for h in result["data"][0]["hooks"]]
+                    self.assertIn("echo existing", commands, result)
+                    self.assertEqual(commands.count("atowm-codex-hook"), 4, result)
+                    self.assertEqual(config.read_text(), saved)
+
+    async def test_simultaneous_directories_and_stale_socket(self) -> None:
+        def ssh(*, command: str) -> list[str]:
+            self.assertEqual(command, "atowm-codex-server")
+            return [sys.executable, "-c", BACKEND]
+
+        with (
+            tempfile.TemporaryDirectory(dir="/tmp") as root,
+            patch.dict(os.environ, XDG_RUNTIME_DIR=root, ATOWM_TOKEN="private"),
+            patch.object(Target, "ssh_args", side_effect=ssh),
+        ):
+            endpoint = Path(root) / "atowm-codex/server.sock"
+            endpoint.parent.mkdir(mode=0o700)
+            with socket.socket(socket.AF_UNIX) as stale:
+                stale.bind(str(endpoint))
+
+            async def launch(name: str) -> str:
+                folder = Path(root) / name
+                folder.mkdir()
+                async with tunnel(Target("test", None, str(folder))) as (cwd, stream):
+                    self.assertEqual(cwd, str(folder))
+
+                    async def connected(ui: Connection) -> None:
+                        await relay(ui, stream, Mock())
+
+                    path = str(folder / "local")
+                    async with await unix_serve(connected, path), unix_connect(path) as client:
+                        await rpc(client, 1, "initialize", clientInfo=dict(name="test", version="1"))
+                        await client.send('{"method":"initialized"}')
+                        result = await rpc(client, 2, "thread/start", cwd=cwd, ephemeral=True)
+                        self.assertEqual(result["cwd"], cwd)
+                        return result["thread"]["id"]
+
+            async with child(["codex", "app-server", "--listen", f"unix://{endpoint}"]) as server:
+                a, b = await asyncio.gather(launch("one"), launch("two 'quoted'"))
+                self.assertNotEqual(a, b)
+                self.assertNotIn(await launch("third"), (a, b))
+                self.assertIsNone(server.returncode)
