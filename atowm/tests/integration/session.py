@@ -935,16 +935,29 @@ def exercise_sections() -> None:
     assert len(active.rows.get_children()) == 1
     top = active.get_allocation().y
     assert top == chrome.LIP, "The top bar should wrap over the first section"
-    shell.change(saved, "snooze")
+    actions = active.members[sway.workspace(saved)].actions
+    pin, snooze, separator, close = actions.menu.get_children()
+    assert isinstance(separator, Gtk.SeparatorMenuItem)
+    assert close.get_style_context().has_class("destructive")
+    with patch.object(shell, "close_workspace") as confirm:
+        close.activate()
+        confirm.assert_called_once_with(saved, confirm=True)
+    assert pin.get_accessible().get_name() == "Pin"
+    snooze.activate()
     assert shell.current is home and shell.previous() is None
     assert active.get_visible() and not active.rows.get_children()
     assert snoozed.get_visible() and not snoozed.header.get_active()
     snoozed.header.clicked()
     pump(lambda: snoozed.fold.value == 1, "Snoozed did not open")
     assert snoozed.get_allocation().y > 650
+    wake = snoozed.members[sway.workspace(saved)].actions.menu.get_children()[1]
+    assert wake.get_accessible().get_name() == "Wake"
     shell.change(saved, "attention", "Confirm")
     assert not snoozed.get_visible() and active.header.get_active()
-    shell.change(saved, "ack")
+    dismiss = active.members[sway.workspace(saved)].actions.menu.get_children()[1]
+    assert dismiss.get_accessible().get_name() == "Dismiss attention"
+    dismiss.activate()
+    assert not saved.attention
     shell.change(saved, "working")
     assert working.get_visible() and not working.header.get_active()
     working.header.clicked()
@@ -1541,11 +1554,45 @@ def exercise_gestures(task: Task) -> None:
         client.close(ident)
 
 
+def exercise_task_menu(task: Task) -> None:
+    trigger = shell.sections[task.section].members[sway.workspace(task)].actions
+    center = trigger.translate_coordinates(
+        shell.window, trigger.get_allocated_width() // 2, trigger.get_allocated_height() // 2
+    )
+    assert center is not None
+    x, y = center
+    sway.command(f"seat seat0 cursor set {x} {y}")
+    pump(lambda: trigger.get_state_flags() & Gtk.StateFlags.PRELIGHT, "No task action hover")
+    sway.command("seat seat0 cursor press button1")
+    sway.command("seat seat0 cursor release button1")
+    pump(trigger.menu.get_mapped, "Task menu did not open")
+    window = trigger.menu.get_window()
+    assert window is not None
+    pump(lambda: window.get_origin()[1] == rail.WIDTH, "Task menu covered the sidebar")
+    _, _, top = window.get_origin()
+    assert top <= y < top + trigger.menu.get_allocated_height()
+    assert trigger.get_state_flags() & Gtk.StateFlags.CHECKED
+    for item in trigger.menu.get_children():
+        if isinstance(item, Gtk.SeparatorMenuItem):
+            continue
+        assert isinstance(item, Gtk.MenuItem)
+        row = item.get_child()
+        assert isinstance(row, Gtk.Box)
+        icon, caption = row.get_children()
+        assert icon.get_style_context().get_color(icon.get_state_flags()) == (
+            caption.get_style_context().get_color(caption.get_state_flags())
+        )
+    trigger.hide()
+    pump(lambda: not trigger.get_active() and not trigger.menu.get_mapped(), "Task menu stayed active")
+    trigger.show()
+
+
 def exercise_background(task: Task, visible: Task) -> None:
     # Headless wlroots has no input devices. Attach a test keyboard and pointer.
     devices = subprocess.Popen(["test-devices"], stdout=subprocess.PIPE, text=True)
     try:
         assert devices.stdout and devices.stdout.readline().strip() == "ready"
+        exercise_task_menu(task)
         run = Native(task).run
         window, second = sway.windows(sway.subtree(task))
         target = str(second["id"])

@@ -102,6 +102,35 @@ menuitem:hover {
   background: linear-gradient(@surfacePressed, @surfaceHover);
   border-left-color: @focus;
 }
+
+/* The trigger stays pressed for the lifetime of its native menu. */
+button.menuTrigger > label { color: @textSubtle; }
+button.menuTrigger:hover, button.menuTrigger:checked {
+  background: linear-gradient(@glassRaised, @glassDeep);
+  box-shadow: inset 0 0 0 1px @glassLight, 0 0 0 1px @shadow;
+}
+button.menuTrigger:hover > label, button.menuTrigger:checked > label { color: @glassHighlight; }
+menu.actionMenu {
+  padding: 5px;
+  background: linear-gradient(@surfaceHigh, @surfaceRaised);
+  border-color: @enamelEdge;
+  box-shadow: inset 0 1px alpha(@reflection, .12);
+}
+.actionMenu menuitem { min-width: 176px; padding: 7px 11px; color: @text; }
+.actionMenu menuitem * { color: inherit; }
+.actionMenu menuitem:hover {
+  color: @glassHighlight;
+  background: linear-gradient(@glassRaised, @glass);
+  border-left-color: @focus;
+}
+.actionMenu separator { min-height: 1px; margin: 5px 10px; background: @borderStrong; }
+.actionMenu menuitem.destructive { color: @danger; }
+.actionMenu menuitem.destructive:hover {
+  color: @text;
+  background: linear-gradient(@primary, @primaryShade);
+  border-left-color: @primaryHighlight;
+}
+
 /* Use the same enamel and glass across lists.
  * Hover changes only the base color, leaving the texture and selection intact. */
 .rail .grain, .rail .row, #pickerRows row, .inboxRow, .levelRow {

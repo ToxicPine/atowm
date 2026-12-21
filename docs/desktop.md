@@ -77,7 +77,9 @@ programs.atowm.sidebar.maxDockedRows = 5;
 
 For `atowm session --config`, the equivalent JSON is `{"sidebar":{"maxDockedRows":5}}`.
 
-Hover a row and open **⋯** to pin, snooze, wake or close a workspace. Snoozing leaves processes running. Snoozing the focused workspace returns you to the last workspace you visited this session that is still open and awake. If there is none, you land in a new, empty Home workspace. Snoozing a background workspace leaves focus alone. Selecting a snoozed workspace or receiving an attention request wakes it.
+Hover a row and open **⋯** to pin, dismiss attention, snooze, wake or close a workspace. The button stays highlighted while the menu is open, even when you're managing a different workspace.
+
+Snoozing leaves processes running. Snoozing the focused workspace returns you to the last workspace you visited this session that is still open and awake. If there is none, you land in a new, empty Home workspace. Snoozing a background workspace leaves focus alone. Selecting a snoozed workspace or receiving an attention request wakes it.
 
 Each monitor shows network status and capture indicators. Red indicates screen capture, amber indicates microphone use and green indicates camera use. Detection uses PipeWire plus checks for `wf-recorder` and `wl-screenrec`. Apps that bypass these sources may go undetected.
 
@@ -236,6 +238,8 @@ Each color family uses the same tone numbers, which are OKLCH lightness percenta
 [GTK CSS](../atowm/src/atowm/theme/style.css) owns typography, material layers and interaction states. Each monitor overrides only `@outputAccent` using the generated connector color. [Cairo primitives](../atowm/src/atowm/theme/paint.py) draw the continuous frame and joins. Treat shared gradient patterns as read-only.
 
 Define custom symbols in [glyphs.py](../atowm/src/atowm/ui/glyphs.py) with a path, stroke and logical size. The shared icon widget takes its foreground from GTK. Use the native icon theme for application and system icons. Keep action button labels text-only and put key combinations in the shortcut hints.
+
+Use [ActionMenu](../atowm/src/atowm/ui/widgets.py) for **⋯** menus. Add each command with `add_action` and mark destructive commands with `destructive=True`. GTK keeps the trigger highlighted, opens the menu beside it and adjusts the position at screen edges.
 
 Choose a role by what the element communicates. Keep gradient stops, opacity and transitions in the component.
 
