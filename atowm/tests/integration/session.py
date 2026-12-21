@@ -2787,8 +2787,9 @@ def exercise_displays() -> None:
     link.publish(Failed("Permission denied"))
     assert feed.serial == before + 1
     for bar in (primary, secondary):
-        assert bar.network.name.get_text() == "Network status unknown"
-        assert bar.network.name.get_tooltip_text() == "Permission denied"
+        assert not bar.network.name.get_text()
+        assert not bar.network.name.get_tooltip_text()
+        assert not bar.network.name.get_accessible().get_name()
         assert not bar.network.signal.get_visible()
     link.publish(Ready((links.Link("Offline"), "", "")))
     assert notice.id not in feed.history and notice.id not in feed.queue

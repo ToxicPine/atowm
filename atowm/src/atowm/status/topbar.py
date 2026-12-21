@@ -66,8 +66,9 @@ class Network(Gtk.Box):
 
     def update(self, reading: Reading[Connection]) -> None:
         if isinstance(reading, Failed):
-            self.display(Link("Network status unknown"), "", "")
-            self.name.set_tooltip_text(reading.message)
+            # The shell reports the error once. Clear the old name and signal
+            # on every monitor without claiming the connection is offline.
+            self.display(Link(""), "", "")
         elif isinstance(reading, Unavailable):
             self.display(Link(reading.message), "", "")
         else:

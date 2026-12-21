@@ -1,3 +1,4 @@
+import socket
 import subprocess
 import unittest
 from unittest.mock import call, patch
@@ -9,6 +10,25 @@ from atowm.ui.bindings import GLib
 
 
 class SystemControls(unittest.TestCase):
+    def test_partial_interface_scan_cannot_establish_offline(self) -> None:
+        with (
+            patch.object(network.netifaces, "gateways", return_value={}),
+            patch.object(network.netifaces, "interfaces", return_value=["broken", "eth0"]),
+            patch.object(
+                network.netifaces,
+                "ifaddresses",
+                side_effect=[
+                    PermissionError("Cannot read interface"),
+                    {},
+                    PermissionError("Cannot read interface"),
+                    {socket.AF_INET: [{"addr": "192.0.2.1"}]},
+                ],
+            ),
+        ):
+            with self.assertRaisesRegex(PermissionError, "Cannot read interface"):
+                network.connection()
+            self.assertEqual(network.connection(), (network.Link("Ethernet"), "eth0", "192.0.2.1"))
+
     def test_volume_and_mute_are_independent(self) -> None:
         sink = Sink(12, 54, "Headphones", "Bluetooth")
         with patch.object(system, "run", return_value="Volume: 0.37 [MUTED]") as run:
