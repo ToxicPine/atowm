@@ -224,7 +224,14 @@ class Card:
 
 
 class Previews:
-    def __init__(self, catalogue: Catalogue, feed: Feed, open_item: Callable[[int], None]) -> None:
+    def __init__(
+        self,
+        catalogue: Catalogue,
+        feed: Feed,
+        open_item: Callable[[int], None],
+        focused: Callable[[], Gdk.Monitor | None],
+    ) -> None:
+        self.focused = focused
         self.catalogue, self.feed, self.open_item = catalogue, feed, open_item
         self.cards: dict[int, Card] = {}
         self.retiring: dict[int, Card] = {}
@@ -384,7 +391,7 @@ class Previews:
         running = bool(self.timer) or not showing
         self.pause_timer()
         if feed.visible and not showing:
-            monitor = outputs.focused(self.window.get_display())
+            monitor = self.focused()
             outputs.place(self.window, monitor)
             height = monitor.get_geometry().height if monitor else 720
             # Clip only the shadow on short outputs. Keep every visible card clickable.
@@ -408,7 +415,9 @@ class Previews:
                 self.upper.arrange(0, TOP - DEPTH)
                 self.lower.arrange(0, TOP + HEIGHT)
                 self.window.input_shape_combine_region(cairo.Region())
-                self.fade.play(0, RESIZE if enabled(self.catalogue) else 0, self.finish_hide, curve=ease_in)
+                self.fade.play(
+                    0, RESIZE if enabled(self.catalogue) else 0, self.finish_hide, curve=ease_in
+                )
             return
         bottom = TOP + STEP * len(current) - NOTICE.gap
         self.canvas.set_size_request(

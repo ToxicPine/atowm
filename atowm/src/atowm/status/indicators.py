@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from math import tau
 
 import cairo
 from atowm_common.colors import rgb
 
 from atowm.model import Catalogue
+from atowm.reading import Unavailable
 from atowm.status.capture import Source
+from atowm.status.device import Device, Report
 from atowm.status.devices import device_state
 from atowm.ui import glyphs
-from atowm.ui.bindings import GLib, Gtk
+from atowm.ui.bindings import Gtk
 from atowm.ui.motion import FEEDBACK, Transition, enabled
 from atowm.ui.shortcuts import DEVICES
 from atowm.ui.widgets import set_class
@@ -25,65 +26,50 @@ INDICATORS = {
 }
 
 
-class CaptureControl:
-    """One state per device across outputs. Only GTK's thread publishes changes."""
+class CaptureControl(Device[bool]):
+    """Keep the previous slash until the privacy change is confirmed."""
 
-    def __init__(
-        self,
-        source: Source,
-        pool: ThreadPoolExecutor,
-        changed: Callable[[], None],
-        report_error: Callable[[str, str], object],
-    ) -> None:
+    def __init__(self, source: Source, pool: ThreadPoolExecutor, report: Report) -> None:
         self.source = source
-        self.pool = pool
-        self.changed = changed
-        self.report_error = report_error
-        self.enabled: bool | None = None
-        self.pending: Future[bool | None] | None = None
-        self.target: bool | None = None
+        self.no_input = False
+        super().__init__(
+            pool,
+            report,
+            source.lower(),
+            lambda: None if self.no_input else device_state(source, None),
+            absent="Camera service missing" if source == Source.CAMERA else "No microphone",
+        )
 
-    def refresh(self) -> None:
-        if self.pending is None:
-            self.request(None)
+    @property
+    def enabled(self) -> bool | None:
+        return None if isinstance(self.confirmed, Unavailable) else self.confirmed.value
 
     @property
     def ready(self) -> bool:
-        return self.enabled is not None and self.target is None
+        return self.enabled is not None and not self.writing
 
     def toggle(self) -> None:
-        if self.ready:
-            self.request(not self.enabled)
-            self.changed()
+        if isinstance(self.current, Unavailable):
+            # A keyboard shortcut can reach a disabled control.
+            self.report(f"Could not change {self.name}", self.current.message)
+        elif self.ready:
+            target = not self.enabled
+            self.submit(lambda: device_state(self.source, target), target)
 
-    def request(self, target: bool | None) -> None:
-        self.pending = self.pool.submit(device_state, self.source, target)
-        self.target = target
-        self.pending.add_done_callback(lambda f: GLib.idle_add(self.finish, f))
-
-    def finish(self, result: Future[bool | None]) -> None:
-        if result is not self.pending:
-            return  # A click superseded this poll.
-        self.pending = None
-        target, self.target = self.target, None
-        state = result.result()
-        if target is not None or state != self.enabled:
-            self.enabled = state
-            self.changed()
-        if target is not None and state != target:
-            if state is None:
-                detail = "The system could not verify the device state."
-            elif self.source == Source.MIC:
-                detail = "The microphone is still unmuted." if state else "The microphone is still muted."
-            else:
-                detail = "Cameras are still enabled." if state else "Cameras are still disabled."
-            self.report_error(f"Could not confirm {self.source.lower()} change", detail)
+    def confirmed_write(self, value: bool) -> bool:
+        if not isinstance(self.current, Unavailable) and value != self.current.value:
+            if self.source == Source.MIC:
+                raise ValueError(
+                    "The microphone is still unmuted." if value else "The microphone is still muted."
+                )
+            raise ValueError("Cameras are still enabled." if value else "Cameras are still disabled.")
+        return True
 
     def action(self) -> str:
-        if self.target is not None:
+        if self.writing:
             return "Updating…"
-        if self.enabled is None:
-            return "Control unavailable"
+        if isinstance(self.current, Unavailable):
+            return self.current.message
         if self.source == Source.MIC:
             return "Mute default microphone" if self.enabled else "Unmute default microphone"
         return "Disable PipeWire cameras" if self.enabled else "Enable PipeWire cameras"
@@ -106,10 +92,10 @@ class Lamp(Gtk.DrawingArea):
         self.set_size_request(30, 24)
         self.transition = Transition(self, lambda _: self.queue_draw())
         self.connect("draw", self.draw_icon)
-        self.update(False, False)
+        self.update(False, "Checking…")
 
-    def update(self, active: bool, available: bool) -> None:
-        status = "Active" if active else "Inactive" if available else "PipeWire unavailable"
+    def update(self, active: bool, issue: str) -> None:
+        status = "Active" if active else issue or "Inactive"
         description = f"{self.source} · {status}"
         target = self.button or self
         if self.button and self.control:

@@ -36,7 +36,8 @@ class Devices(unittest.TestCase):
             self.assertEqual(run.call_args_list[0], call("systemctl", "--user", "stop", CAMERA))
             self.assertTrue(disabled.exists())
             run.return_value = "LoadState=loaded\nActiveState=failed"
-            self.assertIs(device_state(Source.CAMERA), False)
+            with self.assertRaisesRegex(ValueError, "Camera service failed"):
+                device_state(Source.CAMERA)
             run.return_value = "LoadState=loaded\nActiveState=active"
             self.assertIs(device_state(Source.CAMERA, True), True)
             self.assertEqual(run.call_args_list[-2], call("systemctl", "--user", "start", CAMERA))
@@ -51,12 +52,18 @@ class Devices(unittest.TestCase):
             "",
         ):
             with patch("atowm.status.devices.run", return_value=output):
-                self.assertIsNone(device_state(Source.CAMERA))
-                self.assertIsNone(device_state(Source.MIC))
+                if "not-found" in output:
+                    self.assertIsNone(device_state(Source.CAMERA))
+                else:
+                    with self.assertRaises(ValueError):
+                        device_state(Source.CAMERA)
+                with self.assertRaises(ValueError):
+                    device_state(Source.MIC)
         for error in (
             FileNotFoundError(),
             subprocess.TimeoutExpired("wpctl", 3),
             subprocess.CalledProcessError(1, "wpctl"),
         ):
             with patch("atowm.status.devices.run", side_effect=error):
-                self.assertIsNone(device_state(Source.MIC))
+                with self.assertRaises(type(error)):
+                    device_state(Source.MIC)

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 
+from atowm.reading import Absent, Failed, Ready, State
+from atowm.status.device import error_detail
 from atowm.ui.bindings import Gio, GLib, Gtk
 from atowm.ui.widgets import label, set_class
 
@@ -46,12 +47,9 @@ class Battery:
         return f"{text} · {STATES[self.state]}" if self.state in STATES else text
 
 
-class BatteryMonitor:
-    def __init__(
-        self, changed: Callable[[Battery | None], None], bus: Gio.BusType = Gio.BusType.SYSTEM
-    ) -> None:
-        self.changed = changed
-        self.current: Battery | None = None
+class BatteryMonitor(State[Battery]):
+    def __init__(self, bus: Gio.BusType = Gio.BusType.SYSTEM) -> None:
+        super().__init__()
         self.device: Gio.DBusProxy | None = None
         self.cancel = Gio.Cancellable()
         Gio.DBusProxy.new_for_bus(
@@ -68,8 +66,10 @@ class BatteryMonitor:
     def ready(self, _: object, result: Gio.AsyncResult) -> None:
         try:
             device = Gio.DBusProxy.new_for_bus_finish(result)
-        except GLib.Error:
-            return  # A nested session may not have a system bus.
+        except GLib.Error as error:
+            if not self.cancel.is_cancelled():
+                self.publish(Failed(error_detail(error)))
+            return
         if self.cancel.is_cancelled():
             return
         self.device = device
@@ -85,22 +85,23 @@ class BatteryMonitor:
             for key in ("Type", "IsPresent", "Percentage", "State", "WarningLevel")
             if (value := device.get_cached_property(key)) is not None
         }
-        battery = None
         # The display device may instead represent a desktop UPS.
         percent = props.get("Percentage")
-        if (
-            device.get_name_owner()
-            and props.get("Type") == 2
-            and props.get("IsPresent")
-            and percent is not None
-            and 0 <= percent <= 100
-        ):
-            battery = Battery(round(percent), props.get("State", 0), props.get("WarningLevel", 0))
-        if battery != self.current:
-            self.current = battery
-            self.changed(battery)
+        if not device.get_name_owner():
+            self.publish(Failed("UPower unavailable"))
+        elif "Type" not in props or "IsPresent" not in props:
+            self.publish(Failed("Incomplete battery information"))
+        elif props["Type"] != 2 or not props["IsPresent"]:
+            self.publish(Absent("No battery"))
+        elif percent is None or not 0 <= percent <= 100:
+            self.publish(Failed("Battery percentage unknown"))
+        else:
+            self.publish(
+                Ready(Battery(round(percent), props.get("State", 0), props.get("WarningLevel", 0)))
+            )
 
     def stop(self) -> None:
+        self.listeners.clear()
         self.cancel.cancel()
         if self.device:
             for handler in self.handlers:

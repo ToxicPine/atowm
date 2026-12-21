@@ -20,6 +20,7 @@ class Source(StrEnum):
 
 
 class Info(TypedDict, total=False):
+    params: dict[str, list[dict[str, object]]]
     state: str
     props: dict[str, object]
 
@@ -28,6 +29,7 @@ class Change(TypedDict, total=False):
     id: int
     type: str
     info: Info | None
+    props: dict[str, object]
 
 
 def source(info: Info) -> Source | None:
@@ -81,12 +83,19 @@ def sink(item: Change, generation: int) -> Sink | None:
 class Snapshot:
     sources: frozenset[Source]
     sinks: tuple[Sink, ...]
+    levels: dict[int, object]
+    inputs: dict[int, object]
+    routing_revision: int
 
 
 def changes(lines: Iterable[str], generation: int) -> Iterator[Snapshot]:
     """pw-dump -m emits an initial array, then arrays of changed or removed objects."""
     active: dict[int, Source] = {}
     sinks: dict[int, Sink] = {}
+    levels: dict[int, object] = {}
+    inputs: dict[int, object] = {}
+    routing_revision = 0
+    routing_id: int | None = None
     batch: list[str] = []
     last: Snapshot | None = None
     for line in lines:
@@ -97,20 +106,48 @@ def changes(lines: Iterable[str], generation: int) -> Iterator[Snapshot]:
         batch.clear()
         for item in updates:
             ident = item["id"]
+            # A deleted default can be omitted from a delta, even when it
+            # contains other keys. Recheck both routes on any change to
+            # WirePlumber's default metadata object, including its removal.
+            if item.get("type") == "PipeWire:Interface:Metadata":
+                if item.get("props", {}).get("metadata.name") == "default":
+                    routing_id = ident
+                if ident == routing_id:
+                    routing_revision += 1
+                continue
+            if ident == routing_id:
+                routing_id = None
+                routing_revision += 1
             info = item.get("info")
+            levels.pop(ident, None)
+            inputs.pop(ident, None)
             if info is None:
                 active.pop(ident, None)
                 sinks.pop(ident, None)
             elif item.get("type") == "PipeWire:Interface:Node":
+                # Compare only control properties. wpctl remains authoritative
+                # for the volume curve, default policy and write verification.
+                props = info.get("params", {}).get("Props", [])
                 if output := sink(item, generation):
+                    levels[ident] = [
+                        (p.get("mute"), p.get("channelVolumes"), p.get("volume")) for p in props
+                    ]
                     sinks[ident] = output
                 else:
                     sinks.pop(ident, None)
+                if info.get("props", {}).get("media.class") in ("Audio/Source", "Audio/Source/Virtual"):
+                    inputs[ident] = [p.get("mute") for p in props]
                 if device := source(info):
                     active[ident] = device
                 else:
                     active.pop(ident, None)
-        state = Snapshot(frozenset(active.values()), tuple(sinks.values()))
+        state = Snapshot(
+            frozenset(active.values()),
+            tuple(sinks.values()),
+            levels.copy(),
+            inputs.copy(),
+            routing_revision,
+        )
         if state != last:
             yield state
             last = state
@@ -119,11 +156,7 @@ def changes(lines: Iterable[str], generation: int) -> Iterator[Snapshot]:
 def direct_recorder(proc: Path = Path("/proc")) -> bool:
     """These Wayland recorders use compositor protocols directly, outside PipeWire."""
     uid = os.getuid()
-    try:
-        processes = list(proc.iterdir())
-    except OSError:
-        return False
-    for pid in processes:
+    for pid in proc.iterdir():
         if not pid.name.isdecimal():
             continue
         try:
@@ -140,8 +173,8 @@ def direct_recorder(proc: Path = Path("/proc")) -> bool:
 class PipeWire:
     """Keep a single subscription and reconnect after a media service restart."""
 
-    def __init__(self, notify: Callable[[frozenset[Source] | None], object]) -> None:
-        self.sinks: tuple[Sink, ...] = ()
+    def __init__(self, notify: Callable[[Snapshot | None], object]) -> None:
+        self.sinks: tuple[Sink, ...] | None = None
         self.generation = 0
         self.notify = notify
         self.closed = threading.Event()
@@ -164,19 +197,17 @@ class PipeWire:
                     try:
                         if self.closed.is_set():
                             return
-                        previous: frozenset[Source] | None = None
                         for state in changes(process.stdout, self.generation):
                             self.sinks = state.sinks
-                            if state.sources != previous:
-                                self.notify(state.sources)
-                                previous = state.sources
+                            self.notify(state)
                     finally:
                         process.terminate()
                         self.process = None
-            except (OSError, ValueError):
+            except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                # An incomplete or malformed stream is unavailable until reconnect.
                 pass
             if not self.closed.is_set():
-                self.sinks = ()
+                self.sinks = None
                 self.generation += 1
                 self.notify(None)
             self.closed.wait(5)

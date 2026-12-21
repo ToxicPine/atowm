@@ -30,7 +30,7 @@ class Guide:
         path = sway.focus_path(tree)
         self.bounds = next((n["rect"] for n in path if n["type"] == "output"), {})
         display = ui.window.get_display()
-        primary = outputs.leftmost(display) if kind == "workspaces" else outputs.focused(display)
+        primary = outputs.leftmost(display) if kind == "workspaces" else ui.focused_monitor
         catalog = ui.workspaces()
         self.surfaces = {
             monitor: GuideSurface(
@@ -145,7 +145,7 @@ class Guide:
                 self.ui.monitors.apply(row, output)
                 if target is not self.ui.current:
                     row.get_style_context().add_class("secondary-output")
-            content = self.ui.activity.content(target)
+            content = self.ui.activity.content(target, live=False)
             # Preserve the normal project and timer positions. Clip only text
             # on lines where the number could cover the last few characters.
             _, headline, *extra = content.get_children()

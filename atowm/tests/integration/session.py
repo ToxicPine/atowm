@@ -20,14 +20,16 @@ from atowm.model import Catalogue, Launch, Task, Timer, uid
 from atowm.notifications.feed import Notice
 from atowm.notifications.inbox import Inbox
 from atowm.projects import Project
+from atowm.reading import Failed, Ready
 from atowm.session import sway
 from atowm.session.launcher import Launcher
 from atowm.session.shell import Shell
 from atowm.session.targets import Pane, Tab, panes
-from atowm.status import battery, displays, power, system
+from atowm.status import battery, dbus, displays, power, system
 from atowm.status import network as links
 from atowm.status.capture import Sink, Source
 from atowm.status.controls import Controls, tile_row_sizes
+from atowm.status.state import Radio
 from atowm.status.topbar import BarOptions, TopBar
 from atowm.theme import COLORS, NOTICE, chrome, load_theme
 from atowm.ui import glyphs
@@ -145,18 +147,17 @@ def exercise_capture_controls() -> None:
 
     with patch("atowm.status.indicators.device_state", device_state):
         for source, action, key in ((Source.MIC, "Unmute", "m"), (Source.CAMERA, "Enable", "v")):
-            control = bars.capture_controls[source]
+            control = shell.system.controls[source]
+            control.refresh()
             pump(lambda: control.enabled is True, "Device did not become available")
             first, second = [bar.lamps[source] for bar in bars.views.values()]
             assert first.button and second.button
-            bars.changed(frozenset([source]))
+            shell.system.capture.publish(Ready(frozenset([source])))
             # Queue a read without pumping GTK. Its late result must not
             # overwrite the click or clear the busy state on either output.
             control.refresh()
-            stale = control.pending
-            assert stale is not None
+            assert control.running
             first.button.clicked()
-            control.finish(stale)
             assert not second.button.get_sensitive()
             assert "Super+" not in (second.button.get_tooltip_text() or "")
             second.button.clicked()
@@ -188,15 +189,17 @@ def exercise_capture_controls() -> None:
                 assert source.lower() in report.call_args.args[0]
                 assert not first.off and not second.off
             state[source] = False
+            control.refresh()
             pump(lambda: first.off and second.off, "External device change missed")
             state[source] = None
+            control.refresh()
             pump(lambda: control.enabled is None, "Device removal missed")
             assert not first.button.get_sensitive() and not second.button.get_sensitive()
             assert "Super+" not in (first.button.get_tooltip_text() or "")
             assert not first.off and not second.off
             for button in (first.button, second.button):
                 assert button.get_style_context().has_class("live")
-            bars.changed(None)
+            shell.system.capture.publish(Failed("PipeWire unavailable"))
             assert not first.button.get_style_context().has_class("live")
     print("Microphone and camera actions, external changes and cross-output state passed")
 
@@ -219,10 +222,13 @@ def exercise_power_modes() -> None:
         return state
 
     with patch.object(power, "profiles", service):
-        bar.battery.clicked()
+        shell.system.power.refresh()
+        pump(lambda: shell.system.power.current == Ready(state), "Power modes did not warm up")
+        with patch.object(shell.system.power, "refresh", side_effect=AssertionError("Read on open")):
+            bar.battery.clicked()
         panel = shell.prompt
         assert isinstance(panel, power.PowerMode)
-        pump(lambda: panel.active == "balanced", "Missing active power mode")
+        assert panel.active == "balanced"
         assert Layer.get_monitor(panel.window) == monitor
         assert tuple(panel.ticks) == state.available
         assert panel.ticks["balanced"].get_opacity() == 1
@@ -236,7 +242,7 @@ def exercise_power_modes() -> None:
         # An external change also replaces the profile inventory. Keep vendor IDs intact.
         modes = ("power-saver", "balanced", "performance", *(f"vendor-{i}" for i in range(20)))
         state = power.Profiles("balanced", modes)
-        panel.refresh()
+        shell.system.power.refresh()
         pump(lambda: tuple(panel.ticks) == modes, "Available profiles did not refresh")
         assert panel.active == "balanced" and writes == ["power-saver"]
         keys("-k", "Page_Down")
@@ -263,6 +269,12 @@ def exercise_power_modes() -> None:
         reopened = shell.prompt
         assert isinstance(reopened, power.PowerMode)
         pump(lambda: reopened.active == state.active, "Keyboard picker lost the active mode")
+        with patch.object(power, "profiles", side_effect=TimeoutError()):
+            shell.system.power.refresh()
+            pump(lambda: not reopened.ticks, "Stale profiles after timeout")
+            assert "too long" in reopened.message.get_text()
+        shell.system.power.refresh()
+        pump(lambda: reopened.active == state.active, "Power picker did not recover in place")
         keys("-k", "Tab", "-k", "Return")
         pump(lambda: shell.prompt is None, "Could not close power modes with Tab and Enter")
     print("Power mode discovery, keyboard navigation, optimistic changes and rollback passed")
@@ -296,9 +308,12 @@ def exercise_battery() -> None:
     )
     owner = Gio.bus_own_name_on_connection(bus, battery.NAME, Gio.BusNameOwnerFlags.DO_NOT_QUEUE)
     bars = shell.bars
-    assert bars.battery_monitor is not None
-    bars.battery_monitor.stop()
-    bars.battery_monitor = battery.BatteryMonitor(bars.battery_changed, Gio.BusType.SESSION)
+    assert shell.system.battery is not None
+    shell.system.battery.stop()
+    shell.system.battery = battery.BatteryMonitor(Gio.BusType.SESSION)
+    for bar in bars.views.values():
+        detach = shell.system.battery.subscribe(bar.set_battery)
+        bar.window.connect("destroy", lambda _, detach=detach: detach())
 
     def update(**changes: int | float | bool) -> None:
         delta = {k: GLib.Variant(props[k].get_type_string(), v) for k, v in changes.items()}
@@ -361,7 +376,7 @@ def exercise_battery() -> None:
         if owner:
             Gio.bus_unown_name(owner)
         bus.unregister_object(registration)
-        bars.battery_monitor.stop()
+        shell.system.battery.stop()
     print("Battery state, charging, low power and hidden dividers passed")
 
 
@@ -395,7 +410,7 @@ def exercise_topbar() -> None:
         shell.catalogue,
         monitor,
         {},
-        shell.bars.capture_controls,
+        shell.system.controls,
         options=BarOptions.from_settings(
             {"clock": {"enable": False, "showDate": True}, "battery": {"enable": False}}
         ),
@@ -408,7 +423,7 @@ def exercise_topbar() -> None:
         shell.catalogue,
         monitor,
         {"first": provider, "second": provider},
-        shell.bars.capture_controls,
+        shell.system.controls,
         options=BarOptions.from_settings(
             {"clock": {"showDate": True}, "battery": {"showPercentage": True}}
         ),
@@ -460,19 +475,102 @@ def exercise_topbar() -> None:
     assert Catalogue().appearance["collapsed"]
     shell.rail.edge.clicked()
     pump(lambda: bar.window.get_allocated_width() == 1440 - rail.WIDTH, "Top bar covered the rail")
-    shell.bars.changed(frozenset([Source.CAMERA, Source.MIC]))
+    shell.system.capture.publish(Ready(frozenset([Source.CAMERA, Source.MIC])))
     assert bar.lamps[Source.MIC].active and bar.lamps[Source.CAMERA].active
     assert not bar.lamps[Source.SCREEN].active
-    shell.bars.changed(None)
+    shell.system.capture.publish(Failed("PipeWire unavailable"))
     assert not any(lamp.active for lamp in bar.lamps.values())
     print("Status strip, reserved space, clock and indicators passed")
+
+
+def exercise_radio_signals() -> None:
+    # Use the private session bus. The production watcher follows a unique
+    # owner, filters noisy signals and coalesces a burst before calling BlueZ.
+    model = shell.system
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    name = "org.example.TestRadio"
+    calls: list[bool] = []
+    powered = False
+
+    def read(_: bool | None) -> system.RadioState:
+        calls.append(powered)
+        if not watch.owner:
+            raise GLib.Error("No service")
+        return system.RadioState(powered)
+
+    def emit(key: str) -> None:
+        bus.emit_signal(
+            None,
+            "/radio",
+            dbus.PROPERTIES,
+            "PropertiesChanged",
+            GLib.Variant("(sa{sv}as)", (system.ADAPTER, {}, [key])),
+        )
+
+    watch = dbus.Watch(
+        name,
+        lambda: model.schedule(model.bluetooth.refresh),
+        model.signal,
+        Gio.BusType.SESSION,
+        properties=(system.ADAPTER,),
+    )
+    owner = Gio.bus_own_name_on_connection(bus, name, Gio.BusNameOwnerFlags.DO_NOT_QUEUE)
+    try:
+        with patch.object(system, "bluetooth", read):
+            pump(lambda: model.bluetooth.current == Ready(system.RadioState(False)), "Missed owner")
+            calls.clear()
+            powered = True
+            for _ in range(100):
+                emit("Powered")
+            pump(lambda: model.bluetooth.current == Ready(system.RadioState(True)), "Missed radio burst")
+            assert calls == [True] and shell.prompt is None
+            calls.clear()
+            emit("Discovering")
+            # A round trip on the same bus drains the irrelevant signal first.
+            Gio.bus_unown_name(owner)
+            owner = 0
+            pump(
+                lambda: isinstance(model.bluetooth.current, Failed),
+                "Service loss looked like no adapter",
+            )
+            assert calls == [True]
+            owner = Gio.bus_own_name_on_connection(bus, name, Gio.BusNameOwnerFlags.DO_NOT_QUEUE)
+            pump(
+                lambda: model.bluetooth.current == Ready(system.RadioState(True)),
+                "No recovery on restart",
+            )
+            shell.action("controls")
+            panel = shell.prompt
+            assert isinstance(panel, Controls) and panel.bluetooth.get_active()
+            panel.dismiss()
+            pump(lambda: shell.prompt is None, "Failed to close warm panel")
+    finally:
+        watch.stop()
+        if owner:
+            Gio.bus_unown_name(owner)
+    print("Closed-panel radio updates, burst coalescing and D-Bus owner recovery passed")
+
+
+def warm_controls() -> None:
+    model = shell.system
+    devices = (model.wifi, model.mobile, model.bluetooth, model.audio, model.light)
+    for device in devices:
+        device.refresh()
+    pump(
+        lambda: (
+            not any(
+                d.running for d in (*devices, *model.audio.levels.values(), *model.light.levels.values())
+            )
+        ),
+        "System state did not settle with controls closed",
+    )
 
 
 def exercise_controls() -> None:
     (bar,) = shell.bars.views.values()
     speaker = Sink(11, 123, "Speakers", "Built-in")
     with (
-        patch.object(shell.bars, "monitor", SimpleNamespace(sinks=(speaker,))),
+        patch.object(shell.system.audio, "monitor", SimpleNamespace(sinks=(speaker,))),
         patch.object(system, "default_sink", return_value=speaker.ident),
         patch.object(system, "mobile", return_value=None),
         patch.object(system, "wireless", return_value=system.RadioState(True, "Studio")) as wifi,
@@ -480,7 +578,10 @@ def exercise_controls() -> None:
         patch.object(displays, "discover", return_value=()),
         patch.object(system, "volume", return_value=system.Level(42)) as audio,
     ):
+        warm_controls()
+        before = wifi.call_count, audio.call_count
         keys("-M", "logo", "-k", "c", "-m", "logo")
+        assert before == (wifi.call_count, audio.call_count)
         panel = shell.prompt
         assert isinstance(panel, Controls)
         pump(
@@ -563,9 +664,16 @@ def exercise_controls() -> None:
         assert panel.volume.scale.get_value() == 33
         keys("-M", "logo", "-k", "c", "-m", "logo")
         pump(lambda: shell.prompt is None, "Super+C did not dismiss controls")
+        assert not shell.system.audio.levels[speaker].listeners
         release.set()
-        check_error(panel, "Could not change volume on Speakers")
-        shell.notifications.remove(panel.error_id)
+        feed = shell.notifications.feed
+        pump(
+            lambda: any(n.title == "Could not change volume on Speakers" for n in feed.history.values()),
+            "Lost error after closing controls",
+        )
+        late = next(n for n in feed.history.values() if n.title == "Could not change volume on Speakers")
+        assert late.urgent and late.body
+        shell.notifications.remove(late.id)
         audio.side_effect = None
         ident = shell.notifications.push(Notice("Mail", "New message", ""))
         assert ident in shell.notifications.feed.history and ident not in shell.notifications.feed.queue
@@ -584,9 +692,14 @@ def exercise_targets() -> None:
     assert [tile_row_sizes(n) for n in range(1, 7)] == [(1,), (2,), (3,), (2, 2), (3, 2), (3, 3)]
     sinks = tuple(Sink(i, i + 100, f"Output {i}", "USB") for i in range(7))
     monitor = SimpleNamespace(sinks=sinks)
-    laptop = displays.Display("eDP-1", "Built-in", "Laptop panel", False)
-    screen = displays.Display("DP-1", "Studio", "This display", True)
-    projector = displays.Display("HDMI-A-1", "Projector", "HDMI", False)
+    laptop = displays.Display("eDP-1", "Built-in", "Laptop panel", Path("/panel"), backlight="intel")
+    screen = displays.Display("DP-1", "Studio", "DP-1", Path("/screen"), backlight="studio")
+    projector = displays.Display("HDMI-A-1", "Projector", "HDMI", Path("/projector"), bus="7")
+    connected = (
+        displays.Output(laptop, (-1280, 0)),
+        displays.Output(screen, (0, 0)),
+        displays.Output(projector, (1440, 0)),
+    )
     default = sinks[0]
     switch = Event()
 
@@ -619,14 +732,18 @@ def exercise_targets() -> None:
         patch.object(
             system, "bluetooth", return_value=system.RadioState(True, "Headphones")
         ) as bluetooth,
-        patch.object(shell.bars, "monitor", monitor),
+        patch.object(shell.system.audio, "monitor", monitor),
         patch.object(system, "default_sink", side_effect=select),
         patch.object(system, "select_sink", side_effect=select),
         patch.object(system, "volume", return_value=system.Level(43)) as volume,
-        patch.object(displays, "discover", return_value=(laptop, screen, projector)) as outputs,
+        patch.object(displays, "discover", return_value=connected) as outputs,
         patch.object(displays, "brightness", side_effect=light) as brightness,
     ):
-        shell.action("controls")
+        warm_controls()
+        before = outputs.call_count, brightness.call_count, volume.call_count
+        with patch.object(sway, "query", side_effect=AssertionError("Sway query on open")):
+            shell.action("controls")
+        assert before == (outputs.call_count, brightness.call_count, volume.call_count)
         panel = shell.prompt
         assert isinstance(panel, Controls)
         audio, light_group = panel.audio, panel.light
@@ -661,7 +778,8 @@ def exercise_targets() -> None:
         long_name = "Studio wireless noise cancelling headphones, second floor"
         bluetooth.return_value = system.RadioState(True, long_name.replace(" ", "\n", 1))
         wifi.return_value = system.RadioState(True, "Not connected")
-        panel.refresh()
+        shell.system.bluetooth.refresh()
+        shell.system.wifi.refresh()
         pump(
             lambda: (
                 panel.bluetooth.detail.get_layout().is_ellipsized()
@@ -673,8 +791,14 @@ def exercise_targets() -> None:
         assert panel.bluetooth.get_accessible().get_name() == panel.bluetooth.get_tooltip_text()
         assert panel.body.get_allocated_width() == width
         assert panel.wifi.get_active()
+        mobile.side_effect = TimeoutError()
+        shell.system.mobile.refresh()
+        pump(lambda: isinstance(shell.system.mobile.current, Failed), "Read failure was lost")
+        assert panel.mobile in panel.visible_tiles and not panel.mobile.get_sensitive()
+        assert "too long" in panel.mobile.detail.get_text()
+        mobile.side_effect = None
         mobile.return_value = None
-        panel.refresh()
+        shell.system.mobile.refresh()
         pump(lambda: len(panel.visible_tiles) == 3, "Absent modem did not disappear")
         assert len(panel.tiles.get_children()) == 1
         pump(
@@ -745,7 +869,7 @@ def exercise_targets() -> None:
         volume.side_effect = None
         audio.start_drag()
         default = sinks[2]
-        audio.refresh()
+        shell.system.audio.refresh()
         pump(lambda: audio.selected == sinks[2], "External output change did not arrive")
         panel.volume.scale.set_value(92)
         audio.end_drag()
@@ -760,6 +884,17 @@ def exercise_targets() -> None:
         light_group.picker.clicked()
         assert not light_group.rows[projector].choose.is_sensitive()
         assert light_group.rows[projector].reason.get_visible()
+        row_before_error = light_group.rows[screen]
+        outputs.side_effect = TimeoutError()
+        shell.system.light.refresh()
+        pump(lambda: light_group.failed, "Missing display inventory error")
+        assert panel.page is light_group and not light_group.listing.is_sensitive()
+        assert light_group.rows[screen] is row_before_error
+        outputs.side_effect = None
+        shell.system.light.refresh()
+        pump(lambda: light_group.listing.is_sensitive(), "Display inventory did not recover")
+        assert light_group.rows[screen] is row_before_error
+        light_group.focus_selected()
         # A single keypress must cross an actual tick on a 16-step panel.
         keys("-k", "Up", "-k", "Tab", "-k", "Right")
         assert panel.window.get_focus() == light_group.rows[laptop].slider.scale
@@ -780,16 +915,20 @@ def exercise_targets() -> None:
         light_group.picker.clicked()
         keys("-k", "Escape")
         assert panel.page is None and panel.window.get_focus() == light_group.picker
-        outputs.return_value = (screen,)
+        outputs.return_value = (connected[1],)
         monitor.sinks = (sinks[0],)
-        panel.refresh()
+        shell.system.audio.refresh()
+        shell.system.light.refresh()
         pump(lambda: laptop not in light_group.rows and len(audio.rows) == 1, "Removed target retained")
         assert not panel.brightness.is_sensitive() and light_group.picker.get_visible()
         assert not panel.volume.is_sensitive()
         # Exercise the dense grid with future controls and long device names.
         for name, sizes in (("Hotspot", [2, 2]), ("Airplane", [3, 2]), ("VPN", [3, 3])):
-            tile = panel.radio(name, glyphs.WIFI, lambda _: system.RadioState(True, long_name))
-            panel.refresh()
+            device = Radio(
+                shell.system.pool, shell.device_error, name, lambda _: system.RadioState(True, long_name)
+            )
+            tile = panel.radio(name, glyphs.WIFI, device)
+            device.refresh()
             pump(
                 lambda: tile.get_allocated_width() > 1 and tile.detail.get_layout().is_ellipsized(),
                 "New tile did not fit",
@@ -826,6 +965,61 @@ def exercise_status_icons() -> None:
     assert isinstance(icon, StatusIcon) and icon.kind == "attention"
     assert state.get_tooltip_text() == task.attention
     print("Task icons, elapsed time, attention and reduced motion passed")
+
+
+def exercise_subscription() -> None:
+    home, saved = shell.catalogue.tasks
+    process = shell.events.process
+    assert process
+    process.terminate()
+    process.wait(timeout=3)
+    sway.switch(saved)
+    pump(lambda: shell.current is saved, "Missed native workspace switch during reconnect")
+    assert shell.events.process and shell.events.process != process
+
+    def delay_refresh() -> concurrent.futures.Future[list[sway.Node]]:
+        model = shell.desktops
+        pump(lambda: model.read is None, "Workspace reads did not settle")
+        delayed = concurrent.futures.Future[list[sway.Node]]()
+        with patch.object(model.pool, "submit", return_value=delayed):
+            model.refresh()
+        assert model.read is delayed
+        return delayed
+
+    # Hold a passive read across real key bindings. Privacy keys must work
+    # immediately and cancel the pending selection before Super is released.
+    with (
+        patch.object(shell.system.controls[Source.MIC], "toggle") as mic,
+        patch.object(shell.system.controls[Source.CAMERA], "toggle") as camera,
+        patch.object(shell, "open") as opened,
+    ):
+        delayed = delay_refresh()
+        keys("-M", "logo", "-k", "Down", "-k", "m", "-m", "logo")
+        pump(lambda: mic.called, "Microphone shortcut waited for workspace discovery")
+        delayed.set_result(sway.query("get_workspaces"))
+        pump(lambda: shell.desktops.read is None, "Workspace shortcut did not settle")
+        opened.assert_not_called()
+        assert shell.guide is None
+
+        # A second focus event must not swallow or replay the camera key.
+        # The close shortcut after that event belongs to the new workspace.
+        delayed = delay_refresh()
+        keys("-M", "logo", "-k", "v", "-m", "logo")
+        pump(lambda: camera.called, "Camera shortcut waited for workspace discovery")
+        sway.switch(home)
+        pump(lambda: shell.desktops.dirty, "Focus change did not reach pending workspace read")
+        keys("-M", "logo", "-M", "shift", "-k", "q", "-m", "shift", "-m", "logo")
+        pump(lambda: shell.desktops.has_waiting_actions, "Close did not wait for focus")
+        assert shell.prompt is None
+        delayed.set_result([])
+        pump(lambda: shell.current is home, "Focus change was lost")
+        mic.assert_called_once()
+        camera.assert_called_once()
+    pump(lambda: shell.prompt is not None, "Binding did not resume after focus refresh")
+    assert isinstance(shell.prompt, ConfirmClose) and shell.prompt.task is home
+    shell.prompt.dismiss()
+    pump(lambda: shell.prompt is None, "Could not cancel close after reconnect")
+    print("Sway reconnect, immediate privacy keys and workspace shortcut ordering passed")
 
 
 def exercise_home() -> None:
@@ -889,6 +1083,9 @@ def exercise_home() -> None:
         shell.action("back")
         assert shell.current is fresh
         shell.close_workspace(fresh)
+        with patch.object(sway, "prepare_tab") as prepare:
+            shell.action("tab")
+            prepare.assert_not_called()
         pump(lambda: fresh not in shell.catalogue.tasks, "Focused close did not finish")
         assert shell.recent == [home]
         # A new numbered Sway desktop can reuse the same saved workspace
@@ -1170,7 +1367,7 @@ def exercise_sections() -> None:
         keys("-M", "logo", "-k", "Down", "-m", "logo")
         opened.assert_called_once_with(shell.catalogue.tasks[1])
         opened.reset_mock()
-        with patch.object(shell, "action", wraps=shell.action) as actions:
+        with patch.object(shell.desktops, "action", wraps=shell.action) as actions:
             keys("-M", "logo", "-m", "logo", "-s", "400")
             keys("-M", "logo", "-k", "x", "-s", "450", "-m", "logo")
             assert all(call.args[0] != "super-hold" for call in actions.call_args_list)
@@ -2290,10 +2487,18 @@ def exercise_keyboard() -> None:
         ).strip()
         == f"atowm/{form.task_id}"
     )
-    branches = shell.activity.worktrees.branches
-    pump(lambda: branches.get(str(target)) == f"atowm/{form.task_id}", "Linked branch missing")
+    worktrees = shell.activity.worktrees
+    pump(lambda: worktrees.branch(str(target)) == f"atowm/{form.task_id}", "Linked branch missing")
+    shell.action("switch")
+    switcher = shell.prompt
+    assert isinstance(switcher, Switcher)
+    switcher.entry.set_text("topic/renamed")
+    assert not switcher.matches
     subprocess.run(["git", "-C", str(target), "switch", "-qc", "topic/renamed"], check=True)
-    pump(lambda: branches.get(str(target)) == "topic/renamed", "Stale worktree branch")
+    pump(lambda: switcher.matches == [shell.current], "Search missed a branch change without a row")
+    assert worktrees.branch(str(target)) == "topic/renamed"
+    switcher.dismiss()
+    pump(lambda: shell.prompt is None, "Switcher did not close")
     shell.action("workspaces")
     guide = shell.guide
     assert guide
@@ -2494,7 +2699,7 @@ def exercise_waterfall() -> None:
                 f"Prompt shortcut did not change to {label}",
             )
         # Losing Skydive must not extinguish a separate PipeWire recording.
-        bars.changed(frozenset([Source.SCREEN]))
+        shell.system.capture.publish(Ready(frozenset([Source.SCREEN])))
         mic = Gio.SimpleAction.new_stateful("mic", None, GLib.Variant("s", "unmuted"))
         actions.add_action(mic)
         for value in ("unmuted", "muted", "unmuted", "disabled", "muted"):
@@ -2528,7 +2733,7 @@ def exercise_waterfall() -> None:
     pump(lambda: provider.status.label == "Offline", "Stale Waterfall status")
     assert provider.shortcuts and "Send a prompt" not in dict(provider.shortcuts[1]).values()
     assert all(bar.lamps[Source.SCREEN].active for bar in bars.views.values())
-    bars.changed(None)
+    shell.system.capture.publish(Failed("PipeWire unavailable"))
     assert all(not bar.lamps[Source.SCREEN].active for bar in bars.views.values())
     print("Waterfall status actions, transitions and provider loss passed")
 
@@ -2552,20 +2757,51 @@ def exercise_displays() -> None:
     assert primary.count == secondary.count == 2
     shell.notifications.update_count()
     assert primary.count == secondary.count == bars.count
-    bars.changed(frozenset([Source.MIC]))
+    shell.system.capture.publish(Ready(frozenset([Source.MIC])))
     assert primary.lamps[Source.MIC].active and secondary.lamps[Source.MIC].active
-    bars.changed(None)
+    shell.system.capture.publish(Failed("PipeWire unavailable"))
     assert primary.clock is not None and secondary.clock is not None
     assert primary.clock.get_text() == secondary.clock.get_text()
     # A display change between timer ticks must refresh retained surfaces too.
     with patch("atowm.status.topbar.time.localtime", return_value=time.strptime("23:59", "%H:%M")):
         bars.sync({first, second})
         assert primary.clock.get_text() == secondary.clock.get_text() == "23:59"
-    bars.refresh_clocks()
+    with patch("atowm.status.topbar.time.time", return_value=123.25), patch.object(
+        GLib, "timeout_add", wraps=GLib.timeout_add
+    ) as timer:
+        bars.refresh_clocks()
+        timer.assert_called_once_with(56750, bars.tick)
+    shell.system.signal("org.freedesktop.login1.Manager", "PrepareForSleep", GLib.Variant("(b)", (False,)))
+    assert primary.clock.get_text() == time.strftime("%H:%M")
     assert primary.network.name.get_text() == secondary.network.name.get_text()
+    # A lookup failure on two monitors is one temporary event. Neither
+    # stale signal bars nor a technical error belong in the network label.
+    link, feed = shell.system.link, shell.notifications.feed
+    original_link = link.current
+    link.publish(Ready((links.Link("Studio", 72), "wlan0", "10.0.0.1")))
+    before = feed.serial
+    link.publish(Failed("Resource temporarily unavailable"))
+    notice = feed.history[before + 1]
+    assert notice.transient and notice.body == "Resource temporarily unavailable"
+    assert notice.id in feed.queue
+    link.publish(Failed("Permission denied"))
+    assert feed.serial == before + 1
+    for bar in (primary, secondary):
+        assert not bar.network.name.get_text()
+        assert not bar.network.name.get_tooltip_text()
+        assert not bar.network.name.get_accessible().get_name()
+        assert not bar.network.signal.get_visible()
+    link.publish(Ready((links.Link("Offline"), "", "")))
+    assert notice.id not in feed.history and notice.id not in feed.queue
+    assert primary.network.name.get_text() == secondary.network.name.get_text() == "Offline"
+    assert primary.network.name.get_tooltip_text() == "Offline"
+    with patch.object(shell.system, "quiet", True):
+        link.publish(Failed("Service unavailable"))
+        assert feed.serial == before + 2 and feed.serial not in feed.history
+    link.publish(original_link)
     # The headless PipeWire reconnect loop must not clear simulated capture
     # while these checks pump GTK for device changes and Waterfall events.
-    with patch.object(bars.monitor, "notify"):
+    with patch.object(shell.system.monitor, "notify"):
         exercise_capture_controls()
         exercise_battery()
         exercise_waterfall()
@@ -3301,9 +3537,12 @@ try:
     pump(lambda: all(w.get_opacity() == 1 for w in surfaces), "login fade did not complete")
     exercise_network()
     exercise_topbar()
-    exercise_controls()
-    exercise_targets()
+    exercise_radio_signals()
+    with patch.object(shell.system.monitor, "notify"):
+        exercise_controls()
+        exercise_targets()
     exercise_status_icons()
+    exercise_subscription()
     exercise_home()
     exercise_sections()
     exercise()

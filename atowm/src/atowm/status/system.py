@@ -8,7 +8,6 @@ import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from threading import Event
 
 from atowm.status import network
 from atowm.status.capture import Sink
@@ -30,63 +29,69 @@ def set_flag(service: str, path: str, interface: str, name: str, value: bool) ->
 
 @dataclass(frozen=True)
 class RadioState:
-    enabled: bool
+    enabled: bool | None  # None means present but blocked, with a reason below.
     detail: str = ""
 
 
 type RadioOperation = Callable[[bool | None], RadioState | None]
 
 
-def change_radio(operation: RadioOperation, enabled: bool, superseded: Event) -> RadioState:
-    """Some adapters acknowledge the request before their state changes."""
-    deadline = time.monotonic() + 5
-    state = operation(enabled)
-    while True:
-        if state is None:
-            raise ValueError("Adapter unavailable")
-        if state.enabled == enabled:
-            return state
-        if time.monotonic() >= deadline:
-            raise ValueError("The device did not confirm the change.")
-        if superseded.wait(0.25):
-            return state
-        state = operation(None)
+@dataclass(frozen=True)
+class NetworkDevices:
+    properties: dict[str, bool]
+    types: dict[str, int]
+
+
+def network_devices() -> NetworkDevices:
+    # RadioFlags alone also reports rfkill switches on machines with no modem.
+    args = GLib.Variant("(s)", (NM,))
+    (props,) = bus_call(NM, NM_PATH, PROPERTIES, "GetAll", args, "(a{sv})").unpack()
+    args = GLib.Variant("(ss)", (NM + ".Device", "DeviceType"))
+    types = {
+        path: bus_call(NM, path, PROPERTIES, "Get", args, "(v)").unpack()[0] for path in props["Devices"]
+    }
+    return NetworkDevices({k: v for k, v in props.items() if isinstance(v, bool)}, types)
 
 
 def radio(
-    kind: str, device_type: int, enabled: bool | None, detail: Callable[[list[str]], str]
+    kind: str,
+    device_type: int,
+    enabled: bool | None,
+    detail: Callable[[list[str]], str],
+    inventory: NetworkDevices | None,
 ) -> RadioState | None:
-    # RadioFlags alone also reports rfkill switches on machines with no modem.
     key = kind + "Enabled"
     if enabled is not None:
         set_flag(NM, NM_PATH, NM, key, enabled)
-    args = GLib.Variant("(s)", (NM,))
-    (props,) = bus_call(NM, NM_PATH, PROPERTIES, "GetAll", args, "(a{sv})").unpack()
-    if not props[kind + "HardwareEnabled"] or not props["NetworkingEnabled"]:
-        return None
-    args = GLib.Variant("(ss)", (NM + ".Device", "DeviceType"))
-    devices = [
-        path
-        for path in props["Devices"]
-        if bus_call(NM, path, PROPERTIES, "Get", args, "(v)").unpack()[0] == device_type
-    ]
+        inventory = None  # A write always requires a new read-back.
+    current = inventory or network_devices()
+    props = current.properties
+    devices = [path for path, value in current.types.items() if value == device_type]
     if not devices:
         return None
+    if not props["NetworkingEnabled"]:
+        return RadioState(None, "Networking disabled")
+    if not props[kind + "HardwareEnabled"]:
+        return RadioState(None, "Hardware blocked")
     if not props[key]:
         return RadioState(False)
     # Metadata is optional. A failed lookup must not hide a working switch.
     try:
         return RadioState(True, detail(devices))
-    except GLib.Error:
-        return RadioState(True)
+    except (GLib.Error, KeyError):
+        return RadioState(True, "Connection unknown")
 
 
-def wireless(enabled: bool | None = None) -> RadioState | None:
-    return radio("Wireless", 2, enabled, network.wifi_detail)  # NM_DEVICE_TYPE_WIFI
+def wireless(
+    enabled: bool | None = None, *, inventory: NetworkDevices | None = None
+) -> RadioState | None:
+    return radio("Wireless", 2, enabled, network.wifi_detail, inventory)  # NM_DEVICE_TYPE_WIFI
 
 
-def mobile(enabled: bool | None = None) -> RadioState | None:
-    return radio("Wwan", 8, enabled, lambda _: network.mobile_detail())  # NM_DEVICE_TYPE_MODEM
+def mobile(enabled: bool | None = None, *, inventory: NetworkDevices | None = None) -> RadioState | None:
+    return radio(
+        "Wwan", 8, enabled, lambda _: network.mobile_detail(), inventory
+    )  # NM_DEVICE_TYPE_MODEM
 
 
 def bluetooth(enabled: bool | None = None) -> RadioState | None:
@@ -96,6 +101,8 @@ def bluetooth(enabled: bool | None = None) -> RadioState | None:
     for path in sorted(objects):
         if ADAPTER not in objects[path]:
             continue
+        if objects[path][ADAPTER].get("PowerState") == "off-blocked":
+            return RadioState(None, "Hardware blocked")
         powered = objects[path][ADAPTER]["Powered"]
         if enabled is not None:
             set_flag(BLUEZ, path, ADAPTER, "Powered", enabled)

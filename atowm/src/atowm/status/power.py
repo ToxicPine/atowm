@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from atowm.reading import Reading, Unavailable
 from atowm.status.dbus import PROPERTIES, call
-from atowm.status.device import DeviceQueue
+from atowm.status.device import Device, Report
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, GLib, Gtk
 from atowm.ui.overlay import Overlay, Results
 from atowm.ui.picker import PickerRows
-from atowm.ui.widgets import box, clipped_label, selection_index
+from atowm.ui.widgets import box, clipped_label, label, selection_index
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -42,16 +44,37 @@ def profiles(mode: str | None = None) -> Profiles:
     return state
 
 
-def read_profiles() -> Profiles:
+def read_profiles(*, activate: bool = False) -> Profiles:
     query = GLib.Variant("(s)", (SERVICE,))
     (props,) = call(
-        SERVICE, PATH, PROPERTIES, "GetAll", query, "(a{sv})", timeout_ms=3000, activate=True
+        SERVICE, PATH, PROPERTIES, "GetAll", query, "(a{sv})", timeout_ms=3000, activate=activate
     ).unpack()
     active = props.get("ActiveProfile")
     available = tuple(dict.fromkeys(p["Profile"] for p in props.get("Profiles", ()) if p.get("Profile")))
     if active not in available:
         raise ValueError("No available power mode is active.")
     return Profiles(active, available)
+
+
+class PowerProfiles(Device[Profiles]):
+    def __init__(self, pool: ThreadPoolExecutor, report: Report) -> None:
+        self.first_read = True
+        super().__init__(pool, report, "power mode", self.discover)
+
+    def discover(self) -> Profiles:
+        # Module-only installs can rely on initial activation. Never restart
+        # an intentionally stopped daemon during a later refresh.
+        if self.first_read:
+            self.first_read = False
+            return read_profiles(activate=True)
+        return profiles()
+
+    def select(self, mode: str) -> None:
+        if isinstance(self.current, Unavailable):
+            return
+        state = self.current.value
+        if mode in state.available and mode != state.active:
+            self.submit(lambda: profiles(mode), replace(state, active=mode))
 
 
 class PowerMode(Overlay):
@@ -62,28 +85,21 @@ class PowerMode(Overlay):
         self.rows.set_can_focus(True)
         self.rows.set_activate_on_single_click(True)
         self.rows.connect("row-activated", lambda _, row: self.choose(row.get_index()))
-        spinner = Gtk.Spinner()
-        spinner.set_size_request(-1, 40)
-        spinner.start()
-        spinner.show()
-        self.rows.set_placeholder(spinner)
+        self.message = label("Checking…", "emptyState", 30)
+        self.message.set_size_request(-1, 40)
+        self.message.show()
+        self.rows.set_placeholder(self.message)
         fields = box(True, style="fields")
         fields.add(self.scroll)
         self.body.add(fields)
         self.active = ""
-        self.missed_read = False
         self.ticks: dict[str, glyphs.Icon] = {}
         self.page_size = 1
-        self.device = DeviceQueue(self, "power mode", profiles, self.display)
+        self.device = ui.system.power
         self.show(self.rows)
         self.window.set_focus_visible(monitor is None)
-        self.device.refresh()
-        timer = GLib.timeout_add_seconds(3, self.refresh)
-        self.window.connect("destroy", lambda _: GLib.source_remove(timer))
-
-    def refresh(self) -> bool:
-        self.device.refresh()
-        return GLib.SOURCE_CONTINUE
+        unsubscribe = self.device.subscribe(self.display)
+        self.window.connect("destroy", lambda _: unsubscribe())
 
     def notify_error(self, title: str, detail: str) -> None:
         self.error_id = self.ui.notifications.error(
@@ -108,16 +124,15 @@ class PowerMode(Overlay):
         self.rows.replace(contents, lambda widget: widget)
         self.page_size = self.rows.fit(self.scroll.height_limit(self.window, self.body))
 
-    def display(self, state: Profiles | None) -> None:
-        if state is None:
-            # Let a restarting daemon recover before dismissing an open picker.
-            if self.active and not self.missed_read:
-                self.missed_read = True
-                return
-            self.notify_error("Power modes unavailable", "Could not read the system power modes.")
-            self.dismiss()
+    def display(self, reading: Reading[Profiles]) -> None:
+        if isinstance(reading, Unavailable):
+            self.message.set_text(reading.message)
+            self.message.set_tooltip_text(reading.message)
+            self.active = ""
+            if self.ticks:
+                self.rebuild(())
             return
-        self.missed_read = False
+        state = reading.value
         changed = state.available != tuple(self.ticks)
         if changed:
             self.rebuild(state.available)
@@ -135,15 +150,14 @@ class PowerMode(Overlay):
                 self.rows.select(index)
 
     def choose(self, index: int) -> None:
-        mode = tuple(self.ticks)[index]
-        if mode != self.active:
-            self.mark(mode)
-            self.device.submit(lambda: profiles(mode))
+        self.device.select(tuple(self.ticks)[index])
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
         key = event.keyval
         if key in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
-            shortcuts = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK | Gdk.ModifierType.SUPER_MASK
+            shortcuts = (
+                Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK | Gdk.ModifierType.SUPER_MASK
+            )
             if event.state & shortcuts:
                 return False
             win.set_focus_visible(True)

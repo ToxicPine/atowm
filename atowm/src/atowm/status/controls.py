@@ -1,16 +1,16 @@
-"""Monitor-local system controls. Only poll hardware while the panel is open."""
+"""Monitor-local views of the session’s system controls."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from threading import Event
 from typing import TYPE_CHECKING
 
+from atowm.reading import Absent, Reading, Unavailable
 from atowm.status import system
-from atowm.status.device import DeviceQueue
 from atowm.status.levels import Levels
+from atowm.status.state import Radio
 from atowm.ui import glyphs
-from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
+from atowm.ui.bindings import Gdk, Gtk, Layer
 from atowm.ui.motion import RESIZE, enabled
 from atowm.ui.overlay import Overlay
 from atowm.ui.widgets import KeyHints, TextLines, box, label, set_class
@@ -24,6 +24,7 @@ class Tile(Gtk.ToggleButton):
         super().__init__()
         self.name = name
         self.get_style_context().add_class("controlTile")
+        self.present = True
         self.pending: bool | None = None
         content = self.content = box(True, 10)
         content.set_valign(Gtk.Align.CENTER)
@@ -59,8 +60,7 @@ class Tile(Gtk.ToggleButton):
         self.icon.resize(24 if compact else 32)
 
     def request(self, _: Gtk.ToggleButton) -> None:
-        self.pending = self.get_active()
-        self.toggle(self.pending)
+        self.toggle(self.get_active())
 
     def describe(self, state: str, detail: str = "") -> None:
         detail = "".join(c if c.isprintable() else " " for c in detail).strip()
@@ -103,19 +103,16 @@ class Controls(Overlay):
         self.tiles = box(True, 12)
         fields.add(self.tiles)
         self.visible_tiles: tuple[Tile, ...] = ()
-        self.radios: dict[Tile, DeviceQueue[system.RadioState | None]] = {}
-        self.wifi = self.radio("Wi-Fi", glyphs.WIFI, system.wireless)
-        self.bluetooth = self.radio("Bluetooth", glyphs.BLUETOOTH, system.bluetooth)
-        self.mobile = self.radio("Mobile Data", glyphs.MOBILE, system.mobile)
         self.quiet = Tile("Do Not Disturb", glyphs.MOON, self.set_quiet)
-        self.quiet.display(ui.bars.quiet)
+        self.quiet.display(ui.system.quiet)
+        self.radios: list[Tile] = []
+        self.wifi = self.radio("Wi-Fi", glyphs.WIFI, ui.system.wifi)
+        self.bluetooth = self.radio("Bluetooth", glyphs.BLUETOOTH, ui.system.bluetooth)
+        self.mobile = self.radio("Mobile Data", glyphs.MOBILE, ui.system.mobile)
         self.layout_tiles()
-
         levels = box(True, 12)
         fields.add(levels)
         target = Layer.get_monitor(self.window)
-        rect = target.get_geometry() if target else None
-        self.origin = (rect.x, rect.y) if rect else None
         self.light = Levels(self, audio=False)
         self.audio = Levels(self, audio=True)
         self.brightness = self.light.slider
@@ -140,15 +137,20 @@ class Controls(Overlay):
         self.body.add(footer)
         self.show_page(None)
 
-        self.refresh()
-        timer = GLib.timeout_add_seconds(3, self.refresh)
-        self.window.connect("destroy", lambda _: GLib.source_remove(timer))
         if target is not None and (bar := ui.bars.views.get(target)):
             style = bar.controls.get_style_context()
             style.add_class("open")
             self.window.connect("destroy", lambda _: style.remove_class("open"))
         self.show(self.quiet)
         self.window.set_focus_visible(monitor is None)
+
+    @property
+    def origin(self) -> tuple[int, int] | None:
+        monitor = Layer.get_monitor(self.window)
+        if monitor is None:
+            return None
+        rect = monitor.get_geometry()
+        return rect.x, rect.y
 
     def show_page(self, page: Levels | None) -> None:
         previous = self.page
@@ -161,7 +163,7 @@ class Controls(Overlay):
             else:
                 self.hint.set_text("Selection lasts until the panel closes.")
             self.stack.set_visible_child(page.page)
-            page.open_chooser()
+            page.focus_selected()
         else:
             self.hint.set_hints(("Tab", "Move"), ("Space", "Toggle"), ("←→", "Adjust"))
             self.stack.set_visible_child(self.home)
@@ -211,39 +213,35 @@ class Controls(Overlay):
             return True
         return super().key(win, event)
 
-    def refresh(self) -> bool:
-        for device in (*self.radios.values(), self.light, self.audio):
-            device.refresh()
-        return GLib.SOURCE_CONTINUE
+    def radio(self, name: str, icon: glyphs.Glyph, device: Radio) -> Tile:
+        tile = Tile(name, icon, device.toggle)
+        self.radios.append(tile)
 
-    def radio(self, name: str, icon: glyphs.Glyph, operation: system.RadioOperation) -> Tile:
-        superseded = Event()
-
-        def request(on: bool) -> None:
-            nonlocal superseded
-            superseded.set()
-            superseded = Event()
-            style = tile.get_style_context()
-            style.add_class("pending")
-            if enabled(self.ui.catalogue):
-                style.add_class("pulse")
-            tile.describe("Turning on…" if on else "Turning off…", tile.detail.get_text())
-            device.submit(lambda cancel=superseded: system.change_radio(operation, on, cancel))
-
-        def show(state: system.RadioState | None) -> None:
-            if state is None:
-                tile.display(None)
-            else:
+        def show(reading: Reading[system.RadioState]) -> None:
+            tile.present = not isinstance(reading, Absent)
+            if not isinstance(reading, Unavailable):
+                state = reading.value
                 tile.display(state.enabled, state.detail)
-            self.layout_tiles()
+                if reading.pending:
+                    tile.pending = state.enabled
+                    style = tile.get_style_context()
+                    style.add_class("pending")
+                    if enabled(self.ui.catalogue):
+                        style.add_class("pulse")
+                    tile.describe("Turning on…" if state.enabled else "Turning off…", state.detail)
+            else:
+                tile.display(None, reading.message)
+            # Initial subscriptions replay synchronously. Lay out once
+            # after all radios have supplied their first reading.
+            if self.visible_tiles:
+                self.layout_tiles()
 
-        tile = Tile(name, icon, request)
-        device = DeviceQueue(self, name, lambda: operation(None), show)
-        self.radios[tile] = device
+        unsubscribe = device.subscribe(show)
+        self.window.connect("destroy", lambda _: unsubscribe())
         return tile
 
     def layout_tiles(self) -> None:
-        tiles = (*(tile for tile in self.radios if tile.get_sensitive()), self.quiet)
+        tiles = (*(tile for tile in self.radios if tile.present), self.quiet)
         if tiles == self.visible_tiles:
             return
         focus = self.window.get_focus()
@@ -267,6 +265,6 @@ class Controls(Overlay):
             (focus if focus in tiles else self.quiet).grab_focus()
 
     def set_quiet(self, on: bool) -> None:
-        self.ui.bars.quiet = on
+        self.ui.system.quiet = on
         self.ui.notifications.update_count()
         self.quiet.display(on)

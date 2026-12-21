@@ -130,7 +130,7 @@ class GuideSurface(Gtk.Window):
             project = optical_label(Path(task.project).name or "/", "project", 24)
             self.heading.add(project)
             if self.available >= 340:
-                branch = self.ui.activity.worktrees.attach(task.cwd)
+                branch = self.ui.activity.branch(task.cwd, live=False)
                 branch.set_margin_start(9)
                 self.heading.add(branch)
         number = optical_label(str(index % 9 + 1), "workspaceNumber")

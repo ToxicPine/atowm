@@ -42,7 +42,9 @@ atowm runs the entry’s `Exec` command in the workspace directory unless the en
 
 Press **Super+C** on the focused monitor or click the sliders beside the bell on any monitor. **Tab** and **Shift+Tab** move between available controls. Press **Space** to toggle or **← →** to adjust a slider. **Super+C**, the close button or an outside click closes the panel.
 
-Wi-Fi, Bluetooth and Mobile Data appear when their adapters are available. A cyan circle means the radio is on. Wi-Fi shows the current network name or “Not connected”. Bluetooth shows the connected device name or a count when several are connected. Mobile Data shows the carrier and network generation when available, or “Not connected” for an idle modem. Hover over a shortened name to read it in full.
+The shell tracks devices and power modes from login, even while the panel is closed. All monitors share the latest readings and pending changes. Opening a panel or a device list uses those readings immediately.
+
+Wi-Fi, Bluetooth and Mobile Data stay hidden when the service confirms there’s no matching adapter. A dimmed tile shows when the shell is still checking, the service is unavailable, or a hardware switch or networking setting blocks the radio. A cyan circle means the radio is on. Wi-Fi shows the current network name or “Not connected”. Bluetooth shows the connected device name or a count when several are connected. Mobile Data shows the carrier and network generation when available, or “Not connected” for an idle modem. Hover over a shortened name to read it in full.
 
 The icon pulses while a change is pending, with a steady highlight when motion is reduced. **Do Not Disturb** pauses previews for this session. Non-transient messages still reach the inbox. Errors from atowm remain visible.
 
@@ -51,7 +53,7 @@ When there’s a choice, click the name beside a slider to see the devices. The 
 Changes appear immediately. If a device rejects a change, the control returns to the reported setting and you get a system notification, even after closing the panel.
 
 - **Sound output** — Click a speaker icon to mute or unmute. Adjust any output independently, even before switching to it. Select its name to make it the WirePlumber default. Apps with their own output setting may keep using it.
-- **Brightness** — The main slider starts on the display where you opened the panel. Adjust another display directly in the list, or select its name to use it on the main slider until you close the panel. An unavailable display stays dimmed. If you unplug the selected display, choose another before using the main slider.
+- **Brightness** — The main slider starts on the display where you opened the panel. Adjust another display directly in the list, or select its name to use it on the main slider until you close the panel. If one display cannot be identified, only its slider is disabled. Hover over a disabled slider for the reason. Changes made with an external monitor’s own buttons can take about a minute to appear. If you unplug the selected display, choose another before using the main slider.
 
 Wi-Fi and Mobile Data use NetworkManager. Bluetooth uses the first BlueZ adapter. The built-in display needs a matching kernel backlight. External displays require DDC/CI enabled on the monitor, the Linux `i2c-dev` module and permission to access its I²C device. atowm includes `ddcutil` and leaves system permissions unchanged. A nested desktop can affect host audio and radios. Its virtual display does not control the host backlight.
 
@@ -59,7 +61,7 @@ Wi-Fi and Mobile Data use NetworkManager. Bluetooth uses the first BlueZ adapter
 
 The sidebar starts collapsed on the leftmost monitor. Click the ribbed tab near the bottom left or press **Super+B** to expand it. Click the tab beside the shortcuts to collapse it again. Both controls save your choice. When collapsed, the tab floats over the desktop and windows can use the full width.
 
-**Super+Space** opens the workspace switcher on the focused monitor. Search by title, project, branch or status. Selecting a visible workspace moves focus to its monitor.
+**Super+Space** opens the workspace switcher on the focused monitor. Search by title, project, branch or status. Results update if a linked worktree changes branch while you search. Selecting a visible workspace moves focus to its monitor.
 
 **Active** starts open. Pinned tasks appear above it. Working and snoozed tasks appear near the bottom. Folding a section keeps every on-screen workspace visible, with a colored stripe for each monitor. A dashed circle marks ongoing work. The timer shows seconds for the first minute, then whole minutes, then hours and minutes. An amber mark means an app needs input.
 
@@ -77,7 +79,9 @@ Hover a row and open **⋯** to pin, dismiss attention, snooze, wake or close a 
 
 Snoozing leaves processes running. Snoozing the focused workspace returns you to the last workspace you visited this session that is still open and awake. If there is none, you land in a new, empty Home workspace. Snoozing a background workspace leaves focus alone. Selecting a snoozed workspace or receiving an attention request wakes it.
 
-Each monitor shows network status and capture indicators. Red indicates screen capture, amber indicates microphone use and green indicates camera use. Detection uses PipeWire plus checks for `wf-recorder` and `wl-screenrec`. Apps that bypass these sources may go undetected.
+Each monitor shows network status. “Offline” means the check found no connection. If the check fails, the network area stays blank. A single temporary notification explains the failure unless Do Not Disturb is on. The next successful check clears it.
+
+Red indicates screen capture, amber indicates microphone use and green indicates camera use. Detection uses PipeWire plus checks for `wf-recorder` and `wl-screenrec`. Apps that bypass these sources may go undetected.
 
 The 24-hour clock and laptop battery are on by default. Hover for the full date and time zone or the battery’s charge and status. Under `programs.atowm.topBar`, set `clock.enable` or `battery.enable` to `false` to hide either.
 
@@ -90,11 +94,13 @@ programs.atowm.topBar = {
 };
 ```
 
-Click the battery or press **Super+Shift+B** to see the modes the system offers. Click a mode or press **Enter** or **Space** to apply it. A failed change restores the previous checkmark and shows a temporary notification.
+Click the battery or press **Super+Shift+B** to see the modes the system offers. Click a mode or press **Enter** or **Space** to apply it. A failed change restores the previous checkmark and shows a temporary notification. If the service is unavailable, the picker shows a message and stays open so it can recover when the service returns.
 
 The module enables `services.power-profiles-daemon` by default unless another power manager is configured.
 
-Click the microphone (**Super+M**) to mute the default input or the camera (**Super+V**) to disable WirePlumber cameras. Click again to restore them. A slash shows what’s off. The glow tracks activity independently, including other inputs.
+Click the microphone (**Super+M**) to mute the default input or the camera (**Super+V**) to disable WirePlumber cameras. Click again to restore them. Both shortcuts work during workspace updates and cancel an unfinished guide selection. A slash shows what’s off. The glow tracks activity independently, including other inputs.
+
+Hover over a disabled microphone or camera control to see why it’s unavailable. Using its shortcut also shows the reason in a notification. If the camera service fails, the camera control stays unavailable until the service recovers.
 
 With per-user PipeWire, the NixOS module runs camera discovery separately for all sessions. Disabling it survives restarts and logins. Apps that open video devices directly can still use them.
 

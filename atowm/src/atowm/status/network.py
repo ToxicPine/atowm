@@ -33,16 +33,17 @@ class Link:
 
 def local_interface() -> tuple[str, str] | None:
     """Prefer a default-route interface, then a LAN without a gateway."""
-    try:
-        defaults = netifaces.gateways().get("default", {})
-        interfaces = netifaces.interfaces()
-    except OSError:
-        return None
+    defaults = netifaces.gateways().get("default", {})
+    interfaces = netifaces.interfaces()
     candidates = []
+    failure = None
     for name in interfaces:
         try:
             addresses = netifaces.ifaddresses(name)
-        except (OSError, ValueError):  # An interface can disappear mid-refresh.
+        except (OSError, ValueError) as error:
+            # Interfaces can disappear mid-refresh. Still show a usable link
+            # on another interface, but a partial scan cannot prove offline.
+            failure = error
             continue
         for family in (socket.AF_INET, socket.AF_INET6):
             for entry in addresses.get(family, ()):
@@ -54,7 +55,11 @@ def local_interface() -> tuple[str, str] | None:
                 gateway = defaults.get(family)
                 primary = gateway is not None and gateway[1] == name
                 candidates.append((not primary, address.version, str(address), name))
-    return min(candidates)[2:] if candidates else None
+    if candidates:
+        return min(candidates)[2:]
+    if failure:
+        raise failure
+    return None
 
 
 def ssid_name(raw: bytes) -> str:
@@ -197,7 +202,10 @@ def cellular(name: str) -> Link | None:
     return None
 
 
-def connection() -> tuple[Link, str, str]:
+type Connection = tuple[Link, str, str]
+
+
+def connection() -> Connection:
     address, name = local_interface() or ("", "")
     device = Path("/sys/class/net") / name
     if not name:
