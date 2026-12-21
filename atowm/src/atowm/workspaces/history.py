@@ -24,6 +24,8 @@ if TYPE_CHECKING:
 
 
 class History(Picker[Launch]):
+    batch_size = 12
+
     def __init__(self, ui: Shell) -> None:
         super().__init__(
             ui,
@@ -50,6 +52,7 @@ class History(Picker[Launch]):
         if self.busy or self.closing:
             return
         origin = self.matches[self.index].origin if self.matches else None
+        self.rows.prune({id(entry) for entry in self.ui.catalogue.history})
         self.filter(origin=origin)
 
     def filter(self, *_: object, origin: str | None = None) -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -15,11 +16,14 @@ if TYPE_CHECKING:
 
 
 class Switcher(Picker[Task]):
+    batch_size = 12
+
     def __init__(self, ui: Shell) -> None:
         super().__init__(
             ui, "Switch workspace", "atowm-switch", "Search workspaces and projects…", "Switch"
         )
         self.targets = self.ui.workspaces(visible_first=True)
+        self.rendered: dict[int, tuple[Task, str | None, bool]] = {}
         self.rows.set_activate_on_single_click(True)
         self.present()
 
@@ -28,14 +32,26 @@ class Switcher(Picker[Task]):
             return
         previous = self.matches[self.index] if self.matches else None
         self.targets = self.ui.workspaces(visible_first=True)
+        # Branch and device labels subscribe directly. Other row content
+        # depends on mutable task fields, output placement and current focus.
+        self.rendered = {
+            id(task): old
+            for task in self.targets
+            if (old := self.rendered.get(id(task))) is not None
+            and old == (task, self.ui.output(task), task is self.ui.current)
+        }
+        self.rows.prune(set(self.rendered))
         self.filter(previous=previous)
 
     def filter(self, *_: object, previous: Task | None = None) -> None:
         words = self.entry.get_text().casefold().split()
+        if not words:
+            previous = previous or self.ui.current
+            selected = next((i for i, task in enumerate(self.targets) if task is previous), 0)
+            self.replace(self.targets, "No matching workspaces", selected)
+            return
         matches: list[Task] = []
         selected = 0
-        if previous is None and not words:
-            previous = self.ui.current
         for task in self.targets:
             text = [task.title, task.section, Path(task.project).name, task.attention, task.outcome]
             if remote := task.remote:
@@ -59,8 +75,11 @@ class Switcher(Picker[Task]):
     def content(self, task: Task) -> WorkspaceRow:
         row = self.ui.activity.content(task)
         row.metadata.add(label(task.section.upper(), "group"))
-        if output := self.ui.output(task):
-            here = label("Current" if task is self.ui.current else output, "combo", 14)
+        output = self.ui.output(task)
+        current = task is self.ui.current
+        self.rendered[id(task)] = replace(task), output, current
+        if output:
+            here = label("Current" if current else output, "combo", 14)
             self.ui.monitors.apply(here, output)
             here.set_tooltip_text(output)
             row.headline.add(here)

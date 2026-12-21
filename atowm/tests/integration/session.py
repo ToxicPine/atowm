@@ -2207,6 +2207,13 @@ def check_leading(first: Gtk.Label, second: Gtk.Label) -> None:
 
 
 def exercise_app_cache() -> None:
+    local = shell.local_apps
+    index = local.entries(False)
+    assert index and local.entries(False) is index
+    assert [app.get_id() for _, _, app in local.entries(True)] == ["backend.desktop"]
+    local.monitor.emit("changed")
+    assert local.entries(False) is not index
+
     first = Target.parse("ssh://user@lab/one")
     second = Target.parse("ssh://user@lab/two")
     apps = [
@@ -3595,6 +3602,98 @@ def exercise_displays() -> None:
     print("Leftmost rail, collapsed edge, focused switcher and cross-monitor launch passed")
 
 
+def exercise_live_batches() -> None:
+    # No main-loop turn between edits. Exercise jumps, filtering, replacement
+    # and immediate dismissal while the first frame is still pending.
+    saved = [
+        Launch(uid(), f"Saved {i}", "", f"/tmp/collection/{i}", ["kitty"]) for i in range(48)
+    ]
+    with patch.object(shell.catalogue, "history", saved):
+        shell.action("history")
+        history = shell.prompt
+        assert isinstance(history, History) and history.filling
+        assert len(history.rows.entries) < len(history.matches) == len(saved)
+        first = history.rows.entries[0][1]
+        history.select(-1)
+        assert history.matches[history.index] is saved[-1]
+        history.entry.set_text("/tmp/collection/47")
+        assert history.matches == [saved[-1]]
+        history.entry.set_text("")
+        assert history.rows.entries[0][1] is first
+        history.entry.set_text("missing")
+        replacement = Launch(saved[0].origin, "Replacement", "", "/tmp/new", ["kitty"])
+        saved[0] = replacement
+        history.refresh()
+        history.entry.set_text("")
+        assert history.rows.entries[0][1] is not first
+        history.entry.set_text("replacement")
+        assert history.matches == [replacement]
+        history.dismiss()
+        assert not history.rows.entries and not history.rows.filtered
+    owner = weakref.ref(history)
+    del history, first
+    gc.collect()
+    pump(lambda: owner() is None, "An unfinished row callback retained History")
+
+    task = Task(uid(), "Batch candidate", "", str(Path.home()), ["kitty"])
+    with patch.object(shell.catalogue, "tasks", [*shell.catalogue.tasks, task]):
+        shell.action("switch")
+        switch = shell.prompt
+        assert isinstance(switch, Switcher)
+        switch.entry.set_text("candidate")
+        original = switch.rows.entries[0][1]
+        switch.entry.set_text("missing")
+        task.update("title", "Changed candidate")
+        switch.refresh()
+        switch.entry.set_text("candidate")
+        changed = switch.rows.entries[0][1]
+        assert changed is not original
+        content = changed.get_child()
+        assert isinstance(content, WorkspaceRow) and content.title.get_text() == task.title
+        switch.refresh()
+        assert switch.rows.entries[0][1] is changed
+        task.update("attention", "Please review")
+        switch.refresh()
+        assert switch.rows.entries[0][1] is not changed and switch.matches == [task]
+        switch.dismiss()
+
+    center = shell.notifications
+    ids = [
+        center.feed.push(Notice("Batch", f"Job {i:02}", "Report", internal=True), preview=False)
+        for i in range(40)
+    ]
+    center.open()
+    inbox = shell.prompt
+    assert isinstance(inbox, Inbox) and inbox.filling
+    assert len(inbox.by_id) < len(ids)
+    inbox.select(39)
+    assert inbox.selected == ids[0] and center.feed.history[ids[0]].read
+    assert not center.feed.history[ids[1]].read
+    old = inbox.by_id[ids[4]]
+    retained = inbox.by_id[ids[3]]
+    inbox.entry.set_text("job 2")
+    assert not old.get_visible()
+    center.feed.push(Notice("Batch", "Changed", "", internal=True), replace=ids[4], preview=False)
+    center.changed()
+    assert ids[4] not in inbox.by_id
+    inbox.entry.set_text("")
+    pump(lambda: not inbox.filling, "Inbox batches did not finish")
+    assert inbox.by_id[ids[4]] is not old and inbox.by_id[ids[3]] is retained
+    rows = [child for child in inbox.rows.get_children() if child.get_visible()]
+    assert rows == [inbox.by_id[i] for i in inbox.ids]
+    assert all(inbox.by_id[i].index == n for n, i in enumerate(inbox.ids))
+    view = inbox.scroll.get_vadjustment()
+    pump(lambda: view.get_upper() > view.get_page_size() + 600, "Inbox did not scroll")
+    view.set_value(600)
+    inbox.reveal()
+    assert view.get_value() == 600
+    inbox.dismiss()
+    for ident in ids:
+        center.feed.remove(ident)
+    center.changed()
+    print("Live updates, selection, row reuse and early batched dismissal passed")
+
+
 def exercise_pickers() -> None:
     original = shell.catalogue.history
     tasks = shell.catalogue.tasks
@@ -4135,6 +4234,8 @@ try:
     with patch.dict(shell.catalogue.appearance, motion=True):
         exercise_pickers()
     exercise_notifications()
+    with patch.dict(shell.catalogue.appearance, motion=False):
+        exercise_live_batches()
     exercise_app_cache()
     with patch.dict(shell.catalogue.appearance, motion=True):
         exercise_remote()

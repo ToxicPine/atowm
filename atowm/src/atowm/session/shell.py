@@ -27,7 +27,7 @@ from atowm.scopes.protocol import EDITS, GESTURES, Request
 from atowm.session import outputs, sway
 from atowm.session.closing import Closing
 from atowm.session.desktops import Desktops
-from atowm.session.launcher import Launcher
+from atowm.session.launcher import Launcher, LocalApps
 from atowm.session.placement import Placement
 from atowm.session.ssh import Connections
 from atowm.session.targets import select_tab, tabs
@@ -113,6 +113,7 @@ class Shell:
             status_items or [],
             options=bar_options,
         )
+        self.local_apps = LocalApps()
         self.ssh = Connections(self.pool, self.location_changed)
         self.activity = Activity(self.pool, self.ssh, self.location_changed)
         self.bars.sync(outputs.monitors(win.get_display()))
@@ -758,6 +759,7 @@ class Shell:
         self.window.destroy()
         self.system.stop()
         self.notifications.stop()
+        self.local_apps.stop()
         self.ssh.stop()
         self.bars.stop()
         self.activity.stop()
