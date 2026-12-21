@@ -187,7 +187,7 @@ filechooser .view:disabled { color: @textSubtle; }
 .controlTile:disabled label, .controlTile:disabled .glyph { opacity: .6; }
 .workspace .controlTile:hover { background-color: @surfaceHover; }
 .workspace .controlTile:focus { outline: none; border-color: @focus; }
-.workspace .controlTile:active { background-color: @surfacePressed; }
+.workspace .controlTile:active { background-color: @surfaceInset; }
 .controlLevel {
   background: @surfaceInset;
   border: 1px solid @border;
