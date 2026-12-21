@@ -62,43 +62,8 @@
 .inboxRow .subject { color: @textStrong; font-weight: bold; }
 .inboxRow .noticeBody { margin: 0 14px; }
 .workspace .inboxRow scrolledwindow, .workspace .inboxRow viewport { background: transparent; }
-.inboxRow .message, .inboxRow .actionLabel { color: @glassText; }
+.inboxRow .message { color: @glassText; }
 .inboxRow .noticeBody scrollbar.vertical { margin-left: 6px; }
-/* Leave the selection stripe exposed. The entire strip height is clickable. */
-.inboxRow .noticeActions {
-  margin-left: 3px;
-  background: alpha(@shadow, .2);
-  border-top: 1px solid @glassEdge;
-}
-.inboxRow .noticeActions > .noticeChoices,
-.inboxRow .noticeActions > scrolledwindow { margin-left: 11px; }
-.inboxRow .noticeChoices button {
-  min-height: 38px;
-  padding: 0 11px;
-  outline: none;
-}
-.inboxRow .noticeChoices button + button {
-  background: linear-gradient(alpha(@reflection, .22), alpha(@reflection, .22))
-    left center / 1px 16px no-repeat;
-  background-origin: border-box;
-}
-.inboxRow .noticeChoices button:hover + button:not(:hover),
-.inboxRow .noticeChoices button:focus + button:not(:hover) {
-  background-image: none;
-}
-.inboxRow .noticeChoices .actionLabel {
-  font-weight: bold;
-  text-shadow: 0 1px @glassDeep;
-}
-.noticeChoices .defaultAction .actionLabel,
-.noticeChoices button:hover .actionLabel,
-.noticeChoices button:focus .actionLabel,
-.noticeChoices button:active .actionLabel { color: @glassHighlight; }
-.inboxRow .noticeChoices button:hover, .inboxRow .noticeDismiss:hover .dismissSquare {
-  background: @glassRaised;
-  border-color: @glassLight;
-}
-
 .inboxRow .noticeActions .noticeDismiss {
   padding: 5px;
   border: 0;
@@ -112,9 +77,3 @@
   border: 1px solid transparent;
 }
 .inboxRow .noticeDismiss .dismissSquare > .glyph { color: @glassHighlight; }
-.inboxRow .noticeChoices button:focus, .inboxRow .noticeDismiss:focus .dismissSquare {
-  border-color: @focus;
-  background: @glassDeep;
-  box-shadow: 0 0 4px alpha(@accentBright, .32);
-}
-.inboxRow .noticeChoices button:active, .inboxRow .noticeDismiss:active .dismissSquare { background: @glassDeep; }

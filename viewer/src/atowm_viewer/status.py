@@ -1,9 +1,10 @@
 """Local feedback stays responsive when the remote display stops responding."""
 
 import logging
+from pathlib import Path
 
 import gi
-from atowm_common.colors import ui_colors
+from atowm_common.gtk import NOTICE, load_style, show_truncated
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
@@ -11,42 +12,15 @@ from gi.repository import Gio, GLib, Gtk, Pango
 
 
 def style(window: Gtk.Window) -> None:
-    colors = ui_colors()
-    css = (
-        """
-    #viewer, #viewer button {
-        background: %(canvas)s;
-        color: %(text)s;
-        font: 13px "DejaVu Sans", sans-serif;
-        text-shadow: none;
-        box-shadow: none;
-    }
-    #viewer button {
-        border: 1px solid %(borderStrong)s;
-        border-radius: 0;
-        min-height: 20px;
-        padding: 5px 9px;
-    }
-    #viewer button:hover { background: %(borderStrong)s; }
-    #viewer button:focus { border-color: %(focus)s; }
-    #viewer #veil { background: alpha(%(scrim)s, .58); }
-    #viewer #message {
-        background: %(surface)s;
-        color: %(text)s;
-        border: 1px solid %(borderStrong)s;
-        padding: 16px 22px;
-    }
-    #viewer #heading { font-size: 15px; font-weight: bold; }
-    #viewer #detail { font-size: 12px; }
-    """
-        % colors
-    )
-    provider = Gtk.CssProvider()
-    provider.load_from_data(css.encode())
     window.set_name("viewer")
-    Gtk.StyleContext.add_provider_for_screen(
-        window.get_screen(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
-    )
+    load_style(window.get_screen(), Path(__file__).with_name("status.css"))
+
+
+class Message(Gtk.Box):
+    def do_get_preferred_width(self) -> tuple[int, int]:
+        # Cap the whole card, including the spinner, at the notification width.
+        minimum, natural = Gtk.Box.do_get_preferred_width(self)
+        return minimum, max(minimum, min(natural, NOTICE.width))
 
 
 class Pause(Gtk.Revealer):
@@ -55,48 +29,52 @@ class Pause(Gtk.Revealer):
         self.connect("notify::child-revealed", self.hide_when_clear)
         veil = Gtk.EventBox(name="veil")
         self.add(veil)
-        message = Gtk.Box(
+        self.message = Message(
             name="message",
             orientation=Gtk.Orientation.VERTICAL,
-            spacing=14,
             halign=Gtk.Align.CENTER,
             valign=Gtk.Align.CENTER,
         )
-        veil.add(message)
-        row = Gtk.Box(spacing=12)
-        message.add(row)
-        self.spinner = Gtk.Spinner()
+        veil.add(self.message)
+        row = Gtk.Box(name="statusRow", spacing=11)
+        self.message.add(row)
+        self.spinner = Gtk.Spinner(valign=Gtk.Align.CENTER)
         row.add(self.spinner)
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
         row.add(text)
-        self.heading = Gtk.Label(name="heading", xalign=0, max_width_chars=44)
-        self.heading.set_ellipsize(Pango.EllipsizeMode.END)
-        text.add(self.heading)
-        self.detail = Gtk.Label(name="detail", xalign=0, max_width_chars=52, wrap=True)
+        self.heading = Gtk.Label(name="heading", xalign=0)
+        self.detail = Gtk.Label(name="detail", xalign=0, wrap=True)
         self.detail.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-        text.add(self.detail)
-        self.buttons = Gtk.Box(spacing=8, halign=Gtk.Align.END)
-        message.add(self.buttons)
+        # A long SSH error must leave room for Back in a narrow split.
+        self.detail.set_lines(4)
+        for label in (self.heading, self.detail):
+            label.set_ellipsize(Pango.EllipsizeMode.END)
+            label.set_has_tooltip(True)
+            label.connect("query-tooltip", show_truncated)
+            text.add(label)
+        self.actions = Gtk.Box()
+        self.actions.get_style_context().add_class("noticeActions")
+        choices = Gtk.Box()
+        choices.get_style_context().add_class("noticeChoices")
+        self.back = Gtk.Button(label="Back")
+        choices.add(self.back)
+        self.actions.add(choices)
+        self.message.add(self.actions)
 
-    def present(
-        self, heading: str, detail: str, button: Gtk.Button | None = None, *, busy: bool = False
-    ) -> None:
+    def present(self, heading: str, detail: str, *, busy: bool) -> None:
         self.heading.set_text(heading)
-        self.detail.set_text(detail)
+        self.detail.set_text(" ".join(detail.splitlines()))
         self.detail.set_visible(bool(detail))
         self.spinner.set_visible(busy)
         if busy:
             self.spinner.start()
         else:
             self.spinner.stop()
-        for child in self.buttons.get_children():
-            self.buttons.remove(child)
-        if button:
-            self.buttons.add(button)
-            button.show()
-        self.buttons.set_visible(button is not None)
+        self.actions.set_visible(not busy)
         self.show()
         self.set_reveal_child(True)
+        if not busy:
+            self.back.grab_focus()
 
     def clear(self) -> None:
         self.set_reveal_child(False)

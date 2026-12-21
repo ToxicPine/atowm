@@ -1,0 +1,48 @@
+#viewer {
+  background: @canvas;
+  font: 13px "DejaVu Sans", sans-serif;
+}
+#viewer #veil { background: alpha(@scrim, .58); }
+
+/* The notification face, with a ribbed rail that can grow with wrapped text. */
+#viewer #message {
+  border: 1px solid @shadow;
+  background:
+    repeating-linear-gradient(135deg, @enamelRaised, @enamelRaised 2px,
+      @enamel 2px, @enamel 4px, @enamelShade 4px, @enamelShade 5px)
+      left center / 12px 100% no-repeat,
+    repeating-linear-gradient(to bottom, alpha(@scrim, .13), alpha(@scrim, .13) 1px,
+      transparent 1px, transparent 3px),
+    linear-gradient(110deg, @surfaceHigh, @surfaceInset 75%, @surfaceRaised);
+  box-shadow: inset 0 1px @enamelLight, inset 0 -1px @enamelEdge,
+    inset 1px 0 @enamelLight, inset -1px 0 @border, 0 3px 14px alpha(@scrim, .6);
+}
+#viewer #statusRow {
+  margin-left: 12px;
+  border-left: 1px solid @shadow;
+  padding: 15px 20px 15px 14px;
+  background: repeating-linear-gradient(120deg, transparent, transparent 3px,
+      @enamelRaised 3px, @enamelRaised 6px) right bottom / 46px 5px no-repeat;
+  box-shadow: inset 1px 0 @enamelEdge;
+}
+#viewer spinner {
+  min-width: 18px;
+  min-height: 18px;
+  color: @info;
+  -gtk-icon-shadow: 0 0 4px alpha(@accentBright, .4);
+}
+#viewer #heading, #viewer #detail {
+  color: @text;
+  text-shadow: 0 1px @shadow;
+}
+#viewer #heading { font-size: 14px; font-weight: bold; }
+#viewer #detail { font-size: 12px; }
+#viewer .noticeActions {
+  margin-left: 12px;
+  background:
+    repeating-linear-gradient(to bottom, alpha(@shadow, .16), alpha(@shadow, .16) 1px,
+      transparent 1px, transparent 3px),
+    @glass;
+  box-shadow: inset 3px 0 @info, inset 0 -1px @glassEdge;
+}
+#viewer .noticeChoices { margin-left: 15px; }

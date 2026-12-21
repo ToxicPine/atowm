@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 
 from atowm.notifications.bus import NotificationBus
 from atowm.notifications.feed import Notice
+from atowm_common.gtk import NOTICE
 from atowm_remote import server
 from atowm_viewer import Target
 from atowm_viewer.client import DisplayPending, discover, request, sessions
@@ -124,6 +125,10 @@ try:
             viewer = Viewer(target, session, "Kitty", "kitty.desktop")
             assert viewer.pause.heading.get_text() == "Opening Kitty"
             assert viewer.pause.spinner.get_property("active") and not viewer.pause.detail.get_visible()
+            card = viewer.pause.message
+            assert card.get_preferred_width()[1] < NOTICE.width
+            viewer.pause.heading.set_text("Opening " + "W" * 100)
+            assert card.get_preferred_width()[1] == NOTICE.width
             pump(lambda: viewer.state.delay == 2)
             assert viewer.pause.heading.get_text() == "Opening Kitty"
             assert viewer.pause.spinner.get_property("active") and not viewer.pause.detail.get_visible()
@@ -145,6 +150,22 @@ try:
             subprocess.run(["swaymsg", "seat seat0 cursor release button1"], check=True)
 
         pump(lambda: not viewer.pause.get_mapped())
+        # A lost acknowledgement is the only interactive pause. Its action
+        # takes focus and returns input to the guest without sending a close.
+        error = OSError("No response from " + "w" * 250)
+        with patch("atowm_viewer.client.close_window", side_effect=error) as close:
+            viewer.window.close()
+            pump(lambda: viewer.pause.back.get_mapped() and viewer.pause.get_child_revealed())
+            assert viewer.pause.back.has_focus() and viewer.display.get_read_only()
+            assert not viewer.pause.spinner.get_visible()
+            assert viewer.pause.back.get_allocated_height() >= 38
+            assert card.get_allocated_width() == NOTICE.width
+            assert viewer.pause.detail.get_layout().get_line_count() == 4
+            assert viewer.pause.detail.get_layout().is_ellipsized()
+            viewer.pause.back.clicked()
+            pump(lambda: not viewer.pause.get_mapped())
+            assert viewer.display.has_focus() and not viewer.display.get_read_only()
+            close.assert_called_once()
         click(240)
         pump(lambda: viewer.window.get_title() != "other-window")
         click(1050)
@@ -189,7 +210,7 @@ try:
         subprocess.run(["swaymsg", "output HEADLESS-1 mode 1440x900"], check=True)
         pump(lambda: viewer.pause.heading.get_text() == "Reconnecting")
         assert viewer.pause.spinner.get_property("active")
-        assert not viewer.pause.detail.get_visible() and not viewer.pause.buttons.get_visible()
+        assert not viewer.pause.detail.get_visible() and not viewer.pause.actions.get_visible()
         pump(lambda: viewer.online)
         assert viewer.tunnel is not tunnel and tunnel.process.poll() is not None
         pump(lambda: viewer.display.get_allocated_width() > 1200 and guest_matches())
@@ -200,7 +221,7 @@ try:
         pump(lambda: viewer.state.close == "queued")
         assert viewer.pause.heading.get_text() == "Waiting to close"
         assert viewer.pause.detail.get_visible()
-        assert not viewer.pause.buttons.get_children() and not viewer.pause.buttons.get_visible()
+        assert not viewer.pause.actions.get_visible()
         with subprocess.Popen(["wtype", "-s", "100", "-k", "Escape", "-s", "120"]) as keyboard:
             pump(lambda: keyboard.poll() is not None)
             assert keyboard.wait() == 0

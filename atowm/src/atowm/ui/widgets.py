@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from html import escape
 
+from atowm_common.gtk import show_truncated
+
 from atowm.theme import COLORS
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, Gtk, Pango
@@ -98,13 +100,6 @@ def _center_ink(text: Gtk.Label, *_: object) -> None:
     text.set_margin_bottom(max(0, -offset))
 
 
-def _show_truncated(text: Gtk.Label, _x: int, _y: int, _keyboard: bool, tooltip: Gtk.Tooltip) -> bool:
-    if not text.get_layout().is_ellipsized():
-        return False
-    tooltip.set_text(text.get_text())
-    return True
-
-
 class KeyHints(Gtk.Label):
     """Keep the footer on one baseline, with one em inside a pair and two between pairs."""
 
@@ -115,7 +110,7 @@ class KeyHints(Gtk.Label):
             self.set_ellipsize(Pango.EllipsizeMode.END)
             self.set_max_width_chars(1)
             self.set_has_tooltip(True)
-            self.connect("query-tooltip", _show_truncated)
+            self.connect("query-tooltip", show_truncated)
         self.set_hints(*bindings)
 
     def set_hints(self, *bindings: tuple[str, str]) -> None:
@@ -137,10 +132,10 @@ def clipped_label(
     widget.set_tooltip_text(None)
     if tooltip_target is None:
         widget.set_has_tooltip(True)
-        widget.connect("query-tooltip", _show_truncated)
+        widget.connect("query-tooltip", show_truncated)
     else:
         tooltip_target.set_has_tooltip(True)
-        tooltip_target.connect_object("query-tooltip", _show_truncated, widget)
+        tooltip_target.connect_object("query-tooltip", show_truncated, widget)
     return widget
 
 

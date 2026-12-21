@@ -47,8 +47,6 @@ class Viewer:
         self.window.set_default_size(1024, 720)
         self.window.connect("delete-event", self.close_remote)
         self.window.connect("key-press-event", self.key)
-        self.back = Gtk.Button(label="Back")
-        self.back.connect("clicked", self.dismiss_error)
         self.display = GtkVnc.Display()
         self.display.set_shared_flag(True)
         self.display.set_force_size(False)
@@ -66,6 +64,7 @@ class Viewer:
         overlay = Gtk.Overlay()
         overlay.add(self.display)
         self.pause = Pause()
+        self.pause.back.connect("clicked", self.dismiss_error)
         overlay.add_overlay(self.pause)
         self.window.add(overlay)
         self.window.show_all()
@@ -258,8 +257,7 @@ class Viewer:
         if self.online:
             if isinstance(state.close, Unconfirmed):
                 self.pause_input()
-                self.pause.present("Close unconfirmed", state.close.detail, self.back)
-                self.back.grab_focus()
+                self.pause.present("Close unconfirmed", state.close.detail, busy=False)
                 return
             self.pause.clear()
             self.display.set_read_only(False)
@@ -271,7 +269,7 @@ class Viewer:
         if state.close == "queued":
             self.pause.present(
                 "Waiting to close",
-                f"The window will close when {self.target.destination} responds.",
+                f"Will ask {self.target.destination} to close the window.",
                 busy=True,
             )
         elif state.phase == "opening":
