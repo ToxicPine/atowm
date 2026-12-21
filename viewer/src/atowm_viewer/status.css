@@ -21,8 +21,6 @@
   margin-left: 12px;
   border-left: 1px solid @shadow;
   padding: 10px 14px;
-  background: repeating-linear-gradient(120deg, transparent, transparent 3px,
-      @enamelRaised 3px, @enamelRaised 6px) right bottom / 46px 5px no-repeat;
   box-shadow: inset 1px 0 @enamelEdge;
 }
 #viewer spinner {
