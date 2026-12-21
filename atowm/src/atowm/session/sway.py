@@ -29,7 +29,6 @@ class Node(TypedDict, total=False):
     app_id: str
     foreign_toplevel_identifier: str | None
     rect: dict[str, int]
-    window_rect: dict[str, int]
     deco_rect: dict[str, int]
     border: str
     current_border_width: int

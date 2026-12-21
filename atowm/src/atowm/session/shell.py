@@ -13,15 +13,13 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from atowm.model import DEFAULT_TERMINAL, LAST_WORKSPACE, SECTIONS, Catalogue, Task, Tile, View
+from atowm.model import DEFAULT_TERMINAL, LAST_WORKSPACE, SECTIONS, Catalogue, Task
 from atowm.notifications.center import Notifications
 from atowm.notifications.feed import Policy
 from atowm.notifications.inbox import Inbox
 from atowm.scopes import native
-from atowm.scopes.agent import AgentWindow
 from atowm.scopes.control import Control
-from atowm.scopes.desktop import Desktop
-from atowm.scopes.protocol import EDITS, Request
+from atowm.scopes.protocol import EDITS, GESTURES, Request
 from atowm.session import outputs, sway
 from atowm.session.closing import Closing
 from atowm.session.launcher import Launcher
@@ -57,10 +55,7 @@ class Shell:
         max_docked_rows: int = rail.DEFAULT_DOCKED_ROWS,
     ) -> None:
         self.catalogue = Catalogue()
-        self.runtime, self.controllers = runtime, controllers
-        self.views: dict[str, View] = {}
-        self.desktops: dict[str, Desktop] = {}
-        self.agents: dict[str, AgentWindow] = {}
+        self.controllers = controllers
         self.pending: dict[int, tuple[Task, int | None, subprocess.Popen[bytes]]] = {}
         self.placements: set[Placement] = set()
         self.closing: dict[str, Closing] = {}
@@ -373,11 +368,11 @@ class Shell:
             return sway.close_tab()
         if action in ("previous-tab", "next-tab"):
             tree = sway.query("get_tree")
-            group = tabs(self, tree)
+            group = tabs(tree)
             for index, target in enumerate(group):
                 if target.selected:
                     step = 1 if action == "next-tab" else -1
-                    return select_tab(self, tree, group[(index + step) % len(group)])
+                    return select_tab(tree, group[(index + step) % len(group)])
             return
         if action in ("horizontal", "vertical"):
             sway.command({"horizontal": "split h", "vertical": "split v"}[action])
@@ -386,7 +381,7 @@ class Shell:
             task,
             [DEFAULT_TERMINAL],
             tab=action == "tab",
-            controller=not task.agent and task.id not in self.control.owners and self.empty(task),
+            controller=task.id not in self.control.owners and self.empty(task),
         )
 
     def output(self, task: Task) -> str | None:
@@ -419,8 +414,6 @@ class Shell:
         items: list[tuple[str, Callable[[], object]]] = [
             (name, lambda a=action: self.edit_workspace(task, a)) for name, action in actions
         ]
-        if task.agent and task.id not in self.agents:
-            items.append(("Start independent display", lambda: self.start(task)))
         items.append(("Close workspace…", lambda: self.close_workspace(task, confirm=True)))
         menu(anchor, items)
 
@@ -475,8 +468,6 @@ class Shell:
             self.notifications.attention(task)
         elif action == "ack":
             self.notifications.acknowledge(task)
-        if action == "title" and task.id in self.agents:
-            self.agents[task.id].window.set_title(task.title)
         if action == "wake":
             self.open(task)
         elif target:
@@ -512,11 +503,7 @@ class Shell:
     def start(self, task: Task) -> None:
         """Run the initial command on explicit launch, independently of navigation."""
         self.open(task)
-        if self.current is not task or task.id in self.closing or task.id in self.agents:
-            return
-        if task.agent:
-            self.agents[task.id] = AgentWindow(self, task)
-        else:
+        if self.current is task and task.id not in self.closing:
             self.spawn(task, task.command, controller=True)
 
     def empty(self, task: Task) -> bool:
@@ -548,7 +535,7 @@ class Shell:
         cwd = cwd or task.cwd
         variables: dict[str, str] = {}
         try:
-            variables = self.control.grant_native(task, controller=controller)
+            variables = self.control.grant(task, controller=controller)
             env = {**os.environ, **variables, "PWD": cwd}
             process = (
                 placement.spawn(argv, env)
@@ -589,16 +576,16 @@ class Shell:
         threading.Thread(target=reap, daemon=True).start()
         return process.pid
 
-    def native_request(self, task: Task, req: Request) -> object:
+    def window_request(self, task: Task, req: Request) -> object:
         op = req["op"]
         if op in ("tree", "windows"):
             return sway.subtree(task)
         if (op in EDITS or op in ("tab", "split")) and task.id in self.closing:
             raise ValueError("Workspace is closing")
-        if op in EDITS or op in ("wm", "capture", "type", "key", "click"):
+        if op in EDITS or op in GESTURES or op in ("wm", "capture"):
             return native.operate(task, req)
         if op not in ("tab", "split"):
-            raise ValueError("This operation requires an independent display")
+            raise ValueError("Unknown window operation")
         if "anchor" in req:
             placement = Placement(task, req)
             self.spawn(task, req["command"], placement=placement)
@@ -608,11 +595,6 @@ class Shell:
         if op == "split":
             sway.command({"horizontal": "split h", "vertical": "split v"}[req["axis"]])
         return self.spawn(task, req["command"], tab=op == "tab")
-
-    def launch(
-        self, task: Task, tile: Tile, argv: list[str], axis: str | None, *, background: bool = False
-    ) -> dict[str, str]:
-        return self.agents[task.id].launch(task, tile, argv, axis, background=background)
 
     def shutdown(self) -> None:
         for placement in self.placements:
@@ -627,12 +609,6 @@ class Shell:
         self.activity.stop()
         self.events.close()
         self.control.close()
-        for agent in self.agents.values():
-            for screen in list(agent.screens.values()):
-                screen.close()
-            agent.screens.clear()
-        for desktop in list(self.desktops.values()):
-            self.pool.submit(desktop.stop)
         self.pool.shutdown(wait=True)
 
 

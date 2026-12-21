@@ -49,7 +49,7 @@ class Guide:
             self.targets.extend(catalog)
             self.initial = catalog.index(ui.current)
         else:
-            items = self.window.panes if kind == "panes" else tabs(ui, tree)
+            items = self.window.panes if kind == "panes" else tabs(tree)
             self.targets.extend(items)
             self.initial = next((i for i, item in enumerate(items) if item.selected), 0)
         self.index = self.initial
@@ -238,14 +238,9 @@ class Guide:
             return self.ui.open(target)
         tree = sway.query("get_tree")
         if isinstance(target, Tab):
-            return select_tab(self.ui, tree, target)
-        if not any(p.window == target.window and p.tile == target.tile for p in panes(self.ui, tree)):
-            return
-        sway.command(f"[con_id={target.window}] focus")
-        if target.tile:
-            view = self.ui.views[self.ui.current.id]
-            view.focus = view.visible.find(target.tile)
-            self.ui.agents[self.ui.current.id].refocus()
+            return select_tab(tree, target)
+        if any(p.window == target.window for p in panes(tree)):
+            sway.command(f"[con_id={target.window}] focus")
 
     def release(self) -> None:
         # Holding and releasing without moving must leave focus alone.

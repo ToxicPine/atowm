@@ -7,12 +7,11 @@ from atowm_common.protocol import NotPlaced, OutcomeUnknown
 from atowm_tools.cli import TEXT_HELP, Parser, add_reports, fail
 from atowm_tools.ipc import request
 
-from atowm.scopes.desktop import WINDOW_OPERATIONS
-from atowm.scopes.protocol import POSITIONS
+from atowm.scopes.protocol import BUTTONS, DIRECTIONS, POSITIONS, WINDOW_OPERATIONS
 
 
 def main() -> None:
-    parser = Parser(prog="atowm", description="Control your task or a tile within it.")
+    parser = Parser(prog="atowm", description="Control your workspace and its windows.")
     sub = parser.add_subparsers(dest="op", required=True)
     sub.add_parser("session", help="start the shell inside Sway").add_argument("--config", type=Path)
     add_reports(sub.add_parser)
@@ -24,9 +23,7 @@ def main() -> None:
     tab = sub.add_parser("tab")
     split = sub.add_parser("split")
     for p in (tab, split):
-        target = p.add_mutually_exclusive_group()
-        target.add_argument("--tile", help="descendant tile ID (default: scope root)")
-        target.add_argument(
+        p.add_argument(
             "--anchor",
             type=int,
             default=argparse.SUPPRESS,
@@ -57,17 +54,17 @@ def main() -> None:
     resize = sub.add_parser("resize", help="set a tiled window's share of its parent split")
     resize.add_argument("window", type=int)
     resize.add_argument("percent", type=int, help="percentage from 1 to 99")
-    for op in ("display", "windows", "wm"):
-        p = sub.add_parser(op)
-        p.add_argument("--app", help="application ID from tree (default: own display)")
-        if op == "wm":
-            p.add_argument("window", type=int)
-            p.add_argument("action", choices=WINDOW_OPERATIONS)
+    sub.add_parser("windows", help="show the workspace tree with window IDs")
+    wm = sub.add_parser("wm")
+    wm.add_argument("window", type=int)
+    wm.add_argument("action", choices=WINDOW_OPERATIONS)
     for op, help_text in (
         ("capture", "write a native window as PNG to stdout"),
         ("type", "type printable text into a background window"),
         ("key", "send XKB keys to a background window"),
         ("click", "click at window-local coordinates"),
+        ("drag", "drag between two points on the same surface"),
+        ("scroll", "scroll at a window-local point in wheel steps"),
     ):
         p = sub.add_parser(op, help=help_text)
         p.add_argument("window", type=int)
@@ -75,9 +72,19 @@ def main() -> None:
             p.add_argument("value", metavar="TEXT", help=TEXT_HELP)
         elif op == "key":
             p.add_argument("command", metavar="KEY", nargs="+")
-        elif op == "click":
+        elif op in ("click", "drag", "scroll"):
             p.add_argument("x", type=int)
             p.add_argument("y", type=int)
+            if op in ("click", "drag"):
+                p.add_argument("--button", choices=BUTTONS, default="left")
+            if op == "click":
+                p.add_argument("--double", action="store_const", dest="count", const=2, default=1)
+            elif op == "drag":
+                p.add_argument("end_x", type=int)
+                p.add_argument("end_y", type=int)
+            else:
+                p.add_argument("direction", choices=DIRECTIONS)
+                p.add_argument("steps", type=int, nargs="?", default=1, help="wheel steps (1–100)")
     args = parser.parse_args()
     if args.op == "session":
         from atowm.session.shell import run

@@ -1,4 +1,4 @@
-"""An actual headless host, GTK shell, RFB clients and three Sway seats."""
+"""A headless Sway session with the GTK shell and native Wayland clients."""
 
 import concurrent.futures
 import json
@@ -14,11 +14,10 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from atowm.integrations.waterfall import NAME, PATH
-from atowm.model import App, Catalogue, Launch, Task, uid
+from atowm.model import Catalogue, Launch, Task, uid
 from atowm.notifications.feed import Notice
 from atowm.notifications.inbox import Inbox
 from atowm.projects import Project
-from atowm.scopes.desktop import Desktop
 from atowm.session import sway
 from atowm.session.launcher import Launcher
 from atowm.session.shell import Shell
@@ -30,7 +29,7 @@ from atowm.status.controls import Controls, tile_row_sizes
 from atowm.status.topbar import BarOptions, TopBar
 from atowm.theme import NOTICE, chrome, load_theme
 from atowm.ui import glyphs
-from atowm.ui.bindings import Gdk, Gio, GLib, Gtk, GtkVnc, Layer, Pango
+from atowm.ui.bindings import Gdk, Gio, GLib, Gtk, Layer, Pango
 from atowm.ui.guide_surface import application_icon
 from atowm.ui.overlay import Overlay
 from atowm.ui.widgets import Wheel
@@ -52,15 +51,6 @@ def pump(until: Callable[[], object], message: str, *, timeout: float = 10) -> N
             return
         time.sleep(0.01)
     raise RuntimeError(message)
-
-
-def cli(
-    desktop: Desktop, *args: str, check: bool = True, program: str = "atowm"
-) -> subprocess.CompletedProcess[bytes]:
-    p = subprocess.run([program, *args], env={**os.environ, **desktop.variables}, capture_output=True)
-    if check and p.returncode:
-        raise RuntimeError(f"{args}: {p.stderr.decode()}")
-    return p
 
 
 def exercise_network() -> None:
@@ -846,7 +836,7 @@ def exercise_home() -> None:
     keys("-M", "logo", "-k", "Return", "-m", "logo")
     pump(lambda: sway.windows(sway.subtree(home)), "First Home terminal did not open")
     token = shell.control.owners[home.id]
-    assert shell.control.native[token] is home
+    assert shell.control.grants[token] is home
     with patch.object(shell.notifications, "error") as report:
         shell.close_workspace(saved)
         shell.action("close-workspace")
@@ -1371,13 +1361,13 @@ def exercise_placement(task: Task, *, visible: bool) -> None:
             main = client.placed(run(*at, "--fork", "--wait-for-tiled", "--", "bash", "-c", launch))
             assert windows()[main]["pid"] != int((cwd / "leader").read_text())
             grant = (cwd / "fork-token").read_text().strip()
-            assert shell.control.native[grant] is task and grant != client.env["ATOWM_TOKEN"]
+            assert shell.control.grants[grant] is task and grant != client.env["ATOWM_TOKEN"]
             (dialog,) = windows().keys() - original.keys() - {main}
             assert dialog in [w["id"] for w in sway.subtree(task)["floating_nodes"]]
             assert group(main)["layout"] == "tabbed"
             client.close(main)
             pump(
-                lambda: grant not in shell.control.native and windows().keys() == original.keys(),
+                lambda: grant not in shell.control.grants and windows().keys() == original.keys(),
                 "Leaked detached client",
             )
             assert not any(
@@ -1468,30 +1458,78 @@ def exercise_placement(task: Task, *, visible: bool) -> None:
     pump(lambda: sockets() == initial, "Placement left private sockets behind")
 
 
+def exercise_gestures(task: Task) -> None:
+    client = Native(task)
+    anchor = str(next(iter(client.windows())))
+    for mode, wheel, unit in (("v5", "axis_discrete", 1), ("modern", "axis_value120", 120)):
+        log = Path(task.cwd) / f"input-{mode}"
+        ident = client.placed(
+            client.run("tab", "--anchor", anchor, "--", "placement-probe", str(log), mode)
+        )
+        target = str(ident)
+        client.run("drag", target, "10", "20", "160", "50", reject=True)
+        client.run("drag", target, "10", "20", "10", "20", reject=True)
+        if mode == "modern":
+            client.run("drag", target, "10", "20", "110", "20", reject=True)
+        client.run("click", target, "10", "20", "--button", "right", "--double")
+        if mode == "modern":
+            pump(lambda: "popup " in log.read_text(), "No reply to background popup grab")
+            assert "popup dismissed" in log.read_text(), log.read_text()
+        client.run("drag", target, "10", "20", "13", "23", "--button", "middle")
+        client.run("scroll", target, "10", "20", "up", "2")
+        client.run("scroll", target, "10", "20", "right")
+        pump(lambda: log.read_text().count("wl_pointer leave") >= 4, "Missing pointer events")
+        events = [
+            line.removeprefix("wl_pointer ")
+            for line in log.read_text().splitlines()
+            if line.startswith("wl_pointer ") and line != "wl_pointer frame"
+        ]
+        assert events == [
+            "enter",
+            "button 273 1",
+            "button 273 0",
+            "button 273 1",
+            "button 273 0",
+            "leave",
+            "enter",
+            "button 274 1",
+            "motion 11 21",
+            "motion 12 22",
+            "motion 13 23",
+            "button 274 0",
+            "leave",
+            "enter",
+            "axis_source",
+            f"{wheel} 0 {-2 * unit}",
+            "axis 0 -30",
+            "leave",
+            "enter",
+            "axis_source",
+            f"{wheel} 1 {unit}",
+            "axis 1 15",
+            "leave",
+        ], events
+        client.close(ident)
+
+
 def exercise_background(task: Task, visible: Task) -> None:
     # Headless wlroots has no input devices. Attach a test keyboard and pointer.
-    path = shell.runtime / "input.rfb"
-    server = subprocess.Popen(["wayvnc", "-C", "/dev/null", f"unix:{path}"])
-    screen = GtkVnc.Display.new()
-    host = Gtk.OffscreenWindow()
-    host.add(screen)
-    host.show_all()
+    devices = subprocess.Popen(["test-devices"], stdout=subprocess.PIPE, text=True)
     try:
-        pump(path.is_socket, "No virtual devices")
-        with socket.socket(socket.AF_UNIX) as sock:
-            sock.connect(str(path))
-            assert screen.open_fd(sock.detach())
-        pump(screen.get_connection().is_initialized, "No keyboard")
+        assert devices.stdout and devices.stdout.readline().strip() == "ready"
         run = Native(task).run
         window, second = sway.windows(sway.subtree(task))
         target = str(second["id"])
         focused = next(w for w in (window, second) if w["focused"])
         run("key", str(focused["id"]), "Return", reject=True)
+        run("drag", str(focused["id"]), "1", "1", "10", "10", reject=True)
+        run("scroll", str(focused["id"]), "1", "1", "up", reject=True)
         shell.open(visible)
         pump(lambda: not sway.focus_path(sway.subtree(task)), "Workspace still focused")
         focus = sway.focus_path(sway.query("get_tree"))[-1]["id"]
         run("key", str(focus), "Return", reject=True)
         run("capture", str(focus), reject=True)
+        run("scroll", str(focus), "10", "20", "up", reject=True)
         run("key", target, "bad;focus", reject=True)
         run("key", target, "r", "NotAKeysym", reject=True)
         run("wm", target, "focus", reject=True)
@@ -1524,7 +1562,7 @@ def exercise_background(task: Task, visible: Task) -> None:
         assert sway.focus_path(sway.query("get_tree"))[-1]["id"] == focus
         assert shell.current is visible
         log = Path(task.cwd) / "foreground-events"
-        with subprocess.Popen(["placement-probe", str(log)]) as sentinel:
+        with subprocess.Popen(["placement-probe", str(log), "popup"]) as sentinel:
             try:
                 pump(
                     lambda: log.exists() and "activated" in log.read_text(), "Missing foreground client"
@@ -1536,152 +1574,32 @@ def exercise_background(task: Task, visible: Task) -> None:
                 sway.command(f"seat seat0 cursor set {x} {y}")
                 pump(lambda: "wl_pointer enter" in log.read_text(), "No pointer focus")
                 before = log.read_text()
+                exercise_gestures(task)
                 exercise_placement(task, visible=False)
                 changes = log.read_text()[len(before) :]
                 assert "wl_pointer" not in changes and "wl_keyboard leave" not in changes, changes
+                # A background menu must not intercept real seat input or prevent a real grab.
+                sway.command(f"seat seat0 cursor set {x + 5} {y}")
+                keys("-k", "a")
+                pump(lambda: "keyboard key" in log.read_text()[len(before) :], "Keyboard grab leaked")
+                pump(lambda: "wl_pointer motion" in log.read_text()[len(before) :], "Pointer grab leaked")
+                sway.command("seat seat0 cursor press button3")
+                sway.command("seat seat0 cursor release button3")
+                pump(lambda: "popup configured" in log.read_text(), "Real popup grab denied")
             finally:
                 sentinel.terminate()
         print("Native background keyboard, pointer, capture and workspace boundaries passed")
     finally:
-        screen.close()
-        host.destroy()
-        server.terminate()
-        server.wait()
+        devices.terminate()
+        devices.wait()
         shell.open(task)
 
 
 def exercise() -> None:
     shell.catalogue.projects.append(os.environ["HOME"])
-    # Existing independent-display catalogue entries retain their private seats.
-    home = str(Path.home())
-    task = Task(uid(), "Session test", home, home, shell.controllers["Terminal"], agent=True)
-    shell.catalogue.add(task)
-    shell.open(task)
-    assert task.id not in shell.agents and shell.empty(task)
-    with patch("atowm.session.shell.menu") as menu:
-        shell.actions(Gtk.Button(), task)
-        dict(menu.call_args.args[1])["Start independent display"]()
-    panel = shell.agents[task.id]
-    view = shell.views[task.id]
-    root = view.root
-    a = root.current
-    assert isinstance(a, App)
-    b = shell.launch(task, root, ["kitty", "bash", "--norc"], "horizontal")
-    right = root.find(b["tile"])
-    c = shell.launch(task, right, ["kitty", "bash", "--norc"], "vertical")
-    panel.expand(right)
-    panel.expand(right.find(c["tile"]))
-    panel.back()
-    panel.back()
-    assert view.visible is root
-    pump(
-        lambda: len(panel.screens) == 3 and all(s.get_width() > 0 for s in panel.screens.values()),
-        "Screens did not initialize",
-    )
-    pump(lambda: len(panes(shell, sway.query("get_tree"))) == 3, "Nested panes were not numbered")
-    panel.show_launcher(panel.stage, view.focus, "horizontal")
-    launcher = shell.prompt
-    assert launcher
-    pump(lambda: launcher.transition.value == 1, "Split launcher did not open")
-    check_centered(launcher)
-    initial = launcher.body.get_allocated_height()
-    keys("-k", "BackSpace", "-k", "Return")
-    check_error(launcher, "Could not launch application")
-    assert launcher.body.get_allocated_height() == initial
-    check_centered(launcher)
-    keys("-k", "Escape")
-    pump(lambda: shell.prompt is None, "Split launcher did not close")
-    hold("p", "1")
-    assert view.focus.current == a
-    hold("p", "3")
-    assert view.focus.current and view.focus.current.id == c["app"]
-    before = root.describe()
-    shell.open(task)
-    assert shell.views[task.id] is view
-    panel.expand(right)
-    panel.expand(right.find(c["tile"]))
-    pump(lambda: len(panes(shell, sway.query("get_tree"))) == 1, "Zoomed pane included hidden children")
-    devices = [shell.desktops[i] for i in (a.id, b["app"], c["app"])]
-
-    def worker() -> None:
-        controller, child, sibling = devices
-        tree = json.loads(cli(controller, "tree").stdout)
-        assert tree == before
-        windows = json.loads(cli(controller, "windows", "--app", b["app"]).stdout)
-
-        def leaves(node: sway.Node) -> Iterator[sway.Node]:
-            if node.get("app_id"):
-                yield node
-            for node in node.get("nodes", []):
-                yield from leaves(node)
-
-        window = next(w for w in leaves(windows) if w["app_id"] == "kitty")
-        cli(controller, "wm", "--app", b["app"], str(window["id"]), "focus")
-        assert cli(sibling, "windows", "--app", a.id, check=False).returncode != 0
-        assert cli(child, "close", check=False).returncode != 0
-        assert cli(child, "remember", "--", "kitty", check=False).returncode != 0
-        assert cli(controller, "working").stdout.strip() == b"Working"
-        for action in ("complete", "stopped", "failed", "idle"):
-            assert cli(controller, action).stdout.strip() == b"Active"
-        cli(controller, "unlock")
-        cli(child, "lock", program="atowmctl")
-        assert cli(child, "close", check=False).returncode != 0
-        assert cli(child, "display", "--app", a.id, check=False).returncode != 0
-        cli(child, "title", "--", "Verified", program="atowmctl")
-        cli(child, "unlock")
-        cli(controller, "lock")
-        cli(controller, "attention", "Check output", program="atowmctl")
-
-        def interact(i: int) -> None:
-            app_id = devices[i].variables["ATOWM_APP"]
-            for _ in range(40):
-                if b'"app_id": "kitty"' in cli(controller, "windows", "--app", app_id).stdout:
-                    break
-                time.sleep(0.1)
-            else:
-                raise RuntimeError("Missing terminal")
-            sockets = json.loads(cli(controller, "display", "--app", app_id).stdout)
-            assert set(sockets) == {"WAYLAND_DISPLAY", "SWAYSOCK"}
-            env = {**os.environ, **sockets}
-            subprocess.run(
-                ["wtype", f'echo "$ATOWM_APP" > proof{i}', "-k", "Return"], env=env, check=True
-            )
-            png = subprocess.check_output(["grim", "-"], env=env)
-            assert png.startswith(b"\x89PNG")
-            for _ in range(50):
-                path = Path.home() / f"proof{i}"
-                if path.exists() and path.read_text().strip() == app_id:
-                    return
-                time.sleep(0.05)
-            raise RuntimeError(f"Input was not routed to terminal {i}")
-
-        with concurrent.futures.ThreadPoolExecutor() as pool:
-            list(pool.map(interact, range(3)))
-
-    with concurrent.futures.ThreadPoolExecutor() as pool:
-        result = pool.submit(worker)
-        pump(result.done, "IPC timed out")
-        result.result()
-    panel.back()
-    panel.back()
-    assert root.describe() == before
-    original = panel.screens[a.id]
-    original.close()
-    pump(
-        lambda: (
-            a.id in panel.screens
-            and panel.screens[a.id] is not original
-            and panel.screens[a.id].get_width() > 0
-        ),
-        "Display did not reconnect",
-    )
-    assert shell.desktops[a.id] is devices[0]
-    assert task.title == "Verified" and task.attention == "Check output"
-    assert not panel.errors
-    assert all(d.app.poll() is None for d in devices)
-    shell.change(task, "snooze")
-    shell.open(task)
-    assert shell.views[task.id] is view
+    shell.home()
+    task = shell.current
+    pump(lambda: sway.windows(sway.subtree(task)), "Missing background controller")
     project = Path.home() / "native"
     project.mkdir()
     shell.catalogue.projects.append(str(project))
@@ -1700,7 +1618,7 @@ def exercise() -> None:
     pump(lambda: shell.current is not task, "Other task was not created")
     other = shell.current
     assert other is not None and other is not task
-    assert other.title == "Terminal" and not other.agent
+    assert other.title == "Terminal"
 
     def shortcut(key: str) -> None:
         subprocess.run(["wtype", "-s", "100", "-M", "logo", "-k", key, "-m", "logo"], check=True)
@@ -1733,7 +1651,7 @@ def exercise() -> None:
     assert native()[0]["rect"] == left["rect"] and native()[0]["visible"]
     assert tabs()[0]["nodes"][0]["id"] == right["id"]
     group_id = tabs()[0]["id"]
-    assert len(panes(shell, sway.query("get_tree"))) == 2
+    assert len(panes(sway.query("get_tree"))) == 2
     fallback = application_icon("missing.example.application")
     assert (
         isinstance(fallback, Gio.ThemedIcon)
@@ -1763,7 +1681,7 @@ def exercise() -> None:
     pump(lambda: tabs()[0]["nodes"][0]["focused"], "Tab wraparound failed")
     shortcut("Left")
     pump(lambda: tabs()[0]["nodes"][1]["focused"], "Previous tab failed")
-    shell.native_request(
+    shell.window_request(
         other,
         {"op": "tab", "command": ["bash", "-c", "sleep .3; exec kitty --title=delayed bash --norc"]},
     )
@@ -1792,12 +1710,6 @@ def exercise() -> None:
     sway.command("layout tabbed")
     assert any(node["layout"] == "tabbed" for node in sway.nodes(sway.subtree(other)))
     sway.command("layout toggle split")
-    try:
-        shell.native_request(other, {"op": "display"})
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("Native workspaces must not expose the host display")
     exercise_background(other, task)
     assert len(native()) == 2
     subprocess.run(["wtype", "-s", "100", "-M", "logo", "-k", "n", "-m", "logo"], check=True)
@@ -1827,32 +1739,8 @@ def exercise() -> None:
     assert shell.form.transition.value == 1 and shell.form.transition.tick is None
     shell.form.dismiss()
     assert shell.form is None
-    png = subprocess.check_output(["grim", "-"], env=devices[0].env)
-    assert png.startswith(b"\x89PNG")
-    assert shell.current is other
-    shell.open(task)
-    original_tab = view.focus.current
-    assert isinstance(original_tab, App)
-    extra = panel.launch(task, view.focus, ["kitty", "bash", "--norc"])
-    pump(
-        lambda: extra["app"] in panel.screens and panel.screens[extra["app"]].get_mapped(),
-        "Agent tab missing",
-    )
-    hold("grave", "1")
-    assert view.focus.current is original_tab
-    hold("grave", "2")
-    assert view.focus.current and view.focus.current.id == extra["app"]
-    shortcut("bracketright")
-    pump(lambda: view.focus.current is original_tab, "Super+] skipped the nested tab group")
-    shell.open(other)
-    # A background controller can close its own nested displays without taking focus.
-    with concurrent.futures.ThreadPoolExecutor() as pool:
-        future = pool.submit(cli, devices[0], "close")
-        pump(future.done, "Close command blocked")
-        future.result()
-    pump(lambda: task not in shell.catalogue.tasks, "Agent workspace did not close")
-    assert task.id not in shell.views and task.id not in shell.agents
-    assert all(d.app.poll() is not None for d in devices)
+    Native(task).run("close")
+    pump(lambda: task not in shell.catalogue.tasks, "Background workspace stayed open")
     assert shell.current is other and len(native()) == 2
     assert not shell.catalogue.history
 
@@ -1901,8 +1789,7 @@ def exercise() -> None:
     proof = project / "sub" / "resume-cwd"
     pump(proof.exists, "Resumed shell did not start")
     assert proof.read_text().strip() == str(project / "sub")
-    print("Close, independent teardown, terminal history and fresh controller launch passed")
-    print("Three concurrent terminals, nested zoom, permissions, capture and input passed")
+    print("Workspace close, terminal history and fresh controller launch passed")
 
 
 def check_error(dialog: Overlay, title: str) -> None:
@@ -2313,7 +2200,7 @@ def exercise_keyboard() -> None:
     keys("kybd", "-M", "ctrl", "-k", "Return", "-m", "ctrl")
     pump(lambda: shell.current and shell.current.id == direct.task_id, "Default launch failed")
     assert direct.picking, "Quick launch flashed the options form"
-    assert shell.current and shell.current.cwd == str(repo) and not shell.current.agent
+    assert shell.current and shell.current.cwd == str(repo)
     assert shell.current.title == "Terminal 2"
     keys("-M", "logo", "-k", "n", "-m", "logo")
     pump(lambda: shell.form is not None, "Workspace did not reopen")
@@ -2753,7 +2640,7 @@ def exercise_displays() -> None:
     # No late fallback to either workspace on that output is allowed.
     anchor = sway.windows(sway.subtree(task))[0]["id"]
     delayed = "until test -e unplugged; do sleep .02; done; exec placement-probe unplug-log"
-    pending = shell.native_request(
+    pending = shell.window_request(
         task, {"op": "tab", "anchor": anchor, "command": ["bash", "-c", delayed]}
     )
     assert isinstance(pending, concurrent.futures.Future)

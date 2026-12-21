@@ -1,11 +1,9 @@
-"""Close just the requested Sway workspace and its independent displays."""
+"""Close just the requested Sway workspace."""
 
 from __future__ import annotations
 
-import os
 import subprocess
 import time
-from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
 from atowm.model import Task
@@ -19,16 +17,12 @@ if TYPE_CHECKING:
 class Closing:
     def __init__(self, ui: Shell, task: Task) -> None:
         self.ui, self.task = ui, task
-        self.stopping: list[Future[None]] = []
         self.requested = False
         self.deadline = time.monotonic() + 10
         self.timer = 0
 
     def start(self) -> None:
         task = self.task
-        if panel := self.ui.agents.get(task.id):
-            self.stopping = panel.dispose()
-            panel.window.destroy()
         # Cancel launches that have not yet mapped a window. A late mapping
         # must never be routed back into a removed workspace.
         self.ui.cancel_placements(task)
@@ -47,20 +41,16 @@ class Closing:
                 self.requested = True
                 scope = f' workspace="^{sway.workspace(task)}$"'
                 for node in windows:
-                    if node["pid"] == os.getpid():
-                        continue
                     try:
                         sway.command(f"[con_id={node['id']}{scope}] kill")
                     except ValueError:
                         # A client can exit between get_tree and the close request.
                         continue
             pending = self.ui.launching(task)
-            if windows or pending or not all(f.done() for f in self.stopping):
+            if windows or pending:
                 if time.monotonic() < self.deadline:
                     return GLib.SOURCE_CONTINUE
                 raise ValueError("Some windows are still open. Finish saving and try closing again.")
-            for future in self.stopping:
-                future.result()
             if target := self.ui.replacement(task):
                 sway.switch(target)
             self.ui.control.forget(task)

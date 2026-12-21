@@ -1,11 +1,11 @@
 { runCommand, atowm, sway, makeFontsConf, dejavu_fonts, dbus, mesa
-, stdenv, wayland, wayland-scanner, wayland-protocols
+, stdenv, wayland, wayland-scanner, wayland-protocols, wlroots_0_20, libxkbcommon
 , gdk-pixbuf, librsvg, orbitron, jetbrains-mono
-, gtk3, gtk-vnc, gtk-layer-shell, gobject-introspection, wayvnc, grim, wtype, util-linux, kitty, xmessage, gitMinimal, libnotify }:
+, gtk3, gtk-layer-shell, gobject-introspection, grim, wtype, util-linux, kitty, xmessage, gitMinimal, libnotify }:
 let
   probe = runCommand "atowm-placement-probe" {
     nativeBuildInputs = [ stdenv.cc wayland-scanner ];
-    buildInputs = [ wayland ];
+    buildInputs = [ wayland libxkbcommon ];
   } ''
     xml=${wayland-protocols}/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml
     wayland-scanner client-header "$xml" xdg-shell.h
@@ -13,15 +13,22 @@ let
     activation=${wayland-protocols}/share/wayland-protocols/staging/xdg-activation/xdg-activation-v1.xml
     wayland-scanner client-header "$activation" xdg-activation.h
     wayland-scanner private-code "$activation" xdg-activation.c
+    for protocol in virtual-keyboard wlr-virtual-pointer; do
+      xml=${wlroots_0_20.src}/protocol/$protocol-unstable-v1.xml
+      wayland-scanner client-header "$xml" "$protocol.h"
+      wayland-scanner private-code "$xml" "$protocol.c"
+    done
     mkdir -p "$out/bin"
+    cc -I. ${./integration/devices.c} virtual-keyboard.c wlr-virtual-pointer.c \
+      -lwayland-client -lxkbcommon -o "$out/bin/test-devices"
     cc -I. ${./integration/probe.c} xdg-shell.c xdg-activation.c -lwayland-client -o "$out/bin/placement-probe"
   '';
 in runCommand "atowm-session-test" {
   nativeBuildInputs = [
-    atowm sway dbus libnotify wayvnc grim wtype util-linux kitty xmessage gitMinimal gobject-introspection
+    atowm sway dbus libnotify grim wtype util-linux kitty xmessage gitMinimal gobject-introspection
     atowm.env probe
   ];
-  buildInputs = [ gtk3 gtk-vnc gtk-layer-shell ];
+  buildInputs = [ gtk3 gtk-layer-shell ];
   __EGL_VENDOR_LIBRARY_FILENAMES = "${mesa}/share/glvnd/egl_vendor.d/50_mesa.json";
   FONTCONFIG_FILE = makeFontsConf { fontDirectories = [ dejavu_fonts orbitron jetbrains-mono ]; };
 } ''

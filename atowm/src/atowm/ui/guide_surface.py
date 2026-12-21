@@ -98,7 +98,7 @@ class GuideSurface(Gtk.Window):
                     if sway.workspace(task) == desktop["name"]:
                         self.identify(task, index)
                         break
-            self.panes = window_panes(ui, desktop, {"x": geometry.x, "y": geometry.y}, focused)
+            self.panes = window_panes(desktop, {"x": geometry.x, "y": geometry.y}, focused)
             for pane in self.panes:
                 self.add_icon(pane, left, geometry.width, geometry.height)
             break

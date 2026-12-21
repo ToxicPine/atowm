@@ -102,14 +102,9 @@ menuitem:hover {
   background: linear-gradient(@surfacePressed, @surfaceHover);
   border-left-color: @focus;
 }
-.tabs, .tabs scrolledwindow, .tabs viewport { background: @surface; }
-.tabs .tabOn { border-bottom: 2px solid @focus; }
-.tabs .tabOn label { color: @glassHighlight; }
-paned separator { min-width: 5px; min-height: 5px; background: @divider; }
-
-/* Use the same enamel and glass across lists and independent display tabs.
+/* Use the same enamel and glass across lists.
  * Hover changes only the base color, leaving the texture and selection intact. */
-.rail .grain, .rail .row, #pickerRows row, .inboxRow, .levelRow, .tabs .tab {
+.rail .grain, .rail .row, #pickerRows row, .inboxRow, .levelRow {
   background-color: @enamelShade;
   background-image: repeating-linear-gradient(135deg, alpha(@shadow, .24) 0%,
     alpha(@shadow, .24) 12%, alpha(@primaryHighlight, .08) 12%,
@@ -120,7 +115,7 @@ paned separator { min-width: 5px; min-height: 5px; background: @divider; }
   border-bottom: 1px solid @shadow;
   box-shadow: inset 0 1px @border, inset 0 -1px @enamelDeep;
 }
-.rail .selected, #pickerRows row:selected, .inboxRow.chosen, .levelRow.chosen, .tabs .tabOn {
+.rail .selected, #pickerRows row:selected, .inboxRow.chosen, .levelRow.chosen {
   background-color: @glass;
   background-size: auto;
   background-image: repeating-linear-gradient(to bottom, alpha(@shadow, .16) 0,
@@ -130,8 +125,8 @@ paned separator { min-width: 5px; min-height: 5px; background: @divider; }
 #pickerRows row:selected, .inboxRow.chosen, .levelRow.chosen {
   box-shadow: inset 3px 0 @info, inset 0 1px @glassLight, inset 0 -1px @glassEdge;
 }
-.rail .row:hover, #pickerRows row:hover, .tabs .tab:hover { background-color: @surfaceHover; }
-.rail .selected:hover, #pickerRows row:selected:hover, .tabs .tabOn:hover {
+.rail .row:hover, #pickerRows row:hover { background-color: @surfaceHover; }
+.rail .selected:hover, #pickerRows row:selected:hover {
   background-color: @glassRaised;
 }
 .rail .selected .taskTitle, #pickerRows row:selected .taskTitle, .inboxRow.chosen .subject,

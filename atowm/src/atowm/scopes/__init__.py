@@ -1,1 +1,1 @@
-"""Per-task control, permissions and independent application displays."""
+"""Workspace controller permissions and window operations."""

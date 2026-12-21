@@ -1,4 +1,4 @@
-"""The durable task catalogue and the live, recursive layout are independent."""
+"""Persistent workspaces and controller-saved launches."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ import os
 import secrets
 import tempfile
 import time
-from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -34,13 +33,12 @@ class Task:
     pinned: bool = False
     working: bool = False
     attention: str = ""
-    agent: bool = False
     outcome: str = ""
     started: float | None = None
 
     @property
     def is_home(self) -> bool:
-        return not self.project and not self.agent and self.cwd == str(Path.home())
+        return not self.project and self.cwd == str(Path.home())
 
     @property
     def elapsed(self) -> str:
@@ -104,7 +102,6 @@ class Launch:
     project: str
     cwd: str
     command: list[str]
-    agent: bool
     saved: float = field(default_factory=time.time)
     branch: str = ""
 
@@ -124,12 +121,11 @@ class Launch:
             task.project,
             cwd or task.cwd,
             list(command or task.command),
-            task.agent,
             branch=branch,
         )
 
     def recreate(self) -> Task:
-        return Task(uid(), self.title, self.project, self.cwd, self.command.copy(), agent=self.agent)
+        return Task(uid(), self.title, self.project, self.cwd, self.command.copy())
 
 
 class Catalogue:
@@ -146,10 +142,14 @@ class Catalogue:
                         entry["command"][0] = DEFAULT_TERMINAL
         self.appearance: dict[str, bool] = data.get("appearance", {})
         self.projects: list[str] = data.get("projects", [])
-        self.history: list[Launch] = [Launch(**entry) for entry in data.get("history", [])]
+        # Project only persisted fields understood by the current model.
+        self.history = [
+            Launch(**{k: v for k, v in entry.items() if k in Launch.__dataclass_fields__})
+            for entry in data.get("history", [])
+        ]
         self.tasks: list[Task] = []
         for raw in data.get("tasks", []):
-            task = Task(**raw)
+            task = Task(**{k: v for k, v in raw.items() if k in Task.__dataclass_fields__})
             if task.status == "settled":  # Migrate old catalogues without launching anything.
                 self.history.append(Launch.from_task(task))
             else:
@@ -253,116 +253,3 @@ class Catalogue:
         except BaseException:
             Path(pending.name).unlink(missing_ok=True)
             raise
-
-
-@dataclass
-class App:
-    command: list[str]
-    id: str = field(default_factory=uid)
-
-    @property
-    def label(self) -> str:
-        return Path(self.command[0]).name
-
-
-@dataclass
-class Split:
-    axis: str
-    left: "Tile"
-    right: "Tile"
-    ratio: float = 0.5
-    id: str = field(default_factory=uid)
-
-    @property
-    def label(self) -> str:
-        return " + ".join(
-            child.current.label if child.current else "…" for child in (self.left, self.right)
-        )
-
-
-@dataclass
-class Tile:
-    tabs: list[App | Split] = field(default_factory=list)
-    selected: int = 0
-    id: str = field(default_factory=uid)
-
-    @property
-    def current(self) -> App | Split | None:
-        return self.tabs[self.selected] if self.tabs else None
-
-    def tiles(self) -> Iterator[Tile]:
-        yield self
-        for tab in self.tabs:
-            if isinstance(tab, Split):
-                yield from tab.left.tiles()
-                yield from tab.right.tiles()
-
-    def apps(self) -> Iterator[App]:
-        return (tab for t in self.tiles() for tab in t.tabs if isinstance(tab, App))
-
-    def find(self, tile_id: str) -> Tile:
-        for tile in self.tiles():
-            if tile.id == tile_id:
-                return tile
-        raise ValueError("Tile is outside this scope or has closed")
-
-    def add(self, app: App, axis: str | None = None) -> Tile:
-        if axis and self.tabs:
-            child = Tile([app])
-            self.tabs[self.selected] = Split(axis, Tile([self.tabs[self.selected]]), child)
-            return child
-        self.tabs.append(app)
-        self.selected = len(self.tabs) - 1
-        return self
-
-    def remove(self, index: int) -> list[App]:
-        tab = self.tabs.pop(index)
-        self.selected = max(0, min(self.selected - (index < self.selected), len(self.tabs) - 1))
-        return [tab] if isinstance(tab, App) else [*tab.left.apps(), *tab.right.apps()]
-
-    def describe(self) -> dict[str, object]:
-        def describe_tab(tab: App | Split) -> dict[str, object]:
-            if isinstance(tab, App):
-                return {"app": tab.id, "name": tab.label}
-            return {"split": tab.axis, "children": [tab.left.describe(), tab.right.describe()]}
-
-        return {"tile": self.id, "selected": self.selected, "tabs": list(map(describe_tab, self.tabs))}
-
-
-class View:
-    """A zoom changes only the root being rendered, never the underlying tree."""
-
-    def __init__(self) -> None:
-        self.root = Tile()
-        self.stack = [self.root]
-        self.focus = self.root
-
-    @property
-    def visible(self) -> Tile:
-        return self.stack[-1]
-
-    def tab_group(self) -> Tile | None:
-        """Follow only selected splits, stopping at the current zoom boundary."""
-
-        def path(tile: Tile) -> list[Tile]:
-            if tile is self.focus:
-                return [tile]
-            tab = tile.current
-            if isinstance(tab, Split):
-                branch = path(tab.left) or path(tab.right)
-                if branch:
-                    return [tile, *branch]
-            return []
-
-        return next((t for t in reversed(path(self.visible)) if len(t.tabs) > 1), None)
-
-    def expand(self, tile: Tile) -> None:
-        self.visible.find(tile.id)
-        if self.visible is not tile:
-            self.stack.append(tile)
-        self.focus = tile
-
-    def back(self) -> None:
-        if len(self.stack) > 1:
-            self.stack.pop()
-        self.focus = self.visible

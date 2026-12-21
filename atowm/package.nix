@@ -1,18 +1,18 @@
-{ lib, callPackage, stdenvNoCC, makeWrapper, python3, gtk3, gtk-vnc, gtk-layer-shell
-, gobject-introspection, sway-unwrapped, grim, wayvnc, pipewire, wireplumber, systemd, brightnessctl, ddcutil, gitMinimal, iw, util-linux
+{ lib, callPackage, stdenvNoCC, makeWrapper, python3, gtk3, gtk-layer-shell
+, gobject-introspection, sway-unwrapped, grim, pipewire, wireplumber, systemd, brightnessctl, ddcutil, gitMinimal, iw, util-linux
 , kitty, adwaita-icon-theme, gsettings-desktop-schemas, wrapGAppsHook3
 , pythonSet }:
 let
   palette = callPackage ../common/palette.nix { };
   env = pythonSet.mkVirtualEnv "atowm-env" { atowm = [ ]; };
   desktopData = lib.makeSearchPath "share" [ kitty adwaita-icon-theme ];
-  tools = [ sway-unwrapped grim wayvnc pipewire wireplumber systemd brightnessctl ddcutil gitMinimal iw util-linux kitty ];
+  tools = [ sway-unwrapped grim pipewire wireplumber systemd brightnessctl ddcutil gitMinimal iw util-linux kitty ];
 in stdenvNoCC.mkDerivation {
   pname = "atowm";
   version = (builtins.fromTOML (builtins.readFile ./pyproject.toml)).project.version;
   dontUnpack = true;
   nativeBuildInputs = [ makeWrapper gobject-introspection wrapGAppsHook3 gitMinimal ];
-  buildInputs = [ gtk3 gtk-vnc gtk-layer-shell adwaita-icon-theme gsettings-desktop-schemas ];
+  buildInputs = [ gtk3 gtk-layer-shell adwaita-icon-theme gsettings-desktop-schemas ];
   passthru = {
     inherit env desktopData;
     runtimeTools = tools;
@@ -40,6 +40,6 @@ in stdenvNoCC.mkDerivation {
   meta = {
     mainProgram = "atowm";
     platforms = lib.platforms.linux;
-    description = "Task-oriented Sway session with recursive, independently controllable tiles";
+    description = "Task-oriented Sway session with workspace-scoped window control";
   };
 }
