@@ -1168,15 +1168,19 @@ def check_guide_shade(window: GuideSurface) -> None:
         assert not any(pixels[y * stride + rail.WIDTH : (y + 1) * stride])
         return
 
-    # Sample both clients away from the icons and workspace list.
+    # The list covers the shade without cutting it off at the sidebar edge.
     left, right = window.panes
     y = max(left.top, right.top) + 10
     row = pixels[y * stride : (y + 1) * stride]
+    assert window.shade.contains_point(left.left, y)
+    assert not window.shade.contains_point(left.left - 1, y)
     assert 0 < row[max(rail.WIDTH, left.left) + 10] == row[right.left] < 255
     assert not pixels[(right.top - 1) * stride + right.left]
     if right.floating_frame:
         assert left.left < right.left < left.right and not row[right.left - 1]
+        assert window.get_allocated_width() == 1440 < (right.left + right.right) // 2
     else:
+        assert left.left < rail.WIDTH and row[left.left] == 255
         assert left.right < right.left and not any(row[left.right : right.left])
 
 
@@ -1199,18 +1203,14 @@ def hold(key: str, *sequence: str) -> None:
             pump(lambda: all(b.get_allocated_width() > 1 for b in guide.badges), "Numbers never mapped")
             if not key:
                 check_guide_shade(guide.window)
-            if key == "p":
-                icons = guide.window.icons.get_children()
-                assert len(icons) == len(guide.targets)
-                for image, pane in zip(icons, guide.targets, strict=True):
-                    assert isinstance(image, Gtk.Image) and isinstance(pane, Pane)
-                    rect = image.get_allocation()
-                    assert image.translate_coordinates(
-                        guide.window, rect.width // 2, rect.height // 2
-                    ) == (
-                        (pane.left + pane.right) // 2,
-                        (pane.top + pane.bottom) // 2,
-                    )
+            icons = guide.window.icons.get_children()
+            for image, pane in zip(icons, guide.window.panes, strict=True):
+                assert isinstance(image, Gtk.Image)
+                rect = image.get_allocation()
+                assert image.translate_coordinates(guide.window, rect.width // 2, rect.height // 2) == (
+                    (pane.left + pane.right) // 2,
+                    (pane.top + pane.bottom) // 2,
+                )
             for target, badge in zip(guide.targets, guide.badges):
                 rect = badge.get_allocation()
                 corner = (rect.x + rect.width, rect.y + rect.height)
@@ -1713,7 +1713,12 @@ def exercise() -> None:
     assert all(w["border"] == "normal" and w["current_border_width"] == 1 for w in native())
     assert native()[0]["rect"]["x"] != native()[1]["rect"]["x"]
     left, right = native()
+    # Let the Super guide cover part of the left client without resizing it.
+    shell.toggle()
+    pump(lambda: native()[0]["rect"]["x"] < rail.WIDTH, "Sidebar did not release the left pane")
     hold("")
+    shell.toggle()
+    pump(lambda: native()[0]["rect"] == left["rect"], "Sidebar did not restore the left pane")
     shortcut("h")
     pump(lambda: native()[0]["focused"], "Super+H did not focus left")
     shortcut("l")
@@ -1783,7 +1788,8 @@ def exercise() -> None:
     assert len(sway.subtree(other)["floating_nodes"]) == 1
     floating = sway.subtree(other)["floating_nodes"][0]
     assert (floating["border"], floating["current_border_width"]) == ("normal", 1)
-    sway.command("resize set width 480 px height 320 px, move position center")
+    # Leave the floating frame visible but its center beyond the output.
+    sway.command("resize set width 480 px height 320 px, move absolute position 1250 px 240 px")
     hold("")
     sway.command("floating toggle")
     sway.command("layout tabbed")
