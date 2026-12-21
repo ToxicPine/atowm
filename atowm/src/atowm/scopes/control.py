@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import secrets
+import socket
 import socketserver
 import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import Future
+from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -188,5 +190,9 @@ class Control:
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def close(self) -> None:
+        # On Linux shutting down the listener wakes serve_forever's poll
+        # immediately. Existing client sockets are independent of the listener.
+        with suppress(OSError):
+            self.server.socket.shutdown(socket.SHUT_RDWR)
         self.server.shutdown()
         self.server.server_close()

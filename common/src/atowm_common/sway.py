@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
+import socket
+import struct
 import subprocess
+import time
 from collections.abc import Iterator
 from typing import Literal, TypedDict, overload
 
@@ -36,6 +40,48 @@ class Reply(TypedDict, total=False):
     error: str
 
 
+# Sway uses the i3 IPC header with native byte order and no alignment.
+_HEADER = struct.Struct("=6sII")
+_READS = {"get_workspaces": 1, "get_tree": 4}
+_MAX_REPLY = 32 * 1024 * 1024
+
+
+def _receive(channel: socket.socket, size: int, deadline: float) -> bytearray:
+    data = bytearray(size)
+    view = memoryview(data)
+    while view:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Sway IPC timed out")
+        channel.settimeout(remaining)
+        count = channel.recv_into(view)
+        if not count:
+            raise ValueError("Truncated Sway IPC reply")
+        view = view[count:]
+    return data
+
+
+def _read(path: str, kind: int) -> Node | list[Node]:
+    # One socket per read avoids sharing frames between GTK and worker threads.
+    # Fragments of a large tree share one deadline, even on a stalled compositor.
+    deadline = time.monotonic() + 3
+    with socket.socket(socket.AF_UNIX) as channel:
+        channel.settimeout(3)
+        channel.connect(path)
+        channel.sendall(_HEADER.pack(b"i3-ipc", 0, kind))
+        header = _receive(channel, _HEADER.size, deadline)
+        magic, length, reply = _HEADER.unpack(header)
+        if magic != b"i3-ipc" or reply != kind or length > _MAX_REPLY:
+            raise ValueError("Invalid Sway IPC header")
+        data = json.loads(_receive(channel, length, deadline))
+    if kind == _READS["get_tree"]:
+        if not isinstance(data, dict):
+            raise ValueError("Invalid Sway tree")
+    elif not isinstance(data, list) or not all(isinstance(node, dict) for node in data):
+        raise ValueError("Invalid Sway workspaces")
+    return data
+
+
 @overload
 def query(kind: Literal["get_tree"]) -> Node: ...
 @overload
@@ -45,6 +91,9 @@ def query(kind: Literal["command"], *args: str) -> list[Reply]: ...
 
 
 def query(kind: str, *args: str) -> Node | list[Node] | list[Reply]:
+    if kind in _READS and (path := os.getenv("SWAYSOCK")):
+        return _read(path, _READS[kind])
+    # Keep swaymsg's socket discovery and command acknowledgement semantics.
     try:
         result = subprocess.run(["swaymsg", "-r", "-t", kind, *args], capture_output=True, timeout=3)
     except subprocess.TimeoutExpired as error:
