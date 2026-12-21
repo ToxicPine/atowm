@@ -17,6 +17,7 @@ in stdenvNoCC.mkDerivation {
     mkdir -p "$out/bin"
   '';
   preFixup = ''
+    makeWrapper ${env}/bin/atowm-ssh "$out/bin/atowm-ssh" --prefix PATH : "${lib.makeBinPath [ openssh ]}"
     makeWrapper ${env}/bin/atowm-viewer "$out/bin/atowm-viewer" \
       "''${gappsWrapperArgs[@]}" --prefix PATH : "${lib.makeBinPath [ openssh libnotify ]}"
   '';

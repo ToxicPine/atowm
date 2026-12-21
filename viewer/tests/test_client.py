@@ -2,7 +2,9 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from atowm_viewer import Target
@@ -47,10 +49,25 @@ class Client(unittest.TestCase):
             with self.subTest(invalid), self.assertRaises(ValueError):
                 Target.parse("ssh://" + invalid)
 
+    def test_ordinary_login_and_project_directory_need_no_remote_helper(self) -> None:
+        self.assertEqual(Target.parse("ssh://me@lab").terminal(), ["ssh", "-t", "--", "me@lab"])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder).resolve() / "space ' $(false) é"
+            path.mkdir()
+            shell = path.parent / "login"
+            shell.write_text(f"#!{sys.executable}\nimport os, sys\nprint(sys.argv[1], os.getcwd())\n")
+            shell.chmod(0o700)
+            target = Target.parse(f"ssh://lab{path}")
+            command = target.terminal()[-1]
+            self.assertNotIn("atowm-remote", command)
+            result = subprocess.check_output(
+                ["sh", "-c", command], env={**os.environ, "SHELL": str(shell)}, text=True
+            )
+            self.assertEqual(result.strip(), f"-l {path}")
+
     def test_only_data_goes_over_stdin(self) -> None:
         target = Target.parse("ssh://box/dir with ' $(touch x)")
-        terminal = target.ssh(terminal=True)
-        self.assertEqual(terminal[-1], "atowm-remote --shell-path " + target.path.encode().hex())
+        self.assertNotIn(target.path, target.terminal()[-1])
         rows = [
             dict(desktop="id", name="App", command="untrusted"),
             dict(desktop="bad", name="Broken", session=".."),

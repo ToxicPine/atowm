@@ -382,7 +382,7 @@ class Create(Overlay):
                 title,
                 uri,
                 str(Path.home()),
-                [DEFAULT_TERMINAL, *target.ssh(terminal=True)],
+                [DEFAULT_TERMINAL, "atowm-ssh", uri],
             )
             catalogue.add(task, register=True)
         except (ValueError, OSError) as error:

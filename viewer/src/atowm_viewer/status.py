@@ -7,7 +7,7 @@ from atowm_common.colors import ui_colors
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, Gio, GLib, Gtk, Pango
+from gi.repository import Gio, GLib, Gtk, Pango
 
 
 def style(window: Gtk.Window) -> None:
@@ -52,6 +52,7 @@ def style(window: Gtk.Window) -> None:
 class Pause(Gtk.Revealer):
     def __init__(self) -> None:
         super().__init__(transition_type=Gtk.RevealerTransitionType.CROSSFADE, transition_duration=180)
+        self.connect("notify::child-revealed", self.hide_when_clear)
         veil = Gtk.EventBox(name="veil")
         self.add(veil)
         message = Gtk.Box(
@@ -76,17 +77,10 @@ class Pause(Gtk.Revealer):
         text.add(self.detail)
         self.buttons = Gtk.Box(spacing=8, halign=Gtk.Align.END)
         message.add(self.buttons)
-        self.connect("size-allocate", self.fit)
 
-    def fit(self, _: Gtk.Widget, rect: Gdk.Rectangle) -> None:
-        # In a narrow tile, keep all three close choices within reach.
-        vertical = rect.width < 400
-        orientation = Gtk.Orientation.VERTICAL if vertical else Gtk.Orientation.HORIZONTAL
-        if self.buttons.get_orientation() != orientation:
-            self.buttons.set_orientation(orientation)
-            self.buttons.set_halign(Gtk.Align.FILL if vertical else Gtk.Align.END)
-
-    def present(self, heading: str, detail: str, *buttons: Gtk.Button, busy: bool = False) -> None:
+    def present(
+        self, heading: str, detail: str, button: Gtk.Button | None = None, *, busy: bool = False
+    ) -> None:
         self.heading.set_text(heading)
         self.detail.set_text(detail)
         self.spinner.set_visible(busy)
@@ -96,14 +90,23 @@ class Pause(Gtk.Revealer):
             self.spinner.stop()
         for child in self.buttons.get_children():
             self.buttons.remove(child)
-        for button in buttons:
+        if button:
             self.buttons.add(button)
             button.show()
+        self.buttons.set_visible(button is not None)
+        self.show()
         self.set_reveal_child(True)
 
     def clear(self) -> None:
         self.set_reveal_child(False)
         self.spinner.stop()
+        self.hide_when_clear()
+
+    def hide_when_clear(self, *_: object) -> None:
+        # A transparent overlay still takes pointer events on GTK 3. Unmap
+        # its input window once the fade finishes, even on a quick reversal.
+        if not self.get_reveal_child() and not self.get_child_revealed():
+            self.hide()
 
 
 def notify_ended(name: str, destination: str) -> None:

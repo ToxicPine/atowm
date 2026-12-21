@@ -127,9 +127,9 @@ class GuideSurface(Gtk.Window):
             folder.get_style_context().add_class("project")
             folder.set_margin_start(9)
             self.heading.add(folder)
-            project = optical_label(
-                task.project if task.remote else Path(task.project).name or "/", "project", 24
-            )
+            remote = task.remote
+            path = (remote.path or "~") if remote else (Path(task.project).name or "/")
+            project = optical_label(path, "project", 32 if remote else 24)
             self.heading.add(project)
             if self.available >= 340 and not task.remote:
                 branch = self.ui.activity.worktrees.attach(task.cwd)

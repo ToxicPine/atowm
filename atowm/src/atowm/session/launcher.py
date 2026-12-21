@@ -44,7 +44,7 @@ class Launcher(Picker[App]):
         ]
         self.apps = self.entries([])
         if self.target:
-            self.status = label(f"Connecting to {self.target.destination}…", "appDetail", 54)
+            self.status = label(f"Checking remote apps on {self.target.destination}…", "appDetail", 54)
             self.details.get_style_context().add_class("summary")
             self.details.add(self.status)
         else:
@@ -72,7 +72,7 @@ class Launcher(Picker[App]):
 
     def lookup(self) -> None:
         if self.target and not self.closing and self.window.get_realized():
-            future = self.ui.pool.submit(discover, self.target)
+            future = self.ui.pool.submit(discover, self.target, self.ui.bars.control_path(self.target))
             future.add_done_callback(lambda f: GLib.idle_add(self.loaded, f))
 
     def loaded(self, future: Future[list[RemoteApp]]) -> None:
@@ -82,7 +82,7 @@ class Launcher(Picker[App]):
         try:
             remote = future.result()
         except Exception as error:
-            self.status.set_text(f"{host} offline  ·  Retrying…")
+            self.status.set_text(f"Remote apps unavailable on {host}")
             self.status.set_tooltip_text(str(error))
             remote = []
         else:

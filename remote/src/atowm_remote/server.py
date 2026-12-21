@@ -123,7 +123,7 @@ def handle(message: dict[str, str]) -> dict[str, object]:
         return dict(status="ok")
     if op == "attach":
         endpoint = directory / "vnc"
-        for _ in range(40):
+        for _ in range(100):
             if endpoint.is_socket():
                 break
             if not directory.is_dir():
@@ -194,10 +194,15 @@ def host() -> None:
     server = None
     title = info["name"]
     sent = None
+    next_query = restart = 0.0
     while True:
         if child and child.poll() and server is None:
             return
-        if not deadline and (server is None or server.poll() is not None):
+        if (
+            not deadline
+            and time.monotonic() >= restart
+            and (server is None or server.poll() is not None)
+        ):
             (directory / "vnc").unlink(missing_ok=True)
             (directory / "control").unlink(missing_ok=True)
             server = subprocess.Popen(
@@ -212,14 +217,19 @@ def host() -> None:
                     f"unix:{directory / 'vnc'}",
                 ]
             )
+            restart = time.monotonic() + 1
             sent = info["name"]
         if server and title != sent and rename(directory / "control", title):
             sent = title
         if select.select([events.stdout], [], [], 1)[0]:
+            # Coalesce animated titles before forking to read the current tree.
+            if (delay := next_query - time.monotonic()) > 0:
+                time.sleep(delay)
             if not os.read(events.stdout.fileno(), 65536):
                 return
         elif not deadline:
             continue
+        next_query = time.monotonic() + 0.15
         windows = sway.windows(sway.query("get_tree"))
         if windows:
             title = caption(windows, info["name"])

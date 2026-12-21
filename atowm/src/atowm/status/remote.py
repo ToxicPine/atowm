@@ -1,14 +1,14 @@
-"""Share one small SSH echo stream across visible workspaces on the same host."""
+"""Check SSH itself, even when the host has no shell tools or desktop support."""
 
 from __future__ import annotations
 
 import getpass
-import os
-import selectors
 import subprocess
+import tempfile
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 from atowm_viewer import Target
 from atowm_viewer.client import ssh_environment
@@ -44,6 +44,9 @@ class Connection:
         self.name = target.destination
         self.changed = changed
         self.stopped = threading.Event()
+        self.process: subprocess.Popen[bytes] | None = None
+        self.control = "none"
+        self.expires = 0.0
         self.lost: float | None = time.monotonic()
         threading.Thread(target=self.run, daemon=True).start()
 
@@ -62,49 +65,55 @@ class Connection:
             self.lost = time.monotonic()
         self.changed()
 
-    def ping(self, ssh: subprocess.Popen[bytes], timeout: int) -> bool:
-        assert ssh.stdin and ssh.stdout
-        ssh.stdin.write(b".")
-        ssh.stdin.flush()
-        deadline = time.monotonic() + timeout
-        with selectors.DefaultSelector() as poll:
-            poll.register(ssh.stdout, selectors.EVENT_READ)
-            while not self.stopped.is_set() and time.monotonic() < deadline:
-                if poll.select(1):
-                    return os.read(ssh.stdout.fileno(), 1) == b"."
-        return False
+    def stop(self) -> None:
+        self.stopped.set()
+        if self.process:
+            self.process.terminate()
+
+    def watch(self, name: str, control: Path) -> bool:
+        # OpenSSH publishes the control socket only after login. -N runs no
+        # remote command. Protocol keepalives catch a stalled TCP connection.
+        args = self.target.ssh_args(control=str(control))
+        args[1:1] = ["-M", "-N", "-oControlPersist=no", "-oForkAfterAuthentication=no"]
+        with subprocess.Popen(
+            args,
+            env=ssh_environment(),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ) as ssh:
+            self.process = ssh
+            try:
+                deadline = time.monotonic() + 10
+                while not self.stopped.is_set() and ssh.poll() is None:
+                    if control.is_socket():
+                        self.control = str(control)
+                        GLib.idle_add(self.update, name, True)
+                        ssh.wait()
+                        return True
+                    if time.monotonic() >= deadline:
+                        break
+                    self.stopped.wait(0.1)
+                return False
+            finally:
+                ssh.kill()
+                self.process = None
+                self.control = "none"
 
     def run(self) -> None:
         name = login(self.target)
-        delay = 0
         GLib.idle_add(self.update, name, False)
+        delay = 1
         while not self.stopped.is_set():
-            connected = False
             try:
-                # Avoid a fresh login every few seconds. A silent TCP connection
-                # isn't proof of life, so require a round trip on the SSH channel.
-                with subprocess.Popen(
-                    [*self.target.ssh_args(), "cat"],
-                    env=ssh_environment(),
-                    stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.DEVNULL,
-                ) as ssh:
-                    try:
-                        while not self.stopped.is_set() and self.ping(ssh, 5 if connected else 9):
-                            if not connected:
-                                connected = True
-                                GLib.idle_add(self.update, name, True)
-                                delay = 0
-                            if self.stopped.wait(3):
-                                return
-                    finally:
-                        ssh.kill()
+                with tempfile.TemporaryDirectory(prefix="atowm-ssh-") as directory:
+                    if self.watch(name, Path(directory) / "master"):
+                        delay = 1
             except OSError:
                 pass
             GLib.idle_add(self.update, name, False)
-            delay = min(15, max(1, delay * 2))
             self.stopped.wait(delay)
+            delay = min(15, delay * 2)
 
 
 class Server(Gtk.Box):
@@ -132,6 +141,13 @@ class Server(Gtk.Box):
             return
         self.previous = current
         labels = {"connected": "Connected", "retrying": "Connecting", "unreachable": "Unreachable"}
+        self.icon.display(
+            {
+                "connected": glyphs.SERVER,
+                "retrying": glyphs.SERVER_RETRY,
+                "unreachable": glyphs.SERVER_OFFLINE,
+            }[state]
+        )
         for key in labels:
             set_class(self.icon, "ssh-" + key, state == key)
         self.name.set_text(connection.name)

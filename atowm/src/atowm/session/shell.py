@@ -390,9 +390,7 @@ class Shell:
         task = self.current
         self.spawn(
             task,
-            [DEFAULT_TERMINAL, *remote.ssh(terminal=True)]
-            if (remote := task.remote)
-            else [DEFAULT_TERMINAL],
+            [DEFAULT_TERMINAL, "atowm-ssh", task.project] if task.remote else [DEFAULT_TERMINAL],
             tab=action == "tab",
             controller=task.id not in self.control.owners and self.empty(task),
         )

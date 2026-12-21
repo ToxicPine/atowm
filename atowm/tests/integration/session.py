@@ -28,7 +28,7 @@ from atowm.status import battery, displays, power, system
 from atowm.status import network as links
 from atowm.status.capture import Sink, Source
 from atowm.status.controls import Controls, tile_row_sizes
-from atowm.status.remote import Connection, login
+from atowm.status.remote import login
 from atowm.status.topbar import BarOptions, TopBar
 from atowm.theme import COLORS, NOTICE, chrome, load_theme
 from atowm.ui import glyphs
@@ -1970,13 +1970,6 @@ def exercise_remote() -> None:
     config = subprocess.CompletedProcess([], 0, b"host lab\nuser sam\n")
     with patch("subprocess.run", return_value=config):
         assert login(alias) == "sam@lab"
-    with patch.object(Target, "ssh_args", return_value=[]):
-        # Run the actual echo loop locally, replacing only the ssh prefix.
-        probe = Connection(Target.parse("ssh://sam@lab"), lambda: None)
-        try:
-            pump(lambda: probe.state() == "connected", "Missing SSH round trip")
-        finally:
-            probe.stopped.set()
     previous = shell.current
     assert "backend.desktop" not in {a["desktop"] for a in remote_catalogue(Path.home(), "")}
     uri = "ssh://user@lab:2222/remote only"
@@ -1984,7 +1977,8 @@ def exercise_remote() -> None:
     resume = RemoteApp("editor.desktop", "A remote editor", "Remote", "reconnect", "a" * 32)
     ready = Event()
 
-    def discover(_: object) -> list[RemoteApp]:
+    def discover(_: object, control: str) -> list[RemoteApp]:
+        assert control == "none"
         assert ready.wait(5)
         return [row, resume]
 
@@ -2045,7 +2039,7 @@ def exercise_remote() -> None:
         offline.set_exception(OSError("No route"))
         picker.loaded(offline)
         assert [app.get_id() for app in picker.matches] == ["backend.desktop"]
-        assert "offline" in picker.status.get_text()
+        assert "Remote apps unavailable" in picker.status.get_text()
         picker.accept()
         proof = Path.home() / "backend-env"
         pump(
@@ -2056,9 +2050,15 @@ def exercise_remote() -> None:
         assert "ATOWM_SSH_DESTINATION=user@lab" in env and "ATOWM_REMOTE_PATH=/remote only" in env
         with patch.object(shell, "spawn") as spawn:
             shell.action("terminal")
-            assert spawn.call_args.args[1][:2] == ["kitty", "ssh"]
+            assert spawn.call_args.args[1] == ["kitty", "atowm-ssh", uri]
         shell.open(previous)
-        assert connection.stopped.is_set() and not server.get_visible()
+        assert not server.get_visible() and connection.expires
+        shell.open(task)
+        assert next(iter(shell.bars.connections.values())) is connection and not connection.expires
+        shell.open(previous)
+        connection.expires = time.monotonic() - 1
+        shell.bars.refresh_servers()
+        assert connection.stopped.is_set()
         connection.update("user@lab", True)
         assert not server.get_visible() and not shell.bars.connections
     print("Remote workspace, SSH status, asynchronous discovery, wrapper and viewer routing passed")

@@ -40,9 +40,9 @@ def response(data: bytes) -> dict[str, Any]:
     return reply
 
 
-def request(target: Target, op: str, **fields: str) -> dict[str, Any]:
+def request(target: Target, op: str, *, control: str = "none", **fields: str) -> dict[str, Any]:
     result = subprocess.run(
-        target.ssh(),
+        target.ssh(control=control),
         input=json.dumps(dict(op=op, **fields)).encode() + b"\n",
         capture_output=True,
         env=ssh_environment(),
@@ -53,8 +53,8 @@ def request(target: Target, op: str, **fields: str) -> dict[str, Any]:
     return response(result.stdout)
 
 
-def discover(target: Target) -> list[RemoteApp]:
-    rows = request(target, "list", path=target.path).get("apps")
+def discover(target: Target, control: str = "none") -> list[RemoteApp]:
+    rows = request(target, "list", control=control, path=target.path).get("apps")
     if not isinstance(rows, list):
         raise ValueError("Missing remote application list")
     apps = []
@@ -88,7 +88,10 @@ def attach(target: Target, session: str) -> Tunnel | None:
     try:
         with child:
             process = subprocess.Popen(
-                target.ssh(), stdin=child.fileno(), stdout=child.fileno(), env=ssh_environment()
+                target.ssh(),
+                stdin=child.fileno(),
+                stdout=child.fileno(),
+                env=ssh_environment(),
             )
     except OSError:
         stream.close()

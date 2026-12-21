@@ -1,8 +1,18 @@
 # Remote workspaces
 
+The other computer only needs SSH. It can run any operating system. The
+local app launcher and workspace shortcuts work without installing atowm
+there. The optional Linux package adds remote app discovery and VNC windows.
+
 Press **Super+N**, type `ssh://dev/home/sam/project` and press **Enter**. The
 workspace opens its app launcher. **Super+D** opens it again. **Super+Return**
-opens an SSH terminal. The tab and split shortcuts use SSH too.
+opens an SSH terminal. The tab and split shortcuts use SSH too. You can
+create the workspace and launch a local frontend even while offline.
+
+Install the normal atowm desktop on your computer. Connect once with
+`ssh dev` to check the host key. Background checks use noninteractive SSH,
+so set up a key or an unlocked agent. Interactive terminals can still prompt
+for credentials.
 
 Use `ssh://[user@]host[:port][/absolute/path]`. Omit the path to use your
 remote home. Spaces are fine. Encode a literal `#`, `?` or `%` as `%23`,
@@ -11,23 +21,32 @@ hosts and identity files in `~/.ssh/config`. Use a bracketed IPv6 address.
 Keep passwords out of the address. The address is saved with the workspace
 and in recent projects.
 
+Without a path, the terminal requests a normal SSH login with the host’s
+default shell. With a path, the local `atowm-ssh` command asks the host’s
+`sh` to enter that directory and start the login shell. If the host lacks
+`sh` or the path is unavailable, press **Enter** after the error to try a
+plain login. Local wrappers always get the original destination and decoded
+project path, regardless of shell support.
+
 ## Read the connection indicator
 
 The bar on each screen shows the visible workspace’s SSH login next to the
 network name. If you leave out the username, atowm asks OpenSSH which user
 it would use for the alias. Hover for the status in words and any explicit port.
 
-Visible workspaces for the same destination and port share one SSH connection.
-Every three seconds it sends one byte to `cat` and waits for the echo. The first
-reply gets nine seconds, later ones get five. The check stops when the last
-matching workspace leaves the screen. A failed check retries automatically,
-even when red. A green icon means an SSH command answered. The launcher and
-the app’s picture can still have separate problems.
+Visible workspaces for the same destination and port share an authenticated
+SSH connection. It runs no command on the server. OpenSSH sends keepalives
+after three seconds of inactivity and allows two missed replies. The bar
+turns orange after a loss, then red after 15 seconds. It keeps retrying.
+The connection stays open for 30 seconds after switching away for quick
+returns. Remote app discovery can reuse it.
 
-## Set up the two computers
+A green icon with **Remote apps unavailable** is normal on an SSH-only
+machine. Local wrappers still work. Hover over the launcher status for the
+remote lookup error.
 
-- On your computer, install the usual atowm desktop. It includes the
-  [viewer](../viewer) (`atowm-viewer`, also available as `.#viewer`).
+## Optional Linux support for remote apps
+
 - On the remote Linux machine, install the [remote package](../remote) from
   the same revision. From the repository root, run `nix profile add .#remote`.
   On NixOS you can instead add `atowm.packages.${pkgs.stdenv.hostPlatform.system}.remote`
@@ -63,24 +82,26 @@ including document changes and dialogs. Hold the workspace shortcut to see
 the remote address in the guide. When the same desktop entry is installed
 locally the guide can also use its icon.
 
-## Disconnect, close and recover
+## Close and recover
 
-- **Disconnect** closes just this viewer. To return, open the launcher in a
-  workspace with the same SSH account and remote path and search for
-  **Reconnect**. This also works after you remove and recreate the workspace.
-  A detached app still uses remote resources.
-- **Super+Q** in a connected viewer offers **Cancel**, **Close remote window**
-  and **Disconnect**. **Esc** cancels. The close request goes to the focused window inside that
-  remote display once. Finish any save prompt there. For apps with several
-  windows, use the app's own Quit command to close them all. A workspace close
-  also asks each viewer. If a window remains open, atowm keeps the workspace.
-- During a network outage, leave the viewer open to retry automatically or
-  disconnect. atowm never queues an offline quit. If a close reply was lost,
-  check the app before trying again. If the app exited while you were offline,
-  the viewer closes once the host confirms the display is gone. A desktop
-  notification names the app and host. A prompt exit in the focused viewer
-  or just after a close request is normally silent. The host cannot reliably
-  tell a normal exit from a crash.
+- **Super+Q** or closing a local tab sends one normal close request to the
+  focused window in the remote display. The viewer stays available for a
+  save prompt, a veto or another window. For apps with several windows,
+  use the app’s own Quit command to close all of them.
+- Closing the workspace requests close on its remote windows too. If any
+  windows remain open, atowm keeps the workspace.
+- If the picture is frozen or reconnecting, closing the window shows
+  **Waiting to close**. Press **Esc** or **Cancel close** to keep working.
+  Otherwise the first live frame triggers one close request. A lost reply
+  shows **Close unconfirmed**. Check the app before trying again, since the
+  first request might already have reached it.
+- If the app exited while you were offline, the viewer closes once the host
+  confirms the display is gone. A notification names the app and host.
+  A prompt exit in the focused viewer or after a close request is normally
+  silent. The host cannot reliably tell a normal exit from a crash.
+- If the viewer crashes or the desktop restarts, open the launcher for the
+  same SSH destination, port and path and choose **Reconnect**. The app
+  may still be running under the remote user manager.
 
 ## Picture quality and interruptions
 
@@ -99,9 +120,8 @@ update, a **Picture frozen** message appears over the dimmed display. Input
 pauses while the message is visible. Input sent before the pause may still
 reach the app. A fresh frame restores control.
 
-After twelve seconds of silence the viewer
-reconnects automatically. A broken connection goes straight to **Reconnecting**.
-You can still use **Disconnect** in either state.
+After twelve seconds of silence the viewer reconnects automatically.
+A broken connection goes straight to **Reconnecting**.
 
 ## What runs on the server
 

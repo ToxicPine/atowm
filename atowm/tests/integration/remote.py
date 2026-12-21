@@ -68,7 +68,9 @@ def send(target: Target, op: str, **fields: str) -> object:
 
 
 bus = NotificationBus(push, lambda _: False)
+devices = subprocess.Popen(["test-devices"], stdout=subprocess.PIPE, text=True)
 try:
+    assert devices.stdout and devices.stdout.readline().strip() == "ready"
     with (
         patch.object(Target, "ssh", return_value=["atowm-remote"]),
         patch("atowm_viewer.viewer.request", send),
@@ -83,12 +85,25 @@ try:
         ipc = ["swaymsg", "-s", str(directory / "ipc")]
         subprocess.run([*ipc, "exec kitty --title other-window"], check=True)
         pump(lambda: viewer.window.get_title() == "other-window")
-        subprocess.run([*ipc, "kill"], check=True)
+
+        # Click the original guest, through the now invisible overlay. Check
+        # both the focused remote window and the local mirrored title.
+        def click(x: int) -> None:
+            subprocess.run(["swaymsg", f"seat seat0 cursor set {x} 300"], check=True)
+            # Let GTK dispatch motion before the button event.
+            moved = time.monotonic() + 0.2
+            pump(lambda: time.monotonic() >= moved)
+            subprocess.run(["swaymsg", "seat seat0 cursor press button1"], check=True)
+            subprocess.run(["swaymsg", "seat seat0 cursor release button1"], check=True)
+
+        pump(lambda: not viewer.pause.get_mapped())
+        click(240)
         pump(lambda: viewer.window.get_title() != "other-window")
-        viewer.confirm()
-        assert viewer.display.get_read_only() and viewer.pause.get_reveal_child()
-        viewer.keep.clicked()
-        assert not viewer.display.get_read_only() and not viewer.pause.get_reveal_child()
+        click(1050)
+        pump(lambda: viewer.window.get_title() == "other-window")
+        viewer.window.close()
+        pump(lambda: viewer.window.get_title() != "other-window" and not viewer.closing)
+        assert operations == ["start", "close"] and viewer.online
         # Simulate another viewer resizing the same guest. A remote configure
         # must not trigger a feedback loop that overrides the other viewer.
         subprocess.run(
@@ -110,8 +125,13 @@ try:
             pump(lambda: viewer.pause.get_child_revealed())
             assert not viewer.online and viewer.display.get_read_only()
             assert viewer.pause.heading.get_text() == "Picture frozen"
-            viewer.close_remote()
-            assert operations == ["start"]
+            viewer.window.close()
+            pump(lambda: viewer.pending_close)
+            assert viewer.window.get_focus() is viewer.back
+            with subprocess.Popen(["wtype", "-s", "100", "-k", "Escape", "-s", "120"]) as keyboard:
+                pump(lambda: keyboard.poll() is not None)
+                assert keyboard.wait() == 0
+            assert not viewer.pending_close and operations == ["start", "close"]
         finally:
             tunnel.process.send_signal(signal.SIGCONT)
         pump(lambda: viewer.online and not viewer.pause.get_child_revealed())
@@ -120,19 +140,22 @@ try:
         tunnel.process.send_signal(signal.SIGSTOP)
         pump(lambda: not viewer.online)
         subprocess.run(["swaymsg", "output HEADLESS-1 mode 1440x900"], check=True)
-        viewer.confirm()
-        assert viewer.quit_app.get_parent() is None and operations == ["start"]
         pump(lambda: viewer.online)
         assert viewer.tunnel is not tunnel and tunnel.process.poll() is not None
         pump(lambda: viewer.display.get_allocated_width() > 1200 and guest_matches())
-        viewer.confirm()
-        assert viewer.quit_app.get_parent() is viewer.pause.buttons
-        viewer.quit_app.clicked()
+        assert viewer.tunnel
+        viewer.tunnel.process.send_signal(signal.SIGSTOP)
+        pump(lambda: not viewer.online)
+        viewer.window.close()
+        pump(lambda: viewer.pending_close)
+        viewer.close_remote()
+        assert operations == ["start", "close"]
+        viewer.tunnel.process.send_signal(signal.SIGCONT)
         pump(lambda: host.poll() is not None)
         # Simulate systemd's RuntimeDirectory cleanup before the next attach.
         directory.rename(directory.with_name("ended"))
         pump(lambda: not viewer.window.get_realized())
-        assert operations == ["start", "close"]
+        assert operations == ["start", "close", "close"]
         assert not notices
         # The same authoritative "gone" reply without a local close request
         # should retire the stale viewer and leave a single desktop notice.
@@ -142,6 +165,8 @@ try:
         assert "Kitty & Tools" in notices[0].body and "example" in notices[0].body
         print("Guest resize, stall recovery, reattach, intentional close and window loss passed")
 finally:
+    devices.terminate()
+    devices.wait()
     bus.stop()
     if host.poll() is None:
         host.terminate()

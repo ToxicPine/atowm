@@ -40,7 +40,7 @@ class Target:
             "ATOWM_REMOTE_PATH": self.path,
         }
 
-    def ssh_args(self, *, terminal: bool = False) -> list[str]:
+    def ssh_args(self, *, terminal: bool = False, control: str = "none") -> list[str]:
         args = ["ssh"]
         if self.port:
             args.extend(["-p", str(self.port)])
@@ -52,21 +52,26 @@ class Target:
             "-a",
             "-x",
             "-oBatchMode=yes",
-            "-oControlPath=none",
+            f"-oControlPath={control}",
             "-oClearAllForwardings=yes",
             "-oConnectTimeout=6",
-            "-oServerAliveInterval=5",
+            "-oServerAliveInterval=3",
             "-oServerAliveCountMax=2",
             "--",
             self.destination,
         ]
 
-    def ssh(self, *, terminal: bool = False) -> list[str]:
-        args = self.ssh_args(terminal=terminal)
-        if terminal:
-            if self.path:
-                # A TTY needs stdin. Encode the path as one shell-independent
-                # argument, including for accounts whose login shell is Nu.
-                args.append("atowm-remote --shell-path " + self.path.encode().hex())
-            return args
-        return [*args, "atowm-remote"]
+    def ssh(self, *, control: str = "none") -> list[str]:
+        return [*self.ssh_args(control=control), "atowm-remote"]
+
+    def terminal(self) -> list[str]:
+        args = self.ssh_args(terminal=True)
+        if self.path:
+            # A remote command passes through the user's shell before sh.
+            # Encode every byte, including quotes and shell metacharacters.
+            encoded = "".join(f"\\0{byte:03o}" for byte in self.path.encode())
+            args.append(
+                """sh -c 'cd "$(printf "%b" "$1")" || exit 1; exec "${SHELL:-sh}" -l' """
+                + f"sh '{encoded}'"
+            )
+        return args

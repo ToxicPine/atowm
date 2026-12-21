@@ -6,6 +6,7 @@ requires-python = ">=3.13"
 dependencies = ["atowm-common", "PyGObject==3.56.3; sys_platform == 'linux'"]
 
 [project.scripts]
+atowm-ssh = "atowm_viewer.__main__:terminal"
 atowm-viewer = "atowm_viewer.__main__:main"
 
 [build-system]

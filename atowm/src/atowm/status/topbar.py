@@ -254,13 +254,24 @@ class TopBars:
     def workspaces(self, remotes: dict[Gdk.Monitor, Target]) -> None:
         self.remotes = remotes
         targets = set(remotes.values())
-        for target in self.connections.keys() - targets:
-            self.connections.pop(target).stopped.set()
+        for target, link in self.connections.items():
+            if target in targets:
+                link.expires = 0
+            elif not link.expires:
+                # Keep the authenticated link warm through short workspace visits.
+                link.expires = time.monotonic() + 30
         for target in targets - self.connections.keys():
             self.connections[target] = Connection(target, self.refresh_servers)
         self.refresh_servers()
 
+    def control_path(self, target: Target) -> str:
+        link = self.connections.get(Target(target.destination, target.port, ""))
+        return link.control if link else "none"
+
     def refresh_servers(self) -> None:
+        for target, link in list(self.connections.items()):
+            if link.expires and time.monotonic() >= link.expires:
+                self.connections.pop(target).stop()
         for monitor, bar in self.views.items():
             target = self.remotes.get(monitor)
             bar.server.display(self.connections.get(target) if target else None)
@@ -342,5 +353,7 @@ class TopBars:
         self.monitor.stop()
         for item in self.items.values():
             item.stop()
-        self.workspaces({})
+        for link in self.connections.values():
+            link.stop()
+        self.connections.clear()
         self.sync(set())

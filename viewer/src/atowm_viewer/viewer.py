@@ -38,21 +38,20 @@ class Viewer:
         self.tunnel: Tunnel | None = None
         self.online = False
         self.closing = False
+        self.pending_close = False
+        self.close_error = ""
+        self.start_error = ""
+        self.waiting = (f"Opening {name}…", target.destination)
         self.delay = 1
         self.starting = desktop is not None
         self.window = Gtk.Window(title=name, decorated=False)
         style(self.window)
         self.window.connect("destroy", self.destroyed)
         self.window.set_default_size(1024, 720)
-        self.window.connect("delete-event", self.confirm)
+        self.window.connect("delete-event", self.close_remote)
         self.window.connect("key-press-event", self.key)
-        self.keep = Gtk.Button(label="Cancel")
-        self.keep.connect("clicked", self.cancel)
-        self.quit_app = Gtk.Button(label="Close remote window")
-        self.quit_app.connect("clicked", self.close_remote)
-        self.detach = Gtk.Button(label="Disconnect")
-        self.detach.set_tooltip_text("Leave the app running remotely")
-        self.detach.connect("clicked", lambda _: self.window.destroy())
+        self.back = Gtk.Button()
+        self.back.connect("clicked", self.cancel)
         self.display = GtkVnc.Display()
         self.display.set_shared_flag(True)
         self.display.set_force_size(False)
@@ -73,7 +72,7 @@ class Viewer:
         overlay.add_overlay(self.pause)
         self.window.add(overlay)
         self.window.show_all()
-        self.pause.present(f"Opening {name}…", target.destination, self.detach, busy=True)
+        self.show_wait()
         self.connect(desktop)
 
     def destroyed(self, *_: object) -> None:
@@ -93,7 +92,6 @@ class Viewer:
         def worker() -> None:
             # A lost start reply can mean success. Always probe the original ID,
             # never issue a second start, even if the first attempt timed out.
-            error = ""
             if desktop:
                 try:
                     request(
@@ -104,31 +102,35 @@ class Viewer:
                         path=self.target.path,
                     )
                 except Exception as exc:
-                    error = str(exc)
+                    self.start_error = str(exc)
             try:
                 tunnel = attach(self.target, self.session)
             except Exception as exc:
                 GLib.idle_add(self.retry, str(exc))
                 return
-            GLib.idle_add(self.attached, tunnel, error)
+            GLib.idle_add(self.attached, tunnel)
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def attached(self, tunnel: Tunnel | None, error: str) -> None:
+    def attached(self, tunnel: Tunnel | None) -> None:
         if self.ended:
             if tunnel:
                 tunnel.stop()
             return
         if tunnel is None:
-            if self.starting:
-                self.detach.set_label("Dismiss")
-                self.detach.set_tooltip_text(None)
+            if self.pending_close:
+                self.window.destroy()
+            elif self.starting:
+                self.back.set_label("Dismiss")
+                self.back.disconnect_by_func(self.cancel)
+                self.back.connect("clicked", lambda _: self.window.destroy())
                 self.pause.present(
                     f"Could not open {self.name}",
-                    error or "The application ended before opening a window.",
-                    self.detach,
+                    self.start_error or "The application ended before opening a window.",
+                    self.back,
                 )
-                self.window.disconnect_by_func(self.confirm)
+                self.back.grab_focus()
+                self.window.disconnect_by_func(self.close_remote)
             else:
                 if time.monotonic() >= self.quiet_until:
                     notify_ended(self.name, self.target.destination)
@@ -159,10 +161,12 @@ class Viewer:
         self.online = True
         self.starting = False
         self.delay = 1
-        self.pause.clear()
-        self.display.set_read_only(False)
-        self.display.grab_focus()
+        self.resume()
         self.schedule_resize()
+        if self.pending_close:
+            self.close_remote()
+        elif self.close_error:
+            self.show_error()
 
     def schedule_resize(self, *_: object) -> None:
         # The widget may already be allocated when VNC connects. Coalesce drag
@@ -213,7 +217,21 @@ class Viewer:
     def freeze(self, heading: str, detail: str) -> None:
         self.online = False
         self.pause_input()
-        self.pause.present(heading, detail, self.detach, busy=True)
+        self.waiting = heading, detail
+        self.show_wait()
+
+    def show_wait(self) -> None:
+        if self.pending_close:
+            self.back.set_label("Cancel close")
+            self.pause.present(
+                "Waiting to close",
+                f"The window will close when {self.target.destination} responds.",
+                self.back,
+                busy=True,
+            )
+            self.back.grab_focus()
+        else:
+            self.pause.present(*self.waiting, busy=True)
 
     def disconnected(self, *_: object) -> None:
         if not self.tunnel:
@@ -232,64 +250,64 @@ class Viewer:
             return
         if not interrupted:
             self.quiet_until = 0.0
-        self.freeze("Reconnecting…", f"{reason} · Retrying in {self.delay}s")
+        if self.starting and reason == "Waiting for remote display":
+            self.delay = 1
+            self.freeze(f"Opening {self.name}…", self.target.destination)
+        else:
+            self.freeze("Reconnecting…", f"{reason} · Retrying in {self.delay}s")
         GLib.timeout_add_seconds(self.delay, self.connect)
         self.delay = min(15, self.delay * 2)
 
     def key(self, _: Gtk.Window, event: Gdk.EventKey) -> bool:
-        if self.online and self.pause.get_reveal_child() and event.keyval == Gdk.KEY_Escape:
+        if (self.pending_close or self.close_error) and event.keyval == Gdk.KEY_Escape:
             self.cancel()
             return True
         return False
 
-    def confirm(self, *_: object) -> bool:
-        if not self.online:
-            # Never queue a close to be delivered to some future save dialog.
-            self.detach.grab_focus()
-            return True
-        self.pause_input()
-        if self.closing:
-            self.keep.set_label("Back")
-            self.pause.present(
-                "Requesting close…", self.target.destination, self.keep, self.detach, busy=True
-            )
-        else:
-            self.keep.set_label("Cancel")
-            self.pause.present(
-                "Close the remote window?",
-                f"Disconnect to leave the app running on {self.target.destination}.",
-                self.keep,
-                self.detach,
-                self.quit_app,
-            )
-        self.keep.grab_focus()
-        return True
+    def resume(self) -> None:
+        self.pause.clear()
+        self.display.set_read_only(False)
+        self.display.grab_focus()
 
     def cancel(self, *_: object) -> None:
+        self.pending_close = False
+        self.close_error = ""
         if self.online:
-            self.pause.clear()
-            self.display.set_read_only(False)
-            self.display.grab_focus()
+            self.resume()
+        else:
+            self.show_wait()
 
-    def close_remote(self, *_: object) -> None:
-        if self.closing or not self.online:
-            return
+    def show_error(self) -> None:
+        self.pause_input()
+        self.back.set_label("Back")
+        self.pause.present("Close unconfirmed", self.close_error, self.back)
+        self.back.grab_focus()
+
+    def close_remote(self, *_: object) -> bool:
+        # One local delete means one ordinary guest close. Keep showing the
+        # guest until it exits, since it can open a save dialog or veto closing.
+        if self.closing or self.ended:
+            return True
+        self.close_error = ""
+        if not self.online:
+            self.pending_close = True
+            self.show_wait()
+            return True
+        self.pending_close = False
         self.closing = True
         self.quiet_until = time.monotonic() + 10
-        self.cancel()  # Leave the app interactive for save prompts.
+        self.resume()
 
         def done(error: str = "") -> None:
             self.closing = False
-            if not self.online:
+            if self.ended or not error:
                 return
-            if error:
-                self.quiet_until = 0
-                self.pause_input()
-                self.keep.set_label("Back")
-                self.pause.present("Close unconfirmed", error, self.keep, self.detach)
-                self.keep.grab_focus()
-            else:
-                self.cancel()
+            # A lost reply might mean the app already received the request.
+            # Never replay it into a save dialog on the next connection.
+            self.quiet_until = 0
+            self.close_error = error
+            if self.online:
+                self.show_error()
 
         def worker() -> None:
             try:
@@ -300,6 +318,7 @@ class Viewer:
             GLib.idle_add(done)
 
         threading.Thread(target=worker, daemon=True).start()
+        return True
 
 
 def view(uri: str, session: str, name: str, desktop: str | None) -> None:

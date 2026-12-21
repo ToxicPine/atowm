@@ -8,6 +8,7 @@ import secrets
 import tempfile
 import time
 from dataclasses import asdict, dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, TypeIs, get_args
 
@@ -18,6 +19,14 @@ from atowm_viewer import Target
 TASK_ACTIONS = (*RUN_ACTIONS, "attention", "ack", "title", "remember", "close")
 SECTIONS = ("Pinned", "Active", "Working", "Snoozed")
 LAST_WORKSPACE = "Create another workspace first with Super+N or Super+Shift+N."
+
+
+@lru_cache(maxsize=128)
+def remote_project(uri: str) -> Target | None:
+    try:
+        return Target.parse(uri)
+    except ValueError:
+        return None  # A malformed saved address must not prevent shell startup.
 
 
 def uid() -> str:
@@ -87,7 +96,7 @@ class Task:
 
     @property
     def remote(self) -> Target | None:
-        return Target.parse(self.project) if self.project.startswith("ssh://") else None
+        return remote_project(self.project) if self.project.startswith("ssh://") else None
 
     @property
     def is_home(self) -> bool:

@@ -73,7 +73,20 @@ def _server(cr: cairo.Context) -> None:
         path(cr, ((-5, y + 3), (-4, y + 3)))
 
 
+def _server_retry(cr: cairo.Context) -> None:
+    _server(cr)
+    for x in (0, 2.5, 5):
+        path(cr, ((x, 4), (x, 4)))
+
+
+def _server_offline(cr: cairo.Context) -> None:
+    _server(cr)
+    path(cr, ((-8, -9), (8, 9)))
+
+
 SERVER = Glyph(_server, stroke=1.6, grid=20)
+SERVER_RETRY = Glyph(_server_retry, stroke=1.6, grid=20)
+SERVER_OFFLINE = Glyph(_server_offline, stroke=1.6, grid=20)
 
 
 def _activity(cr: cairo.Context) -> None:

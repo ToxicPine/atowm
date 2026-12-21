@@ -1,7 +1,5 @@
 import json
 import os
-import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,21 +16,6 @@ class Server(unittest.TestCase):
         self.assertEqual(caption([{"focused": True, "name": "  a\nb  "}], "Editor"), "a b")
         title = caption([{"focused": True, "name": "é" * 150}], "Editor")
         self.assertEqual(title, "é" * 127)
-
-    def test_login_shell_starts_in_the_decoded_directory(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="project space ") as folder:
-            path = Path(folder).resolve()
-            shell = path / "shell"
-            shell.write_text(
-                f"#!{sys.executable}\nimport os, sys\nprint(sys.argv[1], os.getcwd(), os.environ['PWD'])\n"
-            )
-            shell.chmod(0o700)
-            result = subprocess.check_output(
-                [sys.executable, "-I", "-m", "atowm_remote", "--shell-path", str(path).encode().hex()],
-                env={**os.environ, "SHELL": str(shell)},
-                text=True,
-            )
-            self.assertEqual(result.strip(), f"-l {path} {path}")
 
     def test_reconnect_is_scoped_to_project_and_close_targets_one_leaf(self) -> None:
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, XDG_RUNTIME_DIR=folder):
