@@ -3,6 +3,7 @@
 import os
 import secrets
 import select
+import shutil
 import signal
 import subprocess
 import sys
@@ -12,6 +13,7 @@ import time
 import tty
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass, field
+from math import ceil
 from types import FrameType
 from typing import Literal
 
@@ -33,21 +35,36 @@ def hangup(signum: int, frame: FrameType | None) -> None:
     raise Closed
 
 
-def choose(keys: str, delay: int = 0) -> str:
-    """Accept one key, discarding typeahead left by the previous remote shell."""
+def choose(*items: tuple[str, str], delay: int = 0) -> str:
+    """Show only live shortcuts. Keep SSH's own diagnostics in scrollback."""
     fd = sys.stdin.fileno()
     if not os.isatty(fd):
         return "q"
+    keys = {key.lower() for key, _ in items}
+    items = (*items, ("Q", "Close"))
+    width = sum(len(key) + len(label) + 6 for key, label in items) - 3
+    gap = "   " if width <= shutil.get_terminal_size().columns else "\n"
+    row = gap.join(f"\033[7;36m {key} \033[0m {label}" for key, label in items)
+    if delay:
+        row += "\n"
+    # Discard typeahead before showing the choices, so a fast keypress counts.
     saved = tty.setcbreak(fd)
     try:
         # Kitty's normal shell integration distinguishes an idle prompt from
         # a running command when deciding whether to confirm a window close.
-        print("\033]133;D\007\033]133;A\007", end="", flush=True)
+        print("\033]133;D\007\033]133;A\007\033[?25l" + row, end="", flush=True)
         deadline = time.monotonic() + delay
         while True:
-            timeout = max(0.0, deadline - time.monotonic()) if delay else None
+            timeout = None
+            if delay:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return "retry"
+                seconds = ceil(remaining)
+                print(f"\r\033[KRetrying in {seconds}s", end="", flush=True)
+                timeout = remaining - (seconds - 1)
             if not select.select([fd], [], [], timeout)[0]:
-                return "retry"
+                continue
             key = os.read(fd, 1).decode("ascii", errors="replace").lower()
             if key in ("", "q", "\x04"):
                 return "q"
@@ -58,6 +75,8 @@ def choose(keys: str, delay: int = 0) -> str:
     finally:
         with suppress(termios.error):  # The PTY may already be gone.
             termios.tcsetattr(fd, termios.TCSAFLUSH, saved)
+        with suppress(OSError):
+            print("\r\033[K" + "\033[A\033[K" * row.count("\n") + "\033[?25h", end="", flush=True)
 
 
 def command(
@@ -182,13 +201,11 @@ class Login:
 
     def explain(self) -> None:
         if isinstance(self.mode, Persistent):
-            print(f"Reconnecting resumes zmx session {self.mode.name} if it’s still running.")
+            print(f"zmx will resume {self.mode.name} if it’s still running.")
         elif self.mode == "missing":
-            print(
-                "\033[1;33mWarning\033[0m  zmx wasn’t found on the server. Reconnecting opens a new shell."
-            )
+            print("\033[1;33mWarning\033[0m  zmx wasn’t found. Retrying starts a new shell.")
         elif self.mode == "plain":
-            print("\033[1;33mWarning\033[0m  Plain SSH login. Reconnecting opens a new shell.")
+            print("\033[1;33mWarning\033[0m  Plain SSH login. Retrying starts a new shell.")
 
 
 def run(target: Target, *, project_shell: bool) -> None:
@@ -210,7 +227,7 @@ def interact(login: Login, local: str) -> None:
     delay = 0
     while True:
         print(f"\033]133;C\007\033]2;SSH · {host}\007", end="", flush=True)
-        started = time.monotonic()
+        started, previous_mode = time.monotonic(), login.mode
         status = login.connect(local)
         if status <= 0:
             return
@@ -219,14 +236,13 @@ def interact(login: Login, local: str) -> None:
                 return
             if login.project and status in DirectoryIssue:
                 print(f"\n{DirectoryError(DirectoryIssue(status), login.target.path)}")
-                print("[R] Retry project   [Enter] Plain SSH login   [Q] Close", flush=True)
-                action = choose("r")
+                action = choose(("R", "Retry project"), ("Enter", "Plain SSH login"))
                 if action == "r":
                     delay = 0
                     continue
             else:
-                print("\nProject shell exited.  [Enter] Plain SSH login   [Q] Close", flush=True)
-                action = choose("")
+                print("\nProject shell exited.")
+                action = choose(("Enter", "Plain SSH login"))
             if action == "q":
                 raise Closed
             login.fallback()
@@ -235,22 +251,23 @@ def interact(login: Login, local: str) -> None:
         # A lost full-screen program can leave the alternate screen active
         # and the cursor hidden. Return to a readable local prompt.
         print(f"\033[?1049l\033[0m\033[?25h\033]2;Disconnected · {host}\007")
-        print(f"\033[1;33mSSH disconnected\033[0m  {host}")
-        login.explain()
-        if delay:
-            if time.monotonic() - started >= 30:
+        # An offline first attempt may only discover zmx on a later retry.
+        if not delay or login.mode != previous_mode or time.monotonic() - started >= 30:
+            print(f"\033[1mSSH disconnected\033[0m  ·  {host}")
+            login.explain()
+            print()
+            if delay:
                 delay = 2
-            print(f"Retrying in {delay}s.  [Enter] Retry now   [P] Pause   [Q] Close", flush=True)
-            action = choose("p", delay)
-            delay = min(delay * 2, 15)
-            if action == "p":
-                delay = 0
-            elif action == "q":
+        if delay:
+            action = choose(("Enter", "Retry now"), ("P", "Pause"), delay=delay)
+            if action == "q":
                 raise Closed
-            else:
+            if action != "p":
+                delay = min(delay * 2, 15)
                 continue
-        print("[Enter] Reconnect   [A] Keep trying   [Q] Close", flush=True)
-        action = choose("a")
+            delay = 0
+            print("\033[1mRetries paused\033[0m")
+        action = choose(("Enter", "Retry now"), ("A", "Keep retrying"))
         if action == "q":
             raise Closed
         if action == "a":

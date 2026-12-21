@@ -9,10 +9,34 @@ from unittest.mock import call, patch
 
 from atowm_common.projects import DirectoryIssue
 from atowm_viewer import Target, zmx
-from atowm_viewer.terminal import run
+from atowm_viewer.terminal import choose, run
+
+RETRY = ("Enter", "Retry now")
+AUTO = ("A", "Keep retrying")
+PAUSE = ("P", "Pause")
+PLAIN = ("Enter", "Plain SSH login")
 
 
 class Terminal(unittest.TestCase):
+    def test_countdown_in_a_narrow_terminal(self) -> None:
+        master, slave = os.openpty()
+        with (
+            os.fdopen(master, "rb"),
+            os.fdopen(slave) as tty,
+            patch("sys.stdin", tty),
+            patch("shutil.get_terminal_size", return_value=os.terminal_size((24, 12))),
+            patch("time.monotonic", side_effect=[0, 0, 1, 2]),
+            patch("select.select", return_value=([], [], [])),
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertEqual(choose(RETRY, PAUSE, delay=2), "retry")
+        screen = output.getvalue()
+        self.assertIn("Retry now\n", screen)
+        self.assertIn("Pause\n", screen)
+        self.assertIn("Retrying in 2s", screen)
+        self.assertIn("Retrying in 1s", screen)
+        self.assertTrue(screen.endswith("\033[?25h"))
+
     def test_retry_keeps_the_project_and_replaces_only_the_ssh_connection(self) -> None:
         target = Target.parse("ssh://sam@atlas:2200/work/space here")
         with (
@@ -27,7 +51,7 @@ class Terminal(unittest.TestCase):
         ):
             run(target, project_shell=True)
         relay.assert_called_once()
-        choose.assert_called_once_with("a")
+        choose.assert_called_once_with(RETRY, AUTO)
         probe, first, second = ssh.call_args_list
         self.assertIn("command -v zmx", probe.args[0][-1])
         self.assertNotIn("-R", probe.args[0])
@@ -56,20 +80,34 @@ class Terminal(unittest.TestCase):
         self.assertEqual(
             choose.call_args_list,
             [
-                call("a"),
-                call("p", 2),
-                call("p", 4),
-                call("p", 8),
-                call("p", 15),
-                call("p", 15),
-                call("a"),
+                call(RETRY, AUTO),
+                call(RETRY, PAUSE, delay=2),
+                call(RETRY, PAUSE, delay=4),
+                call(RETRY, PAUSE, delay=8),
+                call(RETRY, PAUSE, delay=15),
+                call(RETRY, PAUSE, delay=15),
+                call(RETRY, AUTO),
             ],
         )
         self.assertEqual(ssh.call_count, 6)
+        self.assertEqual(output.getvalue().count("SSH disconnected"), 1)
+        self.assertIn("Retries paused", output.getvalue())
         self.assertNotIn("new shell", output.getvalue())
         for attempt in ssh.call_args_list:
             self.assertEqual(attempt.args[0][-3:-1], ["--", "atlas"])
             self.assertEqual(attempt.args[0][0], "ssh")
+
+    def test_automatic_retry_warns_once_when_the_first_login_was_offline(self) -> None:
+        with (
+            patch("atowm_viewer.terminal.choose", side_effect=["a", "retry", "q"]),
+            redirect_stdout(io.StringIO()) as output,
+            patch(
+                "subprocess.run",
+                side_effect=[subprocess.CompletedProcess([], code) for code in (255, 42, 255, 255)],
+            ),
+        ):
+            run(Target.parse("ssh://atlas"), project_shell=False)
+        self.assertEqual(output.getvalue().count("new shell"), 1)
 
     def test_directory_failure_offers_project_retry_without_reconnecting_automatically(self) -> None:
         with (
@@ -85,7 +123,7 @@ class Terminal(unittest.TestCase):
             ) as ssh,
         ):
             run(Target.parse("ssh://atlas/weather"), project_shell=True)
-        self.assertEqual(choose.call_args_list, [call("r"), call("r")])
+        self.assertEqual(choose.call_args_list, [call(("R", "Retry project"), PLAIN)] * 2)
         self.assertIn("Directory not found · /weather", output.getvalue())
         self.assertIn("Directory access denied · /weather", output.getvalue())
         self.assertNotIn("SSH disconnected", output.getvalue())
@@ -102,7 +140,7 @@ class Terminal(unittest.TestCase):
             ) as ssh,
         ):
             run(Target.parse("ssh://atlas/missing"), project_shell=True)
-        self.assertEqual(choose.call_args_list, [call(""), call("a")])
+        self.assertEqual(choose.call_args_list, [call(PLAIN), call(RETRY, AUTO)])
         for attempt in ssh.call_args_list[2:]:
             self.assertEqual(attempt.args[0][-2:], ["--", "atlas"])
             self.assertNotIn("-R", attempt.args[0])

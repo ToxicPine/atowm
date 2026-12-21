@@ -56,9 +56,9 @@ The retry menu counts as an idle prompt and never opens a local shell.
 
 | Key | What happens |
 | --- | --- |
-| **Enter** | Reconnect once, or skip the current retry delay. |
-| **A** | Try now and keep reconnecting after failures. The delay grows from 2 seconds to 4, 8 and then 15 seconds. |
-| **P** | Pause automatic retries during the wait and return to the choices. |
+| **Enter** | **Retry now** makes one attempt. During automatic retries, it skips the wait and keeps retries on. |
+| **A** | **Keep retrying** tries immediately, then counts down 2, 4, 8 and finally 15 seconds between attempts. |
+| **P** | **Pause** stops the countdown. Press **Enter** to try once or **A** to resume automatic retries. |
 | **Q**, **Ctrl+D** or **Ctrl+C** | Close the terminal at either retry prompt. |
 
 Each terminal owns its connection. SSH checks a quiet connection every
