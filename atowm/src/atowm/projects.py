@@ -30,6 +30,13 @@ def git(path: Path, *args: str, timeout: int | None = 10) -> str:
     return os.fsdecode(result.stdout)
 
 
+def short_path(path: str) -> str:
+    try:
+        return str(Path("~") / Path(path).relative_to(Path.home()))
+    except ValueError:
+        return path
+
+
 def directory(path: str | Path) -> Path:
     if not path:
         raise ValueError("Choose an existing project directory")

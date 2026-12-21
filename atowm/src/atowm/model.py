@@ -7,14 +7,16 @@ import os
 import secrets
 import tempfile
 import time
-from dataclasses import asdict, dataclass, field
-from functools import lru_cache
+from dataclasses import dataclass, field
+from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import Any, TypeIs, get_args
 
 from atowm_common import DEFAULT_TERMINAL as DEFAULT_TERMINAL
 from atowm_common.protocol import RUN_ACTIONS, InactiveState
 from atowm_viewer import Target
+
+from atowm.projects import short_path
 
 TASK_ACTIONS = (*RUN_ACTIONS, "attention", "ack", "title", "remember", "close")
 SECTIONS = ("Pinned", "Active", "Working", "Snoozed")
@@ -207,6 +209,24 @@ class Launch:
             branch=branch,
         )
 
+    @cached_property
+    def search_name(self) -> str:
+        return f"{self.title} {Path(self.project).name} {self.branch}".casefold()
+
+    @cached_property
+    def search_locations(self) -> str:
+        # Only immutable fields belong here. SSH aliases can resolve mid-search.
+        locations = short_path(self.cwd)
+        if self.project and self.project != self.cwd:
+            locations += " " + short_path(self.project)
+        if remote := remote_project(self.project):
+            locations += " " + remote.path
+        return locations.casefold()
+
+    def persisted(self) -> dict[str, object]:
+        # Exclude derived search fields. The synchronous encoder only reads argv.
+        return {name: getattr(self, name) for name in self.__dataclass_fields__}
+
     def recreate(self) -> Task:
         if self.project.startswith("ssh://"):
             # Fail closed on a corrupt saved address. Never treat its argv as local.
@@ -345,7 +365,7 @@ class Catalogue:
     def save(self) -> None:
         data = {
             "projects": self.projects,
-            "history": [asdict(e) for e in self.history],
+            "history": [e.persisted() for e in self.history],
             "appearance": self.appearance,
             "tasks": [t.persisted() for t in self.tasks],
         }
@@ -353,7 +373,7 @@ class Catalogue:
         pending = tempfile.NamedTemporaryFile(dir=self.path, mode="w", delete=False)
         try:
             with pending:
-                json.dump(data, pending, indent=2)
+                pending.write(json.dumps(data, separators=(",", ":")))
                 pending.flush()
                 os.fsync(pending.fileno())
             os.replace(pending.name, self.file)

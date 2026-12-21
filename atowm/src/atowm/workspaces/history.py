@@ -12,12 +12,12 @@ from atowm_common.projects import check_directory
 from atowm_viewer.project import check_project
 
 from atowm.model import Launch, Task, remote_project
+from atowm.projects import short_path
 from atowm.ui.bindings import Gdk, Gtk, Pango
 from atowm.ui.overlay import Overlay
 from atowm.ui.picker import Picker
 from atowm.ui.widgets import TextLines, box, button, label
 from atowm.workspaces.activity import WorkspaceRow
-from atowm.workspaces.selector import short_path
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -60,13 +60,13 @@ class History(Picker[Launch]):
             if not words:
                 matches.append(entry)
                 continue
-            name = f"{entry.title} {Path(entry.project).name} {entry.branch}".casefold()
+            name = entry.search_name
             if all(word in name for word in words):
                 matches.append(entry)
                 continue
-            locations = f"{short_path(entry.project or entry.cwd)} {short_path(entry.cwd)}".casefold()
+            locations = entry.search_locations
             if remote := remote_project(entry.project):
-                locations += f" {remote.path} {self.ui.ssh.name(remote)}".casefold()
+                locations += " " + self.ui.ssh.name(remote).casefold()
             if all(
                 word in name
                 or word in locations
