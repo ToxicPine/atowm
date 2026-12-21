@@ -121,7 +121,7 @@ class ConfirmClose(Overlay):
         super().__init__(ui, "Close workspace", "atowm-close", 480, ui.clear_prompt)
         self.task = task
         self.plain_id = None if task else focused()["id"]
-        body = TextLines("fields")
+        body = box(True, 10, "fields")
         body.add(label("Close every window here? Unsaved work may be lost."))
         if task and (task.project or any(e.origin == task.id for e in ui.catalogue.history)):
             body.add(label("Reopen from History  ·  Super+R", "path"))

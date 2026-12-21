@@ -15,6 +15,9 @@ from atowm.workspaces.rail import RailBody
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
+    from atowm.workspaces.activity import WorkspaceRow
+
+ROW_INSET = 10
 
 
 class Guide:
@@ -118,7 +121,7 @@ class Guide:
     def draw_workspaces(self, rail: RailBody, page: list[Workspace]) -> None:
         rail.set_halign(Gtk.Align.START)
         details: list[Gtk.Widget] = []
-        metadata: list[Gtk.Widget] = []
+        rows: list[WorkspaceRow] = []
         docked = False
         group = ""
         for number, target in enumerate(page, 1):
@@ -147,34 +150,43 @@ class Guide:
             # Preserve the normal project and timer positions. Clip only text
             # on lines where the number could cover the last few characters.
             _, headline, *extra = content.get_children()
-            metadata.append(content.metadata)
+            rows.append(content)
             details.extend(extra)
             for line in (headline, *extra):
                 line.set_margin_end(18)
             row.pack_start(content, True, True, 0)
-            target_row = self.badge(number).over(row)
+            target_row = self.badge(number, height=32).over(row)
             target_row.set_margin_end(chrome.RIM)
             rail.add(target_row)
 
-        # Measure the styled page. Drop details before reducing row padding.
-        # Leave unresolved branches out of this snapshot so a late Git result
-        # cannot move a numbered target while the user is choosing it.
+        rail.show_all()
+        if not rows:
+            return
         monitor = Layer.get_monitor(self.window)
         height = monitor.get_geometry().height if monitor else 720
-        rail.show_all()
-        overflow = rail.get_preferred_height()[1] > height
+
+        def inset() -> int:
+            # Divide free space equally above and below each row, up to the
+            # sidebar's normal inset. Section headers already count toward height.
+            return min(ROW_INSET, (height - rail.get_preferred_height()[1]) // (2 * len(rows)))
+
+        # Leave unresolved branches out of this snapshot so a late Git result
+        # cannot move a numbered target while the user is choosing it.
+        padding = inset()
         for line in details:
-            if overflow or not line.get_visible():
+            if padding < ROW_INSET or not line.get_visible():
                 line.destroy()
-        if not overflow:
-            return
-        # GTK applies the compact style on the next frame. It saves 4px per
-        # edge. If even that won't fit, keep every title and number visible
-        # and let the top bar identify the highlighted project.
-        if rail.get_preferred_height()[1] - 8 * len(page) > height:
-            for line in metadata:
-                line.destroy()
-        set_class(rail, "compact", rail.get_preferred_height()[1] > height)
+        if padding < ROW_INSET:
+            padding = inset()
+        if padding < 4:
+            # Keep every title and number. The top bar identifies the project.
+            for content in rows:
+                content.metadata.destroy()
+            padding = max(0, inset())
+        for content, badge in zip(rows, self.badges, strict=True):
+            content.set_margin_top(padding)
+            content.set_margin_bottom(padding)
+            badge.digit.set_margin_bottom(padding)
 
     def draw_tabs(self, canvas: Gtk.Fixed, page: list[Tab]) -> None:
         if any(t.anchor is None for t in page):

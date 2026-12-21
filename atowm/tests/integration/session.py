@@ -973,13 +973,12 @@ def exercise_sections() -> None:
     assert isinstance(number, Gtk.Label) and number.get_text() == "2"
     guide.close()
     assert not heading.get_mapped()
-    # Nine targets fit at normal sidebar density well below a desktop's height.
-    # Only compact them on a short output where the last target would be cut off.
+    # Use as much of the normal inset as will fit above and below all nine rows.
     monitor = shell.window.get_display().get_monitor(0)
     assert monitor
     original = monitor.get_geometry()
     try:
-        for height in (820, 540, 500):
+        for height, inset in ((820, 10), (540, 7), (500, 5)):
             sway.command(f"output HEADLESS-1 mode {original.width}x{height}")
             pump(lambda: monitor.get_geometry().height == height, "Guide output did not resize")
             shell.action("workspaces")
@@ -989,7 +988,8 @@ def exercise_sections() -> None:
             assert frame
             pump(lambda: frame.get_allocated_height() > 1, "Guide rows were not allocated")
             normal = active.rows.get_children()[8].get_allocated_height()
-            assert frame.get_allocated_height() == normal - (8 if height == 500 else 0)
+            assert frame.get_allocated_height() == normal - 2 * (10 - inset)
+            assert guide.badges[-1].digit.get_margin_bottom() == inset
             bottom = frame.translate_coordinates(guide.window, 0, frame.get_allocated_height())
             assert bottom and bottom[1] <= height
             guide.close()
@@ -1865,7 +1865,7 @@ def check_leading(first: Gtk.Label, second: Gtk.Label) -> None:
         _, y = line.get_layout_offsets()
         return y + line.get_layout().get_baseline() / Pango.SCALE
 
-    assert baseline(second) - baseline(first) == 20, (first.get_text(), second.get_text())
+    assert baseline(second) - baseline(first) == 22, (first.get_text(), second.get_text())
 
 
 def exercise_launcher(task: Task) -> None:
@@ -2030,6 +2030,28 @@ def exercise_keyboard() -> None:
     subprocess.run(["git", "-C", str(repo), "worktree", "add", "-qb", "review", str(linked)], check=True)
     shell.catalogue.projects.append(str(repo))
 
+    # With both checkout and application pickers, the full form must still
+    # leave a margin above and below the frame on a small display.
+    monitor = shell.window.get_display().get_monitor(0)
+    assert monitor
+    original = monitor.get_geometry()
+    try:
+        sway.command("output HEADLESS-1 mode 640x480")
+        pump(lambda: monitor.get_geometry().height == 480, "Output did not shrink")
+        with patch.dict(shell.controllers, Editor=["kitty"]):
+            small = Create(shell)
+            small.choose(str(repo))
+            pump(small.reveal.get_child_revealed, "Small workspace form did not open")
+            assert small.initial_app.get_mapped()
+            assert small.window.get_allocated_height() == 480
+            assert small.body.get_allocated_height() <= 460
+            check_centered(small)
+            small.dismiss()
+            pump(lambda: shell.form is None, "Small workspace form did not close")
+    finally:
+        sway.command(f"output HEADLESS-1 mode {original.width}x{original.height}")
+        pump(lambda: monitor.get_geometry().height == original.height, "Output did not recover")
+
     keys("-M", "logo", "-k", "n", "-m", "logo")
     pump(lambda: shell.form is not None, "Super+N did not open Workspace")
     form = shell.form
@@ -2091,9 +2113,9 @@ def exercise_keyboard() -> None:
     for control in (form.title, form.mode, form.choice):
         (caption,) = control.list_mnemonic_labels()
         assert isinstance(caption, Gtk.Label) and not caption.get_layout().is_ellipsized()
-        assert caption.get_allocated_height() == 16
+        assert caption.get_allocated_height() == 18
         offset = control.translate_coordinates(caption, 0, 0)
-        assert offset and offset[1] - caption.get_allocated_height() == 6
+        assert offset and offset[1] - caption.get_allocated_height() == 8
     check_leading(form.status, form.detail)
     form.back.clicked()
     assert form.picking and not form.back.get_sensitive()
@@ -2951,7 +2973,7 @@ def exercise_notifications() -> None:
     assert inbox.selected == b
     # The outer list must scroll before the revealer clips the start of the message.
     pane = chosen.detail.get_children()[0]
-    assert pane.get_allocated_height() == 3 * 20
+    assert pane.get_allocated_height() == 3 * 22
     assert chosen.reveal.get_allocated_height() == chosen.detail.get_allocated_height()
     unread = {i for i in inbox.ids if not feed.history[i].read}
     adjustment = inbox.scroll.get_vadjustment()

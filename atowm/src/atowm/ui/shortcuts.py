@@ -136,7 +136,7 @@ LEGACY_DISPLAY = (
 
 def section(shortcuts: Shortcuts) -> Gtk.Box:
     name, bindings = shortcuts
-    group = box(True)
+    group = box(True, 2)
     heading = box(spacing=10, style="shortcutHeading")
     heading.add(clipped_label(name.upper(), "field", 30))
     rule = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
@@ -168,7 +168,7 @@ class Help(Overlay):
         self.scroll = VerticalScroll()
         self.scroll.get_style_context().add_class("helpScroll")
         self.scroll.set_propagate_natural_height(True)
-        self.scroll.set_max_content_height(max(140, (geometry.height if geometry else 720) - 168))
+        self.scroll.set_max_content_height(max(140, (geometry.height if geometry else 720) - 180))
 
         left = LEFT + LEGACY_DISPLAY if ui.current and ui.current.agent else LEFT
         right = RIGHT + tuple(item.shortcuts for item in ui.bars.items.values() if item.shortcuts)
@@ -176,7 +176,7 @@ class Help(Overlay):
         columns.set_homogeneous(True)
         sections = (left + right,) if narrow else (left, right)
         for groups in sections:
-            column = box(True, spacing=10)
+            column = box(True, spacing=16)
             for group in groups:
                 column.add(section(group))
             columns.pack_start(column, True, True, 0)

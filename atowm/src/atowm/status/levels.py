@@ -80,7 +80,7 @@ class Slider(Gtk.Box):
 
 type Target = Sink | displays.Display
 ROWS_PER_PAGE = 3
-ROW_HEIGHT = 68
+ROW_HEIGHT = 72
 
 
 @dataclass(frozen=True)
@@ -246,7 +246,7 @@ class Levels:
         self.picker.set_no_show_all(True)
         self.picker.hide()
 
-        self.page = box(True, 6, "fields")
+        self.page = box(True, 10, "fields")
         panel.stack.add_named(self.page, self.name)
         header = box(spacing=10)
         header.set_size_request(-1, 32)

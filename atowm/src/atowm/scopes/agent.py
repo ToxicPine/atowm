@@ -290,7 +290,7 @@ class AgentWindow:
                 anchor.disconnect(handler)
 
         popup.window.connect("destroy", disconnect)
-        body = box(True, 10, "fields")
+        body = box(True, 12, "fields")
         popup.body.add(body)
         entry = Gtk.Entry(text=DEFAULT_TERMINAL)
         body.add(field_group("Application and arguments", entry))

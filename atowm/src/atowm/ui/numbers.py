@@ -19,10 +19,11 @@ class CornerNumber(Gtk.Overlay):
         shade.set_size_request(width, height)
         shade.connect("draw", self.vignette)
         self.add(shade)
-        digit = label(str(number), "digit")
+        digit = self.digit = label(str(number), "digit")
         digit.set_halign(Gtk.Align.END)
         digit.set_valign(Gtk.Align.END)
         digit.set_margin_end(13 if large else 11)
+        digit.set_margin_bottom(8 if large else 3)
         if large:
             digit.get_style_context().add_class("large")
         self.add_overlay(digit)

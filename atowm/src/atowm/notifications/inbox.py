@@ -54,7 +54,7 @@ class InboxRow(Gtk.Box):
 
     def build_detail(self) -> None:
         item = self.item
-        self.detail = box(True, 8, "noticeDetail")
+        self.detail = box(True, 10, "noticeDetail")
         self.reveal.add(self.detail)
         if item.body:
             pane = VerticalScroll()

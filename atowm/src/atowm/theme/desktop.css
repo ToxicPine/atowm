@@ -49,10 +49,10 @@
   to { opacity: 1; }
 }
 .stripe.arriving { animation: stripeReveal 110ms ease-out; }
-.rail .row button, .rail .selected button { padding: 8px 13px 8px 10px; border: 0; }
+.rail .row button, .rail .selected button { padding: 10px 13px 10px 10px; border: 0; }
 .rail .row button:hover, .rail .selected button:hover { background: transparent; }
 .rail .row button.actions, .rail .selected button.actions {
-  margin: 28px 7px 0 0; padding: 0 6px; min-height: 18px;
+  margin: 32px 7px 0 0; padding: 0 6px; min-height: 18px;
 }
 .rail button.actions label { color: @textSubtle; opacity: 0; transition: opacity 90ms ease-out; }
 .rail button:hover + button.actions label, .rail button.actions:hover label,
@@ -143,11 +143,7 @@ button.grip, button.grip:hover, button.grip:active {
 #guide { background: transparent; }
 /* Reserve the sidebar's 8px inset, 21px fold button and 8px gap. */
 #guide .band { padding-left: 37px; }
-#guide .target { padding: 8px 13px; }
-#guide .compact .target { padding: 4px 13px; }
-/* The digit shares the bottom inset of the row's last text line. */
-#guide .rail .digit, #guide .digit.large { margin-bottom: 8px; }
-#guide .rail.compact .digit { margin-bottom: 4px; }
+#guide .target { padding: 0 13px; }
 #guide .page {
   background: linear-gradient(@surfaceHigh, @surface);
   border: 1px solid @borderStrong;
@@ -160,7 +156,6 @@ button.grip, button.grip:hover, button.grip:active {
   color: @focus;
 }
 #guide .digit {
-  margin-bottom: 3px;
   color: @text;
   font-weight: bold;
   text-shadow: 0 1px 2px @shadow;

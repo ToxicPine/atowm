@@ -56,7 +56,7 @@
 .inboxRow.unread:not(.chosen) {
   box-shadow: inset 2px 0 @primaryHighlight, inset 0 1px @border, inset 0 -1px @enamelDeep;
 }
-.inboxRow .noticeHeadline { border: 0; padding: 8px 14px; }
+.inboxRow .noticeHeadline { border: 0; padding: 10px 14px; }
 .inboxRow .subject { color: @textStrong; font-weight: bold; }
 .inboxRow .noticeBody { margin: 0 14px; }
 .workspace .inboxRow scrolledwindow, .workspace .inboxRow viewport { background: transparent; }

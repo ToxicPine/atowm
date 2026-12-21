@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from atowm.model import Task, uid
 from atowm.projects import Project, directory, worktree_path
-from atowm.ui.bindings import Gdk, GLib, Gtk, Pango
+from atowm.ui.bindings import Gdk, GLib, Gtk, Layer, Pango
 from atowm.ui.motion import RESIZE, enabled
 from atowm.ui.overlay import Overlay
 from atowm.ui.widgets import (
@@ -66,14 +66,19 @@ class Create(Overlay):
         self.pages.add_named(self.selector.page, "pick")
         details = box(True)
         self.pages.add_named(details, "details")
-        body = box(True, 12, "fields")
+        # The checkout and application fields can both be present. Tighten
+        # only the gaps between groups on short outputs, keeping controls full size.
+        monitor = Layer.get_monitor(self.window)
+        short = monitor is not None and monitor.get_geometry().height < 504
+        set_class(details, "short", short)
+        body = box(True, 12 if short else 16, "fields")
         details.add(body)
 
         self.title = Gtk.Entry()
         self.title.set_max_length(160)
         body.add(field_group("Workspace name  ·  Optional", self.title))
 
-        self.git = box(spacing=12)
+        self.git = box(spacing=16)
         self.reveal = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN)
         self.reveal.set_transition_duration(self.pages.get_transition_duration())
         self.reveal.add(self.git)

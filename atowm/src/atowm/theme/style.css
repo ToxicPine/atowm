@@ -37,7 +37,7 @@
 .workspaceTitle .heading { font-size: 16px; }
 #guide .digit.large { font-size: 20px; }
 
-/* TextLines adds 2px between these line boxes. Let larger fallback fonts grow. */
+/* TextLines spaces these 18px line boxes to match wrapped prose. Let larger fallback fonts grow. */
 .textLines > *, #pickerRows row > * { min-height: 18px; }
 
 window, viewport, dialog, menu, popover, scrolledwindow { background: @canvas; }
@@ -64,13 +64,13 @@ entry, combobox button {
   border: 1px solid @borderStrong;
   box-shadow: inset 0 2px 3px alpha(@scrim, .7), 0 1px @divider;
   min-height: 20px;
-  padding: 7px 10px;
+  padding: 9px 12px;
 }
 
 /* The same bevel and keyboard focus ring on every action, including icon buttons. */
 .primary, .secondary, .dismiss {
   min-height: 20px;
-  padding: 7px 15px;
+  padding: 9px 15px;
   border: 1px solid @borderStrong;
   background: linear-gradient(@surfaceTinted, @surfaceHigh 48%, @surfaceRaised 51%, @surface);
 }

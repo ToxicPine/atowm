@@ -42,7 +42,7 @@ class Selector:
         self.choose = choose
         self.index = 0
         self.options: list[str | None] = []
-        self.body = box(True, 10, "fields")
+        self.body = box(True, 12, "fields")
         search = box(spacing=8)
         self.entry = search_entry("Project name or path…")
         self.entry.get_accessible().set_name("Project search or directory")

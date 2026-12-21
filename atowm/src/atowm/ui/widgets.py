@@ -8,7 +8,8 @@ from html import escape
 from atowm.theme import COLORS
 from atowm.ui.bindings import Gdk, Gtk, Pango
 
-BODY_LINE = 20
+LINE_GAP = 4
+BODY_LINE = 18 + LINE_GAP
 _body_attributes = Pango.AttrList()
 _body_attributes.insert(Pango.attr_line_height_new_absolute(BODY_LINE * Pango.SCALE))
 
@@ -31,10 +32,10 @@ def box(vertical: bool = False, spacing: int = 0, style: str | None = None) -> G
 
 
 class TextLines(Gtk.Box):
-    """Stack single-line captions, titles and details on a 20px baseline grid."""
+    """Stack single-line captions, titles and details on the same baselines as wrapped text."""
 
     def __init__(self, style: str | None = None) -> None:
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=LINE_GAP)
         self.get_style_context().add_class("textLines")
         if style:
             self.get_style_context().add_class(style)
@@ -57,7 +58,7 @@ def field_group(
     caption.set_single_line_mode(True)
     caption.set_ellipsize(Pango.EllipsizeMode.END)
     caption.set_mnemonic_widget(focus or control)
-    group = box(True, 6)
+    group = box(True, 8)
     group.add(caption)
     group.add(control)
     return group
