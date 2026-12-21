@@ -13,11 +13,10 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from atowm.model import DEFAULT_TERMINAL, Catalogue, Task, Tile, View, uid
+from atowm.model import DEFAULT_TERMINAL, LAST_WORKSPACE, SECTIONS, Catalogue, Task, Tile, View
 from atowm.notifications.center import Notifications
 from atowm.notifications.feed import Policy
 from atowm.notifications.inbox import Inbox
-from atowm.projects import directory
 from atowm.scopes import native
 from atowm.scopes.agent import AgentWindow
 from atowm.scopes.control import Control
@@ -27,7 +26,7 @@ from atowm.session import outputs, sway
 from atowm.session.closing import Closing
 from atowm.session.launcher import Launcher
 from atowm.session.placement import Placement
-from atowm.session.targets import select_tab, tabs, workspaces
+from atowm.session.targets import select_tab, tabs
 from atowm.status.capture import Source
 from atowm.status.controls import Controls
 from atowm.status.power import PowerMode
@@ -62,15 +61,14 @@ class Shell:
         self.views: dict[str, View] = {}
         self.desktops: dict[str, Desktop] = {}
         self.agents: dict[str, AgentWindow] = {}
-        self.pending: dict[int, tuple[Task | None, int | None, subprocess.Popen[bytes]]] = {}
+        self.pending: dict[int, tuple[Task, int | None, subprocess.Popen[bytes]]] = {}
         self.placements: set[Placement] = set()
         self.closing: dict[str, Closing] = {}
         self.prompt: Overlay | None = None
         self.guide: Guide | None = None
-        self.current: Task | None = None
+        self.recent: list[Task] = []  # Most recently focused first, once per open workspace.
         self.monitors = rail.Monitors()
         self.visible: dict[str, str] = {}
-        self.focused = ""
         self.form: Create | None = None
         self.help: Help | None = None
         self.pool = ThreadPoolExecutor(max_workers=8)
@@ -178,53 +176,86 @@ class Shell:
             pending = self.pending.pop(node.get("pid", -1), None)
             if pending:
                 task, anchor, _ = pending
-                root = sway.subtree(task) if task else sway.query("get_tree")
-                if task and node["id"] not in {n["id"] for n in sway.windows(root)}:
+                root = sway.subtree(task)
+                if node["id"] not in {n["id"] for n in sway.windows(root)}:
                     sway.command(
                         f"[con_id={int(node['id'])}] move container to workspace {sway.workspace(task)}"
                     )
                 if anchor:
                     sway.place_tab(root, anchor, node["id"])
-        elif event.get("change") == "close" and "container" in event:
-            self.remove_empty_homes()
         elif event.get("change") == "exit":
             Gtk.main_quit()
 
-    def home(self) -> None:
-        title = self.catalogue.default_title("", "Home")
-        task = Task(uid(), title, "", str(Path.home()), [DEFAULT_TERMINAL])
-        self.catalogue.add(task)
-        self.open(task)
+    @property
+    def current(self) -> Task:
+        return self.recent[0]
 
-    def remove_empty_homes(self) -> None:
-        homes = [t for t in self.catalogue.tasks if not t.project and t.id not in self.closing]
-        if not homes:
-            return
-        tree = sway.query("get_tree")
-        occupied = {n["name"] for n in sway.nodes(tree) if n["type"] == "workspace" and sway.windows(n)}
-        for task in homes:
-            if sway.workspace(task) in occupied or self.launching(task):
-                continue
-            self.control.forget(task)
-            self.catalogue.close(task)
-            self.notifications.acknowledge(task)
-            self.sync(force=True)
+    def available(self, task: Task) -> bool:
+        return task.status == "active" and task.id not in self.closing
+
+    def previous(self) -> Task | None:
+        return next((t for t in self.recent[1:] if self.available(t)), None)
+
+    def home(self) -> None:
+        try:
+            self.start(self.catalogue.add_home())
+        except OSError as error:
+            self.notifications.error("Could not create workspace", str(error))
+
+    def adopt(self, desktop: sway.Node, home: Task | None) -> Task:
+        task = home or self.catalogue.new_home()
+        sway.adopt(desktop, task)
+        if home is None:
+            # The desktop already exists. Keep it usable if persistence fails.
+            self.catalogue.tasks.insert(0, task)
+            try:
+                self.catalogue.save()
+            except OSError as error:
+                self.notifications.error("Could not save Home workspace", str(error))
+        return task
 
     def sync(self, force: bool = False) -> None:
-        workspaces = sway.query("get_workspaces")
-        visible = {w["name"]: w["output"] for w in workspaces if w["visible"]}
-        active = next((w["name"] for w in workspaces if w["focused"]), "")
-        if not force and active == self.focused and visible == self.visible:
+        desktops = sway.query("get_workspaces")
+        tasks = {sway.workspace(t): t for t in self.catalogue.tasks}
+        names = {w["name"] for w in desktops}
+        homes = (t for name, t in tasks.items() if name not in names and self.available(t) and t.is_home)
+        visible: dict[str, str] = {}
+        current = None
+        for desktop in desktops:
+            task = tasks.get(desktop["name"])
+            if task is None:
+                try:
+                    task = self.adopt(desktop, next(homes, None))
+                except (OSError, ValueError) as error:
+                    self.notifications.error("Could not adopt desktop", str(error))
+                    continue
+                force = True
+            if desktop["visible"]:
+                visible[sway.workspace(task)] = desktop["output"]
+            if desktop["focused"]:
+                current = task
+        if current is None:
+            # During output changes Sway may briefly report no keyboard focus.
+            if not self.catalogue.tasks:
+                self.catalogue.tasks.append(self.catalogue.new_home())
+            current = (
+                self.current
+                if self.recent and self.current in self.catalogue.tasks
+                else self.catalogue.tasks[0]
+            )
+        changed = not self.recent or current is not self.current
+        if not force and not changed and visible == self.visible:
             return
         for output in sorted(visible.values()):
             self.monitors.register(output)
-        changed = active != self.focused
+        # Only observed Sway focus changes count as visits. Drop closed tasks
+        # here too, including ones closed in the background.
+        self.recent = [current] + [
+            t for t in self.recent if t is not current and sway.workspace(t) in tasks
+        ]
+        if changed:
+            self.activate(current)
         self.visible = visible
-        self.focused = active
-        task = next((t for t in self.catalogue.tasks if sway.workspace(t) == active), None)
-        if task and task != self.current:
-            self.activate(task)
-        self.current = task
         self.sidebar(changed=changed)
 
     def action(self, action: str, monitor: Gdk.Monitor | None = None) -> None:
@@ -312,9 +343,13 @@ class Shell:
             self.help = Help(self)
             return
         if action.isdigit():
-            targets = workspaces(self, sway.query("get_tree"))
+            targets = self.workspaces()
             if 1 <= int(action) <= len(targets):
-                targets[int(action) - 1].focus(self)
+                self.open(targets[int(action) - 1])
+            return
+        if action == "back":
+            if previous := self.previous():
+                self.open(previous)
             return
         if action == "apps":
             self.prompt = Launcher(self)
@@ -326,7 +361,7 @@ class Shell:
             self.prompt = History(self)
             return
         if action == "close-workspace":
-            self.prompt = ConfirmClose(self, self.current)
+            self.close_workspace(self.current, confirm=True)
             return
         if action == "home":
             return self.home()
@@ -344,12 +379,26 @@ class Shell:
                     step = 1 if action == "next-tab" else -1
                     return select_tab(self, tree, group[(index + step) % len(group)])
             return
-        if action == "tab":
-            self.spawn(self.current, [DEFAULT_TERMINAL], tab=True)
-            return
         if action in ("horizontal", "vertical"):
             sway.command({"horizontal": "split h", "vertical": "split v"}[action])
-        self.spawn(self.current, [DEFAULT_TERMINAL])
+        task = self.current
+        self.spawn(
+            task,
+            [DEFAULT_TERMINAL],
+            tab=action == "tab",
+            controller=not task.agent and task.id not in self.control.owners and self.empty(task),
+        )
+
+    def output(self, task: Task) -> str | None:
+        return self.visible.get(sway.workspace(task))
+
+    def workspaces(self, *, visible_first: bool = False) -> list[Task]:
+        # Keep keyboard numbers stable. Only the switcher promotes visible
+        # tasks within each section, matching the sidebar.
+        def order(task: Task) -> tuple[int, bool]:
+            return SECTIONS.index(task.section), visible_first and self.output(task) is None
+
+        return sorted(self.catalogue.tasks, key=order)
 
     def sidebar(self, *, changed: bool = False) -> None:
         if isinstance(self.prompt, Switcher):
@@ -370,21 +419,40 @@ class Shell:
         items: list[tuple[str, Callable[[], object]]] = [
             (name, lambda a=action: self.edit_workspace(task, a)) for name, action in actions
         ]
-
-        def confirm() -> None:
-            self.prompt = ConfirmClose(self, task)
-
-        items.append(("Close workspace…", confirm))
+        if task.agent and task.id not in self.agents:
+            items.append(("Start independent display", lambda: self.start(task)))
+        items.append(("Close workspace…", lambda: self.close_workspace(task, confirm=True)))
         menu(anchor, items)
 
-    def close_workspace(self, task: Task | None, plain_id: int | None = None) -> None:
-        key = task.id if task else ""
-        if key in self.closing or (task and task not in self.catalogue.tasks):
-            return
+    def close_workspace(self, task: Task, *, confirm: bool = False) -> bool:
+        if task.id in self.closing or task not in self.catalogue.tasks:
+            return True
+        # Check both before showing the dialog and on acceptance. Another
+        # close may already have reserved the last remaining workspace.
+        if not any(t is not task and t.id not in self.closing for t in self.catalogue.tasks):
+            self.notifications.error("Cannot close the last workspace", LAST_WORKSPACE)
+            return False
+        if confirm:
+            self.prompt = ConfirmClose(self, task)
+            return True
         if self.guide:
             self.guide.close()
-        job = self.closing[key] = Closing(self, task, plain_id)
+        job = self.closing[task.id] = Closing(self, task)
         job.start()
+        return True
+
+    def replacement(self, task: Task) -> Task | None:
+        """Only switch the focused output. Other desktops can be adopted in place."""
+        desktops = sway.query("get_workspaces")
+        active = next((w for w in desktops if w["focused"]), None)
+        if not active or active["name"] != sway.workspace(task):
+            return None
+        elsewhere = {w["name"] for w in desktops if w["output"] != active["output"]}
+        # Prefer a previous visit, then an unvisited workspace on this output.
+        for t in self.recent + self.catalogue.tasks:
+            if t is not task and self.available(t) and sway.workspace(t) not in elsewhere:
+                return t
+        return None
 
     def edit_workspace(self, task: Task, action: str) -> bool:
         """Show UI failures here. Controller requests receive the exception over IPC."""
@@ -396,7 +464,12 @@ class Shell:
         return True
 
     def change(self, task: Task, action: str, value: str = "") -> None:
-        if not self.catalogue.update_task(task, action, value):
+        target = new_home = None
+        if action == "snooze" and task is self.current:
+            target = self.previous()
+            if target is None:
+                target = new_home = self.catalogue.new_home()
+        if not self.catalogue.update_task(task, action, value, add=new_home):
             return
         if action == "attention":
             self.notifications.attention(task)
@@ -406,8 +479,8 @@ class Shell:
             self.agents[task.id].window.set_title(task.title)
         if action == "wake":
             self.open(task)
-        elif self.current == task and action == "snooze":
-            sway.command("workspace --no-auto-back-and-forth 1")
+        elif target:
+            sway.switch(target)
             self.sync(force=True)
         else:
             self.sidebar()
@@ -423,36 +496,31 @@ class Shell:
         self.notifications.acknowledge(task)
 
     def open(self, task: Task) -> None:
+        """Focus an existing workspace, even if it has no windows or its directory is gone."""
+        if task not in self.catalogue.tasks:
+            return
         try:
-            self._open(task)
+            if task.id in self.closing and not sway.windows(sway.subtree(task)):
+                return
+            sway.switch(task)
+            if self.current is task:
+                self.activate(task)
+            self.sync(force=True)
         except (OSError, ValueError) as error:
             self.notifications.error("Could not open workspace", str(error))
 
-    def _open(self, task: Task) -> None:
-        if task not in self.catalogue.tasks:
+    def start(self, task: Task) -> None:
+        """Run the initial command on explicit launch, independently of navigation."""
+        self.open(task)
+        if self.current is not task or task.id in self.closing or task.id in self.agents:
             return
-        if task.id in self.closing:
-            if sway.windows(sway.subtree(task)):
-                sway.command("workspace --no-auto-back-and-forth " + sway.workspace(task))
-            return
-        try:
-            directory(task.cwd)
-        except (OSError, ValueError, RuntimeError):
-            self.notifications.error("Directory unavailable", task.cwd)
-            return
-        sway.command("workspace --no-auto-back-and-forth " + sway.workspace(task))
-        # sync activates a newly focused task. Reopening the current one
-        # must acknowledge it too, but never attempt the same save twice.
-        if self.current is task:
-            self.activate(task)
-        self.sync(force=True)
         if task.agent:
-            if task.id not in self.agents:
-                self.agents[task.id] = AgentWindow(self, task)
-            else:
-                self.agents[task.id].window.present()
-        elif not self.launching(task) and not sway.windows(sway.subtree(task)):
+            self.agents[task.id] = AgentWindow(self, task)
+        else:
             self.spawn(task, task.command, controller=True)
+
+    def empty(self, task: Task) -> bool:
+        return not self.launching(task) and not sway.windows(sway.subtree(task))
 
     def launching(self, task: Task) -> bool:
         return any(t is task for t, _, _ in self.pending.values()) or any(
@@ -466,7 +534,7 @@ class Shell:
 
     def spawn(
         self,
-        task: Task | None,
+        task: Task,
         argv: list[str],
         *,
         tab: bool = False,
@@ -474,14 +542,13 @@ class Shell:
         cwd: str | None = None,
         placement: Placement | None = None,
     ) -> int | None:
-        if task and task.id in self.closing:
+        if task.id in self.closing:
             return None
         anchor = sway.prepare_tab() if tab else None
-        cwd = cwd or (task.cwd if task else str(Path.home()))
+        cwd = cwd or task.cwd
         variables: dict[str, str] = {}
         try:
-            if task:
-                variables = self.control.grant_native(task, controller=controller)
+            variables = self.control.grant_native(task, controller=controller)
             env = {**os.environ, **variables, "PWD": cwd}
             process = (
                 placement.spawn(argv, env)
@@ -489,7 +556,7 @@ class Shell:
                 else subprocess.Popen(argv, cwd=cwd, start_new_session=True, env=env)
             )
         except (OSError, ValueError) as e:
-            if task and variables:
+            if variables:
                 self.control.ended(task, variables["ATOWM_TOKEN"], launched=False)
             if placement:
                 placement.channel.close()
@@ -498,21 +565,17 @@ class Shell:
             return
         if placement:
             self.placements.add(placement)
-        elif task or anchor:
+        else:
             self.pending[process.pid] = (task, anchor, process)
 
         def finished() -> None:
-            pending = None if placement else self.pending.pop(process.pid, None)
-            if pending and task and not task.project:
-                self.remove_empty_homes()
-            if task:
-                self.control.ended(task, variables["ATOWM_TOKEN"])
+            if not placement:
+                self.pending.pop(process.pid, None)
+            self.control.ended(task, variables["ATOWM_TOKEN"])
 
         def placed() -> None:
             if placement:
                 self.placements.discard(placement)
-                if task and not task.project:
-                    self.remove_empty_homes()
 
         def reap() -> None:
             if placement:

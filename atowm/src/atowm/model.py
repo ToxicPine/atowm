@@ -16,6 +16,7 @@ from atowm_common.protocol import RUN_ACTIONS
 TASK_ACTIONS = (*RUN_ACTIONS, "attention", "ack", "title", "remember", "close")
 SECTIONS = ("Pinned", "Active", "Working", "Snoozed")
 DEFAULT_TERMINAL = "kitty"
+LAST_WORKSPACE = "Create another workspace first with Super+N or Super+Shift+N."
 
 
 def uid() -> str:
@@ -36,6 +37,10 @@ class Task:
     agent: bool = False
     outcome: str = ""
     started: float | None = None
+
+    @property
+    def is_home(self) -> bool:
+        return not self.project and not self.agent and self.cwd == str(Path.home())
 
     @property
     def elapsed(self) -> str:
@@ -130,7 +135,6 @@ class Launch:
 class Catalogue:
     def __init__(self, path: Path | None = None) -> None:
         self.path = path or Path(os.getenv("XDG_STATE_HOME", Path.home() / ".local/state")) / "atowm"
-        self.path.mkdir(exist_ok=True, parents=True, mode=0o700)
         self.file = self.path / "tasks.json"
         data = json.loads(self.file.read_text()) if self.file.exists() else {}
         # Upgrade the old default and bundled OpenCode hook. Leave custom
@@ -162,13 +166,17 @@ class Catalogue:
             number += 1
         return title
 
+    def new_home(self) -> Task:
+        return Task(uid(), self.default_title("", "Home"), "", str(Path.home()), [DEFAULT_TERMINAL])
+
+    def add_home(self) -> Task:
+        task = self.new_home()
+        self.add(task)
+        return task
+
     def add(self, task: Task, *, register: bool = False) -> None:
         previous = self.projects
-        if not task.project:
-            # Project-free workspaces live only as long as their windows.
-            self.tasks.insert(0, task)
-            return
-        if register:
+        if register and task.project:
             self.projects = [task.project, *(path for path in previous if path != task.project)]
         self.tasks.insert(0, task)
         try:
@@ -178,16 +186,20 @@ class Catalogue:
             self.projects = previous
             raise
 
-    def update_task(self, task: Task, action: str, value: str = "") -> bool:
+    def update_task(self, task: Task, action: str, value: str = "", *, add: Task | None = None) -> bool:
         # Rows, controllers and windows share this object. Roll back in place.
         before = vars(task).copy()
         task.update(action, value)
         if action in RUN_ACTIONS and vars(task) == before:
             return False
         # A running clock is session-only. Persist only a change of outcome.
-        if task.project and (action not in RUN_ACTIONS or task.outcome != before["outcome"]):
+        if action not in RUN_ACTIONS or task.outcome != before["outcome"]:
             try:
-                self.save()
+                if add is None:
+                    self.save()
+                else:
+                    # Snoozing into a fresh workspace is one catalogue write.
+                    self.add(add)
             except OSError:
                 vars(task).update(before)
                 raise
@@ -211,16 +223,13 @@ class Catalogue:
             self.history = previous
             raise
 
-    def close(self, task: Task, *, branch: str = "") -> None:
+    def close(self, task: Task) -> None:
+        if len(self.tasks) <= 1:
+            raise ValueError(LAST_WORKSPACE)
         index = self.tasks.index(task)
         self.tasks.pop(index)
-        if not task.project:
-            return
         try:
-            if any(e.origin == task.id for e in self.history):
-                self.save()
-            else:
-                self.remember(Launch.from_task(task, branch=branch))
+            self.save()
         except OSError:
             self.tasks.insert(index, task)
             raise
@@ -231,8 +240,9 @@ class Catalogue:
             "projects": self.projects,
             "history": [asdict(e) for e in self.history],
             "appearance": self.appearance,
-            "tasks": [dict(asdict(t), working=False, started=None) for t in self.tasks if t.project],
+            "tasks": [dict(asdict(t), working=False, started=None) for t in self.tasks],
         }
+        self.path.mkdir(exist_ok=True, parents=True, mode=0o700)
         pending = tempfile.NamedTemporaryFile(dir=self.path, mode="w", delete=False)
         try:
             with pending:

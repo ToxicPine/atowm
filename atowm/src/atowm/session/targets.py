@@ -1,4 +1,4 @@
-"""Discover and focus workspace, pane and tab targets in the current Sway tree."""
+"""Discover and focus pane and tab targets in the current Sway tree."""
 
 from __future__ import annotations
 
@@ -6,37 +6,11 @@ import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from atowm.model import SECTIONS, App, Task
+from atowm.model import App
 from atowm.session import sway
-from atowm.ui.widgets import label
-from atowm.workspaces.activity import WorkspaceRow
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
-
-
-@dataclass(frozen=True)
-class Workspace:
-    title: str
-    detail: str
-    group: str
-    task: Task | None = None
-    window: int | None = None
-    selected: bool = False
-    output: str | None = None
-
-    def focus(self, ui: Shell) -> None:
-        if self.task:
-            ui.open(self.task)
-        elif any(w["id"] == self.window for w in sway.windows(sway.query("get_tree"))):
-            sway.command(f"[con_id={self.window}] focus")
-
-    def content(self, ui: Shell) -> WorkspaceRow:
-        if self.task:
-            return ui.activity.content(self.task)
-        row = WorkspaceRow("Desktop", self.title)
-        row.add(label(self.detail, "muted", 36))
-        return row
 
 
 @dataclass(frozen=True)
@@ -66,7 +40,7 @@ def tabs(ui: Shell, tree: sway.Node) -> list[Tab]:
     if not output:
         return []
     focused = path[-1]
-    panel = ui.agents.get(ui.current.id) if ui.current else None
+    panel = ui.agents.get(ui.current.id)
     result = []
     if panel and focused.get("pid") == os.getpid():
         tile = ui.views[panel.current.id].tab_group()
@@ -105,7 +79,7 @@ def tabs(ui: Shell, tree: sway.Node) -> list[Tab]:
 
 def select_tab(ui: Shell, tree: sway.Node, target: Tab) -> None:
     # Resolve identity again. A tab can close or move while its label is up.
-    if target.tile and ui.current:
+    if target.tile:
         tile = ui.views[ui.current.id].tab_group()
         if tile and tile.id == target.tile:
             for i, tab in enumerate(tile.tabs):
@@ -117,42 +91,6 @@ def select_tab(ui: Shell, tree: sway.Node, target: Tab) -> None:
             if child["id"] == target.ident:
                 sway.focus_tab(child)
                 return
-
-
-def workspaces(ui: Shell, tree: sway.Node) -> list[Workspace]:
-    result = []
-    for group in SECTIONS:
-        for t in ui.catalogue.tasks:
-            if t.section == group:
-                result.append(
-                    Workspace(
-                        t.title,
-                        "",
-                        group,
-                        task=t,
-                        selected=t == ui.current,
-                        output=ui.visible.get(sway.workspace(t)),
-                    )
-                )
-    # Plain Sway desktops have no catalogue entry and disappear with their last window.
-    path = sway.focus_path(tree)
-    for node in sway.nodes(tree):
-        if node.get("type") != "workspace" or node["name"].startswith(("atowm-", "__")):
-            continue
-        clients = sway.windows(node)
-        if clients:
-            win = next((w for w in clients if w.get("visible")), clients[0])
-            result.append(
-                Workspace(
-                    node["name"],
-                    win.get("name") or "Window",
-                    "Desktop",
-                    window=win["id"],
-                    selected=node in path,
-                    output=ui.visible.get(node["name"]),
-                )
-            )
-    return result
 
 
 def panes(ui: Shell, tree: sway.Node) -> list[Pane]:

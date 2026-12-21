@@ -4,7 +4,11 @@ In long dialog lists, scroll to browse without changing the selection. Use **↑
 
 ## Workspaces
 
-Press **Super+Shift+N** to open a terminal at Home immediately. **Super+N** followed by **Enter** does the same. Home workspaces disappear with their last window. They stay out of history unless you run `atowm remember`.
+You start in a Home workspace with no windows open. Press **Super+Return** to open a terminal in your home directory. **Super+Shift+N** or **Super+N** followed by **Enter** creates another Home workspace and opens a terminal there.
+
+Home and project workspaces stay in the sidebar after you close their last window and across logins. Switching to an empty workspace leaves it empty. Press **Super+Return** to start a terminal there. Creating a workspace or restoring one from History runs its initial command.
+
+At login, atowm reuses an available, awake Home workspace or creates one if needed. You can rename, pin, snooze or close it like any other workspace.
 
 For a project, press **Super+N** and type a name, abbreviation or directory path. Relative paths start at Home. Highlight a result with **↑ ↓**. Press **Ctrl+Enter** to open the current checkout with the default app and an automatic name, or **Enter** to review the options first. A successful launch registers the directory.
 
@@ -73,7 +77,7 @@ programs.atowm.sidebar.maxDockedRows = 5;
 
 For `atowm session --config`, the equivalent JSON is `{"sidebar":{"maxDockedRows":5}}`.
 
-Hover a row and open **⋯** to pin, snooze, wake or close a workspace. Snoozing leaves processes running. An attention request wakes the workspace.
+Hover a row and open **⋯** to pin, snooze, wake or close a workspace. Snoozing leaves processes running. Snoozing the focused workspace returns you to the last workspace you visited this session that is still open and awake. If there is none, you land in a new, empty Home workspace. Snoozing a background workspace leaves focus alone. Selecting a snoozed workspace or receiving an attention request wakes it.
 
 Each monitor shows network status and capture indicators. Red indicates screen capture, amber indicates microphone use and green indicates camera use. Detection uses PipeWire plus checks for `wf-recorder` and `wl-screenrec`. Apps that bypass these sources may go undetected.
 
@@ -185,7 +189,7 @@ While the guide is open, windows dim and stop taking input. Each shows its app i
 | Super+A / Super+Z | Focus the parent or child container |
 | Super+Shift+Space / Super+F | Toggle floating or fullscreen |
 | Super+Q | Close the focused window |
-| Super+Tab | Return to the previous Sway workspace |
+| Super+Tab | Return to the previous open, awake workspace |
 | Super+/ | Show keyboard help |
 | Super+Shift+E | Confirm session exit |
 
@@ -193,9 +197,11 @@ Right-click a title bar to add a terminal tab. Scroll over the strip to switch t
 
 ## Close and reopen
 
-**Super+Shift+Q** asks for confirmation before closing the workspace. Save work in independent displays first. Closing shuts those displays down. If a native window remains open, finish saving and try again. Branches and worktrees stay on disk.
+**Super+Shift+Q** asks for confirmation before closing the workspace. If this is the last workspace, atowm asks you to create another first. Closing a visible workspace on another monitor keeps focus where it is and leaves a Home workspace on that monitor.
 
-**Super+R** opens history. Search by title, project, branch or path, check the saved command and press **Enter**. This creates a fresh workspace and runs the saved command in the recorded directory. Other windows and layouts last only for the session. A [resume hook](controllers.md#resume-a-session) can restore a specific editor or agent session.
+Save work in independent displays first. Closing shuts those displays down. If a native window remains open, finish saving and try again. Branches and worktrees stay on disk.
+
+**Super+R** opens history. Only the controller or its hook can save an entry with `atowm remember`. Closing a workspace alone leaves history unchanged. Search by title, project, branch or path, check the saved command and press **Enter**. This creates a fresh workspace and runs the saved command in the recorded directory. Other windows and layouts last only for the session. A [resume hook](controllers.md#resume-a-session) can restore a specific editor or agent session.
 
 Projects, tasks and history live in `$XDG_STATE_HOME/atowm/tasks.json`. The default state directory is `~/.local/state`.
 

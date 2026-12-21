@@ -22,7 +22,7 @@ from atowm.scopes.desktop import Desktop
 from atowm.session import sway
 from atowm.session.launcher import Launcher
 from atowm.session.shell import Shell
-from atowm.session.targets import Pane, Tab, Workspace, panes, workspaces
+from atowm.session.targets import Pane, Tab, panes
 from atowm.status import battery, displays, power, system
 from atowm.status import network as links
 from atowm.status.capture import Sink, Source
@@ -836,10 +836,88 @@ def exercise_status_icons() -> None:
     print("Task icons, elapsed time, attention and reduced motion passed")
 
 
+def exercise_home() -> None:
+    home, saved = shell.catalogue.tasks
+    assert shell.current is home and home.cwd == str(Path.home()) and not home.project
+    assert not sway.windows(sway.subtree(home))
+    assert shell.output(home) == "HEADLESS-1"
+    assert shell.workspaces() == [home, saved]
+    assert home in Catalogue().tasks
+    keys("-M", "logo", "-k", "Return", "-m", "logo")
+    pump(lambda: sway.windows(sway.subtree(home)), "First Home terminal did not open")
+    token = shell.control.owners[home.id]
+    assert shell.control.native[token] is home
+    with patch.object(shell.notifications, "error") as report:
+        shell.close_workspace(saved)
+        shell.action("close-workspace")
+        assert shell.prompt is None and home.id not in shell.closing
+        report.assert_called_once()
+        assert "Super+N" in report.call_args.args[1]
+        pump(lambda: saved not in shell.catalogue.tasks, "Background close did not finish")
+        try:
+            shell.control.prepare({"op": "close", "token": token})
+        except ValueError as error:
+            assert "Super+N" in str(error)
+        else:
+            raise AssertionError("Controller could close the last workspace")
+        assert report.call_count == 2 and not shell.closing
+    assert shell.control.owners[home.id] == token and sway.windows(sway.subtree(home))
+    shell.control.prepare({"op": "unlock", "token": token})
+    keys("-M", "logo", "-k", "Return", "-m", "logo")
+    pump(lambda: len(sway.windows(sway.subtree(home))) == 2, "Second terminal missing")
+    assert home.id not in shell.control.owners, "Extra terminal took over an unlocked workspace"
+    shell.control.prepare({"op": "lock", "token": token})
+    keys("-M", "logo", "-k", "q", "-m", "logo")
+    pump(lambda: len(sway.windows(sway.subtree(home))) == 1, "Second terminal stayed open")
+    keys("-M", "logo", "-k", "q", "-m", "logo")
+    pump(lambda: home.id not in shell.control.owners, "Home controller did not exit")
+    assert shell.current is home and Catalogue().tasks == [home]
+    assert not shell.catalogue.history
+    with patch.object(shell, "spawn") as spawn:
+        shell.change(home, "snooze")
+        fresh = shell.current
+        assert fresh is not home and fresh.is_home and home.status == "snoozed"
+        assert Catalogue().tasks == [fresh, home]
+        assert not sway.windows(sway.subtree(fresh))
+        shell.action("back")
+        assert shell.current is fresh, "Back woke a snoozed workspace"
+        shell.open(home)
+        shell.open(fresh)
+        middle = shell.catalogue.add_home()
+        shell.open(middle)
+        shell.open(home)
+        shell.sync(force=True)
+        assert shell.recent == [home, middle, fresh]
+        shell.close_workspace(middle)
+        pump(lambda: middle not in shell.catalogue.tasks, "Background close did not finish")
+        assert shell.recent == [home, fresh]
+        shell.change(home, "snooze")
+        assert shell.current is fresh and home.status == "snoozed"
+        shell.open(home)
+        shell.action("back")
+        assert shell.current is fresh
+        shell.close_workspace(fresh)
+        pump(lambda: fresh not in shell.catalogue.tasks, "Focused close did not finish")
+        assert shell.recent == [home]
+        # A new numbered Sway desktop can reuse the same saved workspace
+        # even after its title has changed.
+        shell.change(home, "title", "Scratchpad")
+        sway.command("rename workspace to 1")
+        shell.sync()
+        assert shell.recent == shell.catalogue.tasks == [home]
+        assert sway.subtree(home) and shell.current.title == "Scratchpad"
+        shell.change(home, "title", "Home")
+        spawn.assert_not_called()
+    shell.catalogue.tasks.append(saved)
+    shell.catalogue.save()
+    shell.sidebar()
+    print("Empty Home, first controller, concurrent close and last workspace guard passed")
+
+
 def exercise_sections() -> None:
     sections = shell.sections
     pinned, active, working, snoozed = sections.values()
-    (saved,) = shell.catalogue.tasks
+    home, saved = shell.catalogue.tasks
     visible = shell.rail.get_visible_child()
     with (
         patch.object(shell.catalogue, "save", side_effect=OSError("Disk full")),
@@ -850,15 +928,16 @@ def exercise_sections() -> None:
         report.assert_called_once_with("Could not save sidebar preference", "Disk full")
         assert not shell.edit_workspace(saved, "pin") and not saved.pinned
         report.assert_called_with("Could not update workspace", "Disk full")
-    # A failed window lookup is not evidence that we need a second controller.
-    with (
-        patch.object(sway, "command"),
-        patch.object(sway, "subtree", side_effect=ValueError("Lookup failed")),
-        patch.object(shell, "spawn") as spawn,
-        patch.object(shell.notifications, "error") as report,
-    ):
+        assert not shell.edit_workspace(home, "snooze")
+        assert shell.current is home and home.status == "active"
+        focused = next(w for w in sway.query("get_workspaces") if w["focused"])
+        assert focused["name"] == sway.workspace(home)
+        assert shell.catalogue.tasks == [home, saved]
+    with patch.object(shell, "spawn") as spawn:
         shell.open(saved)
-        report.assert_called_once_with("Could not open workspace", "Lookup failed")
+        assert shell.current is saved
+        shell.action("back")
+        assert shell.current is home
         spawn.assert_not_called()
     assert [name for name, group in sections.items() if group.get_visible()] == ["Active"]
     assert [name for name, group in sections.items() if group.header.get_active()] == ["Active"]
@@ -866,6 +945,7 @@ def exercise_sections() -> None:
     top = active.get_allocation().y
     assert top == chrome.LIP, "The top bar should wrap over the first section"
     shell.change(saved, "snooze")
+    assert shell.current is home and shell.previous() is None
     assert active.get_visible() and not active.rows.get_children()
     assert snoozed.get_visible() and not snoozed.header.get_active()
     snoozed.header.clicked()
@@ -947,7 +1027,7 @@ def exercise_sections() -> None:
         assert not working.scroll.get_visible() and working.fold.tick is None
         working.header.clicked()
         assert working.scroll.get_visible() and working.fold.tick is None
-    del shell.catalogue.tasks[1:]
+    del shell.catalogue.tasks[2:]
     shell.sidebar()
     assert not working.get_visible() and not snoozed.get_visible()
     for i in range(40):
@@ -962,14 +1042,14 @@ def exercise_sections() -> None:
     assert heading.get_allocated_height() == bar.window.get_allocated_height()
     state, name, *_, number = heading.get_children()
     assert isinstance(state, Gtk.Box) and not state.get_children() and state.get_size_request()[0] == 14
-    assert isinstance(name, Gtk.Label) and name.get_text() == saved.title
+    assert isinstance(name, Gtk.Label) and name.get_text() == home.title
     assert isinstance(number, Gtk.Label) and number.get_text() == "1"
     position = number.translate_coordinates(guide.window, 0, 0)
     assert position and 1440 - 40 < position[0] < 1440
     guide.browse(1)
     state, name, *_, number = heading.get_children()
     assert isinstance(state, Gtk.Box) and isinstance(state.get_children()[0], StatusIcon)
-    assert isinstance(name, Gtk.Label) and name.get_text() == "0"
+    assert isinstance(name, Gtk.Label) and name.get_text() == saved.title
     assert isinstance(number, Gtk.Label) and number.get_text() == "2"
     guide.close()
     assert not heading.get_mapped()
@@ -1062,7 +1142,7 @@ def exercise_sections() -> None:
             assert all(call.args[0] != "super-hold" for call in actions.call_args_list)
         assert shell.guide is None
         opened.assert_not_called()
-    del shell.catalogue.tasks[1:]
+    del shell.catalogue.tasks[2:]
     shell.sidebar()
     assert not active.header.get_active()
     active.header.clicked()
@@ -1476,6 +1556,10 @@ def exercise() -> None:
     task = Task(uid(), "Session test", home, home, shell.controllers["Terminal"], agent=True)
     shell.catalogue.add(task)
     shell.open(task)
+    assert task.id not in shell.agents and shell.empty(task)
+    with patch("atowm.session.shell.menu") as menu:
+        shell.actions(Gtk.Button(), task)
+        dict(menu.call_args.args[1])["Start independent display"]()
     panel = shell.agents[task.id]
     view = shell.views[task.id]
     root = view.root
@@ -1769,7 +1853,7 @@ def exercise() -> None:
     assert task.id not in shell.views and task.id not in shell.agents
     assert all(d.app.poll() is not None for d in devices)
     assert shell.current is other and len(native()) == 2
-    assert shell.catalogue.history[0].agent
+    assert not shell.catalogue.history
 
     # Save a shell-specific resume command. No arguments go through a shell on replay.
     sway.command(f"[con_id={left['id']}] focus")
@@ -1798,7 +1882,8 @@ def exercise() -> None:
     )
     pump(lambda: other not in shell.catalogue.tasks, "Native workspace stayed open")
     assert not native() and not sway.subtree(other)
-    pump(lambda: shell.catalogue.history[0].title == "Resume test", "Controller exit hook not saved")
+    pump(lambda: shell.catalogue.history, "Controller exit hook not saved")
+    assert shell.catalogue.history[0].title == "Resume test"
     assert shell.catalogue.history[0].cwd == str(project / "sub")
     keys("-M", "logo", "-k", "r", "-m", "logo", "-s", "250", "resume test")
     pump(lambda: isinstance(shell.prompt, History), "Workspace history did not open")
@@ -2251,11 +2336,10 @@ def exercise_keyboard() -> None:
     assert early.busy and not early.title.is_sensitive()
     check_error(early, "Could not create workspace")
     assert shell.form is None
-    original = shell.catalogue.file.read_bytes()
     keys("-M", "logo", "-k", "n", "-m", "logo", "-s", "250", "-k", "Return")
     pump(lambda: shell.form is None and shell.current and not shell.current.project, "Home failed")
     scratch = shell.current
-    assert scratch and scratch.title == "Home"
+    assert scratch and scratch.title == "Home 2"
     pump(
         lambda: any(
             w.get("focused") and w.get("app_id") == "kitty" for w in sway.windows(sway.query("get_tree"))
@@ -2267,7 +2351,7 @@ def exercise_keyboard() -> None:
     pump(proof.exists, "Home terminal did not use the home directory")
     assert proof.read_text().strip() == str(Path.home())
     assert len(shell.sections["Active"].onscreen.get_children()) == 1
-    assert original == shell.catalogue.file.read_bytes()
+    assert scratch in Catalogue().tasks
     keys("atowmctl title Scratch", "-k", "Return")
     pump(lambda: scratch.title == "Scratch", "Home terminal could not report a title")
     keys("-M", "logo", "-M", "shift", "-k", "n", "-m", "shift", "-m", "logo")
@@ -2309,8 +2393,13 @@ def exercise_keyboard() -> None:
     pump(lambda: quick.title == "Reclaimed", "Terminal could not reclaim the workspace")
     print("Controller conflict, explicit handoff, automatic release and reclaim passed")
     keys("-M", "logo", "-k", "q", "-m", "logo")
-    pump(lambda: quick not in shell.catalogue.tasks, "Closing the last window left Home behind")
-    assert original == shell.catalogue.file.read_bytes()
+    pump(lambda: not sway.windows(sway.subtree(quick)), "Last Home window stayed open")
+    assert shell.current is quick and quick in Catalogue().tasks
+    keys("-M", "logo", "-k", "Tab", "-m", "logo")
+    pump(lambda: shell.current is scratch, "Super+Tab lost the previous Home workspace")
+    shell.close_workspace(quick)
+    pump(lambda: quick not in shell.catalogue.tasks, "Explicit Home close failed")
+    assert quick not in Catalogue().tasks and all(e.origin != quick.id for e in Catalogue().history)
     saved = next(t for t in shell.catalogue.tasks if t.project)
     shell.change(saved, "pin")
     assert not shell.sections["Pinned"].header.get_active()
@@ -2320,8 +2409,8 @@ def exercise_keyboard() -> None:
     pump(lambda: shell.current == saved, "Folded workspace was not reachable")
     assert not shell.sections["Pinned"].header.get_active()
     assert len(shell.sections["Pinned"].onscreen.get_children()) == 1
-    targets = workspaces(shell, sway.query("get_tree"))
-    number = next(i for i, t in enumerate(targets, 1) if t.task is scratch)
+    targets = shell.workspaces()
+    number = targets.index(scratch) + 1
     assert number <= 9
     keys("-M", "logo", "-k", str(number), "-m", "logo")
     pump(lambda: shell.current is scratch, "Direct number skipped the Home desktop")
@@ -2330,7 +2419,7 @@ def exercise_keyboard() -> None:
     hold("", "Down", "Escape")
     assert shell.current == saved
     hold("", "Down")
-    pump(lambda: shell.current == targets[1].task, "Super release did not apply the preview")
+    pump(lambda: shell.current == targets[1], "Super release did not apply the preview")
     hold("", "Up")
     pump(lambda: shell.current == saved, "Could not switch back with Super+Up")
     print("Held workspace, pane and Home shortcuts passed")
@@ -2522,7 +2611,7 @@ def exercise_displays() -> None:
     assert isinstance(picker, Switcher)
     assert Layer.get_monitor(picker.window) == first
     assert picker.window.get_allocated_width() == 1440
-    assert any(t.task and not t.task.project and t.title == "Scratch" for t in picker.targets)
+    assert any(not t.project and t.title == "Scratch" for t in picker.targets)
     start = picker.index
     keys("-k", "Down")
     assert picker.index == (start + 1) % len(picker.matches)
@@ -2553,14 +2642,37 @@ def exercise_displays() -> None:
     shell.catalogue.tasks.append(task)
     shell.change(task, "snooze")
     sway.command("focus output HEADLESS-2")
-    pump(lambda: shell.current is None, "Output focus did not follow Sway")
+    pump(
+        lambda: not shell.current.project and shell.output(shell.current) == "HEADLESS-2",
+        "New output did not receive a Home workspace",
+    )
+    home = shell.current
+    shell.home()
+    extra = shell.current
+    pump(lambda: sway.windows(sway.subtree(extra)), "Second output terminal did not open")
+    shell.open(original)
+    shell.close_workspace(extra)
+    pump(lambda: extra not in shell.catalogue.tasks, "Second output workspace did not close")
+    assert shell.current is original and shell.visible[sway.workspace(original)] == "HEADLESS-1"
+    assert len(shell.visible) == 2 and not sway.subtree(extra)
+    assert shell.output(home) == "HEADLESS-2", "Closing stole a workspace from another output"
+    assert set(shell.visible) <= {sway.workspace(t) for t in shell.catalogue.tasks}
+    sway.command("focus output HEADLESS-2")
+    pump(lambda: shell.output(shell.current) == "HEADLESS-2", "Second output lost its workspace")
+    shell.open(home)
+    assert shell.empty(home)
+    keys("-M", "logo", "-k", "Return", "-m", "logo")
+    pump(lambda: sway.windows(sway.subtree(home)), "Explicit Home terminal did not open")
     keys("-M", "logo", "-k", "space", "-m", "logo", "-s", "250", "cold")
     picker = shell.prompt
     assert isinstance(picker, Switcher) and Layer.get_monitor(picker.window) == second
     check_centered(picker)
-    assert [w.task for w in picker.matches] == [task]
+    assert picker.matches == [task]
     keys("-k", "Return")
-    pump(lambda: shell.current == task and sway.windows(sway.subtree(task)), "Dormant task not launched")
+    pump(lambda: shell.current is task, "Switcher did not select the empty workspace")
+    assert shell.empty(task) and task.id not in shell.control.owners
+    keys("-M", "logo", "-k", "Return", "-m", "logo")
+    pump(lambda: sway.windows(sway.subtree(task)), "Explicit project terminal did not open")
     assert task.section == "Active" and shell.window.get_allocated_width() == chrome.GRIP_WIDTH
     assert sway.subtree(task)["rect"]["x"] == -1280 + 5
     keys("-M", "logo", "-k", "space", "-m", "logo", "-s", "250", original.title, "-k", "Return")
@@ -2631,11 +2743,11 @@ def exercise_displays() -> None:
     sway.command("focus output HEADLESS-2")
     keys("-M", "logo", "-k", "space", "-m", "logo")
     assert isinstance(shell.prompt, Switcher)
-    assert {target.output for target in shell.prompt.targets if target.output} == {
+    assert {shell.output(t) for t in shell.prompt.targets if shell.output(t)} == {
         "HEADLESS-1",
         "HEADLESS-2",
     }
-    assert [target.task for target in shell.prompt.targets if target.selected] == [task]
+    assert shell.prompt.matches[shell.prompt.index] is task
     # The workspace will migrate to the remaining output before this app maps.
     # No late fallback to either workspace on that output is allowed.
     anchor = sway.windows(sway.subtree(task))[0]["id"]
@@ -2693,13 +2805,10 @@ def exercise_pickers() -> None:
         assert picker.window.get_focus() is picker.entry
         full = picker.body.get_allocated_height()
         if isinstance(picker, Switcher):
-            active = Task(uid(), "Done", "/tmp/example", "/tmp/example", ["kitty"])
-            active.update("complete")
-            target = Workspace("Done", "", "Active", active, selected=True, output="HEADLESS-1")
-            row = picker.content(target)
+            row = picker.content(shell.current)
             group = row.metadata.get_children()[-1]
             current = row.headline.get_children()[-1]
-            assert isinstance(group, Gtk.Label) and group.get_text() == "ACTIVE"
+            assert isinstance(group, Gtk.Label) and group.get_text() == shell.current.section.upper()
             assert isinstance(current, Gtk.Label) and current.get_text() == "Current"
             row.destroy()
             picker.entry.set_text("long workspace")
@@ -2780,11 +2889,20 @@ def exercise_preview_lifetime(send: Callable[..., int]) -> None:
     item = feed.history[first]
     pump(lambda: item.remaining < item.duration, "Preview clock did not start")
     card, remaining = stack.cards[first], item.remaining
-    original = shell.focused
+    original = shell.current
+    before = shell.catalogue.tasks.copy()
     sway.command("workspace preview-test")
-    pump(lambda: shell.focused == "preview-test", "Workspace did not change")
+    with (
+        patch.object(sway, "adopt", side_effect=ValueError("Rename failed")),
+        patch.object(shell.notifications, "error") as report,
+    ):
+        shell.sync()
+        report.assert_called_once_with("Could not adopt desktop", "Rename failed")
+        assert shell.current is original and shell.catalogue.tasks == before
+    pump(lambda: shell.current is not original and not shell.current.project, "Desktop was not adopted")
+    assert shell.output(shell.current) == "HEADLESS-1"
     sway.command("workspace back_and_forth")
-    pump(lambda: shell.focused == original, "Workspace did not restore")
+    pump(lambda: shell.current is original, "Workspace did not restore")
     assert stack.window.get_mapped() and stack.cards[first] is card and stack.timer
     assert 0 < item.remaining <= remaining
 
@@ -3159,7 +3277,11 @@ load_theme()
 catalogue = Catalogue()
 catalogue.tasks.append(Task(uid(), "Saved", str(Path.home()), str(Path.home()), ["kitty"]))
 catalogue.save()
-with patch.dict(os.environ, ATOWM_LOGIN_ANIMATION="1"):
+with (
+    patch.dict(os.environ, ATOWM_LOGIN_ANIMATION="1"),
+    patch.object(Catalogue, "save", side_effect=OSError("Disk full")),
+    patch("atowm.notifications.center.Notifications.error") as report,
+):
     assert integrations.load([], lambda: None) == {}
     shell = Shell(
         Path(os.environ["XDG_RUNTIME_DIR"]),
@@ -3168,7 +3290,11 @@ with patch.dict(os.environ, ATOWM_LOGIN_ANIMATION="1"):
         max_docked_rows=2,
     )
     assert "ATOWM_LOGIN_ANIMATION" not in os.environ
+    report.assert_called_once_with("Could not save Home workspace", "Disk full")
 try:
+    assert shell.current.is_home and shell.current not in Catalogue().tasks
+    shell.catalogue.save()
+    assert shell.current in Catalogue().tasks
     surfaces = [shell.window, *(bar.window for bar in shell.bars.views.values())]
     pump(lambda: all(w.get_opacity() == 1 for w in surfaces), "login fade did not complete")
     exercise_network()
@@ -3176,6 +3302,7 @@ try:
     exercise_controls()
     exercise_targets()
     exercise_status_icons()
+    exercise_home()
     exercise_sections()
     exercise()
     exercise_help()

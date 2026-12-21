@@ -2,7 +2,7 @@
 
 atowm is a task-oriented Sway session for NixOS. Each workspace opens apps in its own project directory or Git worktree. The sidebar shows what’s running and what needs attention.
 
-Reopen a project from history to run its saved command in the same directory. A [resume hook](docs/controllers.md#resume-a-session) can restore an editor or agent session.
+Workspaces stay in the sidebar across logins. A controller can save a separate history entry with `atowm remember` or a [resume hook](docs/controllers.md#resume-a-session).
 
 To try atowm in a window on a Linux Wayland desktop, run `nix run .#nested` from this checkout or [install the nested package](nested/README.md#install-on-nixos) for your app launcher.
 
@@ -32,7 +32,9 @@ Rebuild and select **atowm** at login, or run `atowm-session` from a TTY. Plain 
 
 ## First workspace
 
-Press **Super+N** and type a project name or directory. Press **Enter** to choose a checkout or worktree, or **Ctrl+Enter** to open it with defaults. **Super+Shift+N** opens a temporary workspace at Home.
+You start in a Home workspace. Press **Super+Return** to open a terminal in your home directory.
+
+Press **Super+N** and type a project name or directory. Press **Enter** to choose a checkout or worktree, or **Ctrl+Enter** to open it with defaults. **Super+Shift+N** opens another Home workspace with a terminal.
 
 | Shortcut | Action |
 | --- | --- |

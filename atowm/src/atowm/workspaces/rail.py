@@ -353,7 +353,7 @@ class Section(Gtk.Box):
                     row.destroy()
                 row = self.members[name] = Row(ui, task)
                 row.show_all()
-            row.highlight(ui, output, name == ui.focused, animate)
+            row.highlight(ui, output, task is ui.current, animate)
             (visible if output else hidden).append(row)
         if visible == self.visible_rows and hidden == self.hidden_rows:
             return

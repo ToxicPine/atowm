@@ -57,7 +57,7 @@ class Create(Overlay):
         self.caption.pack_start(self.folder, True, True, 0)
         self.body.add(self.pages)
         projects = ui.catalogue.projects.copy()
-        if ui.current and ui.current.project in projects:
+        if ui.current.project in projects:
             projects.remove(ui.current.project)
             projects.insert(0, ui.current.project)
         self.browser: FolderBrowser | None = None
@@ -397,5 +397,5 @@ class Create(Overlay):
                 ) from error
 
         self.run_action(
-            "Could not create workspace", prepare, register, self.ui.open, dismiss_on_error=True
+            "Could not create workspace", prepare, register, self.ui.start, dismiss_on_error=True
         )
