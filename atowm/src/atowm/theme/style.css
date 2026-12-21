@@ -27,7 +27,8 @@
 
 /* Supporting text, device details and keyboard instructions. */
 .section, .legend label, .guideTitle .taskTitle, .topbar .statusItem label, .topbar .battery label,
-.workspace .position, .workspaceTitle .projectPath, .workspace .keys, .workspace .actions button label,
+.workspace .position, .workspaceTitle .projectPath, .workspace .keys,
+.workspace .primary label, .actions .secondary label,
 .summary .destination, .workspace .combo, .path, .appDetail, .tileDetail, .levelPicker label, .targetDetail,
 .levelPercent, .notice .message, .inboxRow .actionLabel { font-size: 12px; }
 
