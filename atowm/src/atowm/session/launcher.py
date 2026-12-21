@@ -17,8 +17,11 @@ if TYPE_CHECKING:
     from atowm.session.shell import Shell
 
 
-def icon_for(app: GioUnix.DesktopAppInfo) -> Gtk.Image:
-    icon = app.get_icon()
+type App = GioUnix.DesktopAppInfo | RemoteApp
+
+
+def icon_for(app: App) -> Gtk.Image:
+    icon = Gio.ThemedIcon.new("computer-symbolic") if isinstance(app, RemoteApp) else app.get_icon()
     if isinstance(icon, Gio.FileIcon) and not icon.get_file().query_exists():
         icon = None
     if not icon or not Gtk.IconTheme.get_default().lookup_by_gicon(icon, 32, Gtk.IconLookupFlags(0)):
@@ -26,9 +29,6 @@ def icon_for(app: GioUnix.DesktopAppInfo) -> Gtk.Image:
     image = Gtk.Image.new_from_gicon(icon, Gtk.IconSize.DND)
     image.set_pixel_size(32)
     return image
-
-
-type App = GioUnix.DesktopAppInfo | RemoteApp
 
 
 class Launcher(Picker[App]):
@@ -102,12 +102,11 @@ class Launcher(Picker[App]):
 
     def content(self, app: App) -> Gtk.Box:
         row = box(spacing=12)
+        row.add(icon_for(app))
         if isinstance(app, RemoteApp):
-            row.add(Gtk.Image.new_from_icon_name("computer-symbolic", Gtk.IconSize.DND))
             name = app.name
             detail = f"Remote · VNC  ·  {app.detail}"
         else:
-            row.add(icon_for(app))
             name, detail = app.get_display_name(), description(app)
             if self.target:
                 detail = f"Local · SSH backend  ·  {detail}"

@@ -35,6 +35,11 @@ class Target:
             raise ValueError("Invalid remote directory")
         return cls(user + host, parts.port, path)
 
+    @property
+    def endpoint(self) -> Target:
+        """Workspaces in different directories can share the same SSH connection."""
+        return Target(self.destination, self.port, "") if self.path else self
+
     def environment(self) -> dict[str, str]:
         # Empty means use OpenSSH configuration and the login directory respectively.
         return {

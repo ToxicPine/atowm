@@ -232,12 +232,9 @@ class Shell:
             if desktop["visible"]:
                 visible[sway.workspace(task)] = desktop["output"]
                 if remote := task.remote:
-                    rect = desktop["rect"]
-                    monitor = self.window.get_display().get_monitor_at_point(
-                        rect["x"] + rect["width"] // 2, rect["y"] + rect["height"] // 2
-                    )
+                    monitor = outputs.for_workspace(self.window.get_display(), desktop)
                     if monitor:
-                        remotes[monitor] = Target(remote.destination, remote.port, "")
+                        remotes[monitor] = remote.endpoint
             if desktop["focused"]:
                 current = task
         self.bars.workspaces(remotes)
