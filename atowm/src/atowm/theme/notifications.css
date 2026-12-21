@@ -4,41 +4,49 @@
   border-radius: 0;
   padding: 0;
   border: 0;
-  background-color: @surfaceInset;
-  background-image:
-    linear-gradient(to right, alpha(@surface, .92), alpha(@surfaceInset, .83) 62%, alpha(@surfaceHigh, .52)),
-    repeating-linear-gradient(to bottom, transparent, transparent 2px, alpha(@scrim, .19) 2px, alpha(@scrim, .19) 3px),
-    linear-gradient(to bottom, @surfaceTinted, @surfaceRaised 46%, @surface);
-  /* An inset frame lets the countdown cover the entire bottom edge. */
-  box-shadow: inset 0 0 0 1px @borderEmphasis, inset 0 2px @primaryBright, 0 3px 14px alpha(@scrim, .6);
+  background: @surfaceInset -gtk-scaled(url("art/notice.png"), url("art/notice@2x.png")) no-repeat;
+  box-shadow: 0 3px 14px alpha(@scrim, .6);
 }
 #previews .notice:hover {
-  box-shadow: inset 0 0 0 1px @borderHover, inset 0 2px @primaryHighlight, 0 3px 14px alpha(@scrim, .7);
+  box-shadow: inset 0 0 0 1px @borderHover, 0 3px 14px alpha(@scrim, .7);
 }
-.noticeText { padding: 7px 14px; }
-.notice .prompt, .notice .source, .inboxRow .source, .inboxRow .time, .notice .time {
+.noticeText { padding: 0 14px 9px 32px; }
+.notice .source, .inboxRow .source, .inboxRow .time, .notice .time {
   font-size: 11px;
   letter-spacing: .7px;
   font-weight: bold;
   color: @info;
 }
-.notice .prompt { font-size: 16px; }
+.notice .source { letter-spacing: .9px; }
+.notice .leader {
+  background-image: -gtk-scaled(url("art/notice-leader.png"), url("art/notice-leader@2x.png"));
+  background-repeat: repeat-x;
+  background-position: left center;
+}
 .notice .time, .inboxRow .time { color: @textMuted; font-weight: normal; }
-.notice .subject { color: @textStrong; font-size: 14px; font-weight: bold; }
+.notice .time { min-height: 18px; color: @textSecondary; }
+.notice .subject { margin-top: 3px; color: @textStrong; font-size: 14px; font-weight: bold; }
 .notice .message { color: @textSecondary; font-size: 12px; }
+.urgent .source { color: @warning; }
+
+/* Eighteen four-pixel ribs in the fixed slot. Keep GTK's theme margins
+   and minimums out of the track, including at the last step. */
+.notice progressbar { min-height: 0; min-width: 0; }
 .notice progressbar trough, .notice progressbar progress {
-  /* GTK's negative end margins would paint past the borderless trough. */
   margin: 0;
   border: 0;
   border-radius: 0;
-  min-width: 0;
-  min-height: 3px;
-  background: @borderEmphasis;
+  min-width: 6px;
+  min-height: 0;
+  background: transparent;
 }
-.notice:hover progressbar trough { background: @borderHover; }
-.notice progressbar progress { background: linear-gradient(to right, @signalInfo, @info); }
-.urgent .source, .urgent .prompt { color: @warning; }
-.urgent progressbar progress { background: linear-gradient(to right, @signalWarning, @warning); }
+.notice progressbar trough { min-height: 72px; }
+.notice progressbar progress {
+  background: repeating-linear-gradient(to top, @signalInfo, @info 1px, @accent 3px, @shadow 3px, @shadow 4px);
+}
+.urgent progressbar progress {
+  background: repeating-linear-gradient(to top, @signalWarning, @warning 1px, @signalWarning 3px, @shadow 3px, @shadow 4px);
+}
 #previews .stackEdge, #previews .stackEdge:hover {
   min-height: 0;
   padding: 0;

@@ -27,7 +27,7 @@ from atowm.status import network as links
 from atowm.status.capture import Sink, Source
 from atowm.status.controls import Controls, tile_row_sizes
 from atowm.status.topbar import BarOptions, TopBar
-from atowm.theme import chrome, load_theme
+from atowm.theme import NOTICE, chrome, load_theme
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, Gio, GLib, Gtk, GtkVnc, Layer
 from atowm.ui.guide_surface import application_icon
@@ -2621,18 +2621,26 @@ def exercise_notifications() -> None:
         card = stack.cards[first_id]
         pump(lambda: card.visibility.value > 0, "Card did not animate in")
         assert card.meter.get_visible()
-        pump(lambda: card.meter.get_allocated_height() >= 3, "Countdown too thin")
-        assert card.meter.get_allocated_width() == card.widget.get_allocated_width()
-        # Theme margins can extend the painted fill beyond a correctly sized widget.
-        assert card.meter.get_clip().equal(card.meter.get_allocation())
-        assert card.meter.translate_coordinates(card.widget, 0, 0) == (
-            0,
-            card.widget.get_allocated_height() - card.meter.get_allocated_height(),
+        pump(lambda: card.meter.get_allocated_height() > 1, "Countdown not allocated")
+        assert (card.widget.get_allocated_width(), card.widget.get_allocated_height()) == (
+            NOTICE.width,
+            NOTICE.height,
         )
+        assert card.meter.get_allocated_width() == 6
+        assert card.meter.get_allocated_height() == NOTICE.height - 14
+        assert card.meter.translate_coordinates(card.widget, 0, 0) == (5, 7)
+        assert card.meter.get_clip().equal(card.meter.get_allocation())
+        assert not card.header.source.get_layout().is_ellipsized()
         crossing = Gdk.EventCrossing()
         crossing.detail = Gdk.NotifyType.NONLINEAR
         stack.hover(stack.window, crossing, True)
         assert not stack.timer
+        card.item.remaining = card.item.duration / 2
+        card.progress()
+        assert card.meter.get_fraction() == 0.5
+        card.item.remaining = 0.001
+        card.progress()
+        assert card.meter.get_fraction() == 1 / NOTICE.gauge_steps
         typing = card.typing.tick
         center.push(Notice("Test", "Second", ""))
         center.push(Notice("Test", "Third", ""))
@@ -2642,12 +2650,12 @@ def exercise_notifications() -> None:
         assert stack.cards[first_id] is card
         center.push(Notice("Updates", "Finished", "Details"), first_id)
         assert stack.cards[first_id] is card and card.title.get_text() == "Finished"
+        assert card.meter.get_fraction() == 1
         assert not stack.timer, "Updating a hovered stack restarted expiry"
         stack.hover(stack.window, crossing, False)
         assert stack.timer
         pump(lambda: card.visibility.value == 1, "Card never settled")
-        for text in card.header.get_children():
-            assert isinstance(text, Gtk.Label)
+        for text in (card.header.source, card.header.timestamp):
             check_heading(text)
         stack.hide()
         center.push(Notice("Apps", "Reopened", ""))

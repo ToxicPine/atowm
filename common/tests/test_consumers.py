@@ -19,7 +19,7 @@ class Consumers(unittest.TestCase):
         stylesheet = (ROOT / "atowm/src/atowm/theme/style.css").read_text()
         aliases = set(re.findall(r"@define-color (\w+) @\w+;", stylesheet))
         for pattern, reference in (
-            ("atowm/src/atowm/theme/*.css", r"@(?!(?:import|keyframes|define-color)\b)(\w+)"),
+            ("atowm/src/atowm/theme/*.css", r"@(?!(?:import|keyframes|define-color)\b)([a-zA-Z_]\w*)"),
             ("atowm/src/atowm/**/*.py", r"""(?:\brgb\(["']|COLORS\[["']|@define-color \w+ @)(\w+)"""),
             ("greeter/ui/*.qml", r"Theme\.colors\.(\w+)"),
         ):

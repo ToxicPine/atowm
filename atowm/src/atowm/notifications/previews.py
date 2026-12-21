@@ -112,7 +112,7 @@ class Card:
         self.widget.get_style_context().add_class("notice")
         self.widget.connect("clicked", lambda _: stack.open_item(item.id))
         self.widget.connect("button-press-event", stack.press)
-        layout = box(True)
+        layout = Gtk.Overlay()
         content = box(True, 3, "noticeText")
         content.set_valign(Gtk.Align.CENTER)
         self.header = NoticeHeader(preview=True)
@@ -122,9 +122,14 @@ class Card:
         for line in (self.title, self.detail):
             line.set_has_tooltip(False)
             content.add(line)
-        layout.pack_start(content, True, True, 0)
-        self.meter = Gtk.ProgressBar()
-        layout.add(self.meter)
+        layout.add(content)
+        self.meter = Gtk.ProgressBar(orientation=Gtk.Orientation.VERTICAL, inverted=True)
+        self.meter.set_halign(Gtk.Align.START)
+        self.meter.set_margin_start(5)
+        self.meter.set_margin_top(7)
+        self.meter.set_margin_bottom(7)
+        layout.add_overlay(self.meter)
+        layout.set_overlay_pass_through(self.meter, True)
         self.widget.add(layout)
         self.detail.set_no_show_all(True)
         self.meter.set_no_show_all(True)
@@ -160,7 +165,11 @@ class Card:
 
     def progress(self) -> None:
         if self.meter.get_visible():
-            self.meter.set_fraction(self.item.remaining / self.item.duration)
+            # Only invalidate the gauge when a complete rib drains.
+            steps = NOTICE.gauge_steps
+            fraction = ceil(steps * (self.item.remaining / self.item.duration)) / steps
+            if self.meter.get_fraction() != fraction:
+                self.meter.set_fraction(fraction)
 
     def write(self, t: float) -> None:
         # Stop typing at the visible line, even for very long messages.

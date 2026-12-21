@@ -3,6 +3,7 @@
 [notice]
 width = 366
 height = 86
+gauge_steps = 18
 top = 34
 right = 18
 shadow_left = 178

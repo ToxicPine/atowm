@@ -15,6 +15,7 @@ from atowm.ui.bindings import Gdk, Gtk
 class NoticeStyle:
     width: int
     height: int
+    gauge_steps: int
     top: int
     right: int
     shadow_left: int

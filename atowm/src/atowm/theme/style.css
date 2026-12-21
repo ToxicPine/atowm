@@ -16,7 +16,7 @@
 .count, .elapsed, .legend label, .topbar .clock, .guideTitle .workspaceNumber, #guide .digit,
 .workspace .position, .workspaceTitle .projectPath, .workspace .keys, .summary .destination,
 .workspace .combo, #pickerRows .group, #pickerRows .savedTime, .workspace .levelPercent,
-.notice .prompt, .notice .source, .notice .time, .inboxRow .source, .inboxRow .time {
+.notice .source, .notice .time, .inboxRow .source, .inboxRow .time {
   font-family: "JetBrains Mono", monospace;
 }
 window, viewport, dialog, menu, popover, scrolledwindow { background: @canvas; }
