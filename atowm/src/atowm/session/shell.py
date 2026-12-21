@@ -21,7 +21,7 @@ from atowm.scopes.control import Control
 from atowm.scopes.protocol import EDITS, GESTURES, Request
 from atowm.session import outputs, sway
 from atowm.session.closing import Closing
-from atowm.session.desktops import Desktops
+from atowm.session.desktops import GUIDES, Desktops
 from atowm.session.launcher import Launcher
 from atowm.session.placement import Placement
 from atowm.session.targets import select_tab, tabs
@@ -197,7 +197,7 @@ class Shell:
         ):
             self.guide.close()
         if binding.startswith("nop atowm-"):
-            self.desktops.binding(binding[10:])
+            self.desktops.binding(binding[10:], guide_open=self.guide is not None)
         elif change == "focus" and (current := event.get("current")) and "id" in current:
             self.desktops.focused(current["id"])
         elif "current" in event or change in ("reload", "unspecified"):
@@ -341,7 +341,7 @@ class Shell:
             else:
                 self.notifications.previews.hide()
             return
-        if action in ("workspaces", "panes", "tabs"):
+        if action in GUIDES:
             # Never defer a hold until after an exit animation. Its release
             # may already have arrived by then.
             if isinstance(self.prompt, ConfirmClose):

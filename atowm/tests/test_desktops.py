@@ -39,17 +39,45 @@ class DesktopUpdates(unittest.TestCase):
 
         def read(kind: str) -> list[sway.Node]:
             self.assertNotEqual(threading.get_ident(), self.main)
-            return [sway.Node(id=query.call_count)]
+            return [sway.Node(id=query.call_count, focused=True)]
 
         with patch.object(sway, "query", side_effect=read) as query:
+            self.model.focused(2)
             for _ in range(100):
                 self.model.refresh()
             self.model.binding("close-workspace")
             self.finish()
             self.assertFalse(calls)
             self.finish()
-            self.assertEqual(calls, [[{"id": 2}], "close-workspace"])
+            self.assertEqual(calls, [[{"id": 2, "focused": True}], "close-workspace"])
             self.assertEqual(query.call_count, 2)
+
+    def test_privacy_shortcut_cancels_only_unfinished_browsing(self) -> None:
+        actions: list[str] = []
+        self.action.side_effect = actions.append
+        with patch.object(sway, "query", return_value=[{"id": 1, "focused": True}]):
+            self.model.focused(1)
+            for key in ("workspace-next", "super-release", "panes", "guide-next", "microphone"):
+                self.model.binding(key)
+            self.assertEqual(actions, ["microphone"])
+            self.finish()
+            self.assertEqual(actions, ["microphone", "workspace-next", "super-release"])
+
+    def test_visible_guide_and_global_keys_do_not_wait_for_a_refresh(self) -> None:
+        actions: list[str] = []
+        self.action.side_effect = actions.append
+        with patch.object(sway, "query", return_value=[{"id": 1, "focused": True}]):
+            self.model.focused(1)
+            for key in ("guide-next", "2", "super-release"):
+                self.model.binding(key, guide_open=True)
+            self.model.binding("sidebar")
+            self.model.binding("hide-notifications")
+            self.model.binding("controls")
+            self.assertEqual(
+                actions, ["guide-next", "2", "super-release", "sidebar", "hide-notifications"]
+            )
+            self.finish()
+            self.assertEqual(actions[-1], "controls")
 
     def test_continuous_changes_publish_before_the_next_query(self) -> None:
         order: list[str] = []
@@ -86,6 +114,21 @@ class DesktopUpdates(unittest.TestCase):
             self.finish()
             self.action.assert_called_once_with("controls")
 
+    def test_no_focus_cannot_target_the_previous_or_next_workspace(self) -> None:
+        self.applied.side_effect = [True, False, True]
+        with patch.object(
+            sway, "query", side_effect=[[{"id": 1, "focused": True}], [], [{"id": 2, "focused": True}]]
+        ):
+            self.model.sync(True)
+            self.model.refresh()
+            self.model.binding("close-workspace")
+            self.finish()
+            self.model.binding("close-workspace")
+            self.finish()
+            self.action.assert_not_called()
+            self.model.binding("controls")
+            self.action.assert_called_once_with("controls")
+
     def test_readback_preserves_waiting_shortcuts_only_for_the_same_focus(self) -> None:
         with patch.object(sway, "query", return_value=[{"id": 2, "focused": True}]):
             self.model.focused(2)
@@ -114,14 +157,18 @@ class DesktopUpdates(unittest.TestCase):
             patch.object(sway, "query", side_effect=[TimeoutError("slow"), [{"id": 2}]]),
             patch.object(GLib, "timeout_add_seconds", return_value=3),
         ):
-            self.model.refresh()
+            self.model.focused(1)
             self.model.binding("close-workspace")
             self.finish()
             self.report.assert_called_once()
+            self.model.binding("camera")
+            self.model.binding("super-release")
+            self.action.assert_called_once_with("camera")
+            self.assertIsNone(self.model.read)
             self.model.retry_read()
             self.finish()
             self.applied.assert_called_once_with([{"id": 2}], False)
-            self.action.assert_not_called()
+            self.action.assert_called_once_with("camera")
 
 
 class ClosingEvents(unittest.TestCase):

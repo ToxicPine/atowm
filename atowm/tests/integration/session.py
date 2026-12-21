@@ -976,16 +976,50 @@ def exercise_subscription() -> None:
     sway.switch(saved)
     pump(lambda: shell.current is saved, "Missed native workspace switch during reconnect")
     assert shell.events.process and shell.events.process != process
-    # Dispatch the binding before GTK has had a chance to deliver the focus read.
-    sway.switch(home)
-    focused = next(w for w in sway.query("get_workspaces") if w["focused"])
-    shell.event(sway.Event(change="focus", current=focused))
-    shell.event(sway.Event(binding={"command": "nop atowm-close-workspace"}))
+
+    def delay_refresh() -> concurrent.futures.Future[list[sway.Node]]:
+        model = shell.desktops
+        pump(lambda: model.read is None, "Workspace reads did not settle")
+        delayed = concurrent.futures.Future[list[sway.Node]]()
+        with patch.object(model.pool, "submit", return_value=delayed):
+            model.refresh()
+        assert model.read is delayed
+        return delayed
+
+    # Hold a passive read across real key bindings. Privacy keys must work
+    # immediately and cancel the pending selection before Super is released.
+    with (
+        patch.object(shell.system.controls[Source.MIC], "toggle") as mic,
+        patch.object(shell.system.controls[Source.CAMERA], "toggle") as camera,
+        patch.object(shell, "open") as opened,
+    ):
+        delayed = delay_refresh()
+        keys("-M", "logo", "-k", "Down", "-k", "m", "-m", "logo")
+        pump(lambda: mic.called, "Microphone shortcut waited for workspace discovery")
+        delayed.set_result(sway.query("get_workspaces"))
+        pump(lambda: shell.desktops.read is None, "Workspace shortcut did not settle")
+        opened.assert_not_called()
+        assert shell.guide is None
+
+        # A second focus event must not swallow or replay the camera key.
+        # The close shortcut after that event belongs to the new workspace.
+        delayed = delay_refresh()
+        keys("-M", "logo", "-k", "v", "-m", "logo")
+        pump(lambda: camera.called, "Camera shortcut waited for workspace discovery")
+        sway.switch(home)
+        pump(lambda: shell.desktops.dirty, "Focus change did not reach pending workspace read")
+        keys("-M", "logo", "-M", "shift", "-k", "q", "-m", "shift", "-m", "logo")
+        pump(lambda: "close-workspace" in shell.desktops.waiting, "Close did not wait for focus")
+        assert shell.prompt is None
+        delayed.set_result([])
+        pump(lambda: shell.current is home, "Focus change was lost")
+        mic.assert_called_once()
+        camera.assert_called_once()
     pump(lambda: shell.prompt is not None, "Binding did not resume after focus refresh")
     assert isinstance(shell.prompt, ConfirmClose) and shell.prompt.task is home
     shell.prompt.dismiss()
     pump(lambda: shell.prompt is None, "Could not cancel close after reconnect")
-    print("Sway subscription recovery and workspace-before-binding order passed")
+    print("Sway reconnect, immediate privacy keys and workspace shortcut ordering passed")
 
 
 def exercise_home() -> None:
@@ -1333,7 +1367,7 @@ def exercise_sections() -> None:
         keys("-M", "logo", "-k", "Down", "-m", "logo")
         opened.assert_called_once_with(shell.catalogue.tasks[1])
         opened.reset_mock()
-        with patch.object(shell, "action", wraps=shell.action) as actions:
+        with patch.object(shell.desktops, "action", wraps=shell.action) as actions:
             keys("-M", "logo", "-m", "logo", "-s", "400")
             keys("-M", "logo", "-k", "x", "-s", "450", "-m", "logo")
             assert all(call.args[0] != "super-hold" for call in actions.call_args_list)

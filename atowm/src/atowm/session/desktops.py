@@ -8,6 +8,10 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from atowm.session import sway
 from atowm.ui.bindings import GLib
 
+GUIDES = ("workspaces", "panes", "tabs")
+BROWSE = {"workspace-previous", "workspace-next", "guide-previous", "guide-next", "0"}
+UNCOMMITTED = {*GUIDES, *BROWSE, "super-hold"}
+
 
 class Desktops:
     """One outstanding read, plus a trailing read for events received in flight."""
@@ -47,8 +51,33 @@ class Desktops:
         self.read = self.pool.submit(lambda: sway.query("get_workspaces"))
         self.read.add_done_callback(lambda result: GLib.idle_add(self.done, result))
 
-    def binding(self, action: str) -> None:
+    def binding(self, action: str, *, guide_open: bool = False) -> None:
+        if action in ("microphone", "camera"):
+            # Cancel only unfinished navigation. A previous Super release
+            # or explicit selection ends a gesture and must stay ordered.
+            while self.waiting and self.waiting[-1] in UNCOMMITTED:
+                self.waiting.pop()
+            return self.action(action)
+        if not self.waiting:
+            # Dialogs such as System Controls still need the focused monitor.
+            if action in ("sidebar", "hide-notifications"):
+                return self.action(action)
+            # A visible guide owns its displayed targets. Resolve its input
+            # before the guide can close and turn a pane digit into a workspace.
+            if guide_open and (
+                action in BROWSE or action.isdigit() or action in ("guide-accept", "super-release")
+            ):
+                return self.action(action)
+            if action == "super-release":
+                return
+
         # A binding following a native focus event must see the new workspace.
+        if self.focus is None:
+            # The rail can retain its previous task while outputs settle.
+            # It is not a safe target, even if a later read finds focus.
+            if not self.read:
+                self.refresh()
+            return
         if self.read or self.retry:
             self.waiting.append(action)
             if self.retry:
@@ -78,11 +107,13 @@ class Desktops:
             self.failures = min(5, self.failures + 1)
             self.retry = GLib.timeout_add_seconds(2**self.failures, self.retry_read)
             return
-        self.accept(desktops, force=False, pending=dirty)
-        # Applying an unfamiliar desktop can rename it. Start the next
-        # read only after that rename, so we cannot adopt it twice.
-        if dirty:
-            self.refresh()
+        try:
+            self.accept(desktops, force=False, pending=dirty)
+        finally:
+            # Apply any desktop rename before the next read. A failed
+            # keyboard action must not lose that outstanding refresh.
+            if dirty:
+                self.refresh()
 
     def sync(self, force: bool) -> None:
         # Command read-back is authoritative even if a passive read was
@@ -102,9 +133,9 @@ class Desktops:
         if pending and self.focus is not None and ident != self.focus:
             return
         focused = self.apply(desktops, force)
-        previous, self.focus = self.focus, ident
+        previous, self.focus = self.focus, ident if focused else None
         waiting, self.waiting = self.waiting, []
-        if not focused or (previous is not None and previous != ident):
+        if self.focus is None or previous != self.focus:
             return
         for action in waiting:
             self.action(action)

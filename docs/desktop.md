@@ -96,7 +96,7 @@ Click the battery or press **Super+Shift+B** to see the modes the system offers.
 
 The module enables `services.power-profiles-daemon` by default unless another power manager is configured.
 
-Click the microphone (**Super+M**) to mute the default input or the camera (**Super+V**) to disable WirePlumber cameras. Click again to restore them. A slash shows what’s off. The glow tracks activity independently, including other inputs.
+Click the microphone (**Super+M**) to mute the default input or the camera (**Super+V**) to disable WirePlumber cameras. Click again to restore them. Both shortcuts work during workspace updates and cancel an unfinished guide selection. A slash shows what’s off. The glow tracks activity independently, including other inputs.
 
 With per-user PipeWire, the NixOS module runs camera discovery separately for all sessions. Disabling it survives restarts and logins. Apps that open video devices directly can still use them.
 
