@@ -12,6 +12,8 @@ atowmctl lock && trap 'atowmctl unlock' EXIT
 
 Both commands are silent on success. Failure returns a nonzero exit status and one JSON line on stderr, for example `{"error":"Another application controls this workspace"}`. The full CLI also accepts `atowm lock` and `atowm unlock`.
 
+For SSH projects, [remote terminals and apps](remote.md#report-progress-from-the-other-computer) can claim the same lock and send reports. Window titles work independently of the lock. The remote reporting channel has no access to local commands, history or window controls.
+
 ## Initial application
 
 Workspaces open in Kitty by default. Set `programs.atowm.controllers` to choose the initial app. **Open with** appears when multiple commands are configured and defaults to the first name alphabetically.

@@ -1,7 +1,7 @@
 { lib, stdenvNoCC, makeWrapper, gobject-introspection, glib, wrapGAppsHook3
 , sway-unwrapped, systemd, wayvnc, neatvnc, socat, dbus, xwayland, kitty, mesa, pythonSet }:
 let
-  env = pythonSet.mkVirtualEnv "atowm-remote-env" { atowm-remote = [ ]; };
+  env = pythonSet.mkVirtualEnv "atowm-remote-env" { atowm-remote = [ ]; atowm-tools = [ ]; };
   # Neat VNC 1.0.4 otherwise redraws the entire desktop after a 1x1 idle probe.
   server = wayvnc.override {
     neatvnc = neatvnc.overrideAttrs (old: {
@@ -22,6 +22,7 @@ in stdenvNoCC.mkDerivation {
   '';
   installPhase = ''
     mkdir -p "$out/bin"
+    ln -s ${env}/bin/atowmctl "$out/bin/atowmctl"
   '';
   preFixup = ''
     for command in atowm-remote atowm-remote-host; do

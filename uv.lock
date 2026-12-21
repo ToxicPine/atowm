@@ -119,12 +119,14 @@ version = "0.1.0"
 source = { editable = "viewer" }
 dependencies = [
     { name = "atowm-common" },
+    { name = "atowm-tools" },
     { name = "pygobject", marker = "sys_platform == 'linux'" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "atowm-common", editable = "common" },
+    { name = "atowm-tools", editable = "tools" },
     { name = "pygobject", marker = "sys_platform == 'linux'", specifier = "==3.56.3" },
 ]
 

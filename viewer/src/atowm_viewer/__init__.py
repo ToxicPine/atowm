@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import secrets
 from dataclasses import dataclass
 from urllib.parse import unquote, urlsplit
 
@@ -61,17 +62,32 @@ class Target:
             self.destination,
         ]
 
-    def ssh(self, *, control: str = "none") -> list[str]:
-        return [*self.ssh_args(control=control), "atowm-remote"]
+    def ssh(self, *, control: str = "none", master: bool = False) -> list[str]:
+        args = self.ssh_args(control=control)
+        if master:
+            args[1:1] = ["-M", "-oControlPersist=no"]
+        return [*args, "atowm-remote"]
 
-    def terminal(self) -> list[str]:
+    def terminal(self, reports: str = "") -> list[str]:
         args = self.ssh_args(terminal=True)
-        if self.path:
-            # A remote command passes through the user's shell before sh.
-            # Encode every byte, including quotes and shell metacharacters.
-            encoded = "".join(f"\\0{byte:03o}" for byte in self.path.encode())
-            args.append(
-                """sh -c 'cd "$(printf "%b" "$1")" || exit 1; exec "${SHELL:-sh}" -l' """
-                + f"sh '{encoded}'"
+        if not self.path and not reports:
+            return args
+        # A remote command passes through the user's shell before sh.
+        # Encode every byte, including quotes and shell metacharacters.
+        encoded = "".join(f"\\0{byte:03o}" for byte in self.path.encode())
+        script = 'if [ -n "$1" ]; then cd "$(printf "%b" "$1")" || exit 1; fi; '
+        if reports:
+            remote = "/tmp/atowm-" + secrets.token_hex(16)
+            # Do not leave a forwarding on an unrelated shared SSH master.
+            args[1:1] = ["-oControlPath=none", "-oExitOnForwardFailure=no", "-R", f"{remote}:{reports}"]
+            script = (
+                f'if [ -S {remote} ] && chmod 600 {remote}; then '
+                f'trap "rm -f {remote}" EXIT; '
+                f'export ATOWM_SOCKET={remote} ATOWM_TOKEN=remote; fi; '
+                + script
+                + '"${SHELL:-sh}" -l'
             )
+        else:
+            script += 'exec "${SHELL:-sh}" -l'
+        args.append(f"sh -c '{script}' sh '{encoded}'")
         return args

@@ -3,6 +3,7 @@
 import json
 import os
 import socket
+import time
 from collections.abc import Mapping
 
 from atowm_common.protocol import MAX_REQUEST_BYTES, NotPlaced, OutcomeUnknown
@@ -17,7 +18,17 @@ def request(data: Mapping[str, object], *, timeout: float = 50) -> object:
         raise ValueError("Request too large")
     with socket.socket(socket.AF_UNIX) as sock:
         sock.settimeout(timeout)
-        sock.connect(path)
+        # A guest can run its startup hook before SSH has attached the viewer.
+        # Wait briefly for the first bind. Never replay a submitted report.
+        deadline = time.monotonic() + min(2, timeout)
+        while True:
+            try:
+                sock.connect(path)
+                break
+            except FileNotFoundError:
+                if token != "remote" or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.05)
         try:
             sock.sendall(message)
             with sock.makefile("rb") as stream:

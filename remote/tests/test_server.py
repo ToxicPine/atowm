@@ -43,3 +43,21 @@ class Server(unittest.TestCase):
             ):
                 handle(dict(op="close", session=SESSION))
                 command.assert_called_once_with("[con_id=3] kill")
+
+    def test_attach_offers_a_stable_session_socket_only_to_supporting_viewers(self) -> None:
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, XDG_RUNTIME_DIR=folder):
+            directory = Path(folder) / f"atowm-vnc-{SESSION}"
+            directory.mkdir()
+            reports = directory / "reports"
+            reports.touch()
+            with patch("builtins.print") as output, patch("time.sleep", side_effect=TimeoutError):
+                with self.assertRaises(TimeoutError):
+                    handle(dict(op="attach", session=SESSION))
+                output.assert_not_called()
+                self.assertTrue(reports.exists())
+                with self.assertRaises(TimeoutError):
+                    handle(dict(op="attach", session=SESSION, reports="1"))
+                self.assertFalse(reports.exists())
+                self.assertEqual(
+                    json.loads(output.call_args.args[0]), dict(status="reports", socket=str(reports))
+                )

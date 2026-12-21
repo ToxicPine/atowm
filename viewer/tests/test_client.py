@@ -1,5 +1,6 @@
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -8,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from atowm_viewer import Target
-from atowm_viewer.client import attach, discover
+from atowm_viewer.client import attach, discover, ssh_environment
 
 SESSION = "a" * 32
 
@@ -109,3 +110,62 @@ class Client(unittest.TestCase):
                 self.assertEqual(tunnel.stream.recv(12), b"RFB 003.008\n")
             finally:
                 tunnel.stop()
+
+    def test_project_shell_exports_only_a_live_forward_and_cleans_up(self) -> None:
+        with tempfile.TemporaryDirectory() as folder, socket.socket(socket.AF_UNIX) as listener:
+            path = Path(folder).resolve()
+            shell = path / "login"
+            shell.write_text(
+                f"#!{sys.executable}\nimport os\nprint(os.getenv('ATOWM_TOKEN'),os.getenv('ATOWM_SOCKET'))\n"
+            )
+            shell.chmod(0o700)
+            target = Target.parse(f"ssh://lab{path}")
+            args = target.terminal("/private/relay")
+            remote, local = args[args.index("-R") + 1].split(":")
+            self.assertEqual(local, "/private/relay")
+            self.assertNotIn(local, args[-1])
+            self.assertNotIn("atowm-remote", args[-1])
+            # Substitute a sandbox-writable directory for the real sshd socket.
+            endpoint = path / "forward"
+            command = args[-1].replace(remote, str(endpoint))
+            env = dict(ssh_environment(), SHELL=str(shell))
+
+            def run() -> str:
+                return subprocess.check_output(["sh", "-c", command], env=env, text=True).strip()
+
+            self.assertEqual(run(), "None None")
+            listener.bind(str(endpoint))
+            self.assertEqual(run(), f"remote {endpoint}")
+            self.assertFalse(endpoint.exists())
+
+    def test_optional_forwarding_keeps_vnc_and_uses_only_the_private_master(self) -> None:
+        target = Target.parse("ssh://box")
+        remote = f"/run/user/1000/atowm-vnc-{SESSION}/reports"
+        with tempfile.TemporaryDirectory() as folder:
+            local = str(Path(folder) / "reports")
+            for endpoint in (remote, "1234:localhost:22", remote + ":22"):
+                offer = json.dumps(dict(status="reports", socket=endpoint)).encode()
+                packet = offer + b'\n{"status":"ready"}\nRFB 003.008\n'
+                helper = [
+                    sys.executable,
+                    "-c",
+                    f"import sys,json; assert json.loads(sys.stdin.readline())['reports']=='1'; sys.stdout.buffer.write({packet!r})",
+                ]
+                with (
+                    patch.object(Target, "ssh", return_value=helper) as ssh,
+                    patch("subprocess.run", side_effect=subprocess.TimeoutExpired("ssh", 3)) as run,
+                    patch.dict(os.environ, ATOWM_TOKEN="private"),
+                ):
+                    tunnel = attach(target, SESSION, local)
+                    assert tunnel
+                    try:
+                        self.assertEqual(tunnel.stream.recv(12), b"RFB 003.008\n")
+                        ssh.assert_called_once_with(control=tunnel.control, master=True)
+                        if endpoint == remote:
+                            self.assertIn(tunnel.control, run.call_args.args[0])
+                            self.assertIn(f"{remote}:{local}", run.call_args.args[0])
+                            self.assertNotIn("ATOWM_TOKEN", run.call_args.kwargs["env"])
+                        else:
+                            run.assert_not_called()
+                    finally:
+                        tunnel.stop()

@@ -3,7 +3,7 @@ name = "atowm-viewer"
 version = "0.1.0"
 description = "SSH workspace client and reconnecting GTK VNC viewer"
 requires-python = ">=3.13"
-dependencies = ["atowm-common", "PyGObject==3.56.3; sys_platform == 'linux'"]
+dependencies = ["atowm-common", "atowm-tools", "PyGObject==3.56.3; sys_platform == 'linux'"]
 
 [project.scripts]
 atowm-ssh = "atowm_viewer.__main__:terminal"

@@ -82,6 +82,65 @@ including document changes and dialogs. Hold the workspace shortcut to see
 the remote address in the guide. When the same desktop entry is installed
 locally the guide can also use its icon.
 
+## Report progress from the other computer
+
+There are two titles. To change the **window title** in a terminal, use the
+usual terminal escape sequence. For example, run `printf '\033]2;Weather tests\007'`
+in the remote shell. The prompt may change it back. A graphical app can set
+its own window title as usual. Neither operation needs a controller lock.
+
+To rename the **workspace** or report a job’s progress, use the same
+[controller commands](controllers.md) as a local app. The optional remote
+package includes `atowmctl`. For a terminal alone, the smaller `.#tools`
+package is enough.
+
+```sh
+atowmctl lock && (
+    atowmctl title -- "Weather tests"
+    atowmctl working
+    if make test; then
+        atowmctl complete
+    else
+        atowmctl failed
+        atowmctl attention -- "Check the forecast tests"
+    fi
+)
+```
+
+The first terminal in an empty workspace already owns the lock. Repeating
+`lock` is safe. To hand control to a remote app, run `atowmctl unlock` in
+the current controller and `atowmctl lock` in the app. A second app cannot
+take the lock away. The lock follows the local terminal or viewer process,
+so a temporary VNC outage preserves ownership. A new viewer after a crash
+needs to claim the lock again. Reports sent offline can fail and are never
+replayed automatically.
+
+**Where it works.** A terminal with a project path uses the host’s POSIX
+shell. A pathless address keeps the ordinary SSH login for compatibility
+with any OS. To opt into reporting from the home directory, specify its
+absolute path or run `atowm-ssh --reports ssh://sam@atlas` from a local
+atowm terminal. VNC apps get the connection automatically. SSH must allow
+remote Unix socket forwarding for reports to work. If it refuses, the
+terminal and picture still work.
+
+**No atowm install is required for a shell hook.** With an `nc` that supports
+Unix sockets, a hook can send one line of JSON per connection. Check the
+reply for `result` or `error`. Use a JSON encoder for variable text.
+
+```sh
+printf '%s\n' '{"op":"lock"}' | nc -U "$ATOWM_SOCKET"
+printf '%s\n' '{"op":"title","value":"Weather tests"}' | nc -U "$ATOWM_SOCKET"
+```
+
+SSH carries these requests back over the existing connection. Each terminal
+gets a fresh socket. A VNC app keeps one address in its private runtime
+directory and each new attachment reconnects it. The most recent attachment
+receives reports. Processes with access to that remote account can send
+them, so use a trusted account. The local relay accepts only lock, unlock,
+title, run state, attention and acknowledgement. The real controller token
+stays local. The remote end cannot use this channel to launch commands, save
+a resume command, inspect windows, inject input or close the workspace.
+
 ## Close and recover
 
 - **Super+Q** or closing a local tab sends one normal close request to the

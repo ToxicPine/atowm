@@ -82,6 +82,8 @@ def start(directory: Path, desktop: str, path: str) -> None:
             "--setenv=PATH",
             "--setenv=XDG_DATA_DIRS",
             f"--setenv=ATOWM_DESKTOP={desktop}",
+            f"--setenv=ATOWM_SOCKET={directory / 'reports'}",
+            "--setenv=ATOWM_TOKEN=remote",
             f"--setenv=ATOWM_PROJECT={path}",
             "--setenv=WLR_BACKENDS=headless",
             "--setenv=WLR_RENDERER=pixman",
@@ -122,6 +124,12 @@ def handle(message: dict[str, str]) -> dict[str, object]:
         sway.command(f"[con_id={focused['id']}] kill")
         return dict(status="ok")
     if op == "attach":
+        if message.get("reports") == "1":
+            # sshd leaves a stale socket when a connection dies. Rebind the
+            # same name in the unit's private directory for the next viewer.
+            reports = directory / "reports"
+            reports.unlink(missing_ok=True)
+            print(json.dumps(dict(status="reports", socket=str(reports))), flush=True)
         endpoint = directory / "vnc"
         for _ in range(100):
             if endpoint.is_socket():

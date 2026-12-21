@@ -10,6 +10,7 @@ import gi
 
 from atowm_viewer import Target
 from atowm_viewer.client import Tunnel, attach, request
+from atowm_viewer.reports import reports
 from atowm_viewer.status import Pause, notify_ended, style
 
 gi.require_version("Gtk", "3.0")
@@ -27,7 +28,10 @@ RECONNECT_AFTER = 12
 
 
 class Viewer:
-    def __init__(self, target: Target, session: str, name: str, desktop: str | None) -> None:
+    def __init__(
+        self, target: Target, session: str, name: str, desktop: str | None, local: str = ""
+    ) -> None:
+        self.local = local
         self.target, self.session, self.name = target, session, name
         self.last_frame = 0.0
         self.probed = False
@@ -104,7 +108,7 @@ class Viewer:
                 except Exception as exc:
                     self.start_error = str(exc)
             try:
-                tunnel = attach(self.target, self.session)
+                tunnel = attach(self.target, self.session, self.local)
             except Exception as exc:
                 GLib.idle_add(self.retry, str(exc))
                 return
@@ -322,6 +326,7 @@ class Viewer:
 
 
 def view(uri: str, session: str, name: str, desktop: str | None) -> None:
-    viewer = Viewer(Target.parse(uri), session, name, desktop)
-    viewer.window.connect("destroy", lambda *_: Gtk.main_quit())
-    Gtk.main()
+    with reports() as local:
+        viewer = Viewer(Target.parse(uri), session, name, desktop, local)
+        viewer.window.connect("destroy", lambda *_: Gtk.main_quit())
+        Gtk.main()
