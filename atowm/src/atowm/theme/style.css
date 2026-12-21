@@ -21,7 +21,7 @@
   font-family: "JetBrains Mono", monospace;
 }
 /* Compact metadata and tracked labels. */
-.count, .topbar .linkName, .muted, .project, .branch, .elapsed, .request,
+.count, .topbar .linkName, .muted, .project, .workspaceDetail, .elapsed, .request,
 .workspace .field, #pickerRows .group, #pickerRows .savedTime, #pickerRows .combo,
 .notice .source, .notice .time, .inboxRow .source, .inboxRow .time { font-size: 11px; }
 
@@ -30,7 +30,7 @@
 .workspace .position, .workspaceTitle .projectPath, .workspace .keys,
 .workspace .primary label, .actions .secondary label,
 .summary .destination, .workspace .combo, .path, .appDetail, .tileDetail, .levelPicker label, .targetDetail,
-.levelPercent, .notice .message, .inboxRow .actionLabel { font-size: 12px; }
+.recoveryDevice .workspaceDetail, .levelPercent, .notice .message { font-size: 12px; }
 
 /* Display type is reserved for chrome, notification titles and navigation. */
 .guideTitle .workspaceNumber, #guide .digit, .notice .subject { font-size: 14px; }
@@ -162,8 +162,8 @@ menu.actionMenu {
 .rail .selected .taskTitle, #pickerRows row:selected .taskTitle, .inboxRow.chosen .subject,
 #pickerRows row:selected .targetName, .levelRow.chosen .targetName { color: @glassHighlight; }
 .rail .selected .stopped, #pickerRows row:selected .stopped,
-.rail .selected .project, .rail .selected .branch, #pickerRows row:selected .project,
-#pickerRows row:selected .branch, #pickerRows row:selected .muted, #pickerRows row:selected .savedTime,
+.rail .selected .project, .rail .selected .workspaceDetail, #pickerRows row:selected .project,
+#pickerRows row:selected .workspaceDetail, #pickerRows row:selected .muted, #pickerRows row:selected .savedTime,
 #pickerRows row:selected .path, #pickerRows row:selected .appDetail,
 .inboxRow.chosen .time, .workspace .levelRow.chosen .targetDetail {
   color: @glassText;

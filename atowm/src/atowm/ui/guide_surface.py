@@ -9,6 +9,7 @@ import cairo
 from atowm_common.colors import rgb
 
 from atowm.session import outputs, sway
+from atowm.session.applications import RemoteImage
 from atowm.session.targets import Pane, window_panes
 from atowm.theme import BAR_HEIGHT, chrome
 from atowm.ui.bindings import Gdk, Gio, GioUnix, Gtk, Layer
@@ -127,9 +128,11 @@ class GuideSurface(Gtk.Window):
             folder.get_style_context().add_class("project")
             folder.set_margin_start(9)
             self.heading.add(folder)
-            project = optical_label(Path(task.project).name or "/", "project", 24)
+            remote = task.remote
+            path = (remote.path or "~") if remote else (Path(task.project).name or "/")
+            project = optical_label(path, "project", 32 if remote else 24)
             self.heading.add(project)
-            if self.available >= 340:
+            if self.available >= 340 and not remote:
                 branch = self.ui.activity.branch(task.cwd, live=False)
                 branch.set_margin_start(9)
                 self.heading.add(branch)
@@ -154,9 +157,17 @@ class GuideSurface(Gtk.Window):
         size = min(72, width // 2, height // 2)
         if size < 12:
             return
-        image = Gtk.Image.new_from_gicon(application_icon(pane.app_id), Gtk.IconSize.DIALOG)
+        # Use only the SSH endpoint that owns this viewer, even after a move.
+        for app, process in self.ui.viewers.values():
+            if process.pid == pane.pid and process.poll() is None:
+                name = app.name
+                image = RemoteImage(self.ui.ssh.applications(app.target), app.desktop, size)
+                break
+        else:
+            name = pane.app_id
+            image = Gtk.Image.new_from_gicon(application_icon(pane.app_id), Gtk.IconSize.DIALOG)
         image.get_style_context().add_class("appIcon")
         image.set_pixel_size(size)
         image.set_size_request(size, size)
-        image.get_accessible().set_name(pane.app_id or "Application")
+        image.get_accessible().set_name(name or "Application")
         self.icons.put(image, pane.left + (width - size) // 2, pane.top + (height - size) // 2)

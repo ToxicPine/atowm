@@ -1,0 +1,14 @@
+[project]
+name = "atowm-remote"
+version = "0.1.0"
+description = "SSH helper and private headless application displays for atowm"
+requires-python = ">=3.13"
+dependencies = ["atowm-common[desktop]"]
+
+[project.scripts]
+atowm-remote = "atowm_remote.__main__:main"
+atowm-remote-host = "atowm_remote.host:host"
+
+[build-system]
+requires = ["uv_build>=0.10,<0.12"]
+build-backend = "uv_build"

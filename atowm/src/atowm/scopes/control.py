@@ -75,10 +75,16 @@ class Control:
                 self.ended(task, token)
 
     def remember(self, task: Task, req: Request) -> None:
-        cwd, title, argv = req.get("cwd", task.cwd), req.get("title", ""), req.get("command", [])
-        if not Path(cwd).is_absolute():
+        remote = task.remote
+        if req.get("remote") and not remote:
+            raise ValueError("An SSH controller can only save a remote launch")
+        cwd = req.get("cwd", remote.path if remote else task.cwd)
+        title, argv = req.get("title", ""), req.get("command", [])
+        if not Path(cwd).is_absolute() and not (remote and not cwd):
             raise ValueError("A resume directory must be an absolute path")
-        branch = self.ui.activity.worktrees.branch(cwd)
+        if remote and (not cwd.isprintable() or (argv and not argv[0].isprintable())):
+            raise ValueError("Invalid remote directory or executable")
+        branch = "" if remote else self.ui.activity.worktrees.branch(cwd)
         self.ui.catalogue.remember(Launch.from_task(task, cwd, title, argv, branch=branch))
         self.ui.history_changed()
 
@@ -101,6 +107,14 @@ class Control:
             raise ValueError("Controller lock required. Run atowmctl lock")
         if op == "unlock":
             self.unlock(task)
+            return None
+        if op == "refresh-apps":
+            if not task.remote:
+                raise ValueError("This workspace is local")
+            menu = self.ui.ssh.applications(task.remote)
+            if not menu:
+                raise ValueError("SSH is not connected")
+            menu.refresh(self.ui.notifications.error)
             return None
         if op == "status":
             return task.snapshot()

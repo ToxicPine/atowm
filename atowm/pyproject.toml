@@ -4,7 +4,8 @@ version = "0.1.0"
 description = "A task-oriented Sway session"
 requires-python = ">=3.13"
 dependencies = [
-  "atowm-common",
+  "atowm-common[desktop]",
+  "atowm-viewer",
   "atowm-tools",
   "netifaces==0.11.0; sys_platform == 'linux'",
   "pycairo==1.29.0; sys_platform == 'linux'",

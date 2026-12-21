@@ -8,15 +8,40 @@ import secrets
 import tempfile
 import time
 from dataclasses import asdict, dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, TypeIs, get_args
 
+from atowm_common import DEFAULT_TERMINAL as DEFAULT_TERMINAL
 from atowm_common.protocol import RUN_ACTIONS, InactiveState
+from atowm_viewer import Target
 
 TASK_ACTIONS = (*RUN_ACTIONS, "attention", "ack", "title", "remember", "close")
 SECTIONS = ("Pinned", "Active", "Working", "Snoozed")
-DEFAULT_TERMINAL = "kitty"
 LAST_WORKSPACE = "Create another workspace first with Super+N or Super+Shift+N."
+
+
+@lru_cache(maxsize=128)
+def remote_project(uri: str) -> Target | None:
+    if not uri.startswith("ssh://"):
+        return None
+    try:
+        return Target.parse(uri)
+    except ValueError:
+        return None  # A malformed saved address must not prevent shell startup.
+
+
+def terminal_command(project: str, cwd: str = "", command: list[str] | None = None) -> list[str]:
+    if remote_project(project):
+        # Kitty owns a local SSH session, even if the guest also offers Kitty.
+        argv = [DEFAULT_TERMINAL, "-o", "close_on_child_death=yes", "atowm-ssh"]
+        if cwd:
+            argv.extend(["--cwd", cwd])
+        argv.append(project)
+        if command:
+            argv.extend(["--", *command])
+        return argv
+    return [DEFAULT_TERMINAL]
 
 
 def uid() -> str:
@@ -79,10 +104,18 @@ class Task:
         return data
 
     @classmethod
+    def for_remote(cls, task_id: str, project: str) -> Task:
+        return cls(task_id, "", project, str(Path.home()), terminal_command(project))
+
+    @classmethod
     def restored(cls, raw: dict[str, Any]) -> Task:
         outcome = raw.get("outcome")
         fields = {k: v for k, v in raw.items() if k in cls.__dataclass_fields__ and k != "run"}
         return cls(**fields, run=outcome if is_inactive(outcome) else "idle")
+
+    @property
+    def remote(self) -> Target | None:
+        return remote_project(self.project)
 
     @property
     def is_home(self) -> bool:
@@ -162,16 +195,27 @@ class Launch:
         *,
         branch: str = "",
     ) -> Launch:
+        # History records the program and directory on the computer where
+        # they run. The local Kitty wrapper belongs only to a live task.
+        remote = task.remote
         return cls(
             task.id,
             title.strip()[:160] or task.title,
             task.project,
-            cwd or task.cwd,
-            list(command or task.command),
+            cwd or (remote.path if remote else task.cwd),
+            list(command or ([] if remote else task.command)),
             branch=branch,
         )
 
     def recreate(self) -> Task:
+        if self.project.startswith("ssh://"):
+            # Fail closed on a corrupt saved address. Never treat its argv as local.
+            target = Target.parse(self.project)
+            cwd = self.cwd if self.cwd != target.path else ""
+            if cwd and (not cwd.startswith("/") or not cwd.isprintable()):
+                raise ValueError("Invalid remote directory")
+            argv = terminal_command(self.project, cwd, self.command)
+            return Task(uid(), self.title, self.project, str(Path.home()), argv)
         return Task(uid(), self.title, self.project, self.cwd, self.command.copy())
 
 
@@ -184,6 +228,11 @@ class Catalogue:
         # controller commands alone, including terminal-specific options.
         for group in ("tasks", "history"):
             for entry in data.get(group, []):
+                if remote := remote_project(entry.get("project", "")):
+                    # Early SSH entries saved Kitty and its local working directory.
+                    if group == "history" and entry.get("command") == terminal_command(entry["project"]):
+                        entry.update(command=[], cwd=remote.path)
+                    continue
                 match entry.get("command"):
                     case ["foot"] | ["foot", "opencode", "--session", _]:
                         entry["command"][0] = DEFAULT_TERMINAL
@@ -212,6 +261,17 @@ class Catalogue:
             title = f"{base} {number}"
             number += 1
         return title
+
+    def remote_endpoints(self) -> set[Target]:
+        """Only contact SSH destinations the user has opened in atowm."""
+        projects = [*self.projects, *(t.project for t in self.tasks), *(h.project for h in self.history)]
+        return {target.endpoint for uri in projects if (target := remote_project(uri))}
+
+    def add_remote(self, task: Task) -> None:
+        target = task.remote
+        assert target
+        task.title = self.default_title(task.project, target.folder)
+        self.add(task, register=True)
 
     def new_home(self) -> Task:
         return Task(uid(), self.default_title("", "Home"), "", str(Path.home()), [DEFAULT_TERMINAL])

@@ -2,7 +2,7 @@
 
 from typing import TypedDict, cast
 
-from atowm_common.protocol import RUN_ACTIONS
+from atowm_common.protocol import RUN_ACTIONS, valid_text
 
 
 class Request(TypedDict, total=False):
@@ -18,6 +18,7 @@ class Request(TypedDict, total=False):
     other: int
     position: str
     percent: int
+    remote: bool
     fork: bool
     wait_for_tiled: bool
     x: int
@@ -75,23 +76,14 @@ _OPTIONAL = {
     "drag": {"button"},
     "tab": {"anchor"},
     "split": {"anchor"},
-    "remember": {"command", "cwd", "title"},
+    "remember": {"command", "cwd", "title", "remote"},
     **{op: {"value"} for op in (*RUN_ACTIONS, "attention", "ack")},
 }
 _OPERATIONS = (
-    _REQUIRED.keys() | _OPTIONAL.keys() | {"lock", "unlock", "close", "status", "tree", "windows"}
+    _REQUIRED.keys()
+    | _OPTIONAL.keys()
+    | {"lock", "unlock", "close", "status", "tree", "windows", "refresh-apps"}
 )
-
-
-def _text(value: object) -> bool:
-    if not isinstance(value, str) or "\0" in value:
-        return False
-    # JSON escapes can represent unpaired surrogates that GTK cannot render.
-    try:
-        value.encode("utf-8")
-    except UnicodeEncodeError:
-        return False
-    return True
 
 
 def parse_request(data: object) -> Request:
@@ -112,10 +104,10 @@ def parse_request(data: object) -> Request:
         raise ValueError(f"Unexpected field for {op}")
     for name, value in fields.items():
         if name == "command":
-            valid = isinstance(value, list) and all(_text(arg) for arg in value)
+            valid = isinstance(value, list) and all(valid_text(arg) for arg in value)
         elif name in ("anchor", "other", "window"):
             valid = type(value) is int and 0 < value < 2**32
-        elif name in _LAUNCH_OPTIONS:
+        elif name in _LAUNCH_OPTIONS or name == "remote":
             valid = type(value) is bool
         elif name == "percent":
             valid = type(value) is int and 1 <= value <= 99
@@ -130,7 +122,7 @@ def parse_request(data: object) -> Request:
         elif name == "direction":
             valid = value in DIRECTIONS
         else:
-            valid = _text(value)
+            valid = valid_text(value)
         if not valid:
             raise ValueError(f"Invalid {name} field")
 

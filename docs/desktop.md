@@ -10,7 +10,9 @@ Home and project workspaces stay in the sidebar after you close their last windo
 
 At login, atowm reuses an available, awake Home workspace or creates one if needed. You can rename, pin, snooze or close it like any other workspace.
 
-For a project, press **Super+N** and type a name, abbreviation or directory path. Relative paths start at Home. Highlight a result with **↑ ↓**. Press **Ctrl+Enter** to open the current checkout with the default app and an automatic name, or **Enter** to review the options first. A successful launch registers the directory.
+For a [remote workspace](remote.md), press **Super+N** and enter `ssh://user@host/path`. The terminal, tab and split shortcuts open [local Kitty with SSH](remote.md#open-a-terminal-over-ssh). On a disconnect, press **Enter** to reconnect, **A** to keep trying or **Q** to close. With zmx, reconnecting resumes the same shell. Closing Kitty asks the server to end that session, even if the request has to wait for SSH to return. Local SSH frontends work with any SSH host. Installing the optional Linux helper adds the remote computer’s applications.
+
+For a local project, press **Super+N** and type a name, abbreviation or directory path. Relative paths start at Home. Highlight a result with **↑ ↓**. Press **Ctrl+Enter** to open the current checkout with the default app and an automatic name, or **Enter** to review the options first. A successful launch registers the directory.
 
 You can also choose **Browse** to find a folder in the Workspace dialog. **Select** opens the project options. **Esc** returns to your search and keeps the query.
 
@@ -32,7 +34,7 @@ The controller can [capture, type and click in background windows](controllers.m
 
 ## Launch applications
 
-Press **Super+D** to browse installed applications on the focused monitor. Search by name, keyword, description or executable. If you move focus with **Tab**, typing returns you to the search box and continues your query. Use **↑ ↓** to select and **Enter** to launch, or click a result. **Esc** or a second **Super+D** closes the launcher.
+Press **Super+D** to browse installed applications on the focused monitor. Search by name, keyword, description or executable. If you move focus with **Tab**, typing returns you to the search box and continues your query. Use **↑ ↓** to select and **Enter** to launch, or click a result. **Esc** or a second **Super+D** closes the launcher. To [recover a remote window](remote.md#recover-a-running-app) after a viewer crash, press **Super+Shift+R** or choose **⋯ → Recover remote windows…** in the remote workspace’s sidebar menu.
 
 The list comes from visible `.desktop` entries. To add a personal launcher, put its file in `~/.local/share/applications/`. Use **Super+Return** for commands without a desktop entry.
 
@@ -185,6 +187,7 @@ While the guide is open, windows dim and stop taking input. Each shows its app i
 | Shortcut | Action |
 | --- | --- |
 | Super+Return / Super+D | Open a terminal or the app launcher |
+| Super+R / Super+Shift+R | Open workspace history or recover remote windows |
 | `Super+\` / Super+− / Super+T | Add a terminal beside, below or in a tab |
 | Super+← / → or Super+[ / ] | Previous or next tab |
 | Super+W / Super+S / Super+E | Tabbed, stacked or split layout |
@@ -205,7 +208,7 @@ Right-click a title bar to add a terminal tab. Scroll over the strip to switch t
 
 If a window remains open, finish saving and try again. Branches and worktrees stay on disk.
 
-**Super+R** opens history. Only the controller or its hook can save an entry with `atowm remember`. Closing a workspace alone leaves history unchanged. Search by title, project, branch or path, check the saved command and press **Enter**. This creates a fresh workspace and runs the saved command in the recorded directory. Other windows and layouts last only for the session. A [resume hook](controllers.md#resume-a-session) can restore a specific editor or agent session.
+**Super+R** opens history. Only the controller or its hook can save an entry with `atowm remember` or `atowmctl remember`. Closing a workspace alone leaves history unchanged. Search by title, project, branch or path, check the saved command and press **Enter**. This creates a fresh workspace and runs the command in the recorded directory. [SSH entries](remote.md#resume-from-history) run on the original host through a local Kitty terminal. Other windows and layouts last only for the session. A [resume hook](controllers.md#resume-a-session) can restore a specific editor or agent session.
 
 Projects, tasks and history live in `$XDG_STATE_HOME/atowm/tasks.json`. The default state directory is `~/.local/state`.
 
@@ -239,9 +242,11 @@ Each color family uses the same tone numbers, which are OKLCH lightness percenta
 
 [GTK CSS](../atowm/src/atowm/theme/style.css) owns typography, material layers and interaction states. Each monitor overrides only `@outputAccent` using the generated connector color. [Cairo primitives](../atowm/src/atowm/theme/paint.py) draw the continuous frame and joins. Treat shared gradient patterns as read-only.
 
-Define custom symbols in [glyphs.py](../atowm/src/atowm/ui/glyphs.py) with a path, stroke and logical size. The shared icon widget takes its foreground from GTK. Use the native icon theme for application and system icons. Keep action button labels text-only and put key combinations in the shortcut hints.
+Define custom symbols in [glyphs.py](../atowm/src/atowm/ui/glyphs.py) with a path, stroke and logical size. The shared icon widget caches the shape as an alpha mask at each display scale and takes its foreground from GTK at draw time. Reuse the same glyph across states that only change color. Keep badges and animated effects in the widget’s `render` method. Use the native icon theme for application and system icons. Keep action button labels text-only and put key combinations in the shortcut hints.
 
 Use [ActionMenu](../atowm/src/atowm/ui/widgets.py) for **⋯** menus. Add each command with `add_action` and mark destructive commands with `destructive=True`. GTK keeps the trigger highlighted, opens the menu beside it and adjusts the position at screen edges.
+
+Top-bar glyphs use the same 24-pixel grid. Draw the longest side at 16 logical pixels, including the stroke. Leave the inset for badges and glows. The surrounding button provides the 30-pixel click target.
 
 Choose a role by what the element communicates. Keep gradient stops, opacity and transitions in the component.
 

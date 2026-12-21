@@ -12,6 +12,8 @@ atowmctl lock && trap 'atowmctl unlock' EXIT
 
 Both commands are silent on success. Failure returns a nonzero exit status and one JSON line on stderr, for example `{"error":"Another application controls this workspace"}`. The full CLI also accepts `atowm lock` and `atowm unlock`.
 
+For SSH projects, [remote terminals and apps](remote.md#report-progress-from-the-other-computer) can claim the same lock, send reports, [refresh the app list and icons](remote.md#how-the-menu-stays-up-to-date) with `atowmctl refresh-apps` and save a command for that SSH workspace. Window titles work independently of the lock. The reporting channel cannot read History, run local commands or control windows.
+
 ## Initial application
 
 Workspaces open in Kitty by default. Set `programs.atowm.controllers` to choose the initial app. **Open with** appears when multiple commands are configured and defaults to the first name alphabetically.
@@ -64,6 +66,8 @@ The [OpenCode plugin](examples/atowm.js) calls `atowmctl` for you. It follows on
 To try it with OpenCode 1.19.3, copy the file to `~/.config/opencode/plugins/atowm.js` and start `opencode` in the terminal holding the controller lock. Use a local process that inherits the workspace environment. Once the session has a title, the plugin saves `kitty opencode --session <id>` for **Super+R**. Change `kitty` in the example if you use another terminal.
 
 ## Resume a session
+
+For an [SSH workspace](remote.md#resume-from-history), run `atowmctl remember -- vim forecast.py` on the host. Supply the remote program directly. History starts Kitty and SSH for you.
 
 Open workspaces persist across logins. To save a separate entry in **Super+R** history, run `atowm remember` from the controller or its hook. This works the same way for Home, projects and worktrees. The directory defaults to the caller’s current directory. Calling `remember` again replaces the entry for that workspace. Closing the workspace leaves history unchanged.
 

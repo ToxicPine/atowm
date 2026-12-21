@@ -1,10 +1,57 @@
 import io
 import json
+import os
 import sys
 import unittest
 from unittest.mock import patch
 
 from atowm.__main__ import cli, main
+from atowm_tools.cli import main as hook
+
+
+class ControllerOutput(unittest.TestCase):
+    def test_history_and_report_streams(self) -> None:
+        offline = '{"error": "SSH is not connected"}'
+        local = '{"error": "This workspace is local"}'
+        refused = '{"error": "Invalid or expired scope"}'
+        lost = '{"error": "Lost broker reply. Inspect state before retrying.", "outcome": "unknown"}'
+        for name, run in (("atowm", cli), ("atowmctl", hook)):
+            for args, reply, code, out, err in (
+                (["refresh-apps"], b'{"result":null}', 0, "", ""),
+                (["refresh-apps"], offline.encode(), 1, "", offline),
+                (["refresh-apps"], local.encode(), 1, "", local),
+                (["refresh-apps", "host"], b"", 2, "", '{"error": "unrecognized arguments: host"}'),
+                (["remember", "--", "vim", "forecast.py"], b'{"result":null}', 0, "", ""),
+                (
+                    ["remember", "--cwd"],
+                    b"",
+                    2,
+                    "",
+                    '{"error": "argument --cwd: expected one argument"}',
+                ),
+                (["remember"], refused.encode(), 1, "", refused),
+                (["remember"], b"", 1, "", lost),
+                (["title", "Weather"], b'{"result":"Active"}', 0, "Active\n" if run is cli else "", ""),
+            ):
+                with (
+                    self.subTest(name=name, args=args, reply=reply),
+                    patch.object(sys, "argv", [name, *args]),
+                    patch.object(sys, "stdout", new_callable=io.StringIO) as stdout,
+                    patch.object(sys, "stderr", new_callable=io.StringIO) as stderr,
+                    patch.dict(os.environ, ATOWM_SOCKET="/test", ATOWM_TOKEN="remote"),
+                    patch("socket.socket") as socket,
+                ):
+                    client = socket.return_value.__enter__.return_value
+                    client.makefile.return_value.__enter__.return_value.readline.return_value = reply
+                    if code:
+                        with self.assertRaises(SystemExit) as exit:
+                            run()
+                        self.assertEqual(exit.exception.code, code)
+                    else:
+                        run()
+                    self.assertEqual(stdout.getvalue(), out)
+                    self.assertEqual(stderr.getvalue(), err + "\n" if err else "")
+                    self.assertEqual(client.sendall.call_count, 0 if code == 2 else 1)
 
 
 def parse(*args: str) -> dict[str, object]:
@@ -69,6 +116,12 @@ class Separators(unittest.TestCase):
                 self.assertEqual(parse(*prefix, "--", *command)["command"], command)
                 self.assertEqual(parse(*prefix, *command)["command"], command)
                 self.assertEqual(parse(*prefix, "--", "--", "--help")["command"], ["--", "--help"])
+
+    def test_remember_from_a_local_ssh_frontend_leaves_paths_to_the_host(self) -> None:
+        with patch.dict(os.environ, ATOWM_REMOTE_PATH="/work", ATOWM_TOKEN="local"):
+            self.assertNotIn("cwd", parse("remember", "--", "agent"))
+            saved = parse("remember", "--cwd", "/work/link", "--", "agent")
+            self.assertEqual(saved["cwd"], "/work/link")
 
     def test_text(self) -> None:
         for prefix in (("title",), ("attention",), ("type", "42")):

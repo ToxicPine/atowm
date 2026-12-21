@@ -21,20 +21,35 @@ class PickerRows(Gtk.ListBox):
         self.scroll = scroll
         self.entries: list[tuple[object, Gtk.ListBoxRow]] = []
         self.filtered: dict[int, Gtk.ListBoxRow] | None = None
+        self.revealed: tuple[int, int, int] | None = None
         self.set_name("pickerRows")
         self.connect("size-allocate", self.reveal)
+        # The viewport can finish animating after the list's final allocation.
+        scroll.connect("size-allocate", self.reveal)
         scroll.add(self)
 
-    def retain_snapshot(self) -> None:
-        """Reuse filtered rows only when the model lives as long as the dialog."""
+    def retain_snapshot(self, window: Gtk.Window) -> None:
+        """Reuse filtered rows until the owning dialog is explicitly destroyed."""
         self.filtered = {}
-        self.connect("destroy", self.clear_snapshot)
+        # Detached rows outlive their list. Release them while GTK and the
+        # Python wrappers are still intact, before cyclic garbage collection.
+        window.connect("destroy", self.clear_snapshot)
 
     def clear_snapshot(self, *_: object) -> None:
+        # The viewport can unparent the list without destroying it. Release
+        # visible rows too, so their icons stop listening to the remote menu.
+        self.destroy()
+        self.entries.clear()
         if self.filtered:
             for row in self.filtered.values():
                 row.destroy()
             self.filtered.clear()
+
+    def prune(self, current: set[int]) -> None:
+        """Release parked rows when a live menu removes or replaces an entry."""
+        if self.filtered:
+            for key in self.filtered.keys() - current:
+                self.filtered.pop(key).destroy()
 
     def replace[T](self, items: Sequence[T], content: Callable[[T], Gtk.Widget]) -> None:
         # Filtering keeps the same model objects. A new snapshot (including a
@@ -57,20 +72,27 @@ class PickerRows(Gtk.ListBox):
         self.entries = []
         for index, item in enumerate(items):
             row = old.pop(id(item), None)
-            if row is None and self.filtered:
-                row = self.filtered.pop(id(item), None)
-                if row is not None:
-                    self.insert(row, index)
             if row is None:
-                row = Gtk.ListBoxRow()
-                row.set_can_focus(False)
-                row.add(content(item))
-                self.insert(row, index)
-                row.show_all()
+                row = self.insert_item(index, item, content)
             elif row.get_index() != index:
                 self.remove(row)
                 self.insert(row, index)
             self.entries.append((item, row))
+
+    def insert_item[T](self, index: int, item: T, content: Callable[[T], Gtk.Widget]) -> Gtk.ListBoxRow:
+        row = self.filtered.pop(id(item), None) if self.filtered else None
+        if row is None:
+            row = Gtk.ListBoxRow()
+            row.set_can_focus(False)
+            row.add(content(item))
+            row.show_all()
+        self.insert(row, index)
+        return row
+
+    def extend_to[T](self, items: Sequence[T], end: int, content: Callable[[T], Gtk.Widget]) -> None:
+        for index in range(len(self.entries), min(end, len(items))):
+            item = items[index]
+            self.entries.append((item, self.insert_item(index, item, content)))
 
     def fit(self, limit: int) -> int:
         # Leave the last visible row intact when more results require scrolling.
@@ -78,6 +100,8 @@ class PickerRows(Gtk.ListBox):
         count = 0
         for _, row in self.entries:
             height = row.get_preferred_height()[1]
+            if header := row.get_header():
+                height += header.get_preferred_height()[1]
             if used + height > limit:
                 break
             used += height
@@ -93,18 +117,30 @@ class PickerRows(Gtk.ListBox):
             self.emit("row-selected", row)
         else:
             self.select_row(row)
+        self.revealed = None
         self.reveal()
 
     def reveal(self, *_: object) -> None:
         if row := self.get_selected_row():
-            self.scroll.reveal(row)
+            # Appending offscreen rows also allocates the list. Leave a user's
+            # scroll position alone unless the selection or viewport moved.
+            rect = row.get_allocation()
+            bounds = rect.y, rect.height, self.scroll.get_allocated_height()
+            if bounds != self.revealed:
+                self.revealed = bounds
+                self.scroll.reveal(row, row.get_header())
 
 
 class Picker[T](SearchOverlay):
+    # Large application menus can make all results searchable immediately
+    # while creating offscreen GTK rows a few at a time.
+    batch_size: int | None = None
+
     def __init__(self, ui: Shell, title: str, namespace: str, placeholder: str, verb: str) -> None:
         hints = (("↑↓", "Select"), ("Enter", verb))
         super().__init__(ui, title, namespace, placeholder, hints)
         self.matches: list[T] = []
+        self.filling = False
         self.rows = PickerRows(self.scroll)
         self.rows.connect("row-selected", self.selected)
         self.rows.connect("row-activated", lambda *_: self.accept())
@@ -131,15 +167,35 @@ class Picker[T](SearchOverlay):
 
     def replace(self, matches: list[T], empty: str, index: int = 0) -> None:
         self.matches = matches
-        self.rows.replace(matches, self.content)
+        # Leave an already displayed prefix in place as the search narrows.
+        end = self.batch_size
+        if end and len(self.rows.entries) > end:
+            for i, (prior, _) in enumerate(self.rows.entries):
+                if i >= len(matches) or matches[i] is not prior:
+                    break
+                end = max(end, i + 1)
+        self.rows.replace(matches[:end] if end else matches, self.content)
+        if len(self.rows.entries) < len(matches) and not self.filling:
+            self.filling = True
+            self.rows.add_tick_callback(self.fill_rows)
         self.empty.set_text(empty)
         self.empty.show()
         self.select(index)
         self.page_size = self.rows.fit(self.limit)
 
+    def fill_rows(self, _: Gtk.Widget, clock: Gdk.FrameClock) -> bool:
+        if not self.closing and self.batch_size:
+            self.rows.extend_to(self.matches, len(self.rows.entries) + self.batch_size, self.content)
+            if len(self.rows.entries) < len(self.matches):
+                return True
+        self.filling = False
+        return False
+
     def select(self, index: int) -> None:
         if self.matches:
-            self.rows.select(index % len(self.matches))
+            index %= len(self.matches)
+            self.rows.extend_to(self.matches, index + 1, self.content)
+            self.rows.select(index)
         else:
             self.selected(self.rows, None)
 

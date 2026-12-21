@@ -17,6 +17,7 @@ class Pane:
     bottom: int
     selected: bool = False
     floating_frame: tuple[int, int, int, int] | None = None
+    pid: int | None = None
 
 
 @dataclass(frozen=True)
@@ -91,6 +92,7 @@ def window_panes(desktop: sway.Node, bounds: dict[str, int], focused: sway.Node)
                 y + client["height"],
                 selected=node is focused,
                 floating_frame=frame,
+                pid=node.get("pid"),
             )
         )
     return result

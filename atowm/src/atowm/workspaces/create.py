@@ -6,6 +6,9 @@ from concurrent.futures import Future
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from atowm_viewer import Target
+from atowm_viewer.project import check_project
+
 from atowm.model import Task, uid
 from atowm.projects import Project, directory, worktree_path
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer, Pango
@@ -61,7 +64,7 @@ class Create(Overlay):
             projects.remove(ui.current.project)
             projects.insert(0, ui.current.project)
         self.browser: FolderBrowser | None = None
-        self.selector = Selector(ui.catalogue, projects, self.choose, self.browse)
+        self.selector = Selector(ui.catalogue, projects, ui.ssh, self.choose, self.browse)
         self.header.add(self.selector.position)
         self.pages.add_named(self.selector.page, "pick")
         details = box(True)
@@ -167,6 +170,9 @@ class Create(Overlay):
             return
         if path is None:
             self.dismiss(after=self.ui.home)
+            return
+        if path.startswith("ssh://"):
+            self.create_remote(path)
             return
         self.heading.set_text("WORKSPACE")
         self.picking = False
@@ -344,8 +350,8 @@ class Create(Overlay):
             return
         if self.picking:
             path = self.selector.selected_path()
-            if path is None:
-                self.choose(None)
+            if path is None or path.startswith("ssh://"):
+                self.choose(path)
             else:
                 self.launch(Path(path), next(iter(self.ui.controllers)))
             return
@@ -365,6 +371,27 @@ class Create(Overlay):
             choice=choice,
             title=self.title.get_text().strip(),
         )
+
+    def create_remote(self, uri: str) -> None:
+        try:
+            target = Target.parse(uri)
+        except ValueError as error:
+            self.notify_error("Could not create remote workspace", str(error))
+            return
+
+        catalogue = self.ui.catalogue
+        control = self.ui.ssh.control_path(target)
+
+        def prepare() -> Task:
+            check_project(target, control)
+            return Task.for_remote(self.task_id, uri)
+
+        def open_launcher(task: Task) -> None:
+            self.ui.open(task)
+            if self.ui.current is task:
+                self.ui.action("apps")
+
+        self.run_action("Cannot open project", prepare, catalogue.add_remote, open_launcher)
 
     def launch(
         self,

@@ -29,3 +29,7 @@ A [State](src/atowm/reading.py) immediately replays its last reading to each sub
 [Desktops](src/atowm/session/desktops.py) reads workspace changes off the GTK thread and queues focus-dependent shortcuts behind outstanding reads. The [shell](src/atowm/session/shell.py) decides which actions require fresh focus. Privacy shortcuts always run immediately. The Sway subscription resynchronizes on its first tick after startup or reconnection. Explicit commands can require immediate read-back before launching a client or closing a workspace. Fetch fresh trees for pane and tab geometry, since layout changes can occur without a matching event.
 
 [Worktrees](src/atowm/workspaces/worktrees.py) keeps one Git HEAD watch per linked checkout in the workspace catalogue. The rail and switcher subscribe to branch changes. A numbered guide uses a snapshot so the targets stay in place during selection.
+
+[SSH connections](src/atowm/session/ssh.py) follow visible workspaces. Bars and rows subscribe to the connection and login name. Numbered guides use the last known name. The SSH outage timer runs independently of the clock. Remote projects skip local Git discovery.
+
+[Remote applications](src/atowm/session/applications.py) share one desktop catalogue and icon cache per connection. The launcher subscribes while open. SSH login, reconnect and `refresh-apps` start background discovery. The host checks the project directory when launching an app.

@@ -5,6 +5,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import secrets
 import signal
 import subprocess
 import tempfile
@@ -12,7 +13,10 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from atowm.model import DEFAULT_TERMINAL, LAST_WORKSPACE, SECTIONS, Catalogue, Task
+from atowm_viewer import Target
+from atowm_viewer.client import RemoteApp, RemoteSession
+
+from atowm.model import DEFAULT_TERMINAL, LAST_WORKSPACE, SECTIONS, Catalogue, Task, terminal_command
 from atowm.notifications.center import Notifications
 from atowm.notifications.feed import Notice, Policy
 from atowm.notifications.inbox import Inbox
@@ -25,6 +29,7 @@ from atowm.session.closing import Closing
 from atowm.session.desktops import Desktops
 from atowm.session.launcher import Launcher
 from atowm.session.placement import Placement
+from atowm.session.ssh import Connections
 from atowm.session.targets import select_tab, tabs
 from atowm.status.capture import Source
 from atowm.status.controls import Controls
@@ -42,6 +47,7 @@ from atowm.workspaces import rail
 from atowm.workspaces.activity import Activity
 from atowm.workspaces.create import Create
 from atowm.workspaces.history import ConfirmClose, History
+from atowm.workspaces.recovery import Recovery
 from atowm.workspaces.switcher import Switcher
 
 PRIVACY = {"microphone": Source.MIC, "camera": Source.CAMERA}
@@ -66,6 +72,7 @@ class Shell:
         self.catalogue = Catalogue()
         self.controllers = controllers
         self.pending: dict[int, tuple[Task, int | None, subprocess.Popen[bytes]]] = {}
+        self.viewers: dict[str, tuple[RemoteSession, subprocess.Popen[bytes]]] = {}
         self.placements: set[Placement] = set()
         self.closing: dict[str, Closing] = {}
         self.prompt: Overlay | None = None
@@ -76,7 +83,6 @@ class Shell:
         self.form: Create | None = None
         self.help: Help | None = None
         self.pool = ThreadPoolExecutor(max_workers=8)
-        self.activity = Activity(self.pool, self.branch_changed)
         self.control = Control(runtime / "control", self, GLib.idle_add)
         self.control.start()
         win = self.window = Gtk.Window(title="atowm", decorated=False)
@@ -107,6 +113,8 @@ class Shell:
             status_items or [],
             options=bar_options,
         )
+        self.ssh = Connections(self.pool, self.location_changed)
+        self.activity = Activity(self.pool, self.ssh, self.location_changed)
         self.bars.sync(outputs.monitors(win.get_display()))
         if os.environ.pop("ATOWM_LOGIN_ANIMATION", "") == "1" and enabled(self.catalogue):
             # Reserve the final geometry immediately, then reveal the chrome.
@@ -289,6 +297,7 @@ class Shell:
         names = {w["name"] for w in desktops}
         homes = (t for name, t in tasks.items() if name not in names and self.available(t) and t.is_home)
         visible: dict[str, str] = {}
+        remotes: dict[Gdk.Monitor, Target] = {}
         current = None
         for desktop in desktops:
             task = tasks.get(desktop["name"])
@@ -301,8 +310,13 @@ class Shell:
                 force = True
             if desktop["visible"]:
                 visible[sway.workspace(task)] = desktop["output"]
+                if remote := task.remote:
+                    monitor = outputs.for_workspace(self.window.get_display(), desktop)
+                    if monitor:
+                        remotes[monitor] = remote
             if desktop["focused"]:
                 current = task
+        self.bars.workspaces(self.ssh.sync(remotes))
         focused = current is not None
         if current is None:
             # During output changes Sway may briefly report no keyboard focus.
@@ -402,6 +416,7 @@ class Shell:
         if self.prompt:
             if (
                 (action == "history" and isinstance(self.prompt, History))
+                or (action == "recover" and isinstance(self.prompt, Recovery))
                 or (action == "controls" and isinstance(self.prompt, Controls))
                 or (action == "power" and isinstance(self.prompt, PowerMode))
                 or (action == "apps" and isinstance(self.prompt, Launcher))
@@ -442,6 +457,9 @@ class Shell:
         if action == "switch":
             self.prompt = Switcher(self)
             return
+        if action == "recover":
+            self.recover(self.current)
+            return
         if action == "history":
             self.prompt = History(self)
             return
@@ -473,7 +491,7 @@ class Shell:
         controller = task.id not in self.control.owners and self.empty(task, tree)
         self.spawn(
             task,
-            [DEFAULT_TERMINAL],
+            terminal_command(task.project),
             anchor=sway.prepare_tab(tree) if tree is not None else None,
             controller=controller,
         )
@@ -489,12 +507,14 @@ class Shell:
 
         return sorted(self.catalogue.tasks, key=order)
 
-    def branch_changed(self) -> None:
-        if isinstance(self.prompt, Switcher) and self.prompt.entry.get_text().strip():
+    def location_changed(self) -> None:
+        if isinstance(self.prompt, Recovery) or (
+            isinstance(self.prompt, (Switcher, History)) and self.prompt.entry.get_text().strip()
+        ):
             self.prompt.refresh()
 
     def sidebar(self, *, changed: bool = False) -> None:
-        self.activity.worktrees.sync({task.cwd for task in self.catalogue.tasks})
+        self.activity.worktrees.sync({task.cwd for task in self.catalogue.tasks if not task.remote})
         if isinstance(self.prompt, Switcher):
             self.prompt.refresh()
 
@@ -504,6 +524,14 @@ class Shell:
         animate = changed and enabled(self.catalogue)
         for name, section in self.sections.items():
             section.sync(self, groups[name], animate)
+
+    def recover(self, task: Task) -> None:
+        if self.prompt or task.id in self.closing:
+            return
+        if self.current is not task:
+            self.open(task)
+        if self.current is task:
+            self.prompt = Recovery(self, task)
 
     def close_workspace(self, task: Task, *, confirm: bool = False) -> bool:
         if task.id in self.closing or task not in self.catalogue.tasks:
@@ -607,6 +635,22 @@ class Shell:
             if placement.task is task:
                 placement.cancel()
 
+    def view_remote(self, task: Task, item: RemoteApp | RemoteSession) -> None:
+        if task not in self.catalogue.tasks or not task.remote:
+            return
+        # Only a new launch supplies a desktop ID. Recovery must never start a
+        # replacement if the original session ends while the picker is open.
+        if isinstance(item, RemoteApp):
+            window = RemoteSession(item.desktop, item.name, secrets.token_hex(16), task.remote)
+            start = [item.desktop]
+        else:
+            if item.target != task.remote:
+                return
+            window = item
+            start = []
+        argv = ["atowm-viewer", "--", task.project, window.session, window.name, *start]
+        self.spawn(task, argv, viewer=window)
+
     def spawn(
         self,
         task: Task,
@@ -616,14 +660,21 @@ class Shell:
         controller: bool = False,
         cwd: str | None = None,
         placement: Placement | None = None,
+        viewer: RemoteSession | None = None,
     ) -> int | None:
         if task.id in self.closing:
+            return None
+        # Two viewers would compete to set the size of one remote display.
+        remote = task.remote
+        if viewer and viewer.session in self.viewers:
             return None
         cwd = cwd or task.cwd
         variables: dict[str, str] = {}
         try:
             variables = self.control.grant(task, controller=controller)
             env = {**os.environ, **variables, "PWD": cwd}
+            if remote:
+                env.update(remote.environment())
             process = (
                 placement.spawn(argv, env)
                 if placement
@@ -637,12 +688,16 @@ class Shell:
                 raise
             self.notifications.error("Could not launch application", str(e))
             return
+        if viewer:
+            self.viewers[viewer.session] = (viewer, process)
         if placement:
             self.placements.add(placement)
         else:
             self.pending[process.pid] = (task, anchor, process)
 
         def finished() -> None:
+            if viewer:
+                del self.viewers[viewer.session]
             if not placement:
                 self.pending.pop(process.pid, None)
                 if job := self.closing.get(task.id):
@@ -696,8 +751,14 @@ class Shell:
         for job in self.closing.values():
             job.stop()
         self.window.get_screen().disconnect(self.monitor_signal)
+        # Retire GTK callbacks on the main thread while their owners are alive.
+        for overlay in (self.prompt, self.form, self.help):
+            if overlay:
+                overlay.window.destroy()
+        self.window.destroy()
         self.system.stop()
         self.notifications.stop()
+        self.ssh.stop()
         self.bars.stop()
         self.activity.stop()
         self.events.close()

@@ -37,6 +37,8 @@ in (callPackage pyproject-nix.build.packages {
         cp ${callPackage ./common/palette.nix { }} src/atowm_common/palette.json
       '';
     });
+    atowm-remote = member prev.atowm-remote ./remote;
+    atowm-viewer = member prev.atowm-viewer ./viewer;
     atowm-tools = member prev.atowm-tools ./tools;
     pygobject-stubs = prev.pygobject-stubs.overrideAttrs (old: {
       PYGOBJECT_STUB_CONFIG = "Gtk3,Gdk3";

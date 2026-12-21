@@ -7,6 +7,7 @@ from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
 import cairo
+from atowm_common.projects import DirectoryError
 
 from atowm.session import outputs
 from atowm.theme.paint import bevel, fill
@@ -131,7 +132,8 @@ class Overlay:
                 focus.grab_focus_without_selecting()
             elif focus:
                 focus.grab_focus()
-            self.notify_error(error_title, detail)
+            title = "Cannot open project" if isinstance(error, DirectoryError) else error_title
+            self.notify_error(title, detail)
 
         def complete(result: Future[T]) -> None:
             if not self.window.get_realized():  # Output disconnected during a lookup.
@@ -201,9 +203,10 @@ class VerticalScroll(Gtk.ScrolledWindow):
         self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.set_overlay_scrolling(False)
 
-    def reveal(self, row: Gtk.Widget) -> None:
+    def reveal(self, row: Gtk.Widget, header: Gtk.Widget | None = None) -> None:
         rect = row.get_allocation()
-        self.get_vadjustment().clamp_page(rect.y, rect.y + rect.height)
+        top = header.get_allocation().y if header else rect.y
+        self.get_vadjustment().clamp_page(top, rect.y + rect.height)
 
 
 class Results(VerticalScroll):
@@ -288,7 +291,8 @@ class SearchOverlay(Overlay):
         self.details = box(spacing=12)
         self.body.add(self.details)
         footer = box(spacing=12, style="actions")
-        footer.pack_start(KeyHints(*hints), True, True, 0)
+        self.hints = KeyHints(*hints)
+        footer.pack_start(self.hints, True, True, 0)
         footer.add(KeyHints(("Esc", "Close")))
         self.position = optical_label("", "position")
         self.header.add(self.position)

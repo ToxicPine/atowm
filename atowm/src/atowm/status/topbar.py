@@ -14,11 +14,13 @@ from atowm import integrations
 from atowm.model import Catalogue
 from atowm.reading import Failed, Reading, Unavailable
 from atowm.session import outputs
+from atowm.session.ssh import Connection as SSHConnection
 from atowm.status.battery import Battery, BatteryIndicator
 from atowm.status.capture import Source
 from atowm.status.indicators import CaptureControl, Lamp
 from atowm.status.item import StatusButton, StatusItem
 from atowm.status.network import Connection, Link
+from atowm.status.remote import Server
 from atowm.status.state import SystemState
 from atowm.theme import BAR_HEIGHT, chrome
 from atowm.ui import glyphs
@@ -47,22 +49,13 @@ class BarOptions:
 
 class Network(Gtk.Box):
     def __init__(self) -> None:
-        super().__init__(spacing=7)
+        super().__init__(spacing=4)
         self.name = label("", "linkName", 26)
-        self.signal = Gtk.DrawingArea()
-        self.signal.set_size_request(17, 12)
-        self.signal.set_valign(Gtk.Align.CENTER)
+        self.signal = glyphs.Icon(glyphs.SIGNAL[0])
+        self.signal.get_style_context().add_class("signal")
         self.signal.set_no_show_all(True)
-        self.signal.connect("draw", self.draw_signal)
         self.add(self.signal)
         self.add(self.name)
-        self.bars = 0
-
-    def draw_signal(self, _: Gtk.DrawingArea, cr: cairo.Context) -> None:
-        for i, height in enumerate((3, 6, 9, 12)):
-            cr.set_source_rgba(*rgb("signalInfo"), 1 if i < self.bars else 0.21)
-            cr.rectangle(i * 5, 12 - height, 2, height)
-            cr.fill()
 
     def update(self, reading: Reading[Connection]) -> None:
         if isinstance(reading, Failed):
@@ -87,9 +80,36 @@ class Network(Gtk.Box):
         self.name.set_tooltip_text(tip)
         self.signal.set_tooltip_text(tip)
         self.signal.set_visible(link.strength is not None)
-        if self.bars != link.bars:
-            self.bars = link.bars
-            self.signal.queue_draw()
+        self.signal.display(glyphs.SIGNAL[link.bars])
+
+
+class Bell(glyphs.Icon):
+    def __init__(self) -> None:
+        super().__init__(glyphs.BELL)
+        self.unread = False
+        self.quiet = False
+
+    def update(self, unread: bool, quiet: bool) -> None:
+        if self.unread == unread and self.quiet == quiet:
+            return
+        self.unread, self.quiet = unread, quiet
+        set_class(self, "unread", unread)
+        self.queue_draw()
+
+    def render(self, cr: cairo.Context, bounds: glyphs.IconSize) -> None:
+        super().render(cr, bounds)
+        if not (self.quiet or self.unread):
+            return
+        cr.translate(bounds.width / 2, bounds.height / 2)
+        if self.quiet:
+            glyphs.draw_status_slash(cr)
+        if self.unread:
+            cr.set_source_rgb(*rgb("primaryShade"))
+            cr.arc(5, -5, 4.2, 0, tau)
+            cr.fill()
+            cr.set_source_rgb(*rgb("primaryHighlight"))
+            cr.arc(5, -5, 2.8, 0, tau)
+            cr.fill()
 
 
 class TopBar:
@@ -102,8 +122,6 @@ class TopBar:
         *,
         options: BarOptions,
     ) -> None:
-        self.count = 0
-        self.quiet = False
         win = self.window = Gtk.Window(title="atowm status", decorated=False)
         Layer.init_for_window(win)
         Layer.set_namespace(win, "atowm-status")
@@ -119,7 +137,11 @@ class TopBar:
         bar.connect("draw", chrome.topbar)
         win.add(bar)
         self.network = Network()
-        bar.pack_start(self.network, True, True, 0)
+        self.server = Server()
+        links = box()
+        links.add(self.network)
+        links.add(self.server)
+        bar.pack_start(links, True, True, 0)
         self.items = {name: StatusButton(item) for name, item in items.items()}
         self.controls = Gtk.Button()
         self.controls.set_name("controlsButton")
@@ -130,8 +152,7 @@ class TopBar:
         self.inbox = Gtk.Button()
         self.inbox.set_name("inboxButton")
         self.inbox.set_can_focus(False)
-        self.bell = glyphs.Icon(glyphs.BELL)
-        self.bell.connect_after("draw", self.draw_badge)
+        self.bell = Bell()
         self.inbox.add(self.bell)
         indicators = box(style="indicators")
         self.lamps = {source: Lamp(source, catalogue, controls.get(source)) for source in Source}
@@ -176,28 +197,12 @@ class TopBar:
         self.controls.get_accessible().set_description(issue.strip())
 
     def unread(self, count: int, quiet: bool) -> None:
-        if bool(count) != bool(self.count) or self.quiet != quiet:
-            set_class(self.bell, "unread", bool(count))
-            self.bell.queue_draw()
-        self.count, self.quiet = count, quiet
+        self.bell.update(bool(count), quiet)
         tip = f"Notifications  ·  {count} unread  ·  Super+I"
         if quiet:
             tip += "  ·  Do Not Disturb"
         self.inbox.set_tooltip_text(tip)
         self.inbox.get_accessible().set_name(tip)
-
-    def draw_badge(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
-        cr.translate(widget.get_allocated_width() / 2, widget.get_allocated_height() / 2)
-        if self.quiet:
-            Gdk.cairo_set_source_rgba(cr, widget.get_style_context().get_color(widget.get_state_flags()))
-            glyphs.draw_status_slash(cr)
-        if self.count:
-            cr.set_source_rgb(*rgb("primaryShade"))
-            cr.arc(5, -5, 4.2, 0, tau)
-            cr.fill()
-            cr.set_source_rgb(*rgb("primaryHighlight"))
-            cr.arc(5, -5, 2.8, 0, tau)
-            cr.fill()
 
     def set_time(self, now: time.struct_time) -> None:
         if self.clock is None:
@@ -233,6 +238,7 @@ class TopBars:
         self.system = system
         self.action = action
         self.views: dict[Gdk.Monitor, TopBar] = {}
+        self.servers: dict[Gdk.Monitor, SSHConnection] = {}
         self.count = 0
         self.timer = 0
         self.items = integrations.load(status_items, self.items_changed)
@@ -259,9 +265,17 @@ class TopBars:
             detach_link = self.system.link.subscribe(bar.network.update)
             bar.window.connect("destroy", lambda _, detach=detach_link: detach())
             self.render_indicators(bar)
+            bar.server.display(self.servers.get(monitor))
             bar.window.show_all()
         # A hotplug can straddle a minute boundary between timer ticks.
         self.refresh_clocks()
+
+    def workspaces(self, servers: dict[Gdk.Monitor, SSHConnection]) -> None:
+        if servers == self.servers:
+            return
+        self.servers = servers
+        for monitor, bar in self.views.items():
+            bar.server.display(self.servers.get(monitor))
 
     def unread(self, count: int) -> None:
         self.count = count
@@ -309,4 +323,5 @@ class TopBars:
     def stop(self) -> None:
         for item in self.items.values():
             item.stop()
+        self.servers.clear()
         self.sync(set())

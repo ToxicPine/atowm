@@ -3,8 +3,9 @@ import json
 import os
 from pathlib import Path
 
+from atowm_common.cli import Parser, fail
 from atowm_common.protocol import NotPlaced, OutcomeUnknown
-from atowm_tools.cli import TEXT_HELP, Parser, add_reports, fail
+from atowm_tools.cli import TEXT_HELP, add_reports, prepare_remember
 from atowm_tools.ipc import request
 
 from atowm.scopes.protocol import BUTTONS, DIRECTIONS, POSITIONS, WINDOW_OPERATIONS
@@ -18,9 +19,6 @@ def main() -> None:
     sub.add_parser("status", help="show this workspace's title and live state as JSON")
     sub.add_parser("tree")
     sub.add_parser("close", help="close all windows in this workspace and remove it")
-    remember = sub.add_parser("remember", help="save a launch command in workspace history")
-    remember.add_argument("--cwd", default=".", help="resume here (default: current directory)")
-    remember.add_argument("--title", default="", help="suggest a workspace title")
     tab = sub.add_parser("tab")
     split = sub.add_parser("split")
     for p in (tab, split):
@@ -43,7 +41,7 @@ def main() -> None:
             help="allow startup dialogs while waiting for the first tiled window",
         )
     split.add_argument("axis", choices=["horizontal", "vertical"])
-    for p in (remember, tab, split):
+    for p in (tab, split):
         p.add_argument("command", nargs=argparse.REMAINDER, help="-- executable [arguments...]")
     swap = sub.add_parser("swap", help="exchange two native windows without taking focus")
     swap.add_argument("window", type=int)
@@ -93,10 +91,10 @@ def main() -> None:
         return run(args.config)
     # REMAINDER keeps the separator only when it is the first positional.
     # For split, argparse already consumes it after the axis.
-    if args.op in ("remember", "tab") and args.command[:1] == ["--"]:
+    if args.op == "tab" and args.command[:1] == ["--"]:
         args.command.pop(0)
     if args.op == "remember":
-        args.cwd = str(Path(args.cwd).expanduser().resolve())
+        prepare_remember(args)
     result = request(vars(args))
     if args.op == "status":
         if not isinstance(result, dict):

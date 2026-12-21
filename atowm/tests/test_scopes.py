@@ -107,5 +107,5 @@ class Acknowledgements(unittest.TestCase):
 
     def test_edits_require_one_acknowledgement(self) -> None:
         for reply in ([], [{"success": True}] * 2):
-            with patch.object(sway, "query", return_value=reply), self.assertRaises(OutcomeUnknown):
+            with patch("atowm_common.sway.query", return_value=reply), self.assertRaises(OutcomeUnknown):
                 sway.edit("test")

@@ -20,9 +20,9 @@ from atowm.ui.shortcuts import DEVICES
 from atowm.ui.widgets import set_class
 
 INDICATORS = {
-    Source.SCREEN: rgb("signalDanger"),
-    Source.MIC: rgb("signalWarning"),
-    Source.CAMERA: rgb("signalSuccess"),
+    Source.SCREEN: (glyphs.SCREEN, rgb("signalDanger")),
+    Source.MIC: (glyphs.MIC, rgb("signalWarning")),
+    Source.CAMERA: (glyphs.CAMERA, rgb("signalSuccess")),
 }
 
 
@@ -75,9 +75,10 @@ class CaptureControl(Device[bool]):
         return "Disable PipeWire cameras" if self.enabled else "Enable PipeWire cameras"
 
 
-class Lamp(Gtk.DrawingArea):
+class Lamp(glyphs.Icon):
     def __init__(self, source: Source, catalogue: Catalogue, control: CaptureControl | None) -> None:
-        super().__init__()
+        glyph, self.color = INDICATORS[source]
+        super().__init__(glyph)
         self.source = source
         self.catalogue = catalogue
         self.control = control
@@ -89,9 +90,8 @@ class Lamp(Gtk.DrawingArea):
             self.button.connect("clicked", lambda _: control.toggle())
         self.active = False
         self.off = False
-        self.set_size_request(30, 24)
+        self.set_size_request(30, self.size)
         self.transition = Transition(self, lambda _: self.queue_draw())
-        self.connect("draw", self.draw_icon)
         self.update(False, "Checking…")
 
     def update(self, active: bool, issue: str) -> None:
@@ -117,27 +117,16 @@ class Lamp(Gtk.DrawingArea):
             set_class(target, "live", active)
             self.transition.play(float(active), FEEDBACK if enabled(self.catalogue) else 0)
 
-    def draw_icon(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
-        cr.translate(widget.get_allocated_width() // 2, widget.get_allocated_height() // 2)
-        cr.set_line_join(cairo.LineJoin.ROUND)
-        cr.set_line_cap(cairo.LineCap.ROUND)
-        if self.source == Source.SCREEN:
-            glyphs.screen(cr)
-        elif self.source == Source.MIC:
-            glyphs.microphone(cr)
-        else:
-            glyphs.camera(cr)
-
+    def render(self, cr: cairo.Context, bounds: glyphs.IconSize) -> None:
         level = self.transition.value
-        color = INDICATORS[self.source]
+        color = self.color
         if level:
             for width, opacity in ((9, 0.045), (5, 0.12), (3, 0.21)):
-                cr.set_line_width(width)
                 cr.set_source_rgba(*color, opacity * level)
-                cr.stroke_preserve()
-        cr.set_line_width(1.45)
+                cr.mask_surface(self.glyph.mask(bounds, width))
         cr.set_source_rgb(*(a + (b - a) * level for a, b in zip(rgb("iconMuted"), color, strict=True)))
-        cr.stroke()
+        cr.mask_surface(self.glyph.mask(bounds))
+        cr.translate(bounds.width / 2, bounds.height / 2)
         if self.source == Source.SCREEN:
             cr.arc(0, -0.5, 2.2, 0, tau)
             cr.fill()

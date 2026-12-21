@@ -4,7 +4,18 @@ from atowm_common.protocol import RUN_ACTIONS, Report, RunState
 
 from .ipc import request as _request
 
-__all__ = ["RUN_ACTIONS", "Report", "RunState", "ack", "attention", "lock", "status", "title", "unlock"]
+__all__ = [
+    "RUN_ACTIONS",
+    "Report",
+    "RunState",
+    "ack",
+    "attention",
+    "lock",
+    "refresh_apps",
+    "status",
+    "title",
+    "unlock",
+]
 
 
 def lock() -> None:
@@ -15,6 +26,11 @@ def lock() -> None:
 def unlock() -> None:
     """Give up control without closing the application."""
     _request({"op": "unlock"}, timeout=3)
+
+
+def refresh_apps() -> None:
+    """Schedule a refresh of this SSH workspace's remote applications and icons."""
+    _request({"op": "refresh-apps"}, timeout=3)
 
 
 def _report(op: Report, value: str = "") -> str:

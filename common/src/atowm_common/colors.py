@@ -163,6 +163,7 @@ def _ui(scales: dict[str, dict[int, str]]) -> dict[str, str]:
         "danger": scales["red"][84],
         "signalInfo": scales["cyan"][76],
         "signalSuccess": scales["green"][84],
+        "signalRetry": scales["amber"][76],
         "signalWarning": scales["yellow"][76],
         "signalDanger": scales["red"][72],
         "shadow": surface[12],

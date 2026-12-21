@@ -10,6 +10,13 @@ Terminal=true
 Icon=missing-test-icon
 Path=$HOME/.config
 EOF
+cat > "$HOME/.local/share/applications/backend.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Backend wrapper
+Exec=sh -c "env > $HOME/backend-env"
+X-Atowm-RemoteBackend=true
+EOF
 cat "$2" > "$HOME/sway.conf"
 echo "output * mode 1440x900" >> "$HOME/sway.conf"
 sway -c "$HOME/sway.conf" &
@@ -22,4 +29,6 @@ done
 export WAYLAND_DISPLAY=wayland-1
 export SWAYSOCK=$(echo "$XDG_RUNTIME_DIR"/sway-ipc.*.sock)
 swaymsg -t get_version
+atowm-viewer --help >/dev/null
+timeout 50 python -X faulthandler -u "$3"
 timeout 180 python -X faulthandler -u "$1"

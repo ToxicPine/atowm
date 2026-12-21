@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-import os
 import shlex
 import shutil
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from atowm.model import Launch, Task
+from atowm_common.projects import check_directory
+from atowm_viewer.project import check_project
+
+from atowm.model import Launch, Task, remote_project
 from atowm.ui.bindings import Gdk, Gtk, Pango
 from atowm.ui.overlay import Overlay
 from atowm.ui.picker import Picker
@@ -63,6 +65,8 @@ class History(Picker[Launch]):
                 matches.append(entry)
                 continue
             locations = f"{short_path(entry.project or entry.cwd)} {short_path(entry.cwd)}".casefold()
+            if remote := remote_project(entry.project):
+                locations += f" {remote.path} {self.ui.ssh.name(remote)}".casefold()
             if all(
                 word in name
                 or word in locations
@@ -76,15 +80,20 @@ class History(Picker[Launch]):
         self.replace(matches, empty, index)
 
     def content(self, entry: Launch) -> WorkspaceRow:
-        return WorkspaceRow.saved(entry, time.strftime("%d %b  %H:%M", time.localtime(entry.saved)))
+        timestamp = time.strftime("%d %b  %H:%M", time.localtime(entry.saved))
+        return WorkspaceRow.saved(entry, timestamp, self.ui.ssh)
 
     def selected(self, listing: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
         super().selected(listing, row)
         self.submit.set_sensitive(row is not None)
         if row:
             entry = self.matches[self.index]
-            self.location.set_text(short_path(entry.cwd))
-            self.command.set_text(shlex.join(entry.command))
+            if remote_project(entry.project):
+                self.location.set_text(entry.cwd or "~")
+                self.command.set_text(shlex.join(entry.command) if entry.command else "SSH login")
+            else:
+                self.location.set_text(short_path(entry.cwd))
+                self.command.set_text(shlex.join(entry.command))
         else:
             self.location.set_text(
                 "Clear the search to show all entries."
@@ -99,12 +108,17 @@ class History(Picker[Launch]):
         if not self.matches or self.busy or self.closing:
             return
         entry = self.matches[self.index]
+        target = remote_project(entry.project)
+        control = self.ui.ssh.control_path(target) if target else "none"
 
         def prepare() -> Task:
             task = entry.recreate()
+            if target:
+                executable = entry.command[0] if entry.command else ""
+                check_project(target, control, cwd=entry.cwd, executable=executable)
+                return task
             cwd = Path(task.cwd)
-            if not cwd.is_dir() or not os.access(cwd, os.X_OK):
-                raise ValueError("Directory unavailable. Check the worktree path.")
+            check_directory(cwd)
             if not task.command or not task.command[0]:
                 raise ValueError("No launch command was saved for this workspace.")
             exe = task.command[0]
@@ -119,8 +133,10 @@ class ConfirmClose(Overlay):
     def __init__(self, ui: Shell, task: Task) -> None:
         super().__init__(ui, "Close workspace", "atowm-close", 480, ui.clear_prompt)
         self.task = task
-        body = box(True, 10, "fields")
+        body = TextLines("fields")
         body.add(label("Close every window here? Unsaved work may be lost."))
+        if task.remote:
+            body.add(label("This also closes remote windows in this workspace.", "path"))
         if any(e.origin == task.id for e in ui.catalogue.history):
             body.add(label("Reopen from History  ·  Super+R", "path"))
         self.body.add(body)

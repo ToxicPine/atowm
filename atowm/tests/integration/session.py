@@ -1,29 +1,32 @@
 """A headless Sway session with the GTK shell and native Wayland clients."""
 
 import concurrent.futures
+import gc
 import json
 import os
 import socket
 import subprocess
 import time
+import weakref
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from itertools import batched
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import ANY, Mock, patch
 
 import cairo
 from atowm.integrations.waterfall import NAME, PATH
-from atowm.model import Catalogue, Launch, Task, Timer, uid
+from atowm.model import Catalogue, Launch, Task, Timer, terminal_command, uid
 from atowm.notifications.feed import Notice
 from atowm.notifications.inbox import Inbox
 from atowm.projects import Project
-from atowm.reading import Failed, Ready
+from atowm.reading import Checking, Failed, Ready
 from atowm.session import sway
 from atowm.session.launcher import Launcher
 from atowm.session.shell import Shell
+from atowm.session.ssh import Connection, Connections, login
 from atowm.session.targets import Pane, Tab, panes
 from atowm.status import battery, dbus, displays, power, system
 from atowm.status import network as links
@@ -38,10 +41,16 @@ from atowm.ui.guide_surface import GuideSurface, application_icon
 from atowm.ui.overlay import Overlay
 from atowm.ui.widgets import Wheel
 from atowm.workspaces import rail
-from atowm.workspaces.activity import Branch, StatusIcon, WorkspaceRow
+from atowm.workspaces.activity import Branch, Device, RemoteLocation, StatusIcon, WorkspaceRow
 from atowm.workspaces.create import Create
 from atowm.workspaces.history import ConfirmClose, History
+from atowm.workspaces.recovery import Recovery
 from atowm.workspaces.switcher import Switcher
+from atowm_common import icons
+from atowm_common.projects import DirectoryError, DirectoryIssue
+from atowm_remote.server import catalogue as remote_catalogue
+from atowm_viewer import Target
+from atowm_viewer.client import Rejected, RemoteApp, RemoteMenu, RemoteSession, RequestError, Scan
 
 from atowm import integrations
 
@@ -96,7 +105,7 @@ def exercise_network() -> None:
         with patch.object(links, "read", side_effect=replies):
             network.display(*links.connection())
         assert network.name.get_text() == ssid and network.name.get_max_width_chars() == 26
-        assert network.signal.get_visible() and network.bars == 3
+        assert network.signal.get_visible() and network.signal.glyph is glyphs.SIGNAL[3]
         assert network.name.get_tooltip_text() == f"{ssid} · 68%\nwlan0 · 10.0.0.1"
         with (
             patch.object(links, "read", side_effect=GLib.Error("No service")),
@@ -120,7 +129,7 @@ def exercise_network() -> None:
         assert links.cellular("ppp0") == links.Link("5G", 40)
         with patch.object(links, "local_interface", return_value=("10.0.0.2", "wwan0")):
             network.display(*links.connection())
-        assert network.name.get_text() == "5G" and network.bars == 2
+        assert network.name.get_text() == "5G" and network.signal.glyph is glyphs.SIGNAL[2]
     modem["SignalQuality"] = GLib.Variant("(ub)", (40, False))
     modem["AccessTechnologies"] = GLib.Variant("u", 1 << 14)
     with patch.object(links, "read", return_value=GLib.Variant("(a{oa{sa{sv}}})", (objects,))):
@@ -383,8 +392,9 @@ def exercise_battery() -> None:
 def check_dividers(bar: TopBar) -> None:
     row = bar.window.get_child()
     assert isinstance(row, Gtk.Box)
-    network, *right = row.get_children()
-    assert network == bar.network
+    links, *right = row.get_children()
+    assert isinstance(links, Gtk.Box) and links.get_children() == [bar.network, bar.server]
+    assert not bar.server.get_visible()
     indicators = bar.lamps[Source.SCREEN].get_parent()
     expected = [*bar.items.values(), bar.inbox, bar.controls, indicators]
     if bar.battery is not None:
@@ -401,9 +411,46 @@ def check_dividers(bar: TopBar) -> None:
         assert margin.left == margin.right > 0
 
 
+def exercise_glyphs() -> None:
+    # Measure the ink, not the allocation. Ignore faint antialiased edges.
+    for scale in (1, 2):
+        grid = glyphs.STATUS_GRID
+        bounds = glyphs.IconSize(grid, grid, grid, scale)
+        for glyph in (
+            glyphs.SIGNAL[4],
+            glyphs.SERVER,
+            glyphs.BELL,
+            glyphs.SLIDERS,
+            glyphs.SCREEN,
+            glyphs.MIC,
+            glyphs.CAMERA,
+            glyphs.MUTED_MIC,
+        ):
+            mask = glyph.mask(bounds)
+            assert mask is glyph.mask(bounds)
+            assert mask.get_width() == mask.get_height() == grid * scale
+            stride = mask.get_stride()
+            ink = [divmod(i, stride) for i, alpha in enumerate(mask.get_data()) if alpha >= 96]
+            assert max(max(axis) - min(axis) + 1 for axis in zip(*ink, strict=True)) == 16 * scale
+
+    assert glyphs.DEVICE.grid == glyphs.BRANCH.grid
+    assert glyphs.RECOVER.grid == glyphs.PIN.grid == glyphs.CLOSE.grid
+    print("Shared masks and top-bar glyph dimensions at 1× and 2× passed")
+
+
 def exercise_topbar() -> None:
     ((monitor, bar),) = shell.bars.views.items()
     check_dividers(bar)
+    icons = (
+        bar.network.signal,
+        bar.server.icon,
+        bar.bell,
+        bar.controls.get_child(),
+        *bar.lamps.values(),
+    )
+    for icon in icons:
+        assert isinstance(icon, glyphs.Icon)
+        assert icon.size == icon.glyph.grid == glyphs.STATUS_GRID
     # Unmapped bars exercise both extremes without reserving extra screen space.
     provider = shell.bars.items["waterfall"]
     compact = TopBar(
@@ -438,6 +485,7 @@ def exercise_topbar() -> None:
         assert other.clock.get_tooltip_text() == time.strftime("%A, %d %B %Y · %Z", instant)
     assert other.battery is not None
     other.battery.display(battery.Battery(73, 2, 1))
+    assert other.battery.icon.get_pixel_size() == 16
     assert other.battery.percent.get_visible() and other.battery.percent.get_text() == "73%"
     check_dividers(other)
     other.window.destroy()
@@ -649,7 +697,7 @@ def exercise_controls() -> None:
         assert all(args.args != (speaker, 50) for args in audio.call_args_list)
         panel.quiet.grab_focus()
         keys("-k", "space")
-        pump(lambda: bar.quiet, "Space did not toggle Do Not Disturb")
+        pump(lambda: bar.bell.quiet, "Space did not toggle Do Not Disturb")
         # The notification must survive dismissal and Do Not Disturb.
         release = Event()
 
@@ -682,7 +730,7 @@ def exercise_controls() -> None:
         reopened = shell.prompt
         assert isinstance(reopened, Controls) and reopened.quiet.get_active()
         reopened.quiet.clicked()
-        assert not bar.quiet
+        assert not bar.bell.quiet
         keys("-k", "Escape")
         pump(lambda: shell.prompt is None, "Esc did not close controls")
     print("System controls, keyboard, missing devices, failed writes and Do Not Disturb passed")
@@ -967,6 +1015,16 @@ def exercise_status_icons() -> None:
     print("Task icons, elapsed time, attention and reduced motion passed")
 
 
+def delay_refresh() -> concurrent.futures.Future[list[sway.Node]]:
+    model = shell.desktops
+    pump(lambda: model.read is None, "Workspace reads did not settle")
+    delayed = concurrent.futures.Future[list[sway.Node]]()
+    with patch.object(model.pool, "submit", return_value=delayed):
+        model.refresh()
+    assert model.read is delayed
+    return delayed
+
+
 def exercise_subscription() -> None:
     home, saved = shell.catalogue.tasks
     process = shell.events.process
@@ -976,15 +1034,6 @@ def exercise_subscription() -> None:
     sway.switch(saved)
     pump(lambda: shell.current is saved, "Missed native workspace switch during reconnect")
     assert shell.events.process and shell.events.process != process
-
-    def delay_refresh() -> concurrent.futures.Future[list[sway.Node]]:
-        model = shell.desktops
-        pump(lambda: model.read is None, "Workspace reads did not settle")
-        delayed = concurrent.futures.Future[list[sway.Node]]()
-        with patch.object(model.pool, "submit", return_value=delayed):
-            model.refresh()
-        assert model.read is delayed
-        return delayed
 
     # Hold a passive read across real key bindings. Privacy keys must work
     # immediately and cancel the pending selection before Super is released.
@@ -2157,6 +2206,532 @@ def check_leading(first: Gtk.Label, second: Gtk.Label) -> None:
     assert abs(gap - 22) <= 0.5, (first.get_text(), second.get_text(), gap)
 
 
+def exercise_app_cache() -> None:
+    first = Target.parse("ssh://user@lab/one")
+    second = Target.parse("ssh://user@lab/two")
+    apps = [
+        RemoteApp(f"{i}.desktop", f"App {i:03}", "", "", f"{i:032x}") for i in range(icons.BATCH + 2)
+    ]
+    last = apps[-1].icon
+    snapshot = RemoteMenu(apps, "a" * 32)
+    with (
+        patch.object(Connection, "run"),
+        patch("atowm.session.applications.discover", return_value=snapshot) as discover,
+        patch("atowm.session.applications.fetch_icons") as fetch,
+    ):
+        monitor = shell.window.get_display().get_monitor(0)
+        assert monitor
+        connections = Connections(shell.pool, lambda: None)
+        link = connections.sync({monitor: first})[monitor]
+        menu = link.apps
+        try:
+            # A failed batch must not starve later batches. Missing artwork
+            # retries even when the remote catalogue itself is unchanged.
+            pixels = bytes(range(256)) * (icons.PIXELS // 256)
+            decoded = icons.unpack(icons.pack(pixels))
+            assert decoded
+            fetch.side_effect = [RequestError("Timeout"), {last: decoded}]
+            link.update("/test/master")
+            pump(lambda: menu.pending is None, "Initial icon batches did not settle")
+            assert set(menu.icons) == {last}
+            saved = menu.icons[last]
+            assert saved.render(32, 1) is saved.thumbnail
+            assert saved.render(32, 2).get_width() == 64
+            assert saved.render(72, 2).get_pixels() == pixels
+            assert saved.thumbnail.get_width() == 64 and saved.source is decoded.compressed
+            assert connections.sync({monitor: second})[monitor] is link
+            assert connections.applications(second) is menu and menu.current == Ready(apps)
+            connections.sync({})
+            assert connections.sync({monitor: first})[monitor] is link
+            discover.assert_called_once_with(first.endpoint, "/test/master", None, scan=ANY)
+
+            def images(
+                _: Target, batch: tuple[RemoteApp, ...], control: str, *, scan: Scan
+            ) -> dict[str, icons.Decoded]:
+                assert decoded
+                return {app.icon: decoded for app in batch}
+
+            fetch.side_effect = images
+            link.update()
+            assert isinstance(menu.current, Failed)
+            try:
+                menu.refresh()
+            except ValueError as error:
+                assert str(error) == "SSH is not connected"
+            else:
+                raise AssertionError("Accepted a refresh without SSH")
+            link.update("/test/another")
+            assert isinstance(menu.current, Checking)
+            pump(lambda: menu.pending is None, "Reconnected menu did not settle")
+            discover.assert_called_with(first.endpoint, "/test/another", snapshot, scan=ANY)
+            assert menu.current == Ready(apps) and menu.icons[last] is saved
+            assert [app for call in fetch.call_args_list[2:] for app in call.args[1]] == apps[:-1]
+            fetch.reset_mock()
+            link.update()
+            link.update("/test/third")
+            pump(lambda: menu.pending is None, "Warm reconnect did not settle")
+            assert menu.current == Ready(apps) and menu.icons[last] is saved
+            fetch.assert_not_called()
+            assert discover.call_count == 3
+
+            # Repeated commands during one scan schedule one follow-up, with
+            # no redundant rows, notifications or unmodified icon transfers.
+            readings = []
+            detach = menu.subscribe(readings.append)
+            report = Mock()
+            changed = RemoteApp(apps[0].desktop, "Changed", "", "", "f" * 32)
+            discover.side_effect = [snapshot, RemoteMenu([changed, apps[-1]], "b" * 32)]
+            for _ in range(10):
+                menu.refresh(report)
+            pump(lambda: menu.pending is None, "Manual refresh did not settle")
+            assert discover.call_count == 5 and readings == [Ready(apps), Ready([changed, apps[-1]])]
+            fetch.assert_called_once_with(first.endpoint, (changed,), "/test/third", scan=ANY)
+            assert set(menu.icons) == {changed.icon, last} and menu.icons[last] is saved
+            report.assert_not_called()
+            discover.side_effect = RequestError("Remote command failed", "Missing helper")
+            menu.refresh(report)
+            pump(lambda: menu.pending is None, "Failed refresh did not settle")
+            report.assert_called_once_with("Could not refresh apps on user@lab", "Missing helper")
+            detach()
+        finally:
+            connections.stop()
+
+
+def exercise_remote() -> None:
+    alias = Target.parse("ssh://lab:2222")
+    config = subprocess.CompletedProcess([], 0, b"host lab\nuser sam\n")
+    with patch("subprocess.run", return_value=config):
+        assert login(alias) == "sam@lab"
+    with patch("atowm.session.ssh.login", return_value="sam@lab") as resolve:
+        first = Device(alias, shell.ssh)
+        other = Device(Target.parse("ssh://lab:2222/other"), shell.ssh)
+        guide = Device(alias, shell.ssh, live=False)
+        assert len(shell.ssh.resolve(alias).listeners) == 2
+        pump(lambda: first.name.get_text() == "ssh -p 2222 sam@lab", "SSH alias did not resolve")
+        assert other.name.get_text() == first.name.get_text()
+        resolve.assert_called_once_with(alias)
+        assert guide.name.get_text() == "ssh -p 2222 lab"
+        first.destroy()
+        other.destroy()
+        guide.destroy()
+        assert not shell.ssh.resolve(alias).listeners
+    previous = shell.current
+    assert "backend.desktop" not in {a["desktop"] for a in remote_catalogue()}
+    uri = "ssh://user@lab:2222/remote%20only"
+    row = RemoteApp("editor.desktop", "A remote editor", "Remote", "editor", "1" * 32)
+    target = Target.parse(uri)
+    resume = RemoteSession(row.desktop, row.name, "a" * 32, target)
+    visible = RemoteSession(row.desktop, row.name, "b" * 32, target)
+    ready = Event()
+    artwork = Event()
+
+    def fetch(
+        _: Target, apps: tuple[RemoteApp, ...], control: str, *, scan: Scan
+    ) -> dict[str, icons.Decoded]:
+        assert apps == (row,) and control == "/test/master"
+        assert artwork.wait(5)
+        decoded = icons.unpack(icons.pack(b"\xff" * icons.PIXELS))
+        assert decoded
+        return {row.icon: decoded}
+
+    def discover(_: object, control: str, previous: RemoteMenu | None, *, scan: Scan) -> RemoteMenu:
+        assert control == "/test/master"
+        assert ready.wait(5)
+        return RemoteMenu([row])
+
+    with (
+        patch("atowm.session.applications.discover", side_effect=discover) as lookup,
+        patch("atowm.session.applications.fetch_icons", side_effect=fetch) as download,
+        patch("atowm.session.ssh.Connection.run"),
+        patch("atowm.workspaces.create.check_project") as check,
+    ):
+        form = Create(shell)
+        with patch.object(shell.ssh, "resolve") as resolve_name:
+            form.selector.entry.set_text("ssh://example")
+            preview = form.selector.rows.entries[0][1].get_child()
+            assert isinstance(preview, RemoteLocation)
+            path, device = preview.get_children()
+            assert isinstance(path, Gtk.Label) and path.get_text() == "~"
+            assert isinstance(device, Device) and device.name.get_text() == "ssh example"
+            resolve_name.assert_not_called()
+        missing = "ssh://user@lab:2222/missing"
+        form.selector.entry.set_text(missing)
+        check.side_effect = DirectoryError(DirectoryIssue.MISSING, "user@lab · /missing")
+        form.selector.accept()
+        check_error(form, "Cannot open project")
+        notice = shell.notifications.feed.history[form.error_id]
+        assert "Directory not found" in notice.body and "/missing" in notice.body
+        assert form.picking and form.window.get_focus() is form.selector.entry
+        assert form.selector.entry.get_text() == missing
+        assert shell.current is previous and missing not in shell.catalogue.projects
+        check.side_effect = None
+        form.selector.entry.set_text(uri)
+        preview = form.selector.rows.entries[0][1].get_child()
+        assert isinstance(preview, RemoteLocation)
+        path, device = preview.get_children()
+        assert isinstance(path, Gtk.Label) and path.get_text() == "/remote only"
+        assert isinstance(device, Device) and device.name.get_text() == "ssh -p 2222 user@lab"
+        pump(lambda: device.get_allocated_height() > 1, "SSH project preview did not lay out")
+        check_leading(path, device.name)
+        form.selector.accept()
+        pump(lambda: isinstance(shell.prompt, Launcher), "Remote creation did not open the launcher")
+        picker = shell.prompt
+        assert isinstance(picker, Launcher)
+        task = shell.current
+        assert task.project == uri and task.cwd == str(Path.home())
+        assert task.title == "remote only"
+        content = shell.sections[task.section].members[sway.workspace(task)].open_button.get_child()
+        assert isinstance(content, WorkspaceRow) and content.project.get_text() == "/remote only"
+        device = content.get_children()[2]
+        assert isinstance(device, Device) and device.name.get_text() == "ssh -p 2222 user@lab"
+        server = next(bar.server for bar in shell.bars.views.values() if bar.server.get_visible())
+        assert server.name.get_text() == "user@lab"
+        connection = next(iter(shell.ssh.links.values()))
+        assert connection.target.port == 2222 and isinstance(connection.current, Checking)
+        connection.update("/test/master")
+        assert server.icon.get_style_context().has_class("ssh-connected")
+        assert shell.ssh.control_path(Target.parse("ssh://user@lab:2222/elsewhere")) == "/test/master"
+        assert shell.ssh.control_path(Target.parse("ssh://user@lab:2223")) == "none"
+        with patch("atowm.session.ssh.UNREACHABLE_MS", 20):
+            connection.update(detail="No route to host")
+        assert not picker.details.get_children() and not picker.error_id
+        assert server.icon.get_style_context().has_class("ssh-retrying")
+        timer = connection.timer
+        connection.update(detail="No route to host")
+        assert timer and connection.timer == timer
+        pump(lambda: not connection.timer, "SSH outage did not turn the indicator red")
+        connection.update(detail="Still offline")
+        assert server.icon.get_style_context().has_class("ssh-unreachable")
+        assert [app.get_id() for app in picker.matches] == ["backend.desktop"]
+        ready.set()
+        connection.update("/test/master")
+        pump(lambda: row in picker.matches, "Remote discovery did not finish")
+        assert picker.matches[picker.index].get_id() == "backend.desktop"
+        menu = connection.apps
+        (image,) = menu.images
+        assert image.get_storage_type() == Gtk.ImageType.ICON_NAME
+        picker.entry.set_text("editor")
+        assert picker.matches == [row]
+        artwork.set()
+        pump(lambda: menu.pending is None, "Remote artwork did not finish")
+        assert image.get_storage_type() == Gtk.ImageType.SURFACE and image in menu.images
+        assert picker.matches == [row] and picker.entry.get_text() == "editor"
+        assert not picker.details.get_children() and not picker.error_id
+        connection.update(detail="No route to host")
+        assert picker.matches == [row] and not picker.error_id
+        with patch.object(shell, "spawn") as spawn:
+            picker.accept()
+            check_error(picker, "Could not open A remote editor on user@lab")
+            assert shell.notifications.feed.history[picker.error_id].body == "No route to host"
+            assert picker.entry.get_text() == "editor" and not picker.closing
+            spawn.assert_not_called()
+        connection.update("/test/master")
+        pump(lambda: menu.pending is None, "Remote menu did not recover")
+        assert picker.matches == [row] and picker.matches[picker.index] == row
+        picker.entry.set_text("")
+        with patch.object(shell, "spawn") as spawn:
+            picker.launch(row)
+            args = spawn.call_args.args[1]
+            assert args[:3] == ["atowm-viewer", "--", uri]
+            assert len(args[3]) == 32 and args[4:] == [row.name, row.desktop]
+            picker.launch(row)
+            again = spawn.call_args.args[1]
+            assert again[3] != args[3] and again[4:] == [row.name, row.desktop]
+        assert task.remote
+        existing = subprocess.Popen(["sleep", "30"])
+        key = visible.session
+        shell.viewers[key] = (visible, existing)
+        assert [app.get_id() for _, _, app in picker.entries([])] == ["backend.desktop"]
+        assert len(picker.entries([row])) == 2
+        picker.select(next(i for i, app in enumerate(picker.matches) if app.get_id() == "backend.desktop"))
+        for error in (
+            Rejected("atowm-remote unavailable", "Command not found"),
+            RequestError("SSH connection failed", "No route"),
+        ):
+            lookup.side_effect = error
+            menu.refresh()
+            pump(lambda: menu.pending is None, "Remote menu check did not finish")
+            assert picker.matches[picker.index].get_id() == "backend.desktop"
+            assert not picker.details.get_children()
+        # Reopening during an outage offers local wrappers only.
+        picker.dismiss()
+        pump(lambda: shell.prompt is None, "Launcher did not close")
+        shell.action("apps")
+        offline = shell.prompt
+        assert isinstance(offline, Launcher) and not offline.details.get_children()
+        assert [app.get_id() for app in offline.matches] == ["backend.desktop"]
+        offline.accept()
+        proof = Path.home() / "backend-env"
+        pump(
+            lambda: proof.exists() and "ATOWM_SSH_PORT=2222" in proof.read_text(),
+            "Missing backend environment",
+        )
+        env = proof.read_text().splitlines()
+        assert not menu.listeners and not menu.images
+        # Preload with no launcher. Reopening must not issue another request.
+        lookup.side_effect = discover
+        menu.refresh()
+        pump(lambda: menu.pending is None, "Background menu check did not finish")
+        count = lookup.call_count
+        shell.action("apps")
+        warm = shell.prompt
+        assert isinstance(warm, Launcher) and row in warm.matches and lookup.call_count == count
+        assert next(iter(menu.images)).get_storage_type() == Gtk.ImageType.SURFACE
+        assert download.call_count == 1
+        # A new desktop entry can share artwork. Search and keyboard navigation
+        # must reach every item before the remaining rows have even been built.
+        many = [RemoteApp(f"{i}.desktop", f"Item {i:03}", "", "", row.icon) for i in range(80)]
+        lookup.side_effect = None
+        lookup.return_value = RemoteMenu(many)
+        menu.refresh()
+        pump(lambda: menu.pending is None, "Menu update did not finish")
+        assert row not in warm.matches and download.call_count == 1
+        warm.entry.set_text("item")
+        assert warm.matches == many and len(warm.rows.entries) < len(many)
+        # Offscreen batches and delayed icons allocate the list again. A manual
+        # scroll should survive that layout pass even with row zero selected.
+        pump(lambda: not warm.filling and warm.scroll.resize_motion.tick is None, "Rows did not settle")
+        scroll = warm.scroll.get_vadjustment()
+        scroll.set_value(600)
+        allocated = Event()
+        handler = warm.rows.connect("size-allocate", lambda *_: allocated.set())
+        warm.rows.queue_resize()
+        pump(allocated.is_set, "Rows did not resize")
+        warm.rows.disconnect(handler)
+        assert scroll.get_value() == 600
+        warm.entry.set_text("item 0")
+        assert len(warm.rows.entries) == len(many) and not warm.filling
+        warm.entry.set_text("item 079")
+        assert warm.matches == [many[-1]]
+        warm.entry.set_text("item")
+        warm.select(-1)
+        assert warm.matches[warm.index] == many[-1]
+        lookup.return_value = RemoteMenu([])
+        menu.refresh()
+        pump(lambda: menu.pending is None, "Menu removal did not finish")
+        assert not warm.matches and not menu.icons and not menu.images
+        warm.dismiss()
+        pump(lambda: shell.prompt is None, "Cached launcher did not close")
+        assert "ATOWM_SSH_DESTINATION=user@lab" in env and "ATOWM_REMOTE_PATH=/remote only" in env
+        try:
+            other = RemoteSession(
+                "notes", "Notes", "c" * 32, Target.parse("ssh://user@lab:2222/elsewhere")
+            )
+            with patch(
+                "atowm.workspaces.recovery.sessions", return_value=[other, visible, resume]
+            ) as scan:
+                actions = shell.sections[task.section].members[sway.workspace(task)].actions
+                recover = actions.menu.get_children()[2]
+                assert recover.get_accessible().get_name() == "Recover remote windows…"
+                recover.activate()
+                recovery = shell.prompt
+                assert isinstance(recovery, Recovery)
+                assert not recovery.more.get_visible() and not recovery.notice.get_visible()
+                assert recovery.details.get_visible() and "Checking" in recovery.empty.get_text()
+                pump(lambda: recovery.matches == [resume], "Recovery should omit open viewers")
+                assert recovery.more.get_visible()
+                keys("-M", "alt", "-k", "2", "-m", "alt")
+                assert recovery.matches == [resume, other]
+                keys("-k", "Down")
+                assert recovery.matches[recovery.index] == other
+                keys("-M", "alt", "-k", "1", "-m", "alt")
+                assert recovery.matches == [resume]
+                recovery.entry.set_text("notes")
+                assert not recovery.matches and recovery.more.get_visible()
+                keys("-k", "Return")
+                assert recovery.matches == [other]
+                recovery.entry.set_text("no match")
+                recovery.entry.set_text("")
+                assert recovery.matches == [resume, other]
+                keys("-k", "Tab", "-k", "Return")
+                assert recovery.matches == [resume] and recovery.window.get_focus() == recovery.entry
+                scan.assert_called_once_with(target.endpoint, "/test/master", scan=ANY)
+                with patch.object(shell, "spawn") as spawn:
+                    recovery.accept()
+                    pump(lambda: spawn.called, "Recovery did not attach")
+                    assert spawn.call_args.args[1] == ["atowm-viewer", "--", uri, resume.session, row.name]
+                    assert spawn.call_args.kwargs["viewer"] == resume
+        finally:
+            del shell.viewers[key]
+            existing.terminate()
+            existing.wait()
+        terminal = ["kitty", "-o", "close_on_child_death=yes", "atowm-ssh", uri]
+        assert task.command == terminal
+        for action in ("terminal", "tab", "horizontal", "vertical"):
+            with (
+                patch.object(shell, "spawn") as spawn,
+                patch.object(sway, "prepare_tab", return_value=42) as prepare,
+            ):
+                shell.action(action)
+                assert spawn.call_args.args == (task, terminal)
+                assert prepare.call_count == (action == "tab")
+                assert spawn.call_args.kwargs["anchor"] == (42 if action == "tab" else None)
+        shell.open(previous)
+        endpoint = connection.target
+        assert not server.get_visible() and endpoint in shell.ssh.idle
+        assert not connection.listeners
+        assert menu.pending is None
+        # The terminal binding arrives after native focus changed but before
+        # the shell knows which SSH project now owns the keyboard.
+        delayed = delay_refresh()
+        sway.switch(task)
+        focused = next(w["id"] for w in sway.query("get_workspaces") if w["focused"])
+        pump(lambda: shell.desktops.focus == focused, "Remote focus event was lost")
+        with patch.object(shell, "spawn") as spawn:
+            keys("-M", "logo", "-k", "Return", "-m", "logo")
+            pump(lambda: shell.desktops.has_waiting_actions, "Terminal did not wait for focus")
+            spawn.assert_not_called()
+            delayed.set_result([])
+            pump(lambda: spawn.called, "Remote terminal shortcut was lost")
+            spawn.assert_called_once()
+            assert spawn.call_args.args == (task, terminal)
+        assert shell.ssh.links[endpoint] is connection and not shell.ssh.idle
+        shell.open(previous)
+        GLib.source_remove(shell.ssh.idle[endpoint])
+        shell.ssh.expire(endpoint)
+        assert connection.stopped.is_set()
+        assert not menu.listeners and not menu.icons and menu.pending is None
+        connection.update("/test/master")
+        assert not server.get_visible() and not shell.ssh.links
+
+        argv = ["remote-only", "--resume", "two words"]
+        saved = Launch.from_task(task, "/remote only/sub", "Saved SSH session", argv)
+        shell.catalogue.remember(saved)
+        shell.action("history")
+        history = shell.prompt
+        assert isinstance(history, History)
+        history.entry.set_text(saved.title)
+        assert history.matches == [saved] and history.location.get_text() == saved.cwd
+        before = shell.catalogue.tasks.copy()
+        with patch("atowm.workspaces.history.check_project") as probe:
+            probe.side_effect = DirectoryError(DirectoryIssue.MISSING, f"user@lab · {saved.cwd}")
+            history.accept()
+            check_error(history, "Cannot open project")
+            probe.assert_called_once_with(task.remote, "none", cwd=saved.cwd, executable=argv[0])
+            assert saved.cwd in shell.notifications.feed.history[history.error_id].body
+            assert shell.catalogue.tasks == before and shell.current is previous
+            assert history.entry.get_text() == saved.title and history.matches == [saved]
+            probe.side_effect = ValueError("Command unavailable · user@lab · remote-only")
+            history.accept()
+            check_error(history, "Could not resume workspace")
+            assert shell.catalogue.tasks == before and shell.current is previous
+            probe.side_effect = None
+            with patch.object(shell, "spawn") as spawn:
+                history.accept()
+                pump(lambda: spawn.called, "History did not start the SSH terminal")
+                resumed = shell.current
+                assert resumed.remote == task.remote and resumed.cwd == str(Path.home())
+                assert resumed.id != task.id and resumed.title == saved.title
+                spawn.assert_called_once_with(
+                    resumed, [*terminal[:-1], "--cwd", saved.cwd, uri, "--", *argv], controller=True
+                )
+        assert history.error_id not in shell.notifications.feed.history
+    print("Remote workspace, SSH status, discovery, viewer and history routing passed")
+
+
+def exercise_recovery() -> None:
+    recent = shell.current
+    target = recent.remote
+    assert target
+    local = next(t for t in shell.catalogue.tasks if not t.remote)
+    shell.open(local)
+    with patch.object(shell.catalogue, "remote_endpoints", return_value=set()):
+        shell.action("recover")
+        empty = shell.prompt
+        assert isinstance(empty, Recovery)
+        assert empty.empty.get_text() == "No known SSH devices"
+        assert not any(w.get_visible() for w in (empty.more, empty.notice, empty.details))
+        shell.action("recover")
+        pump(lambda: shell.prompt is None, "Recovery did not toggle closed")
+
+    delayed = Target.parse("ssh://me@alpha:2222/a%20%23folder")
+    offline = Target.parse("ssh://me@offline")
+    first = RemoteSession("a", "Editor", "d" * 32, target)
+    second = RemoteSession("b", "Notes", "e" * 32, delayed)
+    third = RemoteSession("c", "Clock", "f" * 32, delayed.endpoint)
+    fourth = RemoteSession("d", "Browser", "1" * 32, delayed)
+    gate = Event()
+
+    def scan(login: Target, control: str, *, scan: Scan) -> list[RemoteSession]:
+        if login == offline:
+            raise RequestError("SSH connection failed", "Connection refused")
+        if login == delayed.endpoint:
+            assert gate.wait(5)
+            alias = RemoteSession("a", "Editor", first.session, delayed)
+            return [second, third, fourth, alias]
+        assert login == target.endpoint
+        return [first]
+
+    with (
+        patch("atowm.session.ssh.Connection.run"),
+        patch.object(
+            shell.catalogue,
+            "remote_endpoints",
+            return_value={target.endpoint, delayed.endpoint, offline},
+        ),
+        patch("atowm.workspaces.recovery.sessions", side_effect=scan) as query,
+    ):
+        # Dismiss with a populated list and another request still in flight.
+        # Neither GTK's header function nor the SSH callback may retain it.
+        shell.action("recover")
+        early = shell.prompt
+        assert isinstance(early, Recovery)
+        pump(lambda picker=early: picker.matches == [first], "Could not check dismissal during recovery")
+        pending = early.scan
+        early.dismiss()
+        pump(lambda: shell.prompt is None, "Recovery did not close during a lookup")
+        closed = weakref.ref(early)
+        del early
+        gc.collect()
+        assert closed() is None and pending.cancelled
+        query.reset_mock()
+
+        keys("-M", "logo", "-M", "shift", "-k", "r", "-m", "shift", "-m", "logo")
+        listing = shell.prompt
+        assert isinstance(listing, Recovery)
+        pump(lambda: listing.matches == [first], "A slow host blocked recovery")
+        gate.set()
+        pump(lambda: not listing.pending, "Recovery did not finish")
+        assert query.call_count == 3 and listing.matches == [third, fourth, second, first]
+        assert listing.index == 3 and not listing.more.get_visible()
+        assert listing.notice.get_visible() and "offline" in listing.notice.get_text()
+        assert "Connection refused" in (listing.notice.get_tooltip_text() or "")
+        # One heading per device. Each window carries its own folder.
+        assert [bool(row.get_header()) for _, row in listing.rows.entries] == [True, False, False, True]
+        for item, row in listing.rows.entries:
+            child = row.get_child()
+            assert isinstance(child, Gtk.Box) and isinstance(item, RemoteSession)
+            columns, _ = child.get_children()
+            assert isinstance(columns, Gtk.Box)
+            folder = columns.get_children()[1]
+            assert isinstance(folder, Gtk.Label) and folder.get_text() == (item.target.path or "~")
+        keys("-k", "Down")
+        assert listing.index == 0 and "Create workspace" in listing.title.get_text()
+        listing.entry.set_text("lab dddd")
+        assert listing.matches == [first] and recent.title in listing.title.get_text()
+        with patch.object(shell, "spawn") as spawn:
+            listing.accept()
+            pump(lambda: spawn.called, "Recovery missed an open workspace")
+            assert shell.current is recent and spawn.call_args.kwargs["viewer"] == first
+        shell.open(local)
+        shell.action("recover")
+        picker = shell.prompt
+        assert isinstance(picker, Recovery)
+        picker.entry.set_text("alpha 2222 folder notes")
+        pump(lambda: picker.matches == [second], "Missing cross-device search result")
+        with patch.object(shell, "spawn") as spawn:
+            picker.accept()
+            pump(lambda: spawn.called, "Recovery did not recreate a workspace")
+            spawn.assert_called_once_with(
+                shell.current,
+                ["atowm-viewer", "--", delayed.uri, second.session, second.name],
+                viewer=second,
+            )
+            assert shell.current.remote == delayed and shell.current.title == delayed.folder
+            assert shell.current.command == terminal_command(delayed.uri)
+    print("Global recovery, partial failure, selection and workspace routing passed")
+
+
 def exercise_launcher(task: Task) -> None:
     keys("-M", "logo", "-k", "d", "-m", "logo", "-s", "100", "fix")
     picker = shell.prompt
@@ -2223,6 +2798,7 @@ def exercise_launcher(task: Task) -> None:
     with patch.object(shell, "spawn") as spawn:
         keys("-k", "Return")
         pump(lambda: shell.prompt is None, "Launcher did not close")
+        assert picker.rows.filtered == {}
         entry = Path.home() / ".local/share/applications/fixture.desktop"
         spawn.assert_called_once_with(
             task,
@@ -2527,6 +3103,7 @@ def exercise_keyboard() -> None:
     assert invalid is not None
     keys(str(repo / "missing"), "-k", "Return")
     check_error(invalid, "Cannot open project")
+    assert "Directory not found" in shell.notifications.feed.history[invalid.error_id].body
     first_error = invalid.error_id
     assert invalid.picking and invalid.window.get_focus() is invalid.selector.entry
     assert invalid.selector.entry.get_text() == str(repo / "missing")
@@ -2712,7 +3289,8 @@ def exercise_waterfall() -> None:
                 assert button.get_label() == "Skydiving"
                 image = button.get_image()
                 if value == "muted":
-                    assert image and image.get_visible()
+                    assert isinstance(image, glyphs.Icon) and image.get_visible()
+                    assert image.size == glyphs.STATUS_GRID
                     assert image.get_style_context().get_color(image.get_state_flags()) == (
                         button.get_style_context().get_color(button.get_state_flags())
                     )
@@ -2754,9 +3332,12 @@ def exercise_displays() -> None:
     assert second is not None
     pump(lambda: second in bars.views, "No status bar on the new output")
     secondary = bars.views[second]
-    assert primary.count == secondary.count == 2
+    for bar in (primary, secondary):
+        assert bar.bell.unread and "2 unread" in (bar.inbox.get_tooltip_text() or "")
     shell.notifications.update_count()
-    assert primary.count == secondary.count == bars.count
+    for bar in (primary, secondary):
+        assert bar.bell.unread == bool(bars.count)
+        assert f"{bars.count} unread" in (bar.inbox.get_tooltip_text() or "")
     shell.system.capture.publish(Ready(frozenset([Source.MIC])))
     assert primary.lamps[Source.MIC].active and secondary.lamps[Source.MIC].active
     shell.system.capture.publish(Failed("PipeWire unavailable"))
@@ -3060,7 +3641,8 @@ def exercise_pickers() -> None:
             assert layout.get_line_count() == 1 and layout.is_ellipsized()
             command = picker.command.get_text()
             picker.accept()
-            check_error(picker, "Could not resume workspace")
+            check_error(picker, "Cannot open project")
+            assert "Directory not found" in shell.notifications.feed.history[picker.error_id].body
             assert picker.command.get_text() == command
         pump(
             lambda: (
@@ -3536,6 +4118,7 @@ try:
     surfaces = [shell.window, *(bar.window for bar in shell.bars.views.values())]
     pump(lambda: all(w.get_opacity() == 1 for w in surfaces), "login fade did not complete")
     exercise_network()
+    exercise_glyphs()
     exercise_topbar()
     exercise_radio_signals()
     with patch.object(shell.system.monitor, "notify"):
@@ -3552,6 +4135,10 @@ try:
     with patch.dict(shell.catalogue.appearance, motion=True):
         exercise_pickers()
     exercise_notifications()
+    exercise_app_cache()
+    with patch.dict(shell.catalogue.appearance, motion=True):
+        exercise_remote()
+        exercise_recovery()
 finally:
     provider = shell.bars.items["waterfall"]
     with patch.object(provider, "stop", wraps=provider.stop) as stop:

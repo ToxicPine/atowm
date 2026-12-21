@@ -31,8 +31,20 @@ class Reports(unittest.TestCase):
                         {"op": op, "value": args[-1] if args else ""}, timeout=3
                     )
 
+    def test_remember_preserves_remote_argv_and_directory(self) -> None:
+        argv = ["agent", "--", "id with spaces", ""]
+        with (
+            patch.object(sys, "argv", ["atowmctl", "remember", "--title", "Review", "--", *argv]),
+            patch.dict(os.environ, ATOWM_TOKEN="remote"),
+            patch("atowm_tools.cli.request") as send,
+        ):
+            main()
+            send.assert_called_once_with(
+                {"op": "remember", "title": "Review", "cwd": os.getcwd(), "command": argv}, timeout=3
+            )
+
     def test_controller_commands(self) -> None:
-        for op in ("lock", "unlock"):
+        for op in ("lock", "unlock", "refresh-apps"):
             with (
                 self.subTest(op=op),
                 patch.object(sys, "argv", ["atowmctl", op]),
@@ -83,3 +95,21 @@ class Reports(unittest.TestCase):
             tools.status("working")
         with patch("atowm_tools._request", return_value=None), self.assertRaises(ValueError):
             tools.ack()
+
+    def test_guest_can_report_during_the_first_attach(self) -> None:
+        with (
+            patch.dict(os.environ, ATOWM_SOCKET="/guest/reports", ATOWM_TOKEN="remote"),
+            patch("atowm_tools.ipc.time.sleep") as wait,
+            patch("socket.socket") as socket_type,
+        ):
+            client = socket_type.return_value.__enter__.return_value
+            client.connect.side_effect = [FileNotFoundError(), FileNotFoundError(), None]
+            with self.assertRaises(FileNotFoundError), patch.dict(os.environ, ATOWM_TOKEN="local"):
+                tools.lock()
+            wait.assert_not_called()
+            # Retry the missing guest socket, never a submitted lock request.
+            client.makefile.return_value.__enter__.return_value.readline.return_value = b""
+            with self.assertRaises(OutcomeUnknown):
+                tools.lock()
+            wait.assert_called_once()
+            client.sendall.assert_called_once()

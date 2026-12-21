@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from atowm.reading import Absent, Failed, Ready, State
 from atowm.status.device import error_detail
+from atowm.ui import glyphs
 from atowm.ui.bindings import Gio, GLib, Gtk
 from atowm.ui.widgets import label, set_class
 
@@ -118,6 +119,8 @@ class BatteryIndicator(Gtk.Button):
         row.show()
         self.get_style_context().add_class("battery")
         self.icon = Gtk.Image()
+        self.icon.set_pixel_size(16)
+        self.icon.set_size_request(glyphs.STATUS_GRID, glyphs.STATUS_GRID)
         self.percent = label("")
         self.percent.set_xalign(0.5)
         row.add(self.icon)

@@ -19,6 +19,7 @@ class Absent:
 @dataclass(frozen=True)
 class Failed:
     message: str
+    detail: str = ""
 
 
 @dataclass(frozen=True)

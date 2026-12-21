@@ -5,8 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from atowm.model import Catalogue
+from atowm.model import Catalogue, remote_project
 from atowm.projects import matches
+from atowm.session.ssh import Connections
 from atowm.ui.bindings import Gtk, Pango
 from atowm.ui.overlay import Results
 from atowm.ui.picker import PickerRows
@@ -21,6 +22,7 @@ from atowm.ui.widgets import (
     search_entry,
     selection_index,
 )
+from atowm.workspaces.activity import RemoteLocation
 
 
 def short_path(path: str) -> str:
@@ -35,21 +37,23 @@ class Selector:
         self,
         catalogue: Catalogue,
         projects: list[str],
+        ssh: Connections,
         choose: Callable[[str | None], None],
         browse: Callable[[Gtk.Button], None],
     ) -> None:
         self.projects = projects
+        self.ssh = ssh
         self.choose = choose
         self.index = 0
         self.options: list[str | None] = []
         self.body = box(True, 12, "fields")
         search = box(spacing=8)
-        self.entry = search_entry("Project name or path…")
-        self.entry.get_accessible().set_name("Project search or directory")
+        self.entry = search_entry("Project, path or ssh://user@host…")
+        self.entry.get_accessible().set_name("Project, directory or SSH address")
         search.pack_start(self.entry, True, True, 0)
         self.browse_button = button("Browse…", browse, style="secondary")
         search.add(self.browse_button)
-        self.body.add(field_group("Search projects or enter a directory", search, focus=self.entry))
+        self.body.add(field_group("Project, directory or SSH address", search, focus=self.entry))
         self.scroll = Results(catalogue)
         self.rows = PickerRows(self.scroll)
         self.rows.connect("row-selected", self.selected)
@@ -75,7 +79,7 @@ class Selector:
         self.options = []
         if not query:
             self.options.append(None)
-        if query.startswith(("/", "~", "./", "../")) or query in (".", ".."):
+        if query.startswith(("/", "~", "./", "../", "ssh://")) or query in (".", ".."):
             self.options.append(query)
         excluded = set(self.options)
         self.options.extend(p for p in matches(self.projects, query) if p not in excluded)
@@ -86,10 +90,14 @@ class Selector:
         self.rows.select(0)
 
     def content(self, path: str | None) -> Gtk.Widget:
+        if path and (remote := remote_project(path)):
+            return RemoteLocation(remote, self.ssh if path in self.projects else None)
         inner = box(spacing=10)
         name = "Home" if path is None else Path(path).name or path
         detail = "Terminal in ~   ·   Super+Shift+N" if path is None else short_path(path)
-        if path is not None and path not in self.projects:
+        if path and path.startswith("ssh://"):
+            name = "Remote workspace"
+        elif path is not None and path not in self.projects:
             name = "Use directory"
             if not path.startswith(("/", "~")):
                 detail = str(Path("~") / path)
@@ -108,16 +116,17 @@ class Selector:
         self.update_actions()
 
     def update_actions(self) -> None:
-        home = self.options[self.index] is None
-        action = ("Esc", "Close") if home else ("Ctrl+Enter", "Open defaults")
+        path = self.options[self.index]
+        opens = path is None or path.startswith("ssh://")
+        action = ("Esc", "Close") if opens else ("Ctrl+Enter", "Open defaults")
         self.hint.set_hints(("↑↓", "Select"), action)
-        caption = "Open" if home else "Continue"
+        caption = "Open" if opens else "Continue"
         if self.go.get_label() != caption:
             self.go.set_label(caption)
 
     def selected_path(self) -> str | None:
         path = self.options[self.index]
-        if path is not None and not path.startswith(("/", "~")):
+        if path is not None and not path.startswith(("/", "~", "ssh://")):
             return str(Path.home() / path)
         return path
 
