@@ -10,7 +10,7 @@ from atowm_viewer import Target
 from atowm_viewer.project import check_project
 
 from atowm.model import Task, uid
-from atowm.projects import Project, directory, worktree_path
+from atowm.projects import Project, directory, short_path, worktree_path
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer, Pango
 from atowm.ui.motion import RESIZE, enabled
 from atowm.ui.overlay import Overlay
@@ -25,7 +25,7 @@ from atowm.ui.widgets import (
     picker,
     set_class,
 )
-from atowm.workspaces.selector import FolderBrowser, Selector, short_path
+from atowm.workspaces.selector import FolderBrowser, Selector
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell

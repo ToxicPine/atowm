@@ -219,7 +219,23 @@ class Results(VerticalScroll):
         self.set_propagate_natural_height(True)
         self.resize_motion = Transition(self, lambda height: self.set_size_request(-1, round(height)))
         self.target = 0
+        self.revealed: tuple[int, int, int] | None = None
         self.connect("unmap", self.reset_size)
+
+    def follow(
+        self, row: Gtk.Widget, header: Gtk.Widget | None = None, *, offset: float | None = None
+    ) -> None:
+        # Appending offscreen rows reallocates the list. Preserve manual
+        # scrolling until the selection or viewport actually moves.
+        rect = row.get_allocation()
+        bounds = rect.y, rect.height, self.get_allocated_height()
+        if bounds == self.revealed:
+            return
+        self.revealed = bounds
+        if offset is None:
+            self.reveal(row, header)
+        else:
+            self.get_vadjustment().set_value(rect.y - offset)
 
     def height_limit(self, window: Gtk.Window, body: Gtk.Box) -> int:
         monitor = Layer.get_monitor(window)
@@ -281,6 +297,7 @@ class SearchOverlay(Overlay):
     ) -> None:
         super().__init__(ui, title, namespace, 588, ui.clear_prompt, monitor)
         self.index = 0
+        self.filling = False
         self.fields = box(True, 12, "fields")
         self.entry = search_entry(placeholder)
         self.entry.get_accessible().set_name(placeholder.removesuffix("…"))
@@ -297,6 +314,31 @@ class SearchOverlay(Overlay):
         self.position = optical_label("", "position")
         self.header.add(self.position)
         self.body.add(footer)
+
+    def defer_rows(self, append_batch: Callable[[], bool]) -> None:
+        """Schedule one batch per frame, always reading the latest matches."""
+        if self.filling:
+            return
+        self.filling = True
+        # GTK runs tick callbacks before painting. Give the initial batch
+        # its own first frame, even if a long menu is ready to append.
+        opening = not self.window.get_mapped()
+
+        def tick(_: Gtk.Widget, clock: Gdk.FrameClock) -> bool:
+            nonlocal opening
+            if opening:
+                opening = False
+                return True
+            more = False
+            try:
+                more = not self.closing and append_batch()
+                return more
+            finally:
+                self.filling = more
+
+        # The window owns the callback. Its viewport can detach a list on
+        # close without destroying it, leaving a list-owned tick alive.
+        self.window.add_tick_callback(tick)
 
     def set_position(self, index: int, count: int) -> None:
         self.index = index

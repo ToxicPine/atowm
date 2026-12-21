@@ -148,6 +148,8 @@ class InboxRow(Gtk.Box):
 
 
 class Inbox(SearchOverlay):
+    batch_size = 12
+
     def __init__(self, ui: Shell, ident: int = 0, monitor: Gdk.Monitor | None = None) -> None:
         hints = (("↑↓", "Select"), ("Tab", "Actions"), ("Del", "Dismiss"))
         super().__init__(ui, "Notifications", "atowm-inbox", "Search notifications…", hints, monitor)
@@ -157,6 +159,10 @@ class Inbox(SearchOverlay):
         self.offset: float | None = None
         self.by_id: dict[int, InboxRow] = {}
         self.rows = box(True)
+        self.empty = label("", "emptyState")
+        self.empty.set_no_show_all(True)
+        self.rows.add(self.empty)
+        self.count = 0
         # Allocate the full revealed detail even under list pressure. With the
         # default minimum policy the revealer clips the top of wrapped messages.
         viewport = Gtk.Viewport()
@@ -185,11 +191,15 @@ class Inbox(SearchOverlay):
 
     def filter(self, *_: object, preserve: bool = False) -> None:
         words = self.entry.get_text().casefold().split()
-        self.ids = []
-        for item in reversed(self.center.feed.history.values()):
-            text = f"{item.source} {item.title} {item.body}".casefold()
-            if all(word in text for word in words):
-                self.ids.append(item.id)
+        items = self.center.feed.history
+        if not words:
+            self.ids = list(reversed(items))
+        else:
+            self.ids = []
+            for item in reversed(items.values()):
+                text = f"{item.source} {item.title} {item.body}".casefold()
+                if all(word in text for word in words):
+                    self.ids.append(item.id)
         index = min(self.index, len(self.ids) - 1) if preserve else 0
         if preserve and self.selected in self.ids:
             index = self.ids.index(self.selected)
@@ -208,6 +218,7 @@ class Inbox(SearchOverlay):
             self.populate()
         else:
             self.offset = None
+            self.extend_to(index + 1)
         # An app can replace a focused row while reusing its notification ID.
         if self.by_id.get(self.selected) is not previous and self.window.get_focus() != self.entry:
             self.entry.grab_focus_without_selecting()
@@ -221,22 +232,20 @@ class Inbox(SearchOverlay):
             animate = not resize and enabled(self.ui.catalogue)
             if refresh:
                 # Existing messages can also have been marked read elsewhere.
-                for ident, row in self.by_id.items():
-                    row.choose(ident == self.selected, animate)
+                for ident in self.ids[: self.count]:
+                    self.by_id[ident].choose(ident == self.selected, animate)
             else:
                 if previous:
                     previous.choose(False, animate)
                 self.by_id[self.selected].choose(True, animate)
         if resize:
             self.scroll.fit(scrollable=bool(self.ids))
+        self.scroll.revealed = None
         self.reveal()
 
     def reveal(self, *_: object) -> None:
         if row := self.by_id.get(self.selected):
-            if self.offset is None:
-                self.scroll.reveal(row)
-            else:
-                self.scroll.get_vadjustment().set_value(row.get_allocation().y - self.offset)
+            self.scroll.follow(row, offset=self.offset)
 
     @property
     def page_size(self) -> int:
@@ -252,28 +261,53 @@ class Inbox(SearchOverlay):
 
     def populate(self) -> None:
         items = self.center.feed.history
+        # Keep filtered headlines in their original feed order. A replacement
+        # can reuse an ID but must never reuse the old buttons or message.
         matching = set(self.ids)
         for ident, row in list(self.by_id.items()):
-            if ident not in matching or row.item is not items[ident]:
+            if row.item is not items.get(ident):
                 row.destroy()
                 del self.by_id[ident]
-        if not self.by_id:
-            for child in self.rows.get_children():
-                child.destroy()
-        if not self.ids:
-            text = "No matching notifications" if items else "No notifications"
-            empty = label(text, "emptyState")
-            self.rows.add(empty)
-            empty.show()
+            elif ident not in matching and row.get_visible():
+                row.choose(False, False)
+                row.hide()
+                # Keep visible children contiguous for indexed insertion.
+                self.rows.reorder_child(row, -1)
+        self.empty.set_text("No matching notifications" if items else "No notifications")
+        self.empty.set_visible(not self.ids)
+        # Preserve already shown rows and the user's scroll anchor on arrivals.
+        end = max(self.batch_size, self.index + 1)
         for index, ident in enumerate(self.ids):
-            if ident not in self.by_id:
-                row = InboxRow(self, items[ident], index)
+            if (row := self.by_id.get(ident)) and row.get_visible():
+                end = max(end, index + 1)
+        self.count = 0
+        self.extend_to(end)
+        if self.count < len(self.ids):
+            self.defer_rows(self.fill_rows)
+
+    def extend_to(self, end: int) -> None:
+        items = self.center.feed.history
+        end = min(end, len(self.ids))
+        for index in range(self.count, end):
+            ident = self.ids[index]
+            row = self.by_id.get(ident)
+            if row is None:
+                row = self.by_id[ident] = InboxRow(self, items[ident], index)
                 self.rows.add(row)
-                self.rows.reorder_child(row, index)
-                self.by_id[ident] = row
                 row.show_all()
-            # Unchanged messages retain their relative order in the feed.
-            self.by_id[ident].index = index
+            elif row.get_visible():
+                row.index = index
+                continue
+            else:
+                row.index = index
+                row.show()
+            self.rows.reorder_child(row, index)
+            row.choose(False, False)
+        self.count = max(self.count, end)
+
+    def fill_rows(self) -> bool:
+        self.extend_to(self.count + self.batch_size)
+        return self.count < len(self.ids)
 
     def dismiss(self, *_: object, after: Callable[[], None] | None = None) -> None:
         def finish() -> None:

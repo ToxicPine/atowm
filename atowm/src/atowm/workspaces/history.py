@@ -12,18 +12,20 @@ from atowm_common.projects import check_directory
 from atowm_viewer.project import check_project
 
 from atowm.model import Launch, Task, remote_project
+from atowm.projects import short_path
 from atowm.ui.bindings import Gdk, Gtk, Pango
 from atowm.ui.overlay import Overlay
 from atowm.ui.picker import Picker
 from atowm.ui.widgets import TextLines, box, button, label
 from atowm.workspaces.activity import WorkspaceRow
-from atowm.workspaces.selector import short_path
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
 
 
 class History(Picker[Launch]):
+    batch_size = 12
+
     def __init__(self, ui: Shell) -> None:
         super().__init__(
             ui,
@@ -32,6 +34,10 @@ class History(Picker[Launch]):
             "Search history by title, project or directory…",
             "Resume",
         )
+        self.heights: dict[tuple[bool, bool], int] = {}
+        view = self.scroll.get_vadjustment()
+        handler = view.connect("value-changed", self.scrolled)
+        self.window.connect("destroy", lambda _: view.disconnect(handler))
         self.rows.set_activate_on_single_click(False)
         self.details.get_style_context().add_class("summary")
         preview = TextLines()
@@ -50,6 +56,7 @@ class History(Picker[Launch]):
         if self.busy or self.closing:
             return
         origin = self.matches[self.index].origin if self.matches else None
+        self.rows.prune({id(entry) for entry in self.ui.catalogue.history})
         self.filter(origin=origin)
 
     def filter(self, *_: object, origin: str | None = None) -> None:
@@ -60,13 +67,13 @@ class History(Picker[Launch]):
             if not words:
                 matches.append(entry)
                 continue
-            name = f"{entry.title} {Path(entry.project).name} {entry.branch}".casefold()
+            name = entry.search_name
             if all(word in name for word in words):
                 matches.append(entry)
                 continue
-            locations = f"{short_path(entry.project or entry.cwd)} {short_path(entry.cwd)}".casefold()
+            locations = entry.search_locations
             if remote := remote_project(entry.project):
-                locations += f" {remote.path} {self.ui.ssh.name(remote)}".casefold()
+                locations += " " + self.ui.ssh.name(remote).casefold()
             if all(
                 word in name
                 or word in locations
@@ -83,10 +90,49 @@ class History(Picker[Launch]):
         timestamp = time.strftime("%d %b  %H:%M", time.localtime(entry.saved))
         return WorkspaceRow.saved(entry, timestamp, self.ui.ssh)
 
+    def fill_rows(self) -> bool:
+        # Empty rows are cheap enough to reserve in larger batches.
+        self.extend_to(len(self.rows.entries) + 128)
+        return len(self.rows.entries) < len(self.matches)
+
+    def extend_to(self, end: int) -> None:
+        # Reserve the full scroll range without building labels, icons and SSH
+        # subscriptions for every launch. Each extra detail adds one line.
+        start = len(self.rows.entries)
+        self.rows.extend_to(self.matches, end, None)
+        for index in range(start, len(self.rows.entries)):
+            entry = self.matches[index]
+            _, row = self.rows.entries[index]
+            shape = bool(entry.branch), bool(remote_project(entry.project))
+            if shape not in self.heights:
+                self.populate(index)
+                self.heights[shape] = row.get_preferred_height()[1]
+            elif row.get_child() is None:
+                row.set_size_request(-1, self.heights[shape])
+
+    def populate(self, index: int) -> None:
+        _, row = self.rows.entries[index]
+        if row.get_child() is None:
+            row.set_size_request(-1, -1)
+            row.add(self.content(self.matches[index]))
+            row.show_all()
+
+    def populate_page(self, index: int) -> None:
+        first = max(0, index - self.batch_size + 1)
+        end = min(len(self.rows.entries), index + self.batch_size)
+        for i in range(first, end):
+            self.populate(i)
+
+    def scrolled(self, adjustment: Gtk.Adjustment) -> None:
+        if row := self.rows.get_row_at_y(int(adjustment.get_value())):
+            self.populate_page(row.get_index())
+
     def selected(self, listing: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
         super().selected(listing, row)
         self.submit.set_sensitive(row is not None)
         if row:
+            # A keyboard jump can precede the next allocation or scrollbar update.
+            self.populate_page(self.index)
             entry = self.matches[self.index]
             if remote_project(entry.project):
                 self.location.set_text(entry.cwd or "~")

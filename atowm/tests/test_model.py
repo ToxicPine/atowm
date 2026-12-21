@@ -11,6 +11,43 @@ from atowm_tools.ipc import request
 
 
 class History(unittest.TestCase):
+    def test_search_cache_is_local_to_a_launch_and_never_saved(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            catalogue = Catalogue(Path(d))
+            cwd = str(Path.home() / "Straße" / "build")
+            entry = Launch("one", "Résultats", "", cwd, ["kitty", "λ"], branch="Topic")
+            self.assertIn("résultats", entry.search_name)
+            self.assertIn("topic", entry.search_name)
+            self.assertEqual(entry.search_locations, "~/strasse/build")
+            catalogue.remember(entry)
+            data = json.loads(catalogue.file.read_text())
+            self.assertEqual(set(data["history"][0]), set(Launch.__dataclass_fields__))
+            self.assertEqual(Catalogue(Path(d)).history, [entry])
+            updated = Launch("one", "Changed", "", "/tmp/other", ["kitty"])
+            catalogue.remember(updated)
+            self.assertEqual(catalogue.history, [updated])
+            self.assertEqual(updated.search_locations, "/tmp/other")
+
+    def test_saved_history_tracks_edits_reordering_and_failed_writes(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            catalogue = Catalogue(Path(d))
+            first = Launch("a", 'A "title"', "", d, ["one"])
+            second = Launch("b", "第二", "", d, ["two"])
+            catalogue.remember(first)
+            catalogue.remember(second)
+            with patch.object(Launch, "persisted", side_effect=AssertionError):
+                catalogue.set_collapsed(True)
+            first.command.append("new argument")
+            catalogue.save()
+            self.assertEqual(Catalogue(Path(d)).history, catalogue.history)
+            catalogue.history.reverse()
+            catalogue.save()
+            self.assertEqual(Catalogue(Path(d)).history, [first, second])
+            with patch("os.replace", side_effect=OSError), self.assertRaises(OSError):
+                catalogue.remember(Launch("a", "Unsaved", "", d, []))
+            catalogue.save()
+            self.assertEqual(Catalogue(Path(d)).history, [first, second])
+
     def test_fresh_launch_and_exit_hook(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             shell = Mock()

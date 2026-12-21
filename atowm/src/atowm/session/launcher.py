@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import TYPE_CHECKING
 
 from atowm_common.desktop import command, description, installed, keywords
@@ -18,6 +19,29 @@ if TYPE_CHECKING:
 
 
 type App = GioUnix.DesktopAppInfo | RemoteApp
+type Entry = tuple[str, str, App]
+
+
+def local_entries(remote: bool) -> tuple[Entry, ...]:
+    apps = [
+        (app.get_display_name().casefold(), keywords(app), app)
+        for app in installed(True if remote else None)
+        if not remote or app.get_commandline()
+    ]
+    return tuple(sorted(apps, key=lambda entry: entry[0]))
+
+
+class LocalApps:
+    """One immutable search index per launch context, owned by this shell."""
+
+    def __init__(self) -> None:
+        self.entries = lru_cache(maxsize=2)(local_entries)
+        self.monitor = Gio.AppInfoMonitor.get()
+        self.signal = self.monitor.connect("changed", lambda _: self.entries.cache_clear())
+
+    def stop(self) -> None:
+        self.monitor.disconnect(self.signal)
+        self.entries.cache_clear()
 
 
 def icon_for(app: GioUnix.DesktopAppInfo) -> Gtk.Image:
@@ -40,24 +64,19 @@ class Launcher(Picker[App]):
         super().__init__(ui, "Launch application", "atowm-apps", "Search applications…", "Launch")
         self.task = ui.current
         self.target = self.task.remote
-        self.local: list[tuple[str, str, App]] = [
-            (app.get_display_name().casefold(), keywords(app), app)
-            for app in installed(True if self.target else None)
-            if not self.target or app.get_commandline()
-        ]
-        self.apps = self.entries([])
+        self.local = ui.local_apps.entries(bool(self.target))
+        self.apps = self.local
         self.remote_apps = ui.ssh.applications(self.target) if self.target else None
         if self.remote_apps:
             detach = self.remote_apps.subscribe(self.updated)
             self.window.connect("destroy", lambda _: detach())
-        self.rows.retain_snapshot(self.window)
         self.rows.set_activate_on_single_click(True)
         self.present()
 
-    def entries(self, remote: list[RemoteApp]) -> list[tuple[str, str, App]]:
-        apps = self.local.copy()
+    def entries(self, remote: list[RemoteApp]) -> tuple[Entry, ...]:
+        apps = list(self.local)
         apps.extend((app.name.casefold(), app.search.casefold(), app) for app in remote)
-        return sorted(apps, key=lambda entry: entry[0])
+        return tuple(sorted(apps, key=lambda entry: entry[0]))
 
     def updated(self, menu: Reading[list[RemoteApp]]) -> None:
         # Keep an open picker's selection stable during outages. A new
@@ -70,8 +89,8 @@ class Launcher(Picker[App]):
         selected = self.matches[self.index] if self.matches else None
         self.apps = apps
         if self.window.get_realized():
-            self.filter(preserve=selected)
             self.rows.prune({id(app) for _, _, app in apps})
+            self.filter(preserve=selected)
 
     def filter(self, *_: object, preserve: App | None = None) -> None:
         query = self.entry.get_text().strip().casefold()

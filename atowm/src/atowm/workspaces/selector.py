@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from atowm.model import Catalogue, remote_project
-from atowm.projects import matches
+from atowm.projects import matches, short_path
 from atowm.session.ssh import Connections
 from atowm.ui.bindings import Gtk, Pango
 from atowm.ui.overlay import Results
@@ -23,13 +23,6 @@ from atowm.ui.widgets import (
     selection_index,
 )
 from atowm.workspaces.activity import RemoteLocation
-
-
-def short_path(path: str) -> str:
-    try:
-        return str(Path("~") / Path(path).relative_to(Path.home()))
-    except ValueError:
-        return path
 
 
 class Selector:
