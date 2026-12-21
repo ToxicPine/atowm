@@ -21,6 +21,7 @@ from atowm.scopes.control import Control
 from atowm.scopes.protocol import EDITS, GESTURES, Request
 from atowm.session import outputs, sway
 from atowm.session.closing import Closing
+from atowm.session.desktops import Desktops
 from atowm.session.launcher import Launcher
 from atowm.session.placement import Placement
 from atowm.session.targets import select_tab, tabs
@@ -82,7 +83,6 @@ class Shell:
         self.rail = rail.Rail(win, self.catalogue, self.toggle, max_docked_rows)
         self.sections = self.rail.sections
         win.add(self.rail)
-        self.events = sway.Events(GLib.idle_add, self.event)
         self.rail.show_all()
         self.rail.collapse(self.catalogue.appearance.get("collapsed", True))
         win.show()
@@ -106,6 +106,9 @@ class Shell:
                 Transition(surface, surface.set_opacity).play(1, 280)
         self.focused_monitor: Gdk.Monitor | None = None
         self.notifications = Notifications(self, policy or Policy())
+        self.desktops = Desktops(self.apply_desktops, self.action, self.notifications.error)
+        self.events = sway.Events(GLib.idle_add, self.event)
+        # The initial catalogue must be usable before Shell is returned.
         self.sync(force=True)
         self.monitor_signal = win.get_screen().connect("monitors-changed", self.reposition)
 
@@ -136,7 +139,7 @@ class Shell:
         self.bars.sync(monitors)
         if self.guide:
             self.guide.close()
-        self.sync()
+        self.desktops.refresh()
 
     def toggle(self) -> None:
         collapsed = self.rail.get_visible_child() == self.rail.body
@@ -165,7 +168,23 @@ class Shell:
         self.help = None
 
     def event(self, event: sway.Event) -> None:
-        if event.get("change") in ("reload", "unspecified"):
+        change = event.get("change")
+        if change == "disconnected":
+            self.desktops.supersede()
+            if self.guide:
+                self.guide.close()
+            return
+        if event.get("first"):
+            # Placements that mapped during a gap will never get another new event.
+            if self.pending:
+                try:
+                    tree = sway.query("get_tree")
+                    for node in sway.windows(tree):
+                        self.mapped(node, tree)
+                except (OSError, ValueError) as error:
+                    self.notifications.error("Could not recover window placement", str(error))
+            self.desktops.refresh()
+        if change in ("reload", "unspecified") or event.get("first"):
             self.system.schedule(self.system.light.refresh)
         if event.get("change") == "reload":
             for item in self.bars.items.values():
@@ -178,23 +197,29 @@ class Shell:
         ):
             self.guide.close()
         if binding.startswith("nop atowm-"):
-            self.action(binding[10:])
-        elif "current" in event or event.get("change") in ("reload", "unspecified"):
-            self.sync()
-        elif event.get("change") == "new" and "container" in event:
-            node = event["container"]
-            pending = self.pending.pop(node.get("pid", -1), None)
-            if pending:
-                task, anchor, _ = pending
-                root = sway.subtree(task)
-                if node["id"] not in {n["id"] for n in sway.windows(root)}:
-                    sway.command(
-                        f"[con_id={int(node['id'])}] move container to workspace {sway.workspace(task)}"
-                    )
-                if anchor:
-                    sway.place_tab(root, anchor, node["id"])
-        elif event.get("change") == "exit":
+            self.desktops.binding(binding[10:])
+        elif "current" in event or change in ("reload", "unspecified"):
+            self.desktops.refresh()
+        elif change == "new" and "container" in event:
+            self.mapped(event["container"])
+        elif change == "exit":
             Gtk.main_quit()
+        if change in ("close", "move", "empty", "new") or event.get("first"):
+            for job in self.closing.values():
+                job.changed()
+
+    def mapped(self, node: sway.Node, tree: sway.Node | None = None) -> None:
+        pending = self.pending.pop(node.get("pid", -1), None)
+        if not pending:
+            return
+        task, anchor, _ = pending
+        root = sway.subtree(task, tree)
+        if node["id"] not in {n["id"] for n in sway.windows(root)}:
+            sway.command(
+                f"[con_id={int(node['id'])}] move container to workspace {sway.workspace(task)}"
+            )
+        if anchor:
+            sway.place_tab(root, anchor, node["id"])
 
     @property
     def current(self) -> Task:
@@ -225,7 +250,10 @@ class Shell:
         return task
 
     def sync(self, force: bool = False) -> None:
-        desktops = sway.query("get_workspaces")
+        self.desktops.supersede()
+        self.apply_desktops(sway.query("get_workspaces"), force=force)
+
+    def apply_desktops(self, desktops: list[sway.Node], force: bool = False) -> None:
         self.focused_monitor = outputs.focused(self.window.get_display(), desktops)
         tasks = {sway.workspace(t): t for t in self.catalogue.tasks}
         names = {w["name"] for w in desktops}
@@ -393,11 +421,13 @@ class Shell:
         if action in ("horizontal", "vertical"):
             sway.command({"horizontal": "split h", "vertical": "split v"}[action])
         task = self.current
+        tree = sway.query("get_tree") if action == "tab" else None
+        controller = task.id not in self.control.owners and self.empty(task, tree)
         self.spawn(
             task,
             [DEFAULT_TERMINAL],
-            tab=action == "tab",
-            controller=task.id not in self.control.owners and self.empty(task),
+            anchor=sway.prepare_tab(tree) if tree is not None else None,
+            controller=controller,
         )
 
     def output(self, task: Task) -> str | None:
@@ -516,8 +546,8 @@ class Shell:
         if self.current is task and task.id not in self.closing:
             self.spawn(task, task.command, controller=True)
 
-    def empty(self, task: Task) -> bool:
-        return not self.launching(task) and not sway.windows(sway.subtree(task))
+    def empty(self, task: Task, tree: sway.Node | None = None) -> bool:
+        return not self.launching(task) and not sway.windows(sway.subtree(task, tree))
 
     def launching(self, task: Task) -> bool:
         return any(t is task for t, _, _ in self.pending.values()) or any(
@@ -534,14 +564,13 @@ class Shell:
         task: Task,
         argv: list[str],
         *,
-        tab: bool = False,
+        anchor: int | None = None,
         controller: bool = False,
         cwd: str | None = None,
         placement: Placement | None = None,
     ) -> int | None:
         if task.id in self.closing:
             return None
-        anchor = sway.prepare_tab() if tab else None
         cwd = cwd or task.cwd
         variables: dict[str, str] = {}
         try:
@@ -568,11 +597,15 @@ class Shell:
         def finished() -> None:
             if not placement:
                 self.pending.pop(process.pid, None)
+                if job := self.closing.get(task.id):
+                    job.changed()
             self.control.ended(task, variables["ATOWM_TOKEN"])
 
         def placed() -> None:
             if placement:
                 self.placements.discard(placement)
+                if job := self.closing.get(task.id):
+                    job.changed()
 
         def reap() -> None:
             if placement:
@@ -600,11 +633,12 @@ class Shell:
             placement = Placement(task, req)
             self.spawn(task, req["command"], placement=placement)
             return placement.result
-        if not sway.focus_path(sway.subtree(task)):
+        tree = sway.query("get_tree")
+        if not sway.focus_path(sway.subtree(task, tree)):
             raise ValueError("Focus this workspace before opening native windows")
         if op == "split":
             sway.command({"horizontal": "split h", "vertical": "split v"}[req["axis"]])
-        return self.spawn(task, req["command"], tab=op == "tab")
+        return self.spawn(task, req["command"], anchor=sway.prepare_tab(tree) if op == "tab" else None)
 
     def shutdown(self) -> None:
         for placement in self.placements:
@@ -612,13 +646,14 @@ class Shell:
         if self.guide:
             self.guide.close()
         for job in self.closing.values():
-            GLib.source_remove(job.timer)
+            job.stop()
         self.window.get_screen().disconnect(self.monitor_signal)
         self.system.stop()
         self.notifications.stop()
         self.bars.stop()
         self.activity.stop()
         self.events.close()
+        self.desktops.stop()
         self.control.close()
         self.pool.shutdown(wait=True)
 

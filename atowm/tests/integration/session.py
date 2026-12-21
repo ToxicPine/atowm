@@ -967,6 +967,26 @@ def exercise_status_icons() -> None:
     print("Task icons, elapsed time, attention and reduced motion passed")
 
 
+def exercise_subscription() -> None:
+    home, saved = shell.catalogue.tasks
+    process = shell.events.process
+    assert process
+    process.terminate()
+    process.wait(timeout=3)
+    sway.switch(saved)
+    pump(lambda: shell.current is saved, "Missed native workspace switch during reconnect")
+    assert shell.events.process and shell.events.process != process
+    # Dispatch the binding before GTK has had a chance to deliver the focus read.
+    sway.switch(home)
+    shell.event(sway.Event(change="focus", current=sway.Node(name=sway.workspace(home))))
+    shell.event(sway.Event(binding={"command": "nop atowm-close-workspace"}))
+    pump(lambda: shell.prompt is not None, "Binding did not resume after focus refresh")
+    assert isinstance(shell.prompt, ConfirmClose) and shell.prompt.task is home
+    shell.prompt.dismiss()
+    pump(lambda: shell.prompt is None, "Could not cancel close after reconnect")
+    print("Sway subscription recovery and workspace-before-binding order passed")
+
+
 def exercise_home() -> None:
     home, saved = shell.catalogue.tasks
     assert shell.current is home and home.cwd == str(Path.home()) and not home.project
@@ -3459,6 +3479,7 @@ try:
         exercise_controls()
         exercise_targets()
     exercise_status_icons()
+    exercise_subscription()
     exercise_home()
     exercise_sections()
     exercise()
