@@ -24,7 +24,7 @@ from atowm.status.remote import Server
 from atowm.status.state import SystemState
 from atowm.theme import BAR_HEIGHT, chrome
 from atowm.ui import glyphs
-from atowm.ui.bindings import Gdk, GLib, GObject, Gtk, Layer
+from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.widgets import box, label, set_class
 
 
@@ -49,13 +49,15 @@ class BarOptions:
 
 class Network(Gtk.Box):
     def __init__(self) -> None:
-        super().__init__(spacing=4)
+        super().__init__()
         self.name = label("", "linkName", 26)
         self.signal = glyphs.Icon(glyphs.SIGNAL[0])
         self.signal.get_style_context().add_class("signal")
         self.signal.set_no_show_all(True)
         self.add(self.signal)
         self.add(self.name)
+        self.name.show()
+        self.set_no_show_all(True)
 
     def update(self, reading: Reading[Connection]) -> None:
         if isinstance(reading, Failed):
@@ -81,6 +83,7 @@ class Network(Gtk.Box):
         self.signal.set_tooltip_text(tip)
         self.signal.set_visible(link.strength is not None)
         self.signal.display(glyphs.SIGNAL[link.bars])
+        self.set_visible(bool(link.label))
 
 
 class Bell(glyphs.Icon):
@@ -112,6 +115,32 @@ class Bell(glyphs.Icon):
             cr.fill()
 
 
+def add_sections(row: Gtk.Box, *sections: Gtk.Widget | None) -> None:
+    """Show a divider only between visible sections on the same end of the bar."""
+    pairs: list[tuple[Gtk.Separator | None, Gtk.Widget]] = []
+
+    def update(*_: object) -> None:
+        seen = False
+        for divider, section in pairs:
+            visible = section.get_visible()
+            if divider is not None:
+                divider.set_visible(seen and visible)
+            seen |= visible
+
+    for section in sections:
+        if section is None:
+            continue
+        divider = None
+        if pairs:
+            divider = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
+            divider.set_no_show_all(True)
+            row.add(divider)
+        row.add(section)
+        pairs.append((divider, section))
+        section.connect("notify::visible", update)
+    update()
+
+
 class TopBar:
     def __init__(
         self,
@@ -138,9 +167,8 @@ class TopBar:
         win.add(bar)
         self.network = Network()
         self.server = Server()
-        links = box()
-        links.add(self.network)
-        links.add(self.server)
+        links = box(style="links")
+        add_sections(links, self.network, self.server)
         bar.pack_start(links, True, True, 0)
         self.items = {name: StatusButton(item) for name, item in items.items()}
         self.controls = Gtk.Button()
@@ -169,7 +197,8 @@ class TopBar:
 
         # The expanding network area separates the two ends of the bar.
         # On the right, each provider is a section and the capture icons share one.
-        sections = (
+        add_sections(
+            bar,
             *self.items.values(),
             self.inbox,
             self.controls,
@@ -177,14 +206,6 @@ class TopBar:
             self.battery,
             self.clock,
         )
-        for index, section in enumerate(s for s in sections if s is not None):
-            if index:
-                divider = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
-                # A hidden section takes its leading divider with it.
-                divider.set_no_show_all(True)
-                section.bind_property("visible", divider, "visible", GObject.BindingFlags.SYNC_CREATE)
-                bar.add(divider)
-            bar.add(section)
 
     def set_battery(self, reading: Reading[Battery]) -> None:
         if self.battery is None:

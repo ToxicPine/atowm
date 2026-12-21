@@ -89,8 +89,20 @@ button.grip, button.grip:hover, button.grip:active {
   padding: 0; border: 0; background: transparent;
 }
 
-/* Status strip above the native window frames. */
-.topbar { padding: 0 13px; }
+/* The edges and dividers leave 6px outside each section. Inside, match
+ * the 7px inset of a 16px symbol in a 30px button. A 24px icon already
+ * has 4px on each side, so give adjacent labels the same inset. */
+.topbar { padding: 0 6px; }
+.topbar separator {
+  min-width: 1px;
+  margin: 6px;
+  background: alpha(@reflection, .14);
+}
+.topbar .links > box, .topbar .statusItem, .topbar .battery {
+  min-width: 0;
+  padding: 0 3px;
+}
+.topbar .linkName, .topbar .statusItem label, .topbar .battery label { padding: 0 4px; }
 .topbar .linkName, .topbar .clock, .guideTitle .taskTitle { color: @steelText; }
 .topbar .linkName { font-weight: 600; }
 .topbar .signal { color: @signalInfo; }
@@ -105,7 +117,6 @@ button.grip, button.grip:hover, button.grip:active {
   margin: 3px 0;
 }
 .topbar .statusItem {
-  padding: 0 9px;
   transition: background-color 90ms ease-out, color 140ms ease;
 }
 .topbar .statusItem * { color: inherit; }
@@ -120,20 +131,14 @@ button.grip, button.grip:hover, button.grip:active {
 .topbar #controlsButton .glyph, .topbar #inboxButton .unread { color: @textSecondary; }
 .topbar #inboxButton .glyph:not(.unread) { color: @iconMuted; }
 .topbar #controlsButton.open { background: @selection; }
-.topbar separator {
-  min-width: 1px;
-  margin: 6px 9px;
-  background: alpha(@reflection, .14);
-}
 /* An unavailable device control can still report active capture. */
 .topbar .indicators button.live:disabled { opacity: 1; }
-.topbar .battery box { padding: 0 3px; }
 .topbar .battery image { color: @textSecondary; }
-.topbar .battery label { min-width: 38px; font-weight: 700; }
+.topbar .battery label { font-weight: 700; }
 .topbar .battery.low image, .topbar .battery.low label { color: @warning; }
 .topbar .clock {
   margin: 3px 0;
-  padding-left: 5px;
+  padding: 0 7px;
   font-weight: bold;
   letter-spacing: 1px;
 }
@@ -152,6 +157,7 @@ button.grip, button.grip:hover, button.grip:active {
   box-shadow: inset 0 1px @borderSubtle, 0 2px 6px alpha(@scrim, .48);
   padding: 8px 13px;
 }
+.topbar.guideTitle { padding: 0 13px; }
 .guideTitle .project, .guideTitle .workspaceDetail, .guideTitle .stopped { color: @steelSecondary; }
 .guideTitle .workspaceNumber {
   font-weight: bold;
