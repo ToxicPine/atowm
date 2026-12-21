@@ -24,6 +24,8 @@ class PickerRows(Gtk.ListBox):
         self.revealed: tuple[int, int, int] | None = None
         self.set_name("pickerRows")
         self.connect("size-allocate", self.reveal)
+        # The viewport can finish animating after the list's final allocation.
+        scroll.connect("size-allocate", self.reveal)
         scroll.add(self)
 
     def retain_snapshot(self, window: Gtk.Window) -> None:

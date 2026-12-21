@@ -51,12 +51,18 @@ class Devices(unittest.TestCase):
             "",
         ):
             with patch("atowm.status.devices.run", return_value=output):
-                self.assertIsNone(device_state(Source.CAMERA))
-                self.assertIsNone(device_state(Source.MIC))
+                if "not-found" in output:
+                    self.assertIsNone(device_state(Source.CAMERA))
+                else:
+                    with self.assertRaises(ValueError):
+                        device_state(Source.CAMERA)
+                with self.assertRaises(ValueError):
+                    device_state(Source.MIC)
         for error in (
             FileNotFoundError(),
             subprocess.TimeoutExpired("wpctl", 3),
             subprocess.CalledProcessError(1, "wpctl"),
         ):
             with patch("atowm.status.devices.run", side_effect=error):
-                self.assertIsNone(device_state(Source.MIC))
+                with self.assertRaises(type(error)):
+                    device_state(Source.MIC)

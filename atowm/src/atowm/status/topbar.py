@@ -4,23 +4,24 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
-from math import tau
+from math import ceil, tau
 
 import cairo
 from atowm_common.colors import rgb
 
 from atowm import integrations
 from atowm.model import Catalogue
+from atowm.reading import Failed, Reading, Unavailable
 from atowm.session import outputs
 from atowm.session.ssh import Connection
-from atowm.status.battery import Battery, BatteryIndicator, BatteryMonitor
-from atowm.status.capture import PipeWire, Source, direct_recorder
+from atowm.status.battery import Battery, BatteryIndicator
+from atowm.status.capture import Source
 from atowm.status.indicators import CaptureControl, Lamp
 from atowm.status.item import StatusButton, StatusItem
-from atowm.status.network import Link, connection
+from atowm.status.network import Link
 from atowm.status.remote import Server
+from atowm.status.state import SystemState
 from atowm.theme import BAR_HEIGHT, chrome
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, GLib, GObject, Gtk, Layer
@@ -56,13 +57,19 @@ class Network(Gtk.Box):
         self.add(self.signal)
         self.add(self.name)
 
+    def update(self, reading: Reading[tuple[Link, str, str]]) -> None:
+        if isinstance(reading, Unavailable):
+            self.display(Link(reading.message), "", "")
+        else:
+            self.display(*reading.value)
+
     def display(self, link: Link, interface: str, address: str) -> None:
         tip = f"{interface} · {address}" if interface else link.label
         description = link.label
         if link.strength is not None:
             description += f" · {link.strength}%"
             tip = f"{description}\n{tip}"
-        elif link.label not in ("Offline", "Ethernet", interface):
+        elif interface and link.label not in ("Offline", "Ethernet", interface):
             tip = f"{link.label}\n{tip}"
         self.name.set_text(link.label)
         self.name.get_accessible().set_name(description)
@@ -158,7 +165,14 @@ class TopBar:
 
         # The expanding network area separates the two ends of the bar.
         # On the right, each provider is a section and the capture icons share one.
-        sections = (*self.items.values(), self.inbox, self.controls, indicators, self.battery, self.clock)
+        sections = (
+            *self.items.values(),
+            self.inbox,
+            self.controls,
+            indicators,
+            self.battery,
+            self.clock,
+        )
         for index, section in enumerate(s for s in sections if s is not None):
             if index:
                 divider = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
@@ -167,6 +181,16 @@ class TopBar:
                 section.bind_property("visible", divider, "visible", GObject.BindingFlags.SYNC_CREATE)
                 bar.add(divider)
             bar.add(section)
+
+    def set_battery(self, reading: Reading[Battery]) -> None:
+        if self.battery is None:
+            return
+        self.battery.display(None if isinstance(reading, Unavailable) else reading.value)
+        # Keep a laptop-only icon off desktops while making service failures
+        # discoverable even when no battery reading can be displayed.
+        issue = f"\nBattery · {reading.message}" if isinstance(reading, Failed) else ""
+        self.controls.set_tooltip_text("System controls  ·  Super+C" + issue)
+        self.controls.get_accessible().set_description(issue.strip())
 
     def unread(self, count: int, quiet: bool) -> None:
         self.bell.update(bool(count), quiet)
@@ -184,48 +208,39 @@ class TopBar:
             self.clock.set_text(stamp)
             self.clock.set_tooltip_text(time.strftime("%A, %d %B %Y · %Z", now))
 
-    def set_capture(self, sources: frozenset[Source] | None, extra: set[Source]) -> None:
+    def set_capture(
+        self, sources: frozenset[Source] | None, extra: set[Source], recorder_issue: str
+    ) -> None:
         for source, lamp in self.lamps.items():
             active = source in extra or (sources is not None and source in sources)
-            lamp.update(active, sources is not None)
+            issue = "PipeWire unavailable" if sources is None else ""
+            if source == Source.SCREEN and recorder_issue:
+                issue = recorder_issue
+            lamp.update(active, issue)
 
 
 class TopBars:
     def __init__(
         self,
         catalogue: Catalogue,
-        pool: ThreadPoolExecutor,
+        system: SystemState,
         action: Callable[[str, Gdk.Monitor], None],
         status_items: list[str],
         *,
-        report_error: Callable[[str, str], object],
         options: BarOptions,
     ) -> None:
         self.options = options
         self.catalogue = catalogue
-        self.pool = pool
+        self.system = system
         self.action = action
-        self.quiet = False
         self.views: dict[Gdk.Monitor, TopBar] = {}
         self.servers: dict[Gdk.Monitor, Connection] = {}
         self.count = 0
-        self.next_link = 0.0
-        self.next_controls = 0.0
-        self.link: tuple[Link, str, str] | None = None
-        self.scanning = False
-        self.recording = False
-        self.sources: frozenset[Source] | None = None
-        self.capture_controls = {
-            source: CaptureControl(source, pool, self.refresh_indicators, report_error)
-            for source in (Source.MIC, Source.CAMERA)
-        }
+        self.timer = 0
         self.items = integrations.load(status_items, self.items_changed)
-        self.battery_monitor = (
-            BatteryMonitor(self.battery_changed) if options.battery_enabled else None
-        )
-        self.monitor = PipeWire(lambda sources: GLib.idle_add(self.changed, sources))
-        self.refresh()
-        self.timer = GLib.timeout_add(1000, self.refresh)
+        # Each lamp combines PipeWire, direct recorders and optional integrations.
+        for source in (system.capture, system.recorder, *system.controls.values()):
+            source.subscribe(lambda _: self.refresh_indicators())
 
     def sync(self, monitors: set[Gdk.Monitor]) -> None:
         # Retain surfaces across rearrangements. Sway adjusts their usable width
@@ -234,55 +249,46 @@ class TopBars:
             self.views.pop(monitor).window.destroy()
         for monitor in monitors - self.views.keys():
             bar = self.views[monitor] = TopBar(
-                self.catalogue, monitor, self.items, self.capture_controls, options=self.options
+                self.catalogue, monitor, self.items, self.system.controls, options=self.options
             )
             bar.inbox.connect("clicked", lambda _, target: self.action("inbox", target), monitor)
             bar.controls.connect("clicked", lambda _, target: self.action("controls", target), monitor)
-            bar.unread(self.count, self.quiet)
-            if bar.battery is not None and self.battery_monitor is not None:
+            bar.unread(self.count, self.system.quiet)
+            if bar.battery is not None and self.system.battery is not None:
                 bar.battery.connect("clicked", lambda _, target: self.action("power", target), monitor)
-                bar.battery.display(self.battery_monitor.current)
-            bar.set_capture(self.sources, self.additional_sources())
-            if self.link is not None:
-                bar.network.display(*self.link)
+                detach_battery = self.system.battery.subscribe(bar.set_battery)
+                bar.window.connect("destroy", lambda _, detach=detach_battery: detach())
+            detach_link = self.system.link.subscribe(bar.network.update)
+            bar.window.connect("destroy", lambda _, detach=detach_link: detach())
+            self.render_indicators(bar)
             bar.server.display(self.servers.get(monitor))
             bar.window.show_all()
         # A hotplug can straddle a minute boundary between timer ticks.
         self.refresh_clocks()
 
     def workspaces(self, servers: dict[Gdk.Monitor, Connection]) -> None:
-        if servers != self.servers:
-            self.servers = servers
-            self.refresh_servers()
-
-    def refresh_servers(self) -> None:
+        if servers == self.servers:
+            return
+        self.servers = servers
         for monitor, bar in self.views.items():
             bar.server.display(self.servers.get(monitor))
 
     def unread(self, count: int) -> None:
         self.count = count
         for bar in self.views.values():
-            bar.unread(count, self.quiet)
+            bar.unread(count, self.system.quiet)
 
-    def battery_changed(self, battery: Battery | None) -> None:
-        for bar in self.views.values():
-            if bar.battery is not None:
-                bar.battery.display(battery)
-
-    def changed(self, sources: frozenset[Source] | None) -> None:
-        self.sources = sources
-        self.refresh_indicators()
+    def render_indicators(self, bar: TopBar) -> None:
+        capture, recorder = self.system.capture.current, self.system.recorder.current
+        sources = None if isinstance(capture, Unavailable) else capture.value
+        extra = {source for item in self.items.values() for source in item.status.sources}
+        if not isinstance(recorder, Unavailable) and recorder.value:
+            extra.add(Source.SCREEN)
+        bar.set_capture(sources, extra, recorder.message if isinstance(recorder, Unavailable) else "")
 
     def refresh_indicators(self) -> None:
-        extra = self.additional_sources()
         for bar in self.views.values():
-            bar.set_capture(self.sources, extra)
-
-    def additional_sources(self) -> set[Source]:
-        sources = {Source.SCREEN} if self.recording else set[Source]()
-        for item in self.items.values():
-            sources.update(item.status.sources)
-        return sources
+            self.render_indicators(bar)
 
     def items_changed(self) -> None:
         if not self.views:
@@ -294,46 +300,23 @@ class TopBars:
         self.refresh_indicators()
 
     def refresh_clocks(self) -> None:
-        now = time.localtime()
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = 0
+        if not self.options.clock_enabled or not self.views:
+            return
+        instant = time.time()
+        now = time.localtime(instant)
         for bar in self.views.values():
             bar.set_time(now)
+        # Realign to wall time after each tick, hotplug or resume.
+        self.timer = GLib.timeout_add(ceil((60 - instant % 60) * 1000), self.tick)
 
-    def refresh(self) -> bool:
+    def tick(self) -> None:
+        self.timer = 0
         self.refresh_clocks()
-        if self.servers:
-            self.refresh_servers()
-        if time.monotonic() >= self.next_link:
-            self.next_link = time.monotonic() + 5
-            self.pool.submit(connection).add_done_callback(lambda f: GLib.idle_add(self.link_ready, f))
-        if time.monotonic() >= self.next_controls:
-            self.next_controls = time.monotonic() + 2
-            for control in self.capture_controls.values():
-                control.refresh()
-        if not self.scanning:
-            self.scanning = True
-            self.pool.submit(direct_recorder).add_done_callback(lambda f: GLib.idle_add(self.scanned, f))
-        return GLib.SOURCE_CONTINUE
-
-    def link_ready(self, result: Future[tuple[Link, str, str]]) -> None:
-        link = result.result()
-        if link == self.link:
-            return
-        self.link = link
-        for bar in self.views.values():
-            bar.network.display(*self.link)
-
-    def scanned(self, result: Future[bool]) -> None:
-        self.scanning = False
-        recording = result.result()
-        if self.recording != recording:
-            self.recording = recording
-            self.refresh_indicators()
 
     def stop(self) -> None:
-        GLib.source_remove(self.timer)
-        if self.battery_monitor is not None:
-            self.battery_monitor.stop()
-        self.monitor.stop()
         for item in self.items.values():
             item.stop()
         self.servers.clear()

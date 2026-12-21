@@ -1,5 +1,8 @@
 """SSH status for the workspace visible on one monitor."""
 
+from collections.abc import Callable
+
+from atowm.reading import Failed, Reading, Ready, Unavailable
 from atowm.session.ssh import Connection
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gtk, Pango
@@ -9,7 +12,9 @@ from atowm.ui.widgets import label, set_class
 class Server(Gtk.Box):
     def __init__(self) -> None:
         super().__init__(spacing=4)
-        self.previous: tuple[str, int | None, str] | None = None
+        self.connection: Connection | None = None
+        self.detach: list[Callable[[], None]] = []
+        self.connect("destroy", lambda _: self.display(None))
         self.add(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
         self.icon = glyphs.Icon(glyphs.SERVER)
         self.add(self.icon)
@@ -21,23 +26,37 @@ class Server(Gtk.Box):
         self.hide()
 
     def display(self, connection: Connection | None) -> None:
+        if connection is self.connection:
+            return
+        for unsubscribe in self.detach:
+            unsubscribe()
+        self.detach.clear()
+        self.connection = connection
         if connection is None:
-            self.previous = None
             self.hide()
             return
-        state = connection.state()
-        current = connection.name, connection.target.port, state
-        if self.previous == current:
+        self.detach.append(connection.login.subscribe(self.update))
+        self.detach.append(connection.subscribe(self.update))
+        self.show()
+
+    def update(self, _: Reading[str]) -> None:
+        connection = self.connection
+        if not connection:
             return
-        self.previous = current
+        login = connection.login.current
+        name = connection.target.destination if isinstance(login, Unavailable) else login.value
+        state = "retrying"
+        if isinstance(connection.current, Ready):
+            state = "connected"
+        elif isinstance(connection.current, Failed):
+            state = "unreachable"
         labels = {"connected": "Connected", "retrying": "Connecting", "unreachable": "Unreachable"}
         for key in labels:
             set_class(self.icon, "ssh-" + key, state == key)
-        self.name.set_text(connection.name)
+        self.name.set_text(name)
         port = connection.target.port
-        endpoint = connection.name + (f":{port}" if port else "")
+        endpoint = name + (f":{port}" if port else "")
         tip = f"SSH · {endpoint} · {labels[state]}"
         self.name.set_tooltip_text(tip)
         self.icon.set_tooltip_text(tip)
         self.name.get_accessible().set_name(tip)
-        self.show()

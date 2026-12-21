@@ -13,10 +13,12 @@ from pathlib import Path
 from typing import BinaryIO
 
 from atowm_viewer import Target, ssh_environment, zmx
-from atowm_viewer.client import RequestError
 
+from atowm.reading import Checking, Failed, Ready, State, Unavailable
 from atowm.session.applications import Applications
 from atowm.ui.bindings import Gdk, GLib
+
+UNREACHABLE_MS = 15_000
 
 
 def login(target: Target) -> str:
@@ -37,49 +39,53 @@ def login(target: Target) -> str:
     return f"{getpass.getuser()}@{target.destination}"
 
 
-class Connection:
-    def __init__(self, target: Target, changed: Callable[[], None]) -> None:
+class Connection(State[str]):
+    """A ready connection publishes the path of its OpenSSH master socket."""
+
+    def __init__(self, target: Target, login: State[str]) -> None:
+        super().__init__()
         self.target = target
+        self.login = login
         self.projects: set[Target] = set()
-        self.control: str | None = None
-        self.error: RequestError | None = None
         self.apps = Applications(self)
-        self.name = target.destination
-        self.changed = changed
         self.stopped = threading.Event()
         self.process: subprocess.Popen[bytes] | None = None
-        self.lost: float | None = time.monotonic()
+        self.timer = GLib.timeout_add(UNREACHABLE_MS, self.unreachable)
         threading.Thread(target=self.run, daemon=True).start()
 
-    def state(self) -> str:
-        if self.lost is None:
-            return "connected"
-        return "retrying" if time.monotonic() - self.lost < 15 else "unreachable"
+    @property
+    def control(self) -> str | None:
+        return None if isinstance(self.current, Unavailable) else self.current.value
 
-    def rename(self, name: str) -> None:
-        if self.name != name and not self.stopped.is_set():
-            self.name = name
-            self.changed()
+    def unreachable(self) -> None:
+        self.timer = 0
+        self.publish(Failed("SSH unreachable"))
+
+    def cancel_timeout(self) -> None:
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = 0
 
     def show(self, projects: set[Target]) -> None:
         if self.projects != projects:
             self.projects = projects
-            self.apps.restart()
+            self.apps.refresh()
 
     def update(self, control: str | None = None, detail: str = "") -> None:
         if self.stopped.is_set():
             return
-        self.control = control
-        self.error = None if control else RequestError("SSH connection failed", detail)
-        self.apps.restart()
         if control:
-            self.lost = None
-        elif self.lost is None:
-            self.lost = time.monotonic()
-        self.changed()
+            self.cancel_timeout()
+            self.publish(Ready(control))
+        elif self.control:
+            # Subsequent failed attempts belong to the same outage.
+            self.timer = GLib.timeout_add(UNREACHABLE_MS, self.unreachable)
+            self.publish(Checking())
+        self.apps.restart(None if control else Failed("SSH connection failed", detail))
 
     def stop(self) -> None:
         self.stopped.set()
+        self.cancel_timeout()
         self.apps.stop()
         if process := self.process:
             process.terminate()
@@ -142,31 +148,32 @@ class Connections:
     def __init__(self, pool: ThreadPoolExecutor, changed: Callable[[], None]) -> None:
         self.pool = pool
         self.changed = changed
-        self.names: dict[Target, str] = {}
-        self.pending: dict[Target, list[Callable[[str], None]]] = {}
+        self.names: dict[Target, State[str]] = {}
         self.links: dict[Target, Connection] = {}
         self.idle: dict[Target, int] = {}
 
     def name(self, target: Target) -> str:
-        return self.names.get(target.endpoint, target.destination)
+        state = self.names.get(target.endpoint)
+        if state and not isinstance(state.current, Unavailable):
+            return state.current.value
+        return target.destination
 
-    def resolve(self, target: Target, display: Callable[[str], None]) -> None:
+    def resolve(self, target: Target) -> State[str]:
         """Share one local ssh -G lookup between the bar and all rows for an alias."""
         endpoint = target.endpoint
-        display(self.name(endpoint))
-        if "@" in endpoint.destination or endpoint in self.names:
-            return
-        if endpoint in self.pending:
-            self.pending[endpoint].append(display)
-            return
-        self.pending[endpoint] = [display]
-        future = self.pool.submit(login, endpoint)
-        future.add_done_callback(lambda f: GLib.idle_add(self.resolved, endpoint, f.result()))
+        if endpoint not in self.names:
+            state = self.names[endpoint] = State[str]()
+            if "@" in endpoint.destination:
+                state.publish(Ready(endpoint.destination))
+            else:
+                future = self.pool.submit(login, endpoint)
+                future.add_done_callback(lambda f: GLib.idle_add(self.resolved, endpoint, f.result()))
+        return self.names[endpoint]
 
     def resolved(self, endpoint: Target, name: str) -> None:
-        self.names[endpoint] = name
-        for display in self.pending.pop(endpoint, []):
-            display(name)
+        if state := self.names.get(endpoint):
+            state.publish(Ready(name))
+            self.changed()
 
     def sync(self, remotes: dict[Gdk.Monitor, Target]) -> dict[Gdk.Monitor, Connection]:
         endpoints = {monitor: target.endpoint for monitor, target in remotes.items()}
@@ -177,8 +184,7 @@ class Connections:
             if timer := self.idle.pop(target, None):
                 GLib.source_remove(timer)
             if target not in self.links:
-                self.links[target] = Connection(target, self.changed)
-                self.resolve(target, self.links[target].rename)
+                self.links[target] = Connection(target, self.resolve(target))
             self.links[target].show(projects)
         for target in self.links.keys() - active - self.idle.keys():
             self.links[target].show(set())
@@ -201,7 +207,7 @@ class Connections:
         for timer in self.idle.values():
             GLib.source_remove(timer)
         self.idle.clear()
-        self.pending.clear()
+        self.names.clear()
         for link in self.links.values():
             link.stop()
         self.links.clear()

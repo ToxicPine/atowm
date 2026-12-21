@@ -5,8 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from atowm_common.desktop import command, description, installed, keywords
-from atowm_viewer.client import RemoteApp, RequestError
+from atowm_viewer.client import RemoteApp
 
+from atowm.reading import Failed, Reading, Unavailable
 from atowm.session.applications import RemoteImage
 from atowm.ui.bindings import Gio, GioUnix, GLib, Gtk
 from atowm.ui.picker import Picker
@@ -49,9 +50,8 @@ class Launcher(Picker[App]):
             self.details.get_style_context().add_class("summary")
             self.details.add(self.status)
             if menu := self.remote_apps:
-                menu.listeners.add(self.updated)
-                self.window.connect("destroy", lambda *_: menu.listeners.discard(self.updated))
-                self.updated()
+                detach = menu.menu(self.target).subscribe(self.updated)
+                self.window.connect("destroy", lambda _: detach())
             else:
                 self.status.set_text(f"SSH connection unavailable · {self.target.destination}")
         self.rows.retain_snapshot(self.window)
@@ -63,21 +63,20 @@ class Launcher(Picker[App]):
         apps.extend((app.name.casefold(), app.search.casefold(), app) for app in remote)
         return sorted(apps, key=lambda entry: entry[0])
 
-    def updated(self) -> None:
-        if self.closing or not self.remote_apps or not self.target:
+    def updated(self, menu: Reading[list[RemoteApp]]) -> None:
+        if self.closing or not self.target:
             return
         host = self.target.destination
-        menu = self.remote_apps.menu(self.target)
-        if isinstance(menu, RequestError):
-            self.status.set_text(f"{menu.summary} · {host}")
-            self.status.set_tooltip_text(str(menu))
-        elif menu is None:
+        if isinstance(menu, Failed):
+            self.status.set_text(f"{menu.message} · {host}")
+            self.status.set_tooltip_text(menu.detail or menu.message)
+        elif isinstance(menu, Unavailable):
             self.status.set_text(f"Checking remote apps on {host}…")
             self.status.set_tooltip_text(None)
         else:
             self.status.set_text(f"Connected to {host}")
             self.status.set_tooltip_text(self.task.project)
-        apps = self.entries(menu if isinstance(menu, list) else [])
+        apps = self.entries([] if isinstance(menu, Unavailable) else menu.value)
         if apps == self.apps:
             return
         selected = self.matches[self.index] if self.matches else None

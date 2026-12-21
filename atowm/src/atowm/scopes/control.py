@@ -84,7 +84,7 @@ class Control:
             raise ValueError("A resume directory must be an absolute path")
         if remote and (not cwd.isprintable() or (argv and not argv[0].isprintable())):
             raise ValueError("Invalid remote directory or executable")
-        branch = "" if remote else self.ui.activity.worktrees.branches.get(cwd, "")
+        branch = "" if remote else self.ui.activity.worktrees.branch(cwd)
         self.ui.catalogue.remember(Launch.from_task(task, cwd, title, argv, branch=branch))
         self.ui.history_changed()
 

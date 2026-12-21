@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from itertools import batched
 from typing import TYPE_CHECKING
@@ -12,6 +11,7 @@ from atowm_common import icons
 from atowm_viewer import Target
 from atowm_viewer.client import RemoteApp, RequestError, check_menu_path, discover, fetch_icons
 
+from atowm.reading import Checking, Failed, Ready, State
 from atowm.ui.bindings import Gdk, GdkPixbuf, GLib, Gtk
 
 if TYPE_CHECKING:
@@ -47,28 +47,29 @@ class Applications:
         # One slow host cannot occupy the shell's shared pool on repeated visits.
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="remote-menu")
         self.entries: list[RemoteApp] = []
-        self.checked: dict[Target, RequestError | None] = {}
-        self.listeners: set[Callable[[], None]] = set()
+        self.menus: dict[Target, State[list[RemoteApp]]] = {}
+        self.error: Failed | None = None
         self.keys: dict[str, str] = {}
         self.icons: dict[str, GdkPixbuf.Pixbuf | None] = {}
         self.images: set[RemoteImage] = set()
         self.timer = 0
         self.pending: threading.Event | None = None
 
-    def menu(self, target: Target) -> list[RemoteApp] | RequestError | None:
-        if target not in self.checked:
-            return self.link.error
-        return self.checked[target] or self.entries
+    def menu(self, target: Target) -> State[list[RemoteApp]]:
+        if target not in self.menus:
+            state = self.menus[target] = State[list[RemoteApp]]()
+            if self.error:
+                state.publish(self.error)
+        return self.menus[target]
 
     def stop(self) -> None:
         self.cancel()
         self.worker.shutdown(wait=False, cancel_futures=True)
-        self.entries.clear()
-        self.checked.clear()
+        self.entries = []
+        self.menus.clear()
         self.keys.clear()
         self.icons.clear()
         self.images.clear()
-        self.listeners.clear()
 
     def cancel(self) -> None:
         if self.timer:
@@ -78,14 +79,15 @@ class Applications:
             self.pending.set()
             self.pending = None
 
-    def restart(self) -> None:
-        """A login or the set of visible projects changed. Retire old replies."""
-        if not self.link.control:
-            self.checked.clear()
+    def restart(self, error: Failed | None) -> None:
+        """A new login must revalidate each directory before showing its apps."""
+        self.error = error
+        for state in self.menus.values():
+            state.publish(error or Checking())
+        if error:
             # Retry unreadable files on a fresh login, keeping successful artwork.
             self.icons = {key: image for key, image in self.icons.items() if image is not None}
         self.refresh()
-        self.changed()
 
     def refresh(self) -> None:
         self.cancel()
@@ -116,9 +118,7 @@ class Applications:
                     summary = (
                         error.summary if isinstance(error, RequestError) else "Remote apps unavailable"
                     )
-                    GLib.idle_add(
-                        self.checked_path, cancelled, target, RequestError(summary, str(error))
-                    )
+                    GLib.idle_add(self.checked_path, cancelled, target, Failed(summary, str(error)))
             if sources:
                 self.load_icons(cancelled, control, sources, cached)
         finally:
@@ -140,12 +140,9 @@ class Applications:
             images = {a.icon: pixbuf(pixels[a.icon]) if a.icon in pixels else None for a in batch}
             GLib.idle_add(self.received, cancelled, images)
 
-    def checked_path(
-        self, cancelled: threading.Event, target: Target, error: RequestError | None
-    ) -> None:
+    def checked_path(self, cancelled: threading.Event, target: Target, error: Failed | None) -> None:
         if not cancelled.is_set():
-            self.checked[target] = error
-            self.changed()
+            self.menu(target).publish(error or Ready(self.entries))
 
     def publish(
         self, cancelled: threading.Event, target: Target, apps: list[RemoteApp], keep: set[str]
@@ -162,11 +159,11 @@ class Applications:
             for image in self.images:
                 if old_keys.get(image.desktop) != self.keys.get(image.desktop):
                     image.refresh()
+            # All verified folders on this connection share one desktop.
+            for state in self.menus.values():
+                if isinstance(state.current, Ready):
+                    state.publish(Ready(self.entries))
         self.checked_path(cancelled, target, None)
-
-    def changed(self) -> None:
-        for update in self.listeners.copy():
-            update()
 
     def received(self, cancelled: threading.Event, images: dict[str, GdkPixbuf.Pixbuf | None]) -> None:
         if cancelled.is_set():

@@ -14,7 +14,9 @@ class History(unittest.TestCase):
     def test_fresh_launch_and_exit_hook(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             shell = Mock()
-            shell.activity.worktrees.branches = {d + "/work tree": "feature/review"}
+            shell.activity.worktrees.branch.side_effect = lambda cwd: (
+                "feature/review" if cwd == d + "/work tree" else ""
+            )
             c = shell.catalogue = Catalogue(Path(d))
             home = c.add_home()
             task = Task("old", "Session", d, d, ["kitty"], pinned=True)

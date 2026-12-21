@@ -41,7 +41,7 @@ class Switcher(Picker[Task]):
             if remote := task.remote:
                 text.extend((task.project, remote.path, self.ui.ssh.name(remote)))
             else:
-                text.append(self.ui.activity.worktrees.branches.get(task.cwd, ""))
+                text.append(self.ui.activity.worktrees.branch(task.cwd))
             if task.working:
                 text.append("working")
             if task.attention:

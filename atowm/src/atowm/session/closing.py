@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 class Closing:
     def __init__(self, ui: Shell, task: Task) -> None:
         self.ui, self.task = ui, task
-        self.requested = False
+        self.requested = self.waiting = False
         self.deadline = time.monotonic() + 10
         self.timer = 0
 
@@ -29,9 +29,24 @@ class Closing:
         for owner, _, process in list(self.ui.pending.values()):
             if owner is task:
                 process.terminate()
+        self.changed()
+
+    def changed(self) -> None:
+        # Collapse a burst of close/move events. Once a close was requested,
+        # only another event or the final deadline warrants a fresh tree.
+        if self.timer and not self.waiting:
+            return
+        self.stop()
+        self.waiting = False
         self.timer = GLib.timeout_add(120, self.check)
 
+    def stop(self) -> None:
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = 0
+
     def check(self) -> bool:
+        self.timer = 0
         task = self.task
         try:
             windows = sway.windows(sway.subtree(task))
@@ -48,8 +63,11 @@ class Closing:
                         continue
             pending = self.ui.launching(task)
             if windows or pending:
-                if time.monotonic() < self.deadline:
-                    return GLib.SOURCE_CONTINUE
+                remaining = self.deadline - time.monotonic()
+                if remaining > 0:
+                    self.waiting = True
+                    self.timer = GLib.timeout_add(int(remaining * 1000) + 1, self.check)
+                    return GLib.SOURCE_REMOVE
                 raise ValueError("Some windows are still open. Finish saving and try closing again.")
             if target := self.ui.replacement(task):
                 sway.switch(target)

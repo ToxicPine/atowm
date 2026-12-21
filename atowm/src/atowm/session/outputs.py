@@ -25,8 +25,8 @@ def for_workspace(display: Gdk.Display, workspace: sway.Node) -> Gdk.Monitor | N
     return display.get_monitor_at_point(rect["x"] + rect["width"] // 2, rect["y"] + rect["height"] // 2)
 
 
-def focused(display: Gdk.Display) -> Gdk.Monitor | None:
-    for workspace in sway.query("get_workspaces"):
+def focused(display: Gdk.Display, workspaces: list[sway.Node]) -> Gdk.Monitor | None:
+    for workspace in workspaces:
         if workspace["focused"]:
             return for_workspace(display, workspace)
     return leftmost(display)

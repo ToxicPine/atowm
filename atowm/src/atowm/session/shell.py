@@ -25,6 +25,7 @@ from atowm.scopes.control import Control
 from atowm.scopes.protocol import EDITS, GESTURES, Request
 from atowm.session import outputs, sway
 from atowm.session.closing import Closing
+from atowm.session.desktops import Desktops
 from atowm.session.launcher import Launcher
 from atowm.session.placement import Placement
 from atowm.session.ssh import Connections
@@ -32,6 +33,7 @@ from atowm.session.targets import select_tab, tabs
 from atowm.status.capture import Source
 from atowm.status.controls import Controls
 from atowm.status.power import PowerMode
+from atowm.status.state import SystemState
 from atowm.status.topbar import BarOptions, TopBars
 from atowm.theme import load_theme
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
@@ -45,6 +47,13 @@ from atowm.workspaces.create import Create
 from atowm.workspaces.history import ConfirmClose, History
 from atowm.workspaces.recovery import Recovery
 from atowm.workspaces.switcher import Switcher
+
+PRIVACY = {"microphone": Source.MIC, "camera": Source.CAMERA}
+GUIDES = ("workspaces", "panes", "tabs")
+WORKSPACE_STEPS = {"workspace-previous": "guide-previous", "workspace-next": "guide-next"}
+GUIDE_STEPS = {"guide-previous": -1, "guide-next": 1}
+BROWSE = {*WORKSPACE_STEPS, *GUIDE_STEPS, "0"}
+UNCOMMITTED = {*GUIDES, *BROWSE, "super-hold"}
 
 
 class Shell:
@@ -87,33 +96,49 @@ class Shell:
         self.rail = rail.Rail(win, self.catalogue, self.toggle, max_docked_rows)
         self.sections = self.rail.sections
         win.add(self.rail)
-        self.events = sway.Events(GLib.idle_add, self.event)
         self.rail.show_all()
         self.rail.collapse(self.catalogue.appearance.get("collapsed", True))
         win.show()
+        self.system = SystemState(
+            self.device_error,
+            battery=bar_options.battery_enabled,
+            resumed=lambda: self.bars.refresh_clocks(),
+        )
         self.bars = TopBars(
             self.catalogue,
-            self.pool,
+            self.system,
             self.action,
             status_items or [],
-            report_error=lambda title, detail: self.notifications.error(title, detail),
             options=bar_options,
         )
-        self.ssh = Connections(self.pool, self.bars.refresh_servers)
-        self.activity = Activity(self.pool, self.ssh)
+        self.ssh = Connections(self.pool, self.location_changed)
+        self.activity = Activity(self.pool, self.ssh, self.location_changed)
         self.bars.sync(outputs.monitors(win.get_display()))
         if os.environ.pop("ATOWM_LOGIN_ANIMATION", "") == "1" and enabled(self.catalogue):
             # Reserve the final geometry immediately, then reveal the chrome.
             for surface in (win, *(bar.window for bar in self.bars.views.values())):
                 surface.set_opacity(0)
                 Transition(surface, surface.set_opacity).play(1, 280)
+        self.focused_monitor: Gdk.Monitor | None = None
         self.notifications = Notifications(self, policy or Policy())
+        self.desktops = Desktops(self.apply_desktops, self.action, self.notifications.error)
+        self.events = sway.Events(GLib.idle_add, self.event)
+        # The initial catalogue must be usable before Shell is returned.
         self.sync(force=True)
         self.monitor_signal = win.get_screen().connect("monitors-changed", self.reposition)
 
+    def device_error(self, title: str, detail: str) -> None:
+        if isinstance(self.prompt, (Controls, PowerMode)) and not self.prompt.closing:
+            self.prompt.notify_error(title, detail)
+        else:
+            self.notifications.error(title, detail)
+
     def reposition(self, *_: object) -> None:
+        self.system.schedule(self.system.light.refresh)
         display = self.window.get_display()
         monitors = outputs.monitors(display)
+        if self.focused_monitor not in monitors:
+            self.focused_monitor = outputs.leftmost(display)
         for overlay in (self.prompt, self.form, self.help):
             if overlay and Layer.get_monitor(overlay.window) not in monitors:
                 # An unmapped surface no longer gets frame ticks for a dismissal.
@@ -129,7 +154,7 @@ class Shell:
         self.bars.sync(monitors)
         if self.guide:
             self.guide.close()
-        self.sync()
+        self.desktops.refresh()
 
     def toggle(self) -> None:
         collapsed = self.rail.get_visible_child() == self.rail.body
@@ -158,34 +183,60 @@ class Shell:
         self.help = None
 
     def event(self, event: sway.Event) -> None:
-        if event.get("change") == "reload":
+        change = event.get("change")
+        if change == "disconnected":
+            self.desktops.supersede()
+            if self.guide:
+                self.guide.close()
+            return
+        if event.get("first"):
+            # Placements that mapped during a gap will never get another new event.
+            if self.pending:
+                try:
+                    tree = sway.query("get_tree")
+                    for node in sway.windows(tree):
+                        self.mapped(node, tree)
+                except (OSError, ValueError) as error:
+                    self.notifications.error("Could not recover window placement", str(error))
+            self.desktops.refresh()
+        if change in ("reload", "unspecified") or event.get("first"):
+            self.system.schedule(self.system.light.refresh)
+        if change == "reload":
             for item in self.bars.items.values():
                 item.reload()
         binding = event.get("binding", {}).get("command", "").removeprefix("focus, ")
         if self.guide and (
-            event.get("change") in ("new", "close", "move", "floating", "reload", "fullscreen_mode")
-            or ("current" in event and event.get("change") == "focus")
+            change in ("new", "close", "move", "floating", "reload", "fullscreen_mode")
+            or ("current" in event and change == "focus")
             or (binding and not binding.startswith("nop atowm-"))
         ):
             self.guide.close()
         if binding.startswith("nop atowm-"):
-            self.action(binding[10:])
-        elif "current" in event or event.get("change") in ("reload", "unspecified"):
-            self.sync()
-        elif event.get("change") == "new" and "container" in event:
-            node = event["container"]
-            pending = self.pending.pop(node.get("pid", -1), None)
-            if pending:
-                task, anchor, _ = pending
-                root = sway.subtree(task)
-                if node["id"] not in {n["id"] for n in sway.windows(root)}:
-                    sway.command(
-                        f"[con_id={int(node['id'])}] move container to workspace {sway.workspace(task)}"
-                    )
-                if anchor:
-                    sway.place_tab(root, anchor, node["id"])
-        elif event.get("change") == "exit":
+            self.binding(binding[10:])
+        elif change == "focus" and (current := event.get("current")) and "id" in current:
+            self.desktops.focused(current["id"])
+        elif "current" in event or change in ("reload", "unspecified"):
+            self.desktops.refresh()
+        elif change == "new" and "container" in event:
+            self.mapped(event["container"])
+        elif change == "exit":
             Gtk.main_quit()
+        if change in ("close", "move", "empty", "new") or event.get("first"):
+            for job in self.closing.values():
+                job.changed()
+
+    def mapped(self, node: sway.Node, tree: sway.Node | None = None) -> None:
+        pending = self.pending.pop(node.get("pid", -1), None)
+        if not pending:
+            return
+        task, anchor, _ = pending
+        root = sway.subtree(task, tree)
+        if node["id"] not in {n["id"] for n in sway.windows(root)}:
+            sway.command(
+                f"[con_id={int(node['id'])}] move container to workspace {sway.workspace(task)}"
+            )
+        if anchor:
+            sway.place_tab(root, anchor, node["id"])
 
     @property
     def current(self) -> Task:
@@ -216,7 +267,10 @@ class Shell:
         return task
 
     def sync(self, force: bool = False) -> None:
-        desktops = sway.query("get_workspaces")
+        self.desktops.sync(force)
+
+    def apply_desktops(self, desktops: list[sway.Node], force: bool) -> bool:
+        self.focused_monitor = outputs.focused(self.window.get_display(), desktops)
         tasks = {sway.workspace(t): t for t in self.catalogue.tasks}
         names = {w["name"] for w in desktops}
         homes = (t for name, t in tasks.items() if name not in names and self.available(t) and t.is_home)
@@ -241,6 +295,7 @@ class Shell:
             if desktop["focused"]:
                 current = task
         self.bars.workspaces(self.ssh.sync(remotes))
+        focused = current is not None
         if current is None:
             # During output changes Sway may briefly report no keyboard focus.
             if not self.catalogue.tasks:
@@ -252,7 +307,7 @@ class Shell:
             )
         changed = not self.recent or current is not self.current
         if not force and not changed and visible == self.visible:
-            return
+            return focused
         for output in sorted(visible.values()):
             self.monitors.register(output)
         # Only observed Sway focus changes count as visits. Drop closed tasks
@@ -264,14 +319,31 @@ class Shell:
             self.activate(current)
         self.visible = visible
         self.sidebar(changed=changed)
+        return focused
+
+    def binding(self, action: str) -> None:
+        """Only queue shortcuts that need fresh focus or an earlier action."""
+        if action in PRIVACY:
+            # Preserve completed gestures even if their delivery is delayed.
+            self.desktops.cancel_trailing(UNCOMMITTED)
+            return self.action(action)
+        if not self.desktops.has_waiting_actions:
+            if action in ("sidebar", "hide-notifications"):
+                return self.action(action)
+            # Resolve a visible guide's input against its displayed targets.
+            if self.guide and (
+                action in BROWSE or action.isdigit() or action in ("guide-accept", "super-release")
+            ):
+                return self.action(action)
+            if action == "super-release":
+                return
+        self.desktops.when_focused(action)
 
     def action(self, action: str, monitor: Gdk.Monitor | None = None) -> None:
-        if action in ("microphone", "camera"):
-            # Cancel a pending Super-release selection, but leave dialogs open.
+        if source := PRIVACY.get(action):
             if self.guide:
                 self.guide.close()
-            source = Source.MIC if action == "microphone" else Source.CAMERA
-            return self.bars.capture_controls[source].toggle()
+            return self.system.controls[source].toggle()
         if self.form:
             return
         if action == "super-release":
@@ -282,17 +354,15 @@ class Shell:
             if self.prompt or self.help or self.guide:
                 return
             action = "workspaces"
-        if action in ("workspace-previous", "workspace-next"):
+        if step := WORKSPACE_STEPS.get(action):
             if not self.guide:
                 self.action("workspaces")
-            action = "guide-previous" if action == "workspace-previous" else "guide-next"
+            action = step
         if guide := self.guide:
             if action.isdigit():
                 return guide.select(int(action))
-            if action == "guide-previous":
-                return guide.browse(guide.index - 1)
-            if action == "guide-next":
-                return guide.browse(guide.index + 1)
+            if action in GUIDE_STEPS:
+                return guide.browse(guide.index + GUIDE_STEPS[action])
             if action == "guide-accept":
                 return guide.confirm()
             guide.close()
@@ -306,7 +376,7 @@ class Shell:
             else:
                 self.notifications.previews.hide()
             return
-        if action in ("workspaces", "panes", "tabs"):
+        if action in GUIDES:
             # Never defer a hold until after an exit animation. Its release
             # may already have arrived by then.
             if isinstance(self.prompt, ConfirmClose):
@@ -386,14 +456,18 @@ class Shell:
                     step = 1 if action == "next-tab" else -1
                     return select_tab(tree, group[(index + step) % len(group)])
             return
+        task = self.current
+        if task.id in self.closing:
+            return
         if action in ("horizontal", "vertical"):
             sway.command({"horizontal": "split h", "vertical": "split v"}[action])
-        task = self.current
+        tree = sway.query("get_tree") if action == "tab" else None
+        controller = task.id not in self.control.owners and self.empty(task, tree)
         self.spawn(
             task,
             terminal_command(task.project),
-            tab=action == "tab",
-            controller=task.id not in self.control.owners and self.empty(task),
+            anchor=sway.prepare_tab(tree) if tree is not None else None,
+            controller=controller,
         )
 
     def output(self, task: Task) -> str | None:
@@ -407,7 +481,12 @@ class Shell:
 
         return sorted(self.catalogue.tasks, key=order)
 
+    def location_changed(self) -> None:
+        if isinstance(self.prompt, (Switcher, History)) and self.prompt.entry.get_text().strip():
+            self.prompt.refresh()
+
     def sidebar(self, *, changed: bool = False) -> None:
+        self.activity.worktrees.sync({task.cwd for task in self.catalogue.tasks if not task.remote})
         if isinstance(self.prompt, Switcher):
             self.prompt.refresh()
 
@@ -514,8 +593,8 @@ class Shell:
         if self.current is task and task.id not in self.closing:
             self.spawn(task, task.command, controller=True)
 
-    def empty(self, task: Task) -> bool:
-        return not self.launching(task) and not sway.windows(sway.subtree(task))
+    def empty(self, task: Task, tree: sway.Node | None = None) -> bool:
+        return not self.launching(task) and not sway.windows(sway.subtree(task, tree))
 
     def launching(self, task: Task) -> bool:
         return any(t is task for t, _, _ in self.pending.values()) or any(
@@ -546,7 +625,7 @@ class Shell:
         task: Task,
         argv: list[str],
         *,
-        tab: bool = False,
+        anchor: int | None = None,
         controller: bool = False,
         cwd: str | None = None,
         placement: Placement | None = None,
@@ -559,7 +638,6 @@ class Shell:
         key = (remote, viewer.session) if remote and viewer else None
         if key in self.viewers:
             return None
-        anchor = sway.prepare_tab() if tab else None
         cwd = cwd or task.cwd
         variables: dict[str, str] = {}
         try:
@@ -592,11 +670,15 @@ class Shell:
                 del self.viewers[key]
             if not placement:
                 self.pending.pop(process.pid, None)
+                if job := self.closing.get(task.id):
+                    job.changed()
             self.control.ended(task, variables["ATOWM_TOKEN"])
 
         def placed() -> None:
             if placement:
                 self.placements.discard(placement)
+                if job := self.closing.get(task.id):
+                    job.changed()
 
         def reap() -> None:
             if placement:
@@ -624,11 +706,12 @@ class Shell:
             placement = Placement(task, req)
             self.spawn(task, req["command"], placement=placement)
             return placement.result
-        if not sway.focus_path(sway.subtree(task)):
+        tree = sway.query("get_tree")
+        if not sway.focus_path(sway.subtree(task, tree)):
             raise ValueError("Focus this workspace before opening native windows")
         if op == "split":
             sway.command({"horizontal": "split h", "vertical": "split v"}[req["axis"]])
-        return self.spawn(task, req["command"], tab=op == "tab")
+        return self.spawn(task, req["command"], anchor=sway.prepare_tab(tree) if op == "tab" else None)
 
     def shutdown(self) -> None:
         for placement in self.placements:
@@ -636,18 +719,20 @@ class Shell:
         if self.guide:
             self.guide.close()
         for job in self.closing.values():
-            GLib.source_remove(job.timer)
+            job.stop()
         self.window.get_screen().disconnect(self.monitor_signal)
         # Retire GTK callbacks on the main thread while their owners are alive.
         for overlay in (self.prompt, self.form, self.help):
             if overlay:
                 overlay.window.destroy()
         self.window.destroy()
+        self.system.stop()
         self.notifications.stop()
         self.ssh.stop()
         self.bars.stop()
         self.activity.stop()
         self.events.close()
+        self.desktops.stop()
         self.control.close()
         self.pool.shutdown(wait=True)
 

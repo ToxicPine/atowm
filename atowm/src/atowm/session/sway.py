@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import subprocess
 import threading
@@ -21,6 +22,7 @@ from atowm.model import Task
 
 class Event(TypedDict, total=False):
     change: str
+    first: bool
     binding: dict[str, str]
     current: Node
     container: Node
@@ -76,11 +78,11 @@ def edit(text: str) -> None:
             raise OutcomeUnknown("Unexpected Sway reply. Inspect the tree before retrying.")
 
 
-def subtree(task: Task) -> Node:
+def subtree(task: Task, tree: Node | None = None) -> Node:
     name = workspace(task)
-    return next(
-        (n for n in nodes(query("get_tree")) if n["type"] == "workspace" and n["name"] == name), Node()
-    )
+    if tree is None:
+        tree = query("get_tree")
+    return next((n for n in nodes(tree) if n["type"] == "workspace" and n["name"] == name), Node())
 
 
 def focus_path(root: Node) -> list[Node]:
@@ -94,9 +96,9 @@ def focus_path(root: Node) -> list[Node]:
     return []
 
 
-def prepare_tab() -> int | None:
+def prepare_tab(tree: Node) -> int | None:
     """Wrap just the focused tile, or reuse its existing title strip."""
-    path = focus_path(query("get_tree"))
+    path = focus_path(tree)
     if len(path) < 2 or path[-1]["type"] not in ("con", "floating_con"):
         return None
     parent, target = path[-2:]
@@ -159,26 +161,57 @@ class Events:
         dispatch: Callable[[Callable[[Event], None], Event], object],
         handler: Callable[[Event], None],
     ) -> None:
-        # One long-lived subscription. No desktop polling, including when idle.
-        self.process = subprocess.Popen(
-            [
-                "swaymsg",
-                "-r",
-                "-m",
-                "-t",
-                "subscribe",
-                '["workspace","output","binding","window","shutdown"]',
-            ],
-            stdout=subprocess.PIPE,
-        )
+        self.dispatch, self.handler = dispatch, handler
+        self.closed = threading.Event()
+        self.process: subprocess.Popen[bytes] | None = None
+        self.thread = threading.Thread(target=self.listen, daemon=True, name="sway-events")
+        self.thread.start()
 
-        def listen() -> None:
-            assert self.process.stdout is not None
-            for line in self.process.stdout:
-                dispatch(handler, json.loads(line))
+    def deliver(self, event: Event) -> None:
+        if not self.closed.is_set():
+            self.handler(event)
 
-        threading.Thread(target=listen, daemon=True).start()
+    def listen(self) -> None:
+        # Sway sends a first tick after installing the subscription. Resync
+        # then, so a change in the startup or reconnect gap cannot be missed.
+        command = [
+            "swaymsg",
+            "-r",
+            "-m",
+            "-t",
+            "subscribe",
+            '["workspace","output","binding","window","shutdown","tick"]',
+        ]
+        delay = 0.25
+        while not self.closed.is_set():
+            try:
+                with subprocess.Popen(command, stdout=subprocess.PIPE) as process:
+                    self.process = process
+                    assert process.stdout
+                    try:
+                        if self.closed.is_set():
+                            return
+                        for line in process.stdout:
+                            event: Event = json.loads(line)
+                            if not isinstance(event, dict):
+                                raise ValueError("Invalid Sway event")
+                            if event.get("first"):
+                                delay = 0.25
+                            self.dispatch(self.deliver, event)
+                            if event.get("change") == "exit":
+                                return
+                    finally:
+                        process.terminate()
+                        self.process = None
+            except (OSError, ValueError) as error:
+                logging.warning("Sway event stream interrupted: %s", error)
+            if not self.closed.is_set():
+                self.dispatch(self.deliver, Event(change="disconnected"))
+            self.closed.wait(delay)
+            delay = min(5, delay * 2)
 
     def close(self) -> None:
-        self.process.terminate()
-        self.process.wait()
+        self.closed.set()
+        if process := self.process:
+            process.terminate()
+        self.thread.join(timeout=1)

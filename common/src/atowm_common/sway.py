@@ -43,7 +43,10 @@ def query(kind: Literal["command"], *args: str) -> list[Reply]: ...
 
 
 def query(kind: str, *args: str) -> Node | list[Node] | list[Reply]:
-    result = subprocess.run(["swaymsg", "-r", "-t", kind, *args], capture_output=True)
+    try:
+        result = subprocess.run(["swaymsg", "-r", "-t", kind, *args], capture_output=True, timeout=3)
+    except subprocess.TimeoutExpired as error:
+        raise TimeoutError("Sway IPC timed out") from error
     # swaymsg exits 2 with a structured error from the compositor.
     if result.returncode and not (kind == "command" and result.returncode == 2 and result.stdout):
         raise ValueError(result.stderr.decode(errors="replace").strip() or "Sway IPC failed")

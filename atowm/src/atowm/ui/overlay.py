@@ -42,7 +42,7 @@ class Overlay:
         win.set_name("overlay")
         Layer.init_for_window(win)
         Layer.set_namespace(win, namespace)
-        outputs.place(win, monitor or outputs.focused(win.get_display()))
+        outputs.place(win, monitor or ui.focused_monitor)
         Layer.set_layer(win, Layer.Layer.OVERLAY)
         Layer.set_keyboard_mode(win, Layer.KeyboardMode.EXCLUSIVE)
         Layer.set_exclusive_zone(win, -1)

@@ -1,4 +1,4 @@
-{ runCommand, atowm, remote, viewer, sway, makeFontsConf, dejavu_fonts, dbus, mesa
+{ runCommand, atowm, remote, viewer, sway, makeFontsConf, dejavu_fonts, dbus, mesa, pipewire, wireplumber
 , stdenv, wayland, wayland-scanner, wayland-protocols, wlroots_0_20, libxkbcommon
 , gdk-pixbuf, librsvg, orbitron, jetbrains-mono
 , gtk3, gtk-layer-shell, gtk-vnc, gobject-introspection, grim, wtype, util-linux, kitty, xmessage, gitMinimal, libnotify }:
@@ -48,6 +48,8 @@ in runCommand "atowm-session-test" {
   export GDK_PIXBUF_MODULE_FILE="$TMPDIR/loaders.cache"
   ${gdk-pixbuf.dev}/bin/gdk-pixbuf-query-loaders \
     ${librsvg}/lib/gdk-pixbuf-2.0/*/loaders/*.so > "$GDK_PIXBUF_MODULE_FILE"
+  PATH=${pipewire}/bin:${wireplumber}/bin:$PATH \
+    dbus-run-session --config-file=${dbus}/share/dbus-1/session.conf -- timeout 40 python ${./integration/audio.py}
   dbus-run-session --config-file=${dbus}/share/dbus-1/session.conf -- bash ${./integration/session.sh} ${./integration/session.py} ${atowm}/share/atowm/sway.conf ${./integration/remote.py}
   touch "$out"
 ''

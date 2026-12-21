@@ -48,11 +48,28 @@ class Displays(unittest.TestCase):
             {"name": "DP-1", "active": False},
         ]
         with patch.object(system, "run", return_value=json.dumps(data)):
-            (panel,) = displays.discover((-1920, 0))
-        self.assertTrue(panel.here)
+            (output,) = displays.discover()
+        self.assertEqual(output.origin, (-1920, 0))
+        panel = output.display
+        (path / "intel_backlight" / "max_brightness").write_text("16")
+        (path / "intel_backlight" / "brightness").write_text("12")
+        with patch.object(system, "run", side_effect=AssertionError("spawned a passive reader")):
+            self.assertEqual(displays.brightness(panel), system.Level(75, maximum=16))
         with patch.object(system, "brightness", return_value=system.Level(50)) as adjust:
             self.assertEqual(displays.brightness(panel, 50), system.Level(50))
             adjust.assert_called_once_with("intel_backlight", 50)
+
+    def test_unreadable_edid_only_disables_that_output(self) -> None:
+        broken = self.connector("card0-DP-1", 1)
+        healthy = self.connector("card0-DP-2", 2)
+        (broken / "edid").unlink()
+        data = [{"name": f"DP-{i}", "active": True, "rect": {"x": i * 100, "y": 0}} for i in (1, 2)]
+        with patch.object(system, "run", return_value=json.dumps(data)):
+            failed, ready = displays.discover()
+        self.assertIn("DP-1", failed.issue)
+        self.assertIsNone(failed.display.connector)
+        self.assertEqual(ready.display.connector, healthy)
+        self.assertFalse(ready.issue)
 
     def test_duplicate_connectors_require_identity(self) -> None:
         self.connector("card0-DP-1", 12)
@@ -98,8 +115,7 @@ class Displays(unittest.TestCase):
         return displays.Display(
             "HDMI-A-1",
             "Panel",
-            "This display",
-            True,
+            "HDMI-A-1",
             path,
             (path / "edid").read_bytes(),
             bus=displays.ddc_bus(path),

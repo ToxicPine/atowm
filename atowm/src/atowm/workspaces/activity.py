@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import time
-from concurrent.futures import Future, ThreadPoolExecutor
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from math import ceil
 from pathlib import Path
 
 from atowm_viewer import Target
 
 from atowm.model import Launch, Task, remote_project
-from atowm.projects import linked_head
+from atowm.reading import Reading, Unavailable
 from atowm.session.ssh import Connections
 from atowm.ui import glyphs
-from atowm.ui.bindings import Gio, GLib, Gtk, Pango
+from atowm.ui.bindings import GLib, Gtk, Pango
 from atowm.ui.widgets import TextLines, box, label
+from atowm.workspaces.worktrees import Worktrees
 
 STATUS_NAMES = {
     "attention": "Needs input",
@@ -50,14 +52,19 @@ class Detail(Gtk.Box):
 
 
 class Device(Detail):
-    def __init__(self, target: Target, ssh: Connections | None) -> None:
+    def __init__(self, target: Target, ssh: Connections | None, *, live: bool = True) -> None:
         super().__init__(glyphs.DEVICE)
         self.prefix = f"ssh -p {target.port} " if target.port else "ssh "
-        if ssh:
-            ssh.resolve(target, self.display)
+        self.destination = target.destination
+        if ssh and live:
+            detach = ssh.resolve(target).subscribe(self.update)
+            self.connect("destroy", lambda _: detach())
         else:
-            # The address is still being typed. Never run ssh -G on partial hostnames.
-            self.display(target.destination)
+            # Draft addresses and numbered guides only show a snapshot.
+            self.display(ssh.name(target) if ssh else target.destination)
+
+    def update(self, reading: Reading[str]) -> None:
+        self.display(self.destination if isinstance(reading, Unavailable) else reading.value)
 
     def display(self, name: str) -> None:
         self.name.set_text(self.prefix + name)
@@ -88,78 +95,17 @@ class Branch(Detail):
         self.name.set_tooltip_text(f"Worktree · {branch}\n{self.cwd}")
         self.show()
 
-
-class Worktrees:
-    """Discover each checkout off the GTK thread. Watch only linked worktree HEADs."""
-
-    def __init__(self, pool: ThreadPoolExecutor) -> None:
-        self.pool = pool
-        self.rows: dict[str, set[Branch]] = {}
-        self.branches: dict[str, str] = {}
-        self.monitors: dict[str, Gio.FileMonitor] = {}
-        self.closed = False
-
-    def attach(self, cwd: str) -> Branch:
-        row = Branch(cwd)
-        if cwd not in self.rows:
-            subscribers = self.rows[cwd] = set()
-            self.pool.submit(linked_head, cwd).add_done_callback(
-                lambda f: GLib.idle_add(self.discovered, cwd, subscribers, f)
-            )
-        self.rows[cwd].add(row)
-        row.connect("destroy", self.detach)
-        if cwd in self.branches:
-            row.display(self.branches[cwd])
-        return row
-
-    def detach(self, row: Branch) -> None:
-        subscribers = self.rows[row.cwd]
-        subscribers.discard(row)
-        if not subscribers:
-            # Moving a row to another section can reattach it in the same GTK turn.
-            GLib.idle_add(self.release, row.cwd)
-
-    def release(self, cwd: str) -> None:
-        if self.rows.get(cwd):
-            return
-        self.rows.pop(cwd, None)
-        self.branches.pop(cwd, None)
-        if monitor := self.monitors.pop(cwd, None):
-            monitor.cancel()
-
-    def discovered(self, cwd: str, subscribers: set[Branch], result: Future[Path | None]) -> None:
-        if self.closed or self.rows.get(cwd) is not subscribers or not (head := result.result()):
-            return
-        try:
-            monitor = Gio.File.new_for_path(str(head)).monitor_file(Gio.FileMonitorFlags.NONE, None)
-            monitor.connect("changed", lambda *_: self.refresh(cwd, head))
-            self.monitors[cwd] = monitor
-        except GLib.Error:
-            pass
-        self.refresh(cwd, head)
-
-    def refresh(self, cwd: str, head: Path) -> None:
-        if self.closed or cwd not in self.rows:
-            return
-        try:
-            ref = head.read_text(errors="replace").strip()
-        except OSError:
-            ref = ""
-        branch = ref.removeprefix("ref: refs/heads/") if ref.startswith("ref: ") else ref[:8]
-        self.branches[cwd] = branch or "Worktree"
-        for row in self.rows[cwd]:
-            row.display(self.branches[cwd])
-
-    def stop(self) -> None:
-        self.closed = True
-        for monitor in self.monitors.values():
-            monitor.cancel()
+    def update(self, reading: Reading[str]) -> None:
+        if isinstance(reading, Unavailable):
+            self.hide()
+        else:
+            self.display(reading.value)
 
 
 class WorkspaceRow(TextLines):
     """Project and status share a baseline. Only extra details extend the row."""
 
-    def __init__(self, project: str, title: str, ssh: Connections) -> None:
+    def __init__(self, project: str, title: str, ssh: Connections, *, live: bool = True) -> None:
         super().__init__("workspaceRow")
         self.metadata = box(spacing=8)
         remote = remote_project(project)
@@ -176,7 +122,7 @@ class WorkspaceRow(TextLines):
         self.headline.pack_start(self.title, True, True, 0)
         self.add(self.headline)
         if remote:
-            self.add(Device(remote, ssh))
+            self.add(Device(remote, ssh, live=live))
 
     @classmethod
     def saved(cls, entry: Launch, timestamp: str, ssh: Connections) -> WorkspaceRow:
@@ -190,9 +136,9 @@ class WorkspaceRow(TextLines):
 
 
 class Activity:
-    def __init__(self, pool: ThreadPoolExecutor, ssh: Connections) -> None:
+    def __init__(self, pool: ThreadPoolExecutor, ssh: Connections, changed: Callable[[], None]) -> None:
         self.ssh = ssh
-        self.worktrees = Worktrees(pool)
+        self.worktrees = Worktrees(pool, changed)
         self.clocks: dict[Gtk.Label, Task] = {}
         self.timer: int | None = None
         self.deadline = 0.0
@@ -263,12 +209,22 @@ class Activity:
         if not self.clocks:
             self.cancel_timer()
 
-    def content(self, task: Task) -> WorkspaceRow:
-        row = WorkspaceRow(task.project, task.title, self.ssh)
+    def branch(self, cwd: str, *, live: bool = True) -> Branch:
+        row = Branch(cwd)
+        if state := self.worktrees.entries.get(cwd):
+            if live:
+                detach = state.subscribe(row.update)
+                row.connect("destroy", lambda _: detach())
+            else:
+                row.update(state.current)
+        return row
+
+    def content(self, task: Task, *, live: bool = True) -> WorkspaceRow:
+        row = WorkspaceRow(task.project, task.title, self.ssh, live=live)
         if task.attention or task.working or task.outcome:
             row.metadata.add(self.status(task))
         if not task.remote:
-            row.add(self.worktrees.attach(task.cwd))
+            row.add(self.branch(task.cwd, live=live))
         if task.attention:
             row.add(label(task.attention, "request", 32))
         return row
