@@ -356,6 +356,7 @@ try:
         # definitive and needs no second SSH connection.
         with patch("atowm_viewer.client.attach", wraps=attach) as connects:
             missing = Target.parse("ssh://example/missing-project")
+            assert "kitty.desktop" in {app.desktop for app in discover(missing)}
             failed = Viewer(missing, "b" * 32, "Editor", "kitty.desktop")
             pump(lambda: failed.ended and len(notices) == 4)
             assert notices[-1].title == "Could not open Editor on example"

@@ -223,7 +223,7 @@ class Client(unittest.TestCase):
         self.assertEqual((app.desktop, app.name), ("id", "App"))
         self.assertNotIn(target.path, " ".join(run.call_args.args[0]))
         self.assertNotIn("ATOWM_TOKEN", run.call_args.kwargs["env"])
-        self.assertEqual(json.loads(run.call_args.kwargs["input"]), dict(op="list", path=target.path))
+        self.assertEqual(json.loads(run.call_args.kwargs["input"]), dict(op="list", path=""))
 
     def test_artwork_is_optional_and_only_requested_revisions_are_accepted(self) -> None:
         target = Target.parse("ssh://box")

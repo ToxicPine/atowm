@@ -11,7 +11,7 @@ from atowm.reading import Failed, Reading, Unavailable
 from atowm.session.applications import RemoteImage
 from atowm.ui.bindings import Gio, GioUnix, GLib, Gtk
 from atowm.ui.picker import Picker
-from atowm.ui.widgets import TextLines, box, clipped_label, label
+from atowm.ui.widgets import TextLines, box, clipped_label
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -45,15 +45,9 @@ class Launcher(Picker[App]):
         ]
         self.apps = self.entries([])
         self.remote_apps = ui.ssh.applications(self.target) if self.target else None
-        if self.target:
-            self.status = label(f"Checking remote apps on {self.target.destination}…", "appDetail", 54)
-            self.details.get_style_context().add_class("summary")
-            self.details.add(self.status)
-            if menu := self.remote_apps:
-                detach = menu.menu(self.target).subscribe(self.updated)
-                self.window.connect("destroy", lambda _: detach())
-            else:
-                self.status.set_text(f"SSH connection unavailable · {self.target.destination}")
+        if self.remote_apps:
+            detach = self.remote_apps.subscribe(self.updated)
+            self.window.connect("destroy", lambda _: detach())
         self.rows.retain_snapshot(self.window)
         self.rows.set_activate_on_single_click(True)
         self.present()
@@ -64,19 +58,11 @@ class Launcher(Picker[App]):
         return sorted(apps, key=lambda entry: entry[0])
 
     def updated(self, menu: Reading[list[RemoteApp]]) -> None:
-        if self.closing or not self.target:
+        # Keep an open picker's selection stable during outages. A new
+        # picker starts with local wrappers until discovery succeeds.
+        if self.closing or isinstance(menu, Unavailable):
             return
-        host = self.target.destination
-        if isinstance(menu, Failed):
-            self.status.set_text(f"{menu.message} · {host}")
-            self.status.set_tooltip_text(menu.detail or menu.message)
-        elif isinstance(menu, Unavailable):
-            self.status.set_text(f"Checking remote apps on {host}…")
-            self.status.set_tooltip_text(None)
-        else:
-            self.status.set_text(f"Connected to {host}")
-            self.status.set_tooltip_text(self.task.project)
-        apps = self.entries([] if isinstance(menu, Unavailable) else menu.value)
+        apps = self.entries(menu.value)
         if apps == self.apps:
             return
         selected = self.matches[self.index] if self.matches else None
@@ -127,6 +113,16 @@ class Launcher(Picker[App]):
         if not self.matches or self.closing:
             return
         app = self.matches[self.index]
+        if isinstance(app, RemoteApp) and self.remote_apps and self.target:
+            state = self.remote_apps.current
+            if isinstance(state, Unavailable):
+                reason = "Waiting for remote apps. Try again shortly."
+                if isinstance(state, Failed):
+                    reason = state.detail or state.message
+                self.notify_error(f"Could not open {app.name} on {self.target.destination}", reason)
+                return
+        if self.error_id:
+            self.ui.notifications.remove(self.error_id)
         self.dismiss(after=lambda: self.launch(app))
 
     def launch(self, app: App) -> None:

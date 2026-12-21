@@ -46,7 +46,7 @@ class Connection(State[str]):
         super().__init__()
         self.target = target
         self.login = login
-        self.projects: set[Target] = set()
+        self.visible = True
         self.apps = Applications(self)
         self.stopped = threading.Event()
         self.process: subprocess.Popen[bytes] | None = None
@@ -65,11 +65,6 @@ class Connection(State[str]):
         if self.timer:
             GLib.source_remove(self.timer)
             self.timer = 0
-
-    def show(self, projects: set[Target]) -> None:
-        if self.projects != projects:
-            self.projects = projects
-            self.apps.refresh()
 
     def update(self, control: str | None = None, detail: str = "") -> None:
         if self.stopped.is_set():
@@ -177,17 +172,19 @@ class Connections:
 
     def sync(self, remotes: dict[Gdk.Monitor, Target]) -> dict[Gdk.Monitor, Connection]:
         endpoints = {monitor: target.endpoint for monitor, target in remotes.items()}
-        active: dict[Target, set[Target]] = {}
-        for monitor, endpoint in endpoints.items():
-            active.setdefault(endpoint, set()).add(remotes[monitor])
-        for target, projects in active.items():
+        active = set(endpoints.values())
+        for target in active:
             if timer := self.idle.pop(target, None):
                 GLib.source_remove(timer)
-            if target not in self.links:
+                link = self.links[target]
+                link.visible = True
+                link.apps.refresh()
+            elif target not in self.links:
                 self.links[target] = Connection(target, self.resolve(target))
-            self.links[target].show(projects)
         for target in self.links.keys() - active - self.idle.keys():
-            self.links[target].show(set())
+            link = self.links[target]
+            link.visible = False
+            link.apps.cancel()
             self.idle[target] = GLib.timeout_add_seconds(30, self.expire, target)
         return {monitor: self.links[target] for monitor, target in endpoints.items()}
 

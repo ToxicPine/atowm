@@ -119,8 +119,8 @@ def start(directory: Path, desktop: str, path: str) -> None:
 def handle(message: dict[str, str]) -> dict[str, object]:
     op = message["op"]
     if op == "list":
-        project_directory(message["path"])
         if message.get("check_only") == "1":
+            project_directory(message["path"])
             return dict(status="ok")
         return dict(status="ok", apps=catalogue())
     if op == "icons":

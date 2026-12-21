@@ -153,7 +153,8 @@ def _valid_text(value: object) -> bool:
 
 
 def discover(target: Target, control: str = "none") -> list[RemoteApp]:
-    rows = request(target, "list", control=control, path=target.path).get("apps")
+    # The catalogue belongs to the login. Older helpers require a path field.
+    rows = request(target, "list", control=control, path="").get("apps")
     if not isinstance(rows, list):
         raise ValueError("Missing remote application list")
     apps = []
@@ -172,11 +173,6 @@ def discover(target: Target, control: str = "none") -> list[RemoteApp]:
             icon = key if isinstance(key, str) and icons.KEY.fullmatch(key) else ""
             apps.append(RemoteApp(desktop, name, detail, search, icon))
     return apps
-
-
-def check_menu_path(target: Target, control: str) -> None:
-    """Other visible folders share this login's menu. Older helpers return the full list."""
-    request(target, "list", control=control, path=target.path, check_only="1")
 
 
 def fetch_icons(target: Target, apps: tuple[RemoteApp, ...], control: str = "none") -> dict[str, bytes]:

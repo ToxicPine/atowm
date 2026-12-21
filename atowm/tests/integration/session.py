@@ -20,11 +20,11 @@ from atowm.model import Catalogue, Launch, Task, Timer, uid
 from atowm.notifications.feed import Notice
 from atowm.notifications.inbox import Inbox
 from atowm.projects import Project
-from atowm.reading import Checking, Failed, Ready, State
+from atowm.reading import Checking, Failed, Ready
 from atowm.session import sway
 from atowm.session.launcher import Launcher
 from atowm.session.shell import Shell
-from atowm.session.ssh import Connection, login
+from atowm.session.ssh import Connection, Connections, login
 from atowm.session.targets import Pane, Tab, panes
 from atowm.status import battery, dbus, displays, power, system
 from atowm.status import network as links
@@ -2214,36 +2214,32 @@ def exercise_app_cache() -> None:
     with (
         patch.object(Connection, "run"),
         patch("atowm.session.applications.discover", return_value=apps) as discover,
-        patch("atowm.session.applications.check_menu_path") as check,
         patch("atowm.session.applications.fetch_icons") as fetch,
     ):
-        link = Connection(first.endpoint, State[str]())
+        monitor = shell.window.get_display().get_monitor(0)
+        assert monitor
+        connections = Connections(shell.pool, lambda: None)
+        link = connections.sync({monitor: first})[monitor]
         menu = link.apps
         try:
             # Transport errors retry. A successful reply without one requested
             # revision means the helper could not render that particular file.
             fetch.side_effect = [RequestError("Timeout"), {last: bytes(icons.PIXELS)}]
-            link.show({first})
             link.update("/test/master")
             pump(lambda: menu.pending is None, "Initial icon batches did not settle")
             assert menu.icons[last] and menu.icons[apps[-2].icon] is None
             assert apps[0].icon not in menu.icons
             fetch.side_effect = None
             fetch.return_value = {}
-            link.show({second})
-            pump(lambda: menu.pending is None, "Second folder did not load")
+            # A workspace switch on the same host must not restart discovery.
+            assert connections.sync({monitor: second})[monitor] is link
+            assert connections.applications(second) is menu and menu.current == Ready(apps)
+            discover.assert_called_once_with(first.endpoint, "/test/master")
+            menu.refresh()
+            pump(lambda: menu.pending is None, "Failed artwork did not retry")
             assert fetch.call_count == 3 and fetch.call_args.args[1] == tuple(apps[: icons.BATCH])
-            link.show({first})
-            assert menu.menu(first).current == Ready(apps)
-            pump(lambda: menu.pending is None, "First folder did not revalidate")
-            discover.reset_mock()
-            link.show({first, second})
-            pump(lambda: menu.pending is None, "Shared menu did not settle")
-            assert discover.call_count == check.call_count == 1
-            assert {discover.call_args.args[0], check.call_args.args[0]} == {first, second}
-            assert fetch.call_count == 3
             readings = []
-            detach = menu.menu(first).subscribe(readings.append)
+            detach = menu.subscribe(readings.append)
             menu.refresh()
             pump(lambda: menu.pending is None, "Menu revalidation did not finish")
             assert readings == [Ready(apps)]  # Immediate replay, no unchanged refresh.
@@ -2251,12 +2247,12 @@ def exercise_app_cache() -> None:
             assert isinstance(readings[-1], Failed) and set(menu.icons) == {last}
             detach()
             link.update("/test/another")
-            assert isinstance(menu.menu(first).current, Checking)
+            assert isinstance(menu.current, Checking)
             pump(lambda: menu.pending is None, "Reconnected menu did not settle")
-            assert menu.menu(first).current == menu.menu(second).current == Ready(apps)
+            assert menu.current == Ready(apps)
             assert len(readings) == 2
         finally:
-            link.stop()
+            connections.stop()
 
 
 def exercise_remote() -> None:
@@ -2351,8 +2347,7 @@ def exercise_remote() -> None:
         assert shell.ssh.control_path(Target.parse("ssh://user@lab:2223")) == "none"
         with patch("atowm.session.ssh.UNREACHABLE_MS", 20):
             connection.update(detail="No route to host")
-        assert "SSH connection failed" in picker.status.get_text()
-        assert picker.status.get_tooltip_text() == "No route to host"
+        assert not picker.details.get_children() and not picker.error_id
         assert server.icon.get_style_context().has_class("ssh-retrying")
         timer = connection.timer
         connection.update(detail="No route to host")
@@ -2374,6 +2369,18 @@ def exercise_remote() -> None:
         pump(lambda: menu.pending is None, "Remote artwork did not finish")
         assert image.get_storage_type() == Gtk.ImageType.SURFACE and image in menu.images
         assert picker.matches == [row] and picker.entry.get_text() == "editor"
+        assert not picker.details.get_children() and not picker.error_id
+        connection.update(detail="No route to host")
+        assert picker.matches == [row] and not picker.error_id
+        with patch.object(shell, "spawn") as spawn:
+            picker.accept()
+            check_error(picker, "Could not open A remote editor on user@lab")
+            assert shell.notifications.feed.history[picker.error_id].body == "No route to host"
+            assert picker.entry.get_text() == "editor" and not picker.closing
+            spawn.assert_not_called()
+        connection.update("/test/master")
+        pump(lambda: menu.pending is None, "Remote menu did not recover")
+        assert picker.matches == [row] and picker.matches[picker.index] == row
         picker.entry.set_text("")
         with patch.object(shell, "spawn") as spawn:
             picker.launch(row)
@@ -2389,25 +2396,31 @@ def exercise_remote() -> None:
         shell.viewers[key] = (visible, existing)
         assert [app.get_id() for _, _, app in picker.entries([])] == ["backend.desktop"]
         assert len(picker.entries([row])) == 2
+        picker.select(next(i for i, app in enumerate(picker.matches) if app.get_id() == "backend.desktop"))
         for error in (
-            Rejected("Directory not found", "Directory not found · /remote only"),
             Rejected("atowm-remote unavailable", "Command not found"),
             RequestError("SSH connection failed", "No route"),
         ):
             lookup.side_effect = error
             menu.refresh()
             pump(lambda: menu.pending is None, "Remote menu check did not finish")
-            assert [app.get_id() for app in picker.matches] == ["backend.desktop"]
-            assert error.summary in picker.status.get_text()
-            assert picker.status.get_tooltip_text() == str(error)
-        picker.accept()
+            assert picker.matches[picker.index].get_id() == "backend.desktop"
+            assert not picker.details.get_children()
+        # Reopening during an outage offers local wrappers only.
+        picker.dismiss()
+        pump(lambda: shell.prompt is None, "Launcher did not close")
+        shell.action("apps")
+        offline = shell.prompt
+        assert isinstance(offline, Launcher) and not offline.details.get_children()
+        assert [app.get_id() for app in offline.matches] == ["backend.desktop"]
+        offline.accept()
         proof = Path.home() / "backend-env"
         pump(
             lambda: proof.exists() and "ATOWM_SSH_PORT=2222" in proof.read_text(),
             "Missing backend environment",
         )
         env = proof.read_text().splitlines()
-        assert not menu.menu(task.remote).listeners and not menu.images
+        assert not menu.listeners and not menu.images
         # Preload with no launcher. Reopening must not issue another request.
         lookup.side_effect = discover
         menu.refresh()
@@ -2506,7 +2519,7 @@ def exercise_remote() -> None:
         GLib.source_remove(shell.ssh.idle[endpoint])
         shell.ssh.expire(endpoint)
         assert connection.stopped.is_set()
-        assert not menu.menus and not menu.icons and not menu.timer and menu.pending is None
+        assert not menu.listeners and not menu.icons and not menu.timer and menu.pending is None
         connection.update("/test/master")
         assert not server.get_visible() and not shell.ssh.links
 

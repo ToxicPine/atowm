@@ -40,11 +40,10 @@ a password. If SSH can't connect, the host lacks `sh`, or the check times out,
 the path is unverified. The workspace still opens so you can use local apps.
 Omitting the path skips the check.
 
-The launcher shows connection and directory failures inline. Hover for
-the underlying diagnostic, including SSH authentication or host key errors.
-The optional helper checks the folder again during discovery and launch.
-If it disappears between those checks, the viewer closes with one error
-notification. Recovery still finds running windows for the original path.
+You can browse the host’s apps even if the project folder has disappeared.
+When you launch a remote app, the helper checks the folder before starting it.
+If that fails, the viewer closes and a notification names the app, host
+and folder error. Recovery still finds running windows for the original path.
 
 ## Open a terminal over SSH
 
@@ -126,9 +125,8 @@ three seconds of inactivity and allows two missed replies. The connection
 stays open for 30 seconds after switching away. Remote app discovery and
 pending zmx closes can reuse it.
 
-A green icon with **atowm-remote unavailable** is normal on an SSH-only
-machine. Local wrappers still work. Hover over the launcher status for the
-remote lookup error.
+A green icon means SSH authenticated. An SSH-only host can show green
+while the launcher offers just your local SSH-capable apps.
 
 ## Optional Linux support for remote apps
 
@@ -139,8 +137,8 @@ remote lookup error.
   systemd user manager. It can run without a monitor or a desktop login.
 - Connect with `ssh dev` first to verify the host key. Check that
   `ssh -T -o BatchMode=yes dev atowm-remote --help` succeeds without a password
-  prompt. Use a key or an unlocked agent. The launcher checks in the background
-  and never asks for credentials. Hover over its connection status for errors.
+  prompt. Use a key or an unlocked agent. Background discovery never asks
+  for credentials.
 - If the host stops your user services after the last logout, ask its
   administrator about [user lingering](https://man7.org/linux/man-pages/man1/loginctl.1.html).
   The remote user manager must stay alive to keep apps running across a long
@@ -176,11 +174,12 @@ fails, the rest can still load. A failed transfer retries on the next check.
 If the host can’t read an icon file, atowm tries that icon again when the
 file changes or SSH reconnects.
 
-Folders on the same SSH connection share one menu. When you return to a
-folder that passed its last check, its apps appear immediately while atowm
-checks the directory again. A missing directory hides remote apps in that
-workspace. Losing SSH hides them across the connection until a fresh check
-succeeds. Local wrappers remain available in both cases.
+Folders on the same SSH connection share one menu. Switching between them
+doesn’t trigger another lookup. If SSH drops while you’re searching, the
+launcher keeps your results and selection in place. Trying to open a remote
+app shows a notification and leaves your search open so you can retry.
+Opening a new launcher while offline shows only local SSH-capable apps
+until discovery succeeds again.
 
 When you switch away from the last visible workspace on a host, polling
 stops. The menu stays in memory for the SSH connection’s 30-second grace
