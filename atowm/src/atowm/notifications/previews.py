@@ -24,6 +24,8 @@ LEFT, TOP = NOTICE.shadow_left, NOTICE.top
 STEP = HEIGHT + NOTICE.gap
 DEPTH = 24
 SHEET_HEIGHTS = (10, 7, 5)
+# Bound Pango shaping on rapid replacements. The inbox retains the original message.
+PREVIEW_CHARS = 256
 
 
 @cache
@@ -151,9 +153,11 @@ class Card:
         set_class(self.widget, "urgent", item.urgent)
         self.widget.get_accessible().set_name(f"{item.source} · {item.title}")
         self.header.update(item)
-        self.text = one_line(item.title) or one_line(item.body)
-        self.detail.set_text(one_line(item.body))
-        self.detail.set_visible(bool(item.title and item.body))
+        title = one_line(item.title)[:PREVIEW_CHARS]
+        body = one_line(item.body)[:PREVIEW_CHARS]
+        self.text = title or body
+        self.detail.set_text(body if title else "")
+        self.detail.set_visible(bool(title and body))
         self.meter.set_visible(bool(item.duration) and enabled(self.stack.catalogue))
         self.progress()
         self.letters = -1
@@ -285,6 +289,9 @@ class Previews:
         if not self.timer:
             return False
         GLib.source_remove(self.timer)
+        return self.settle_timer()
+
+    def settle_timer(self) -> bool:
         self.timer = 0
         return self.feed.tick(time.monotonic() - self.last, (c.item for c in self.cards.values()))
 
@@ -439,8 +446,7 @@ class Previews:
         self.window.input_shape_combine_region(region)
 
     def tick(self) -> bool:
-        self.timer = 0
-        if self.feed.tick(time.monotonic() - self.last):
+        if self.settle_timer():
             self.render()
         self.start_timer()
         return GLib.SOURCE_REMOVE

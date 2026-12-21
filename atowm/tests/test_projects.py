@@ -9,6 +9,13 @@ from atowm.projects import Project, linked_head, matches
 
 
 class Projects(unittest.TestCase):
+    def test_git_timeout_does_not_fall_back_to_a_plain_directory(self) -> None:
+        timeout = subprocess.TimeoutExpired("git", 10)
+        with patch("atowm.projects.subprocess.run", side_effect=timeout) as run:
+            with self.assertRaisesRegex(TimeoutError, "Git timed out"):
+                Project.inspect(Path.cwd())
+            self.assertEqual(run.call_args.kwargs["timeout"], 10)
+
     def test_search(self) -> None:
         paths = ["/dev/data/API", "/dev/data", "/dev/Keyboard", "/dev/keybindings"]
         self.assertEqual(matches(paths, ""), paths)

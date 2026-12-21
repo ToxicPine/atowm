@@ -109,6 +109,7 @@ class Feed:
         for item in displayed:
             ident = item.id
             if self.history.get(ident) is not item or ident not in self.queue:
+                changed = True  # The displayed card is stale and must be reconciled.
                 continue
             if item.duration:
                 item.remaining = max(0, item.remaining - elapsed)

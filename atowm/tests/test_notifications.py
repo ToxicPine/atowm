@@ -11,6 +11,7 @@ class Notifications(unittest.TestCase):
         a, b = [feed.push(item) for item in old]
         c = feed.push(Notice("App", "Queued", ""))
         feed.push(Notice("App", "Updated", ""), a)
+        self.assertTrue(feed.tick(1, old[:1]))
         self.assertTrue(feed.tick(5, old))
         self.assertEqual(feed.visible, [a, c])
         self.assertEqual([feed.history[i].remaining for i in (a, b, c)], [5, 0, 5])

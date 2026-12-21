@@ -2805,6 +2805,7 @@ def exercise_notifications() -> None:
         overflow = "Long text\n" * 75
         center.push(Notice("Service " * 16, overflow, overflow * 12), first_id)
         pump(lambda: card.detail.get_layout().is_ellipsized(), "Replacement did not settle")
+        assert len(card.detail.get_text()) <= 256 and feed.history[first_id].body == overflow * 12
         for line in (card.header.source, card.title, card.detail):
             assert line.get_single_line_mode() and line.get_layout().get_line_count() == 1
             assert line.get_layout().is_ellipsized(), line.get_text()[:20]
