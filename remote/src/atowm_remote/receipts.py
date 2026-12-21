@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -57,7 +58,8 @@ def lookup(session: str, op: str, key: str) -> Reply:
 def once(message: dict[str, str], perform: Callable[[], Reply]) -> Reply:
     """Reserve before dispatch, then commit the answer before writing to SSH."""
     request = identity(message["session"], message["op"], message["key"])
-    fingerprint = hashlib.sha256(json.dumps(message, sort_keys=True).encode()).digest()
+    arguments = {k: v for k, v in message.items() if k not in ("attach", "reports")}
+    fingerprint = hashlib.sha256(json.dumps(arguments, sort_keys=True).encode()).digest()
     with database() as db:
         now = int(time.time())
         with db:
@@ -85,9 +87,14 @@ def once(message: dict[str, str], perform: Callable[[], Reply]) -> Reply:
         # Never hold the database lock while calling systemd or Sway. A crash
         # here leaves a reservation, not permission to act on a new window.
         reply = perform()
-        with db:
-            db.execute(
-                "UPDATE receipts SET reply=? WHERE session=? AND op=? AND key=?",
-                (json.dumps(reply), *request),
-            )
+        try:
+            with db:
+                db.execute(
+                    "UPDATE receipts SET reply=? WHERE session=? AND op=? AND key=?",
+                    (json.dumps(reply), *request),
+                )
+        except sqlite3.Error:
+            # The reservation still prevents a replay. Give a connected
+            # viewer the real answer even when we cannot save a copy.
+            logging.exception("Could not save remote %s result", message["op"])
         return reply

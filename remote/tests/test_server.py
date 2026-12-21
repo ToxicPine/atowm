@@ -1,5 +1,6 @@
 import json
 import os
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -11,7 +12,7 @@ from unittest.mock import patch
 from atowm_common.projects import DirectoryError
 from atowm_remote import receipts
 from atowm_remote.host import WayVNC, caption
-from atowm_remote.server import application, handle
+from atowm_remote.server import answer, application, handle
 
 SESSION = "a" * 32
 
@@ -73,7 +74,7 @@ class Server(unittest.TestCase):
             tree = dict(nodes=[dict(pid=42, id=2), dict(pid=43, id=3, focused=True)])
             with (
                 patch("atowm_common.sway.query", return_value=tree),
-                patch("atowm_common.sway.command") as command,
+                patch("atowm_common.sway.edit") as command,
             ):
                 reply = handle(dict(op="close", session=SESSION))
                 command.assert_called_once_with("[con_id=3] kill")
@@ -144,7 +145,7 @@ class Receipts(unittest.TestCase):
         window = dict(pid=15, id=5, focused=True)
         with (
             patch("atowm_common.sway.query", return_value=window) as query,
-            patch("atowm_common.sway.command") as command,
+            patch("atowm_common.sway.edit") as command,
         ):
             reply = handle(self.close)
             self.assertEqual(reply, {"status": "ok", "last_window": True})
@@ -160,6 +161,23 @@ class Receipts(unittest.TestCase):
         self.assertEqual(
             handle(dict(check, op="receipt", session="c" * 32))["receipt"], dict(status="unknown")
         )
+
+    def test_launch_is_committed_before_the_stream_changes_hands(self) -> None:
+        launch = dict(op="start", session=SESSION, key=SESSION, desktop="a", path="/project")
+
+        def handoff(directory: Path, message: dict[str, str]) -> dict[str, str]:
+            self.assertEqual(receipts.lookup(SESSION, "start", SESSION), {"status": "ok"})
+            return {"status": "pending"}
+
+        with (
+            patch("atowm_remote.server.start") as start,
+            patch("atowm_remote.server.attach", side_effect=handoff) as attach,
+        ):
+            self.assertEqual(handle(dict(launch, attach="1", reports="1")), {"status": "pending"})
+            self.assertEqual(handle(launch), {"status": "ok"})
+            self.assertEqual(handle(dict(launch, attach="1")), {"status": "pending"})
+            start.assert_called_once()
+            self.assertEqual(attach.call_count, 2)
 
     def test_concurrent_launch_claim_is_visible_and_bound_to_the_payload(self) -> None:
         message = dict(op="start", session=SESSION, key=SESSION, desktop="a", path="/project")
@@ -185,6 +203,25 @@ class Receipts(unittest.TestCase):
             self.assertEqual(handle(message), first.result())
             start.assert_called_once()
 
+    def test_close_requires_one_sway_acknowledgement_and_never_repeats_an_uncertain_edit(self) -> None:
+        window = dict(pid=15, id=5, focused=True)
+        for index, (response, expected) in enumerate(
+            (
+                ([], {"status": "unknown"}),
+                (ValueError("Lost IPC reply"), {"status": "unknown"}),
+                ([{"success": False, "error": "No match"}], {"status": "error", "error": "No match"}),
+                ([{"success": True}], {"status": "ok", "last_window": True}),
+            )
+        ):
+            message = dict(self.close, key=f"{index:032x}")
+            with (
+                self.subTest(response=response),
+                patch("atowm_common.sway.query", side_effect=[window, response]) as query,
+            ):
+                self.assertEqual(handle(message), expected)
+                self.assertEqual(handle(message), expected)
+                self.assertEqual(query.call_count, 2)
+
     def test_crash_is_unknown_and_refusals_are_stable(self) -> None:
         with patch("atowm_remote.server.mutate", side_effect=SystemExit) as action:
             with self.assertRaises(SystemExit):
@@ -199,6 +236,30 @@ class Receipts(unittest.TestCase):
             action.assert_called_once()
         with self.assertRaisesRegex(ValueError, "Invalid request"):
             handle(dict(message, key="invalid"))
+
+    def test_receipt_storage_failure_before_and_after_dispatch(self) -> None:
+        accepted = dict(status="ok", last_window=True)
+        with patch("atowm_remote.server.mutate", return_value=accepted) as action:
+            with patch("sqlite3.connect", side_effect=sqlite3.OperationalError("Read-only")):
+                reply = answer(lambda: handle(self.close))
+                self.assertEqual(reply["status"], "error")
+                action.assert_not_called()
+
+            # Fail only the second write, after the command was accepted.
+            with receipts.database() as db:
+                db.execute("""CREATE TRIGGER fail_update BEFORE UPDATE ON receipts
+                              BEGIN SELECT RAISE(ABORT, 'Disk full'); END""")
+            with self.assertLogs(level="ERROR"):
+                self.assertEqual(handle(self.close), accepted)
+            self.assertEqual(handle(self.close), dict(status="pending"))
+            action.assert_called_once()
+
+    def test_busy_receipt_store_does_not_mean_the_outcome_is_unknown(self) -> None:
+        busy = sqlite3.OperationalError("Database busy")
+        busy.sqlite_errorcode = sqlite3.SQLITE_BUSY
+        check = dict(op="receipt", session=SESSION, key=SESSION, check="close")
+        with patch("sqlite3.connect", side_effect=busy):
+            self.assertEqual(handle(check)["receipt"], dict(status="pending"))
 
     def test_pruning_retains_recent_results(self) -> None:
         self.directory.rmdir()

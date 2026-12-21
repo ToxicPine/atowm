@@ -10,9 +10,9 @@ import threading
 from collections.abc import Callable
 from typing import TypedDict
 
-from atowm_common.protocol import OutcomeUnknown
 from atowm_common.sway import Node as Node
 from atowm_common.sway import command as command
+from atowm_common.sway import edit as edit
 from atowm_common.sway import nodes as nodes
 from atowm_common.sway import query as query
 from atowm_common.sway import windows as windows
@@ -61,21 +61,6 @@ def adopt(node: Node, task: Task) -> None:
         if not clients:
             raise ValueError("The desktop has disappeared")
         command(f"[con_id={clients[0]['id']}] rename workspace to {workspace(task)}")
-
-
-def edit(text: str) -> None:
-    """One scoped command must yield one explicit acknowledgement."""
-    try:
-        replies = query("command", text)
-    except (OSError, ValueError) as error:
-        raise OutcomeUnknown("Lost Sway reply. Inspect the tree before retrying.") from error
-    match replies:
-        case [{"success": True}]:
-            return
-        case [{"success": False} as result]:
-            raise ValueError(result.get("error", "Sway rejected the edit"))
-        case _:
-            raise OutcomeUnknown("Unexpected Sway reply. Inspect the tree before retrying.")
 
 
 def subtree(task: Task, tree: Node | None = None) -> Node:

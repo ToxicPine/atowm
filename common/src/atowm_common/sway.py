@@ -7,6 +7,8 @@ import subprocess
 from collections.abc import Iterator
 from typing import Literal, TypedDict, overload
 
+from atowm_common.protocol import OutcomeUnknown
+
 
 class Node(TypedDict, total=False):
     id: int
@@ -57,6 +59,21 @@ def command(text: str) -> None:
     for result in query("command", text):
         if not result["success"]:
             raise ValueError(result.get("error", "Sway rejected command"))
+
+
+def edit(text: str) -> None:
+    """One scoped command must yield one explicit acknowledgement."""
+    try:
+        replies = query("command", text)
+    except (OSError, ValueError) as error:
+        raise OutcomeUnknown("Lost Sway reply. Inspect the tree before retrying.") from error
+    match replies:
+        case [{"success": True}]:
+            return
+        case [{"success": False} as result]:
+            raise ValueError(result.get("error", "Sway rejected the edit"))
+        case _:
+            raise OutcomeUnknown("Unexpected Sway reply. Inspect the tree before retrying.")
 
 
 def nodes(root: Node) -> Iterator[Node]:

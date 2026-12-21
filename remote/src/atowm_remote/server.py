@@ -11,11 +11,13 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 from atowm_common import sway
 from atowm_common.desktop import GioUnix, GLib, description, installed, keywords
 from atowm_common.projects import DirectoryError, check_directory
+from atowm_common.protocol import OutcomeUnknown
 
 from atowm_remote import receipts
 from atowm_remote.receipts import Reply
@@ -136,39 +138,53 @@ def handle(message: dict[str, str]) -> dict[str, object]:
         raise ValueError("Invalid display ID")
     directory = runtime / f"atowm-vnc-{session}"
     if op in ("start", "close"):
+        # Record just the mutation. The same launch can be followed by
+        # attachment over this SSH stream or a different one.
+        action = partial(mutate, directory, message)
         if "key" in message:
-            return receipts.once(message, lambda: answer(lambda: mutate(directory, message)))
-        return mutate(directory, message)  # Older clients did not supply a key.
+            reply = receipts.once(message, lambda: answer(action))
+        else:
+            reply = action()  # Older clients did not supply a key.
+        if op == "start" and reply["status"] == "ok" and message.get("attach") == "1":
+            return attach(directory, message)
+        return reply
     if op == "receipt":
         return dict(status="ok", receipt=lookup(message))
     if op == "attach":
+        return attach(directory, message)
+    raise ValueError("Unknown remote operation")
 
-        def attached(status: str) -> Reply:
-            reply: Reply = dict(status=status)
-            if "check" in message:
-                reply["receipt"] = lookup(message)
-            return reply
 
+def attach(directory: Path, message: dict[str, str]) -> Reply:
+    def attached(status: str) -> Reply:
+        reply: Reply = dict(status=status)
+        if "check" in message:
+            reply["receipt"] = lookup(message)
+        return reply
+
+    if not directory.is_dir():
+        return attached("gone")
+    if message.get("reports") == "1":
+        # sshd leaves a stale socket when a connection dies. Rebind the
+        # same name in the unit's private directory for the next viewer.
+        reports = directory / "reports"
+        try:
+            reports.unlink(missing_ok=True)
+        except OSError:
+            pass  # Reporting is optional, even on the initial attachment.
+        else:
+            print(json.dumps(dict(status="reports", socket=str(reports))), flush=True)
+    endpoint = directory / "vnc"
+    for _ in range(100):
+        if endpoint.is_socket():
+            break
         if not directory.is_dir():
             return attached("gone")
-        if message.get("reports") == "1":
-            # sshd leaves a stale socket when a connection dies. Rebind the
-            # same name in the unit's private directory for the next viewer.
-            reports = directory / "reports"
-            reports.unlink(missing_ok=True)
-            print(json.dumps(dict(status="reports", socket=str(reports))), flush=True)
-        endpoint = directory / "vnc"
-        for _ in range(100):
-            if endpoint.is_socket():
-                break
-            if not directory.is_dir():
-                return attached("gone")
-            time.sleep(0.1)
-        else:
-            return dict(status="pending", error="Waiting for remote display")
-        print(json.dumps(attached("ready")), flush=True)
-        os.execlp("socat", "socat", "STDIO", f"UNIX-CONNECT:{endpoint}")
-    raise ValueError("Unknown remote operation")
+        time.sleep(0.1)
+    else:
+        return dict(status="pending", error="Waiting for remote display")
+    print(json.dumps(attached("ready")), flush=True)
+    os.execlp("socat", "socat", "STDIO", f"UNIX-CONNECT:{endpoint}")
 
 
 def lookup(message: dict[str, str]) -> Reply:
@@ -179,6 +195,11 @@ def lookup(message: dict[str, str]) -> Reply:
         if len(json.dumps(receipt)) > 3500:
             return dict(status="error", error="The host rejected the request.")
         return receipt
+    except sqlite3.OperationalError as error:
+        # A writer holding the database briefly can delay a lookup.
+        if getattr(error, "sqlite_errorcode", None) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            return dict(status="pending")
+        return dict(status="unknown")
     except (OSError, sqlite3.Error, ValueError):
         # Reading an old receipt must never prevent access to the display.
         return dict(status="unknown")
@@ -196,17 +217,15 @@ def mutate(directory: Path, message: dict[str, str]) -> Reply:
     focused = next((w for w in windows if w.get("focused")), None)
     if not focused:
         raise ValueError("No focused remote window")
-    try:
-        sway.command(f"[con_id={focused['id']}] kill")
-    except OSError:
-        # Sway may have accepted the command before its IPC connection failed.
-        return dict(status="unknown")
+    sway.edit(f"[con_id={focused['id']}] kill")
     return dict(status="ok", last_window=len(windows) == 1)
 
 
 def answer(action: Callable[[], Reply]) -> Reply:
     try:
         return action()
+    except OutcomeUnknown:
+        return dict(status="unknown")
     except DirectoryError as error:
         return dict(status="error", summary=error.summary, error=str(error))
     except subprocess.CalledProcessError as error:
@@ -215,8 +234,8 @@ def answer(action: Callable[[], Reply]) -> Reply:
         return dict(status="error", error=f"Remote command failed · {reason}")
     except (ValueError, KeyError, OSError, subprocess.SubprocessError, GLib.Error) as error:
         return dict(status="error", error=str(error))
-    except sqlite3.Error:
-        return dict(status="unknown")
+    except sqlite3.Error as error:
+        return dict(status="error", error=f"Could not reserve remote request · {error}")
 
 
 def read_request() -> Reply:
