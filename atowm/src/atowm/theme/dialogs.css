@@ -176,11 +176,8 @@ filechooser .view:disabled { color: @textSubtle; }
 .workspace .controlTile {
   padding: 18px 16px 16px;
   border: 1px solid @shadow;
-  background:
-    repeating-linear-gradient(135deg, @enamelShade, @enamelEdge 1px, @enamel 2px, @enamelShade 4px)
-      98% center / 5px 68% no-repeat,
-    linear-gradient(alpha(@enamelRaised, .52), transparent 52%, alpha(@shadow, .22)),
-    @enamelShade;
+  background: linear-gradient(alpha(@enamelRaised, .52), transparent 52%, alpha(@shadow, .22)),
+              @enamelShade;
   box-shadow: inset 1px 1px @enamelEdge, inset -1px -1px @enamelDeep, 0 1px @shadow;
 }
 .controlTile label { text-shadow: 0 1px @shadow; }
