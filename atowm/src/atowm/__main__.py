@@ -15,6 +15,7 @@ def main() -> None:
     sub = parser.add_subparsers(dest="op", required=True)
     sub.add_parser("session", help="start the shell inside Sway").add_argument("--config", type=Path)
     add_reports(sub.add_parser)
+    sub.add_parser("status", help="show this workspace's title and live state as JSON")
     sub.add_parser("tree")
     sub.add_parser("close", help="close all windows in this workspace and remove it")
     remember = sub.add_parser("remember", help="save a launch command in workspace history")
@@ -97,6 +98,11 @@ def main() -> None:
     if args.op == "remember":
         args.cwd = str(Path(args.cwd).expanduser().resolve())
     result = request(vars(args))
+    if args.op == "status":
+        if not isinstance(result, dict):
+            raise ValueError("Expected a workspace status from atowm")
+        print(json.dumps(result, separators=(",", ":")))
+        return
     if args.op == "capture":
         if not isinstance(result, str) or not result:
             raise ValueError("Missing capture target")

@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from atowm.integrations.waterfall import NAME, PATH
-from atowm.model import Catalogue, Launch, Task, uid
+from atowm.model import Catalogue, Launch, Task, Timer, uid
 from atowm.notifications.feed import Notice
 from atowm.notifications.inbox import Inbox
 from atowm.projects import Project
@@ -963,10 +963,10 @@ def exercise_sections() -> None:
 
     check_timer_column()
     short_width = clock.get_allocated_width()
-    saved.started = time.monotonic() - 3660
+    saved.run = Timer(time.monotonic() - 3660, int(time.time()) - 3660)
     pump(lambda: clock.get_allocated_width() > short_width, "Hour timer did not expand")
     check_timer_column()
-    assert shell.activity.deadline == saved.started + 3720
+    assert shell.activity.deadline == saved.run.monotonic + 3720
     shell.change(saved, "pin")
     assert not working.get_visible() and pinned.get_visible() and not pinned.header.get_active()
     pump(

@@ -78,7 +78,9 @@ _OPTIONAL = {
     "remember": {"command", "cwd", "title"},
     **{op: {"value"} for op in (*RUN_ACTIONS, "attention", "ack")},
 }
-_OPERATIONS = _REQUIRED.keys() | _OPTIONAL.keys() | {"lock", "unlock", "close", "tree", "windows"}
+_OPERATIONS = (
+    _REQUIRED.keys() | _OPTIONAL.keys() | {"lock", "unlock", "close", "status", "tree", "windows"}
+)
 
 
 def _text(value: object) -> bool:

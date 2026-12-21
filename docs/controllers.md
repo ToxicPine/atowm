@@ -49,6 +49,14 @@ Use `atowmctl ack` to clear an attention request. If the reporting controller ex
 
 The controller can use `atowm close` to close its workspace without a confirmation prompt, even while another workspace has focus. The last workspace stays open.
 
+## Read workspace status
+
+`atowm status` prints one JSON line for the controller’s workspace without acknowledging attention. Only `working` includes `started_at` (Unix seconds). The optional `attention` message can also appear with `idle`, `complete`, `stopped` or `failed`.
+
+```json
+{"title":"Review index rebuild","pinned":false,"snoozed":false,"state":{"kind":"working","started_at":1700000000},"attention":"Approve changes?"}
+```
+
 ## OpenCode example
 
 The [OpenCode plugin](examples/atowm.js) calls `atowmctl` for you. It follows one top-level conversation per OpenCode process. The session title becomes the workspace title, a busy turn starts the timer and permission requests appear in the notification inbox. The completion check means the turn ended without a session error. Check the conversation for the actual test results.
