@@ -168,7 +168,7 @@ filechooser .view:disabled { color: @textSubtle; }
 .workspace .controlTile {
   padding: 18px;
   border: 1px solid @border;
-  background: @surfaceHigh;
+  background: @surface;
 }
 .controlTile label { text-shadow: 0 1px @shadow; }
 .controlTile .tileIcon {
