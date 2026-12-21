@@ -8,6 +8,8 @@ import secrets
 from dataclasses import dataclass
 from urllib.parse import unquote, urlsplit
 
+TERMINAL_SESSION = re.compile("atowm-[0-9a-f]{16}")
+
 
 @dataclass(frozen=True)
 class Target:
@@ -84,7 +86,7 @@ class Target:
         args = self.ssh_args(terminal=True, control=control)
         if not self.path and not reports and not session:
             return args
-        if session and not re.fullmatch(r"atowm-[0-9a-f]{16}", session):
+        if session and not TERMINAL_SESSION.fullmatch(session):
             raise ValueError("Invalid terminal session")
         # A remote command passes through the user's shell before sh.
         # Encode every byte, including quotes and shell metacharacters.

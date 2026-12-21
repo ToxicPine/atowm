@@ -48,13 +48,27 @@ PATH. The check and the shell share one SSH login.
 - **With zmx**, each Kitty window gets a unique session name. Reconnecting
   in that window attaches to the same shell, including its working
   directory, variables and running jobs. If the host ended the session,
-  `zmx attach` starts a new one. Closing Kitty or pressing **Q** can leave
-  the session running. Use `zmx list` and `zmx attach NAME` on the host to
-  find it again. Type `exit` inside the shell to end it.
+  `zmx attach` starts a new one. Leave Kitty open at the retry prompt
+  to keep that shell.
 - **Without zmx**, Kitty warns that reconnecting starts a new shell in
   the project directory. The previous shell’s variables and jobs do not
   automatically return. A failed connection before the check completes
   leaves the host’s capabilities unknown.
+
+**Closing Kitty also asks zmx to end that terminal and its jobs.** Kitty
+sends a hangup when the window closes. The local SSH wrapper uses the
+window’s authenticated connection to run `zmx kill NAME` for its unique
+session. A network failure alone leaves the session running.
+
+If delivery fails, or you close the disconnected terminal with **Q**,
+**Ctrl+D** or the window close shortcut, Kitty can disappear immediately.
+The request stays in your local runtime directory. The top bar checks for
+pending closes while connected and sends them when SSH comes back. A new
+Kitty login with zmx also checks, so password-only hosts work. The SSH
+destination and port must match. The project directory can differ.
+An SSH failure keeps the request pending. A remote reply ends the attempt,
+including when the session is already gone. Logging out of the local
+desktop can clear pending requests before they reach the host.
 
 If you omit the path and zmx is unavailable, the terminal requests a
 normal SSH login with the host’s default shell. With a path, the local

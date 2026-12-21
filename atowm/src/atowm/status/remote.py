@@ -10,7 +10,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from atowm_viewer import Target
+from atowm_viewer import Target, zmx
 from atowm_viewer.client import ssh_environment
 
 from atowm.ui import glyphs
@@ -89,7 +89,11 @@ class Connection:
                     if control.is_socket():
                         self.control = str(control)
                         GLib.idle_add(self.update, name, True)
-                        ssh.wait()
+                        # Kitty can close while its own connection is down
+                        # even if this independent master never went away.
+                        while ssh.poll() is None and not self.stopped.is_set():
+                            zmx.flush(self.target, self.control)
+                            self.stopped.wait(1)
                         return True
                     if time.monotonic() >= deadline:
                         break

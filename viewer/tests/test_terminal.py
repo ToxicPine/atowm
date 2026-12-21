@@ -1,11 +1,13 @@
 import io
 import os
+import signal
 import subprocess
+import tempfile
 import unittest
 from contextlib import nullcontext, redirect_stdout
 from unittest.mock import call, patch
 
-from atowm_viewer import Target
+from atowm_viewer import Target, zmx
 from atowm_viewer.terminal import run
 
 
@@ -116,7 +118,9 @@ class Terminal(unittest.TestCase):
             probe, first, second = [c.args[0] for c in ssh.call_args_list]
             control = next(a for a in probe if a.startswith("-oControlPath="))
             self.assertIn(control, first)
-            self.assertIn("-oControlPath=none", second)
+            self.assertNotIn(control, second)
+            self.assertIn("-M", second)
+            self.assertIn("-oControlPersist=5", second)
             name = first[-1].split("zmx attach ")[1].split("'")[0]
             names.add(name)
             self.assertIn(f"zmx attach {name}", second[-1])
@@ -126,6 +130,58 @@ class Terminal(unittest.TestCase):
                 self.assertIn(f"/tmp/{name}.reports", second[-1])
                 self.assertNotEqual(first[first.index("-R") + 1], second[second.index("-R") + 1])
         self.assertEqual(len(names), 3)
+
+    def test_kitty_hangup_closes_only_its_session_on_the_authenticated_connection(self) -> None:
+        target = Target.parse("ssh://sam@dev:2222")
+        previous = signal.getsignal(signal.SIGHUP)
+
+        def ssh(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+            if "zmx attach" in argv[-1]:
+                signal.raise_signal(signal.SIGHUP)
+            return subprocess.CompletedProcess(argv, 41 if "command -v" in argv[-1] else 0)
+
+        with (
+            patch.dict(os.environ, ATOWM_TOKEN="private"),
+            patch("subprocess.run", side_effect=ssh) as calls,
+            patch("builtins.print"),
+        ):
+            run(target, project_shell=False)
+        self.assertEqual(signal.getsignal(signal.SIGHUP), previous)
+        _, attach, close = calls.call_args_list
+        name = attach.args[0][-1].split("zmx attach ")[1].split("'")[0]
+        control = next(a for a in attach.args[0] if a.startswith("-oControlPath="))
+        self.assertNotEqual(control, "-oControlPath=none")
+        self.assertIn(control, close.args[0])
+        self.assertEqual(close.args[0][-2:], ["sam@dev", f"sh -c 'zmx kill {name}'"])
+        self.assertNotIn("-R", close.args[0])
+        self.assertNotIn("ATOWM_TOKEN", close.kwargs["env"])
+
+    def test_offline_close_survives_transport_failure_until_the_same_login_returns(self) -> None:
+        target = Target.parse("ssh://sam@dev:2222/project")
+        with (
+            tempfile.TemporaryDirectory() as runtime,
+            patch.dict(os.environ, XDG_RUNTIME_DIR=runtime),
+            patch("atowm_viewer.terminal.choose", return_value="q"),
+            patch("builtins.print"),
+            patch(
+                "subprocess.run",
+                side_effect=[subprocess.CompletedProcess([], code) for code in (41, 255, 255, 1)],
+            ) as ssh,
+        ):
+            run(target, project_shell=True)
+            self.assertEqual(ssh.call_count, 2)
+            name = ssh.call_args.args[0][-1].split("zmx attach ")[1].split("'")[0]
+            for other in ("ssh://kim@dev:2222", "ssh://sam@dev", "ssh://sam@other:2222"):
+                zmx.flush(Target.parse(other), "/other")
+            self.assertEqual(ssh.call_count, 2)
+            host = Target.parse("ssh://sam@dev:2222")
+            zmx.flush(host, "/broken")
+            zmx.flush(host, "/new")
+            zmx.flush(host, "/again")
+            self.assertEqual(ssh.call_count, 4)
+            for attempt in ssh.call_args_list[2:]:
+                self.assertEqual(attempt.args[0][-1], f"sh -c 'zmx kill {name}'")
+                self.assertIn("-oBatchMode=yes", attempt.args[0])
 
     def test_missing_zmx_and_unsupported_shell_give_distinct_warnings(self) -> None:
         for status, expected in ((42, "zmx"), (127, "Plain SSH")):
