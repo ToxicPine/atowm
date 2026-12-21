@@ -63,7 +63,8 @@ class Radio(Device[system.RadioState]):
 
 
 class SystemState:
-    def __init__(self, report: Report, *, battery: bool) -> None:
+    def __init__(self, report: Report, *, battery: bool, resumed: Callable[[], None]) -> None:
+        self.resumed = resumed
         # Slow DDC and service timeouts cannot occupy the shell's action pool.
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="status")
         self.stopped = False
@@ -166,6 +167,7 @@ class SystemState:
     def signal(self, interface: str, member: str, args: GLib.Variant) -> None:
         if interface == LOGIN + ".Manager" and member == "PrepareForSleep":
             if not args.unpack()[0]:
+                self.resumed()
                 self.reconcile()
         elif interface == OBJECTS and member in ("InterfacesAdded", "InterfacesRemoved"):
             names = args.unpack()[1]

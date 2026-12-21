@@ -311,7 +311,9 @@ def exercise_battery() -> None:
     assert shell.system.battery is not None
     shell.system.battery.stop()
     shell.system.battery = battery.BatteryMonitor(Gio.BusType.SESSION)
-    shell.system.battery.subscribe(bars.battery_changed)
+    for bar in bars.views.values():
+        detach = shell.system.battery.subscribe(bar.set_battery)
+        bar.window.connect("destroy", lambda _, detach=detach: detach())
 
     def update(**changes: int | float | bool) -> None:
         delta = {k: GLib.Variant(props[k].get_type_string(), v) for k, v in changes.items()}
@@ -2706,7 +2708,13 @@ def exercise_displays() -> None:
     with patch("atowm.status.topbar.time.localtime", return_value=time.strptime("23:59", "%H:%M")):
         bars.sync({first, second})
         assert primary.clock.get_text() == secondary.clock.get_text() == "23:59"
-    bars.refresh_clocks()
+    with patch("atowm.status.topbar.time.time", return_value=123.25), patch.object(
+        GLib, "timeout_add", wraps=GLib.timeout_add
+    ) as timer:
+        bars.refresh_clocks()
+        timer.assert_called_once_with(56750, bars.tick)
+    shell.system.signal("org.freedesktop.login1.Manager", "PrepareForSleep", GLib.Variant("(b)", (False,)))
+    assert primary.clock.get_text() == time.strftime("%H:%M")
     assert primary.network.name.get_text() == secondary.network.name.get_text()
     # The headless PipeWire reconnect loop must not clear simulated capture
     # while these checks pump GTK for device changes and Waterfall events.

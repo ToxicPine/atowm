@@ -86,7 +86,11 @@ class Shell:
         self.rail.show_all()
         self.rail.collapse(self.catalogue.appearance.get("collapsed", True))
         win.show()
-        self.system = SystemState(self.device_error, battery=bar_options.battery_enabled)
+        self.system = SystemState(
+            self.device_error,
+            battery=bar_options.battery_enabled,
+            resumed=lambda: self.bars.refresh_clocks(),
+        )
         self.bars = TopBars(
             self.catalogue,
             self.system,

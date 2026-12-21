@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from math import tau
+from math import ceil, tau
 
 import cairo
 from atowm_common.colors import rgb
@@ -63,6 +63,12 @@ class Network(Gtk.Box):
             cr.set_source_rgba(*rgb("signalInfo"), 1 if i < self.bars else 0.21)
             cr.rectangle(i * 5, 12 - height, 2, height)
             cr.fill()
+
+    def update(self, reading: Reading[tuple[Link, str, str]]) -> None:
+        if isinstance(reading, Unavailable):
+            self.display(Link(reading.message), "", "")
+        else:
+            self.display(*reading.value)
 
     def display(self, link: Link, interface: str, address: str) -> None:
         tip = f"{interface} · {address}" if interface else link.label
@@ -224,19 +230,11 @@ class TopBars:
         self.action = action
         self.views: dict[Gdk.Monitor, TopBar] = {}
         self.count = 0
-        self.link: tuple[Link, str, str] | None = None
-        self.recording = False
-        self.recorder_issue = ""
-        self.sources: frozenset[Source] | None = None
+        self.timer = 0
         self.items = integrations.load(status_items, self.items_changed)
-        system.link.subscribe(self.link_ready)
-        system.capture.subscribe(self.capture_changed)
-        system.recorder.subscribe(self.scanned)
-        if system.battery:
-            system.battery.subscribe(self.battery_changed)
-        for control in system.controls.values():
-            control.subscribe(lambda _: self.refresh_indicators())
-        self.timer = GLib.timeout_add_seconds(1, self.refresh_clocks)
+        # Each lamp combines PipeWire, direct recorders and optional integrations.
+        for source in (system.capture, system.recorder, *system.controls.values()):
+            source.subscribe(lambda _: self.refresh_indicators())
 
     def sync(self, monitors: set[Gdk.Monitor]) -> None:
         # Retain surfaces across rearrangements. Sway adjusts their usable width
@@ -252,10 +250,11 @@ class TopBars:
             bar.unread(self.count, self.system.quiet)
             if bar.battery is not None and self.system.battery is not None:
                 bar.battery.connect("clicked", lambda _, target: self.action("power", target), monitor)
-                bar.set_battery(self.system.battery.current)
-            bar.set_capture(self.sources, self.additional_sources(), self.recorder_issue)
-            if self.link is not None:
-                bar.network.display(*self.link)
+                detach_battery = self.system.battery.subscribe(bar.set_battery)
+                bar.window.connect("destroy", lambda _, detach=detach_battery: detach())
+            detach_link = self.system.link.subscribe(bar.network.update)
+            bar.window.connect("destroy", lambda _, detach=detach_link: detach())
+            self.render_indicators(bar)
             bar.window.show_all()
         # A hotplug can straddle a minute boundary between timer ticks.
         self.refresh_clocks()
@@ -265,24 +264,17 @@ class TopBars:
         for bar in self.views.values():
             bar.unread(count, self.system.quiet)
 
-    def battery_changed(self, reading: Reading[Battery]) -> None:
-        for bar in self.views.values():
-            bar.set_battery(reading)
-
-    def capture_changed(self, reading: Reading[frozenset[Source]]) -> None:
-        self.sources = None if isinstance(reading, Unavailable) else reading.value
-        self.refresh_indicators()
+    def render_indicators(self, bar: TopBar) -> None:
+        capture, recorder = self.system.capture.current, self.system.recorder.current
+        sources = None if isinstance(capture, Unavailable) else capture.value
+        extra = {source for item in self.items.values() for source in item.status.sources}
+        if not isinstance(recorder, Unavailable) and recorder.value:
+            extra.add(Source.SCREEN)
+        bar.set_capture(sources, extra, recorder.message if isinstance(recorder, Unavailable) else "")
 
     def refresh_indicators(self) -> None:
-        extra = self.additional_sources()
         for bar in self.views.values():
-            bar.set_capture(self.sources, extra, self.recorder_issue)
-
-    def additional_sources(self) -> set[Source]:
-        sources = {Source.SCREEN} if self.recording else set[Source]()
-        for item in self.items.values():
-            sources.update(item.status.sources)
-        return sources
+            self.render_indicators(bar)
 
     def items_changed(self) -> None:
         if not self.views:
@@ -293,29 +285,24 @@ class TopBars:
                 button.refresh()
         self.refresh_indicators()
 
-    def refresh_clocks(self) -> bool:
-        now = time.localtime()
+    def refresh_clocks(self) -> None:
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = 0
+        if not self.options.clock_enabled or not self.views:
+            return
+        instant = time.time()
+        now = time.localtime(instant)
         for bar in self.views.values():
             bar.set_time(now)
+        # Realign to wall time after each tick, hotplug or resume.
+        self.timer = GLib.timeout_add(ceil((60 - instant % 60) * 1000), self.tick)
 
-        return GLib.SOURCE_CONTINUE
-
-    def link_ready(self, reading: Reading[tuple[Link, str, str]]) -> None:
-        link = reading.value if not isinstance(reading, Unavailable) else (Link(reading.message), "", "")
-        if link == self.link:
-            return
-        self.link = link
-        for bar in self.views.values():
-            bar.network.display(*self.link)
-
-    def scanned(self, reading: Reading[bool]) -> None:
-        recording = not isinstance(reading, Unavailable) and reading.value
-        self.recording = recording
-        self.recorder_issue = reading.message if isinstance(reading, Unavailable) else ""
-        self.refresh_indicators()
+    def tick(self) -> None:
+        self.timer = 0
+        self.refresh_clocks()
 
     def stop(self) -> None:
-        GLib.source_remove(self.timer)
         for item in self.items.values():
             item.stop()
         self.sync(set())
