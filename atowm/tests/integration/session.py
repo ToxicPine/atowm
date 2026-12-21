@@ -978,7 +978,8 @@ def exercise_subscription() -> None:
     assert shell.events.process and shell.events.process != process
     # Dispatch the binding before GTK has had a chance to deliver the focus read.
     sway.switch(home)
-    shell.event(sway.Event(change="focus", current=sway.Node(name=sway.workspace(home))))
+    focused = next(w for w in sway.query("get_workspaces") if w["focused"])
+    shell.event(sway.Event(change="focus", current=focused))
     shell.event(sway.Event(binding={"command": "nop atowm-close-workspace"}))
     pump(lambda: shell.prompt is not None, "Binding did not resume after focus refresh")
     assert isinstance(shell.prompt, ConfirmClose) and shell.prompt.task is home
@@ -1048,6 +1049,9 @@ def exercise_home() -> None:
         shell.action("back")
         assert shell.current is fresh
         shell.close_workspace(fresh)
+        with patch.object(sway, "prepare_tab") as prepare:
+            shell.action("tab")
+            prepare.assert_not_called()
         pump(lambda: fresh not in shell.catalogue.tasks, "Focused close did not finish")
         assert shell.recent == [home]
         # A new numbered Sway desktop can reuse the same saved workspace

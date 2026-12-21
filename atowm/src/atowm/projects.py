@@ -9,11 +9,15 @@ from pathlib import Path
 
 
 def git(path: Path, *args: str, timeout: int | None = 10) -> str:
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    if "--git-common-dir" in args:
+        # linked_head distinguishes a plain directory by Git's diagnostic.
+        env["LC_ALL"] = "C"
     try:
         result = subprocess.run(
             ["git", "-C", str(path), *args],
             capture_output=True,
-            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+            env=env,
             timeout=timeout,
         )
     except subprocess.TimeoutExpired as exc:
@@ -111,6 +115,10 @@ def linked_head(cwd: str) -> Path | None:
         local, common = git(
             Path(cwd), "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"
         ).splitlines()
-    except ValueError:
-        return None
+    except ValueError as error:
+        # Plain directories are common. Other failures (unmounted checkouts,
+        # ownership checks, corrupt metadata) cannot establish absence.
+        if str(error).startswith("fatal: not a git repository ("):
+            return None
+        raise
     return Path(local) / "HEAD" if local != common else None

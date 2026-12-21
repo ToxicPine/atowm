@@ -158,18 +158,21 @@ class Activity:
         if not self.clocks:
             self.cancel_timer()
 
-    def branch(self, cwd: str) -> Branch:
+    def branch(self, cwd: str, *, live: bool = True) -> Branch:
         row = Branch(cwd)
         if state := self.worktrees.entries.get(cwd):
-            detach = state.subscribe(row.update)
-            row.connect("destroy", lambda _: detach())
+            if live:
+                detach = state.subscribe(row.update)
+                row.connect("destroy", lambda _: detach())
+            else:
+                row.update(state.current)
         return row
 
-    def content(self, task: Task) -> WorkspaceRow:
+    def content(self, task: Task, *, live: bool = True) -> WorkspaceRow:
         row = WorkspaceRow(task.project, task.title)
         if task.attention or task.working or task.outcome:
             row.metadata.add(self.status(task))
-        row.add(self.branch(task.cwd))
+        row.add(self.branch(task.cwd, live=live))
         if task.attention:
             row.add(label(task.attention, "request", 32))
         return row

@@ -29,7 +29,12 @@ class DesktopUpdates(unittest.TestCase):
 
     def test_burst_followed_by_binding_waits_for_last_focus(self) -> None:
         calls: list[object] = []
-        self.applied.side_effect = calls.append
+
+        def applied(desktops: list[sway.Node], force: bool) -> bool:
+            calls.append(desktops)
+            return True
+
+        self.applied.side_effect = applied
         self.action.side_effect = calls.append
 
         def read(kind: str) -> list[sway.Node]:
@@ -45,6 +50,54 @@ class DesktopUpdates(unittest.TestCase):
             self.finish()
             self.assertEqual(calls, [[{"id": 2}], "close-workspace"])
             self.assertEqual(query.call_count, 2)
+
+    def test_continuous_changes_publish_before_the_next_query(self) -> None:
+        order: list[str] = []
+
+        def query(kind: str) -> list[sway.Node]:
+            order.append("query")
+            return [sway.Node(id=1, focused=True)]
+
+        def apply(desktops: list[sway.Node], force: bool) -> bool:
+            order.append("apply")
+            return True
+
+        self.applied.side_effect = apply
+        with patch.object(sway, "query", side_effect=query):
+            self.model.refresh()
+            self.model.refresh()
+            self.finish()
+            self.model.refresh()
+            self.finish()
+            self.finish()
+        self.assertEqual(order, ["query", "query", "apply", "query", "apply"])
+
+    def test_intervening_focus_cannot_retarget_a_shortcut(self) -> None:
+        with patch.object(sway, "query", return_value=[{"id": 2, "focused": True}]):
+            self.model.focused(1)
+            self.model.binding("close-workspace")
+            self.model.focused(2)
+            self.model.binding("controls")
+            self.finish()
+            self.finish()
+            self.action.assert_called_once_with("controls")
+            self.model.focused(3)
+            self.model.binding("close-workspace")
+            self.finish()
+            self.action.assert_called_once_with("controls")
+
+    def test_readback_preserves_waiting_shortcuts_only_for_the_same_focus(self) -> None:
+        with patch.object(sway, "query", return_value=[{"id": 2, "focused": True}]):
+            self.model.focused(2)
+            self.model.binding("switch")
+            self.model.sync(True)
+            self.finish()
+            self.action.assert_called_once_with("switch")
+            self.model.focused(1)
+            self.model.binding("close-workspace")
+            self.model.sync(True)
+            self.finish()
+            self.action.assert_called_once_with("switch")
 
     def test_explicit_readback_and_stop_supersede_older_reads(self) -> None:
         with patch.object(sway, "query", return_value=[{"id": 1}]):
@@ -67,5 +120,37 @@ class DesktopUpdates(unittest.TestCase):
             self.report.assert_called_once()
             self.model.retry_read()
             self.finish()
-            self.applied.assert_called_once_with([{"id": 2}])
+            self.applied.assert_called_once_with([{"id": 2}], False)
             self.action.assert_not_called()
+
+
+class ClosingEvents(unittest.TestCase):
+    def test_no_close_poll_or_second_kill_while_client_is_deciding(self) -> None:
+        from atowm.model import Task
+        from atowm.session.closing import Closing
+
+        shell = Mock()
+        task = Task("123456789abc", "Editor", "/tmp", "/tmp", ["editor"])
+        shell.pending = {}
+        shell.launching.return_value = False
+        job = Closing(shell, task)
+        shell.closing = {task.id: job}
+        window = {"id": 42, "pid": 1}
+        with (
+            patch.object(sway, "subtree", return_value={"nodes": [window]}),
+            patch.object(sway, "command") as command,
+            patch.object(GLib, "timeout_add", side_effect=[1, 2, 3, 4]) as timer,
+            patch.object(GLib, "source_remove") as remove,
+        ):
+            job.start()
+            self.assertFalse(job.check())
+            self.assertGreater(timer.call_args.args[0], 9000)
+            job.changed()
+            job.changed()
+            remove.assert_called_once_with(2)
+            self.assertEqual(timer.call_count, 3)
+            self.assertFalse(job.check())
+            command.assert_called_once_with('[con_id=42 workspace="^atowm-123456789abc$"] kill')
+            shell.catalogue.close.assert_not_called()
+            job.stop()
+            remove.assert_called_with(4)

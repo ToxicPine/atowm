@@ -20,4 +20,10 @@ The flake exports the default package, `overlays.default` and `lib.mkPackage pkg
 
 [SystemState](src/atowm/status/state.py) starts once per shell. D-Bus name watches and filtered signals, the existing PipeWire stream, and output events invalidate only the relevant readings. A short timer batches bursts. A slower pass covers missed events and hardware without notifications. Device I/O runs on a dedicated worker pool. GTK owns subscriptions and publishes changes.
 
-A [State](src/atowm/status/device.py) immediately replays its last reading to each subscriber. Detach on window destruction. A successful empty query can establish absence. Keep failures and blocked devices distinct from missing hardware. The shared device queue serializes writes and verification across panel lifetimes. Views own only presentation choices, such as which display a brightness slider targets.
+A [State](src/atowm/reading.py) immediately replays its last reading to each subscriber. Detach on window destruction. A successful empty query can establish absence. Keep failures and blocked devices distinct from missing hardware. The shared [device queue](src/atowm/status/device.py) serializes writes and verification across panel lifetimes. Views own only presentation choices, such as which display a brightness slider targets.
+
+## Workspace updates
+
+[Desktops](src/atowm/session/desktops.py) reads workspace changes off the GTK thread and orders keyboard bindings behind outstanding reads. The Sway subscription resynchronizes on its first tick after startup or reconnection. Explicit commands can require immediate read-back before launching a client or closing a workspace. Fetch fresh trees for pane and tab geometry, since layout changes can occur without a matching event.
+
+[Worktrees](src/atowm/workspaces/worktrees.py) keeps one Git HEAD watch per linked checkout in the workspace catalogue. The rail and switcher subscribe to branch changes. A numbered guide uses a snapshot so the targets stay in place during selection.

@@ -20,6 +20,7 @@ class Worktree(State[str]):
         self.monitor: Gio.FileMonitor | None = None
         self.closed = self.dirty = self.running = False
         self.retry = 0
+        self.failures = 0
         self.refresh()
 
     @property
@@ -59,7 +60,10 @@ class Worktree(State[str]):
                 Gio.FileMonitorFlags.NONE, None
             )
             self.monitor.connect("changed", lambda *_: self.refresh())
-        except (OSError, GLib.Error) as error:
+        except GLib.Error as error:
+            # A full inotify watch table need not hide a readable branch.
+            logging.warning("Cannot monitor worktree %s: %s", self.cwd, error)
+        except (OSError, ValueError) as error:
             self.failed(error)
             return
         self.refresh()
@@ -68,27 +72,42 @@ class Worktree(State[str]):
         if self.closed:
             return
         self.running = False
-        if self.dirty:
-            self.dirty = False
-            self.refresh()
-            return
+        dirty, self.dirty = self.dirty, False
         try:
             ref = result.result().strip()
         except OSError as error:
-            self.failed(error)
+            if dirty:
+                self.refresh()
+            else:
+                self.failed(error)
             return
         branch = ref.removeprefix("ref: refs/heads/") if ref.startswith("ref: ") else ref[:8]
-        self.publish(Ready(branch) if branch else Failed("Empty Git HEAD"))
+        if not branch:
+            self.failed(ValueError("Empty Git HEAD"))
+            return
+        self.failures = 0
+        self.publish(Ready(branch))
+        if dirty:
+            self.refresh()
+        elif not self.monitor:
+            self.retry = GLib.timeout_add_seconds(60, self.retry_read)
 
     def failed(self, error: Exception) -> None:
-        logging.warning("Cannot read worktree %s: %s", self.cwd, error)
+        if not isinstance(self.current, Failed):
+            logging.warning("Cannot read worktree %s: %s", self.cwd, error)
         self.publish(Failed(str(error)))
-        if not self.monitor:
-            self.head = None
-        self.retry = GLib.timeout_add_seconds(30, self.retry_read)
+        if isinstance(error, FileNotFoundError) and self.monitor:
+            # A deleted worktree may have lost the entire Git metadata directory.
+            # Recheck the checkout itself on the next attempt.
+            self.monitor.cancel()
+            self.monitor = None
+        self.failures = min(5, self.failures + 1)
+        self.retry = GLib.timeout_add_seconds(10 * 2**self.failures, self.retry_read)
 
     def retry_read(self) -> None:
         self.retry = 0
+        if not self.monitor:
+            self.head = None
         self.refresh()
 
     def publish(self, reading: Reading[str]) -> None:

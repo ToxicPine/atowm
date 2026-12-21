@@ -16,6 +16,14 @@ class Projects(unittest.TestCase):
                 Project.inspect(Path.cwd())
             self.assertEqual(run.call_args.kwargs["timeout"], 10)
 
+    def test_failed_worktree_probe_does_not_mean_absent(self) -> None:
+        for reason in ("fatal: cannot change to directory", "fatal: detected dubious ownership"):
+            with (
+                patch("atowm.projects.git", side_effect=ValueError(reason)),
+                self.assertRaises(ValueError),
+            ):
+                linked_head("/checkout")
+
     def test_search(self) -> None:
         paths = ["/dev/data/API", "/dev/data", "/dev/Keyboard", "/dev/keybindings"]
         self.assertEqual(matches(paths, ""), paths)

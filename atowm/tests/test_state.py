@@ -3,7 +3,7 @@
 import threading
 import unittest
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from queue import Queue
 from unittest.mock import Mock, patch
@@ -145,6 +145,22 @@ class Readings(unittest.TestCase):
             self.finish()
             self.assertIsInstance(mic.current, Failed)
             self.assertFalse(mic.ready)
+
+    def test_write_during_shared_radio_discovery_wins(self) -> None:
+        operation = Mock(return_value=RadioState(True))
+        radio = Radio(self.pool, self.report, "Wi-Fi", operation)
+        radio.publish(Ready(RadioState(False)))
+        shared = Future[system.NetworkDevices]()
+        radio.observe_inventory(shared, lambda _: RadioState(False))
+        radio.toggle(True)
+        self.assertEqual(radio.current, Ready(RadioState(True), pending=True))
+        shared.set_result(system.NetworkDevices({}, {}))
+        self.finish()  # Dispatch detail lookup.
+        self.finish()  # Discard pre-write result.
+        self.assertEqual(radio.current, Ready(RadioState(True), pending=True))
+        self.finish()
+        operation.assert_called_once_with(True)
+        self.assertEqual(radio.current, Ready(RadioState(True)))
 
     def test_new_radio_intent_cancels_delayed_confirmation(self) -> None:
         operation = Mock(return_value=RadioState(False))

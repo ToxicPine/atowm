@@ -186,18 +186,20 @@ class Shell:
             self.desktops.refresh()
         if change in ("reload", "unspecified") or event.get("first"):
             self.system.schedule(self.system.light.refresh)
-        if event.get("change") == "reload":
+        if change == "reload":
             for item in self.bars.items.values():
                 item.reload()
         binding = event.get("binding", {}).get("command", "").removeprefix("focus, ")
         if self.guide and (
-            event.get("change") in ("new", "close", "move", "floating", "reload", "fullscreen_mode")
-            or ("current" in event and event.get("change") == "focus")
+            change in ("new", "close", "move", "floating", "reload", "fullscreen_mode")
+            or ("current" in event and change == "focus")
             or (binding and not binding.startswith("nop atowm-"))
         ):
             self.guide.close()
         if binding.startswith("nop atowm-"):
             self.desktops.binding(binding[10:])
+        elif change == "focus" and (current := event.get("current")) and "id" in current:
+            self.desktops.focused(current["id"])
         elif "current" in event or change in ("reload", "unspecified"):
             self.desktops.refresh()
         elif change == "new" and "container" in event:
@@ -250,10 +252,9 @@ class Shell:
         return task
 
     def sync(self, force: bool = False) -> None:
-        self.desktops.supersede()
-        self.apply_desktops(sway.query("get_workspaces"), force=force)
+        self.desktops.sync(force)
 
-    def apply_desktops(self, desktops: list[sway.Node], force: bool = False) -> None:
+    def apply_desktops(self, desktops: list[sway.Node], force: bool) -> bool:
         self.focused_monitor = outputs.focused(self.window.get_display(), desktops)
         tasks = {sway.workspace(t): t for t in self.catalogue.tasks}
         names = {w["name"] for w in desktops}
@@ -273,6 +274,7 @@ class Shell:
                 visible[sway.workspace(task)] = desktop["output"]
             if desktop["focused"]:
                 current = task
+        focused = current is not None
         if current is None:
             # During output changes Sway may briefly report no keyboard focus.
             if not self.catalogue.tasks:
@@ -284,7 +286,7 @@ class Shell:
             )
         changed = not self.recent or current is not self.current
         if not force and not changed and visible == self.visible:
-            return
+            return focused
         for output in sorted(visible.values()):
             self.monitors.register(output)
         # Only observed Sway focus changes count as visits. Drop closed tasks
@@ -296,6 +298,7 @@ class Shell:
             self.activate(current)
         self.visible = visible
         self.sidebar(changed=changed)
+        return focused
 
     def action(self, action: str, monitor: Gdk.Monitor | None = None) -> None:
         if action in ("microphone", "camera"):
@@ -418,9 +421,11 @@ class Shell:
                     step = 1 if action == "next-tab" else -1
                     return select_tab(tree, group[(index + step) % len(group)])
             return
+        task = self.current
+        if task.id in self.closing:
+            return
         if action in ("horizontal", "vertical"):
             sway.command({"horizontal": "split h", "vertical": "split v"}[action])
-        task = self.current
         tree = sway.query("get_tree") if action == "tab" else None
         controller = task.id not in self.control.owners and self.empty(task, tree)
         self.spawn(
