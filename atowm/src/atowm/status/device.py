@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import subprocess
+import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 
@@ -49,10 +50,14 @@ class Device[T](State[T]):
         read: Callable[[], T | None],
         *,
         absent: str = "Unavailable",
+        confirmation_timeout: float = 0,
     ) -> None:
         super().__init__()
         self.pool, self.report, self.name, self.read = pool, report, name, read
         self.absent = absent
+        self.confirmation_timeout = confirmation_timeout
+        self.deadline = 0.0
+        self.retry = 0
         self.confirmed: Reading[T] = Checking()
         self.running = self.dirty = self.stopped = False
         self.pending: dict[str, Callable[[], T | None]] = {}
@@ -68,24 +73,54 @@ class Device[T](State[T]):
         if self.running:
             self.dirty = True
         else:
-            self.start(self.read, None)
+            self._start(self.read, None)
+
+    def refresh_from[U](self, source: Future[U], lookup: Callable[[U], T | None]) -> None:
+        """Reserve a passive read while a shared enumeration finishes off-thread."""
+        if self.stopped or self.running:
+            self.refresh()
+            return
+        self.running = True
+
+        def ready() -> None:
+            if not self.stopped:
+                self._start(lambda: lookup(source.result()), None)
+
+        source.add_done_callback(lambda _: GLib.idle_add(ready))
 
     def submit(self, write: Callable[[], T | None], optimistic: T, *, key: str = "value") -> None:
         if self.stopped:
             return
+        # A newer intent supersedes a scheduled read-back immediately.
+        self._cancel_retry()
         self.publish(Ready(optimistic, pending=True))
         if self.running:
             self.pending[key] = write
         else:
-            self.start(write, key)
+            self._write(write, key)
 
-    def start(self, operation: Callable[[], T | None], key: str | None) -> None:
+    def _write(self, operation: Callable[[], T | None], key: str) -> None:
+        self.deadline = time.monotonic() + self.confirmation_timeout
+        self._start(operation, key)
+
+    def _start(self, operation: Callable[[], T | None], key: str | None) -> None:
         self.running = True
         future = self.pool.submit(operation)
         future.add_done_callback(lambda result: GLib.idle_add(self.done, result, key))
 
+    def _cancel_retry(self) -> None:
+        if self.retry:
+            GLib.source_remove(self.retry)
+            self.retry = 0
+            self.running = False
+
+    def _verify(self, key: str) -> None:
+        self.retry = 0
+        self._start(self.read, key)
+
     def stop(self, *, disconnected: bool = False) -> None:
         self.stopped = True
+        self._cancel_retry()
         self.listeners.clear()
         if disconnected and (self.writing or self.after_write):
             self.report(f"Could not change {self.name}", "Device disconnected")
@@ -105,6 +140,10 @@ class Device[T](State[T]):
                     raise ValueError("Device disconnected")
                 self.confirmed = Ready(value)
                 if not self.pending and not self.confirmed_write(value):
+                    if time.monotonic() >= self.deadline:
+                        raise ValueError("The device did not confirm the change.")
+                    # Keep the optimistic reading without sleeping a worker.
+                    self.retry = GLib.timeout_add(250, self._verify, key)
                     return
             else:
                 self.confirmed = Ready(value) if value is not None else Absent(self.absent)
@@ -123,7 +162,7 @@ class Device[T](State[T]):
                     callback(False)
         if self.pending:
             next_key = next(iter(self.pending))
-            self.start(self.pending.pop(next_key), next_key)
+            self._write(self.pending.pop(next_key), next_key)
             return
         self.running = False
         # A fresh invalidation requests another sample. Still publish this

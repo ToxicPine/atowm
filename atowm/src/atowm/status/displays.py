@@ -92,6 +92,17 @@ class Output:
     display: Display
     origin: tuple[int, int]
     powered: bool = True
+    issue: str = ""
+
+
+def identify(output: str, name: str, serial: str) -> Display:
+    match = match_output(output, serial)
+    if not match:
+        return Display(output, name, output)
+    path, edid = match
+    if internal(path):
+        return Display(output, "Built-in", "Laptop panel", path, edid, backlight=backlight(path))
+    return Display(output, name, output, path, edid, bus=ddc_bus(path) if edid else "")
 
 
 def discover() -> tuple[Output, ...]:
@@ -107,24 +118,15 @@ def discover() -> tuple[Output, ...]:
         name = item.get("model")
         if not name or name == "Unknown":
             name = output
-        fallback = Output(Display(output, name, output), origin, powered)
-        match = match_output(output, item.get("serial") or "")
-        if not match:
-            result.append(fallback)
-            continue
-        path, edid = match
-        if internal(path):
-            display = Display(
-                output,
-                "Built-in",
-                "Laptop panel",
-                path,
-                edid,
-                backlight=backlight(path),
-            )
+        try:
+            display = identify(output, name, item.get("serial") or "")
+        except OSError as error:
+            # The compositor still sees this output. A bad connector must
+            # neither imply removal nor disable the other monitors.
+            issue = f"Cannot read {output}: {error.strerror or error}"
+            result.append(Output(Display(output, name, output), origin, powered, issue))
         else:
-            display = Display(output, name, output, path, edid, bus=ddc_bus(path) if edid else "")
-        result.append(Output(display, origin, powered))
+            result.append(Output(display, origin, powered))
     return tuple(result)
 
 

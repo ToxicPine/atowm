@@ -67,14 +67,33 @@ class Capture(unittest.TestCase):
         default = {
             "id": 8,
             "type": "PipeWire:Interface:Metadata",
+            "props": {"metadata.name": "default"},
             "metadata": [{"key": "default.audio.sink", "value": {"name": "USB"}}],
         }
-        batches = [[node(0.1, 0)], [node(0.1, 1)], [node(0.2, 1)], [default], [default]]
+        settings = {**default, "id": 9, "props": {"metadata.name": "settings"}}
+        batches = [[node(0.1, 0)], [node(0.1, 1)], [node(0.2, 1)], [default], [settings]]
         lines = "\n".join(json.dumps(b, indent=2) for b in batches).splitlines(keepends=True)
         first, louder, routed = changes(lines, 0)
         self.assertEqual(first.sinks, louder.sinks)
         self.assertNotEqual(first.levels, louder.levels)
-        self.assertEqual(routed.defaults["default.audio.sink"], {"name": "USB"})
+        self.assertNotEqual(routed.routing_revision, louder.routing_revision)
+
+    def test_empty_and_mixed_deltas_and_default_object_removal_invalidate_routes(self) -> None:
+        metadata = {"id": 8, "type": "PipeWire:Interface:Metadata"}
+        speaker = {"key": "default.audio.sink", "value": {"name": "USB"}}
+        mic = {"key": "default.audio.source", "value": {"name": "Headset"}}
+        batches = [
+            [{**metadata, "props": {"metadata.name": "default"}, "metadata": [speaker]}],
+            [{**metadata, "metadata": [{"key": "default.video.source"}]}],
+            [{**metadata, "metadata": [speaker]}],
+            [{**metadata, "metadata": [mic]}],
+            [{**metadata, "metadata": []}],
+            [{**metadata, "metadata": [mic]}],
+            [{"id": 8, "info": None}],
+        ]
+        lines = "\n".join(json.dumps(b, indent=2) for b in batches).splitlines(keepends=True)
+        revisions = [state.routing_revision for state in changes(lines, 0)]
+        self.assertEqual(len(set(revisions)), len(batches))
 
     def test_missing_process_table_cannot_confirm_inactivity(self) -> None:
         with tempfile.TemporaryDirectory() as d, self.assertRaises(FileNotFoundError):

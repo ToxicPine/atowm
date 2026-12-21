@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 
 from atowm.reading import Failed, Ready, State, Unavailable
 from atowm.status import dbus, displays, network, power, system
@@ -26,55 +26,19 @@ class Radio(Device[system.RadioState]):
         self, pool: ThreadPoolExecutor, report: Report, name: str, operation: system.RadioOperation
     ) -> None:
         self.operation = operation
-        self.retry = 0
-        self.deadline = 0.0
-        super().__init__(pool, report, name, lambda: operation(None), absent="No adapter")
-
-    def observe_inventory(
-        self,
-        result: Future[system.NetworkDevices],
-        lookup: Callable[[system.NetworkDevices], system.RadioState | None],
-    ) -> None:
-        # Reserve this queue until the inventory and per-radio detail are in.
-        # Never wait on another worker from inside the pool.
-        self.running = True
-
-        def ready() -> None:
-            if not self.stopped:
-                self.start(lambda: lookup(result.result()), None)
-
-        result.add_done_callback(lambda _: GLib.idle_add(ready))
+        super().__init__(
+            pool, report, name, lambda: operation(None), absent="No adapter", confirmation_timeout=5
+        )
 
     def toggle(self, on: bool) -> None:
         if isinstance(self.current, Unavailable) or self.current.value.enabled is None:
             return
-        if self.retry:
-            GLib.source_remove(self.retry)
-            self.retry = 0
-            self.running = False
-        self.deadline = time.monotonic() + 5
         self.submit(lambda: self.operation(on), system.RadioState(on, self.current.value.detail))
 
     def confirmed_write(self, value: system.RadioState) -> bool:
         if value.enabled is None:
             raise ValueError(value.detail)
-        if not isinstance(self.current, Unavailable) and value.enabled == self.current.value.enabled:
-            return True
-        if time.monotonic() >= self.deadline:
-            raise ValueError("The device did not confirm the change.")
-        # Acknowledgement can precede the change. Retry just the read without
-        # sleeping a worker or publishing an intermediate switch position.
-        self.retry = GLib.timeout_add(250, self.read_back)
-        return False
-
-    def read_back(self) -> None:
-        self.retry = 0
-        self.start(self.read, "value")
-
-    def stop(self, *, disconnected: bool = False) -> None:
-        if self.retry:
-            GLib.source_remove(self.retry)
-        super().stop(disconnected=disconnected)
+        return not isinstance(self.current, Unavailable) and value.enabled == self.current.value.enabled
 
 
 class SystemState:
@@ -97,7 +61,7 @@ class SystemState:
         self.wifi = Radio(self.pool, report, "Wi-Fi", lambda on: system.wireless(on))
         self.mobile = Radio(self.pool, report, "Mobile Data", lambda on: system.mobile(on))
         self.bluetooth = Radio(self.pool, report, "Bluetooth", lambda on: system.bluetooth(on))
-        self.power = Device[power.Profiles](self.pool, report, "power mode", lambda: power.profiles())
+        self.power = power.PowerProfiles(self.pool, report)
         self.link = Device[tuple[network.Link, str, str]](
             self.pool, report, "network", network.connection
         )
@@ -111,18 +75,16 @@ class SystemState:
             self.audio,
             *self.controls.values(),
         )
-        self.first_power_read = True
         self.pending: set[Callable[[], None]] = set()
         self.flush_timer = 0
-        self.network_manager = dbus.Watch(
-            network.NM,
-            lambda: self.schedule(self.wifi.refresh, self.mobile.refresh, self.link.refresh),
-            self.signal,
-            properties=(network.NM, network.NM + ".Device", network.NM + ".Device.Wireless"),
-            events=((network.NM, "DeviceAdded"), (network.NM, "DeviceRemoved")),
-        )
         self.watches = [
-            self.network_manager,
+            dbus.Watch(
+                network.NM,
+                lambda: self.schedule(self.wifi.refresh, self.mobile.refresh, self.link.refresh),
+                self.signal,
+                properties=(network.NM, network.NM + ".Device", network.NM + ".Device.Wireless"),
+                events=((network.NM, "DeviceAdded"), (network.NM, "DeviceRemoved")),
+            ),
             CameraWatch(lambda: self.schedule(self.controls[Source.CAMERA].refresh)),
             dbus.Watch(
                 network.MM,
@@ -140,7 +102,7 @@ class SystemState:
             ),
             dbus.Watch(
                 power.SERVICE,
-                self.power_changed,
+                lambda: self.schedule(self.power.refresh),
                 self.signal,
                 properties=(power.SERVICE,),
             ),
@@ -149,22 +111,13 @@ class SystemState:
             ),
         ]
         self.light.refresh()
-        self.controls[Source.MIC].refresh()
+        # The PipeWire snapshot (or stream failure) starts the first mic read.
         self.recorder.refresh()
         self.timers = [
             GLib.timeout_add_seconds(1, self.scan_recorders),
             GLib.timeout_add_seconds(5, self.sample),
             GLib.timeout_add_seconds(60, self.reconcile),
         ]
-
-    def power_changed(self) -> None:
-        # Module-only installs can rely on activation. Request it once on
-        # the initial owner notification, never after an intentional stop.
-        if self.first_power_read:
-            self.first_power_read = False
-            self.power.start(lambda: power.read_profiles(activate=True), None)
-        else:
-            self.schedule(self.power.refresh)
 
     def schedule(self, *callbacks: Callable[[], None]) -> None:
         if self.stopped:
@@ -182,8 +135,8 @@ class SystemState:
         if both <= pending and not self.wifi.running and not self.mobile.running:
             pending -= both
             inventory = self.pool.submit(system.network_devices)
-            self.wifi.observe_inventory(inventory, lambda data: system.wireless(inventory=data))
-            self.mobile.observe_inventory(inventory, lambda data: system.mobile(inventory=data))
+            self.wifi.refresh_from(inventory, lambda data: system.wireless(inventory=data))
+            self.mobile.refresh_from(inventory, lambda data: system.mobile(inventory=data))
         for refresh in pending:
             refresh()
 
@@ -242,21 +195,17 @@ class SystemState:
         old, self.snapshot = self.snapshot, state
         if state is None and isinstance(self.capture.current, Failed):
             return
-        self.controls[Source.MIC].no_input = bool(
-            state and not state.inputs and not state.defaults.get("default.audio.source")
-        )
+        # Only a live graph can establish that the last input is gone.
+        self.controls[Source.MIC].no_input = state is not None and not state.inputs
         if not old or not state or old.sources != state.sources:
             self.capture.publish(Ready(state.sources) if state else Failed("PipeWire unavailable"))
         if not old or not state:
             self.schedule(self.controls[Source.MIC].refresh, self.audio.refresh)
             return
-        if old.inputs != state.inputs or old.defaults.get("default.audio.source") != state.defaults.get(
-            "default.audio.source"
-        ):
+        rerouted = old.routing_revision != state.routing_revision
+        if rerouted or old.inputs != state.inputs:
             self.schedule(self.controls[Source.MIC].refresh)
-        if old.sinks != state.sinks or old.defaults.get("default.audio.sink") != state.defaults.get(
-            "default.audio.sink"
-        ):
+        if rerouted or old.sinks != state.sinks:
             self.schedule(self.audio.refresh)
         if old.levels != state.levels:
             for sink in state.sinks:
@@ -273,19 +222,11 @@ class SystemState:
         return GLib.SOURCE_CONTINUE
 
     def sample(self) -> bool:
-        # Signal strength, unmanaged links and kernel backlights have no
-        # reliable change event. Do not scan APs or poll every DDC bus here.
-        link = self.link.current
-        # With NetworkManager, a wired or offline link changes by signal.
-        # Keep sampling wireless strength and non-NM routes.
-        if (
-            isinstance(link, Unavailable)
-            or not self.network_manager.owner
-            or link.value[0].strength is not None
-        ):
-            self.schedule(self.link.refresh)
+        # NetworkManager can be running without managing the default route.
+        # Sampling also recovers signal strength after an incomplete first read.
+        self.schedule(self.link.refresh)
         for target, level in self.light.levels.items():
-            if isinstance(target, displays.Display) and target.backlight and level.powered:
+            if isinstance(target, displays.Display) and target.backlight and not level.blocked:
                 level.refresh()
         return GLib.SOURCE_CONTINUE
 
@@ -301,7 +242,7 @@ class SystemState:
             if (
                 isinstance(target, displays.Display)
                 and target.bus
-                and level.powered
+                and not level.blocked
                 and time.monotonic() >= level.next_probe
                 and not level.running
             ):

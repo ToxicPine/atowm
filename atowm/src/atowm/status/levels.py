@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from atowm.reading import Failed, Reading, Unavailable
@@ -112,7 +111,7 @@ class LevelRow:
         self.slider = Slider(
             f"{target.name} {group.name}",
             group.icon,
-            self.adjust,
+            self.device.adjust,
             self.mute if group.audio else None,
             compact=True,
         )
@@ -170,18 +169,8 @@ class LevelRow:
             self.group.main.set_tooltip_text(reason or None)
             self.group.slider.scale.get_accessible().set_description(reason)
 
-    def adjust(self, percent: int) -> None:
-        if self.level is None:
-            return
-        device = self.device
-        device.submit(lambda: device.level(percent), replace(self.level, percent=percent))
-
     def mute(self) -> None:
-        if self.level is None:
-            return
-        muted = not self.level.muted
-        device = self.device
-        device.submit(lambda: device.level(muted=muted), replace(self.level, muted=muted), key="mute")
+        self.device.toggle_mute()
         if enabled(self.group.panel.ui.catalogue):
             self.slider.get_style_context().add_class("pulse")
             if self.target == self.group.selected:
@@ -290,6 +279,12 @@ class Levels:
             self.selected = data.default
         elif self.selected is None:
             self.selected = self.local
+        elif isinstance(self.selected, displays.Display) and not self.selected.connector:
+            # An initially unreadable output was never a physical selection.
+            self.selected = next(
+                (o.display for o in data.outputs if o.display.output == self.selected.output),
+                self.selected,
+            )
         self.sync()
         if self.panel.page is self:
             if not self.rows:
@@ -335,7 +330,7 @@ class Levels:
         if self.drag and self.drag != self.selected:
             return
         if self.selected and (row := self.rows.get(self.selected)):
-            row.adjust(percent)
+            row.device.adjust(percent)
 
     def mute(self) -> None:
         if self.selected and (row := self.rows.get(self.selected)):

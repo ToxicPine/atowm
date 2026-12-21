@@ -29,7 +29,7 @@ class Change(TypedDict, total=False):
     id: int
     type: str
     info: Info | None
-    metadata: list[dict[str, object]]
+    props: dict[str, object]
 
 
 def source(info: Info) -> Source | None:
@@ -85,7 +85,7 @@ class Snapshot:
     sinks: tuple[Sink, ...]
     levels: dict[int, object]
     inputs: dict[int, object]
-    defaults: dict[str, object]
+    routing_revision: int
 
 
 def changes(lines: Iterable[str], generation: int) -> Iterator[Snapshot]:
@@ -94,7 +94,8 @@ def changes(lines: Iterable[str], generation: int) -> Iterator[Snapshot]:
     sinks: dict[int, Sink] = {}
     levels: dict[int, object] = {}
     inputs: dict[int, object] = {}
-    defaults: dict[str, object] = {}
+    routing_revision = 0
+    routing_id: int | None = None
     batch: list[str] = []
     last: Snapshot | None = None
     for line in lines:
@@ -105,12 +106,18 @@ def changes(lines: Iterable[str], generation: int) -> Iterator[Snapshot]:
         batch.clear()
         for item in updates:
             ident = item["id"]
+            # A deleted default can be omitted from a delta, even when it
+            # contains other keys. Recheck both routes on any change to
+            # WirePlumber's default metadata object, including its removal.
             if item.get("type") == "PipeWire:Interface:Metadata":
-                for entry in item.get("metadata", []):
-                    key = str(entry.get("key"))
-                    if key in ("default.audio.sink", "default.audio.source"):
-                        defaults[key] = entry.get("value")
+                if item.get("props", {}).get("metadata.name") == "default":
+                    routing_id = ident
+                if ident == routing_id:
+                    routing_revision += 1
                 continue
+            if ident == routing_id:
+                routing_id = None
+                routing_revision += 1
             info = item.get("info")
             levels.pop(ident, None)
             inputs.pop(ident, None)
@@ -139,7 +146,7 @@ def changes(lines: Iterable[str], generation: int) -> Iterator[Snapshot]:
             tuple(sinks.values()),
             levels.copy(),
             inputs.copy(),
-            defaults.copy(),
+            routing_revision,
         )
         if state != last:
             yield state

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from atowm.reading import Reading, Unavailable
 from atowm.status.dbus import PROPERTIES, call
+from atowm.status.device import Device, Report
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, GLib, Gtk
 from atowm.ui.overlay import Overlay, Results
@@ -52,6 +54,27 @@ def read_profiles(*, activate: bool = False) -> Profiles:
     if active not in available:
         raise ValueError("No available power mode is active.")
     return Profiles(active, available)
+
+
+class PowerProfiles(Device[Profiles]):
+    def __init__(self, pool: ThreadPoolExecutor, report: Report) -> None:
+        self.first_read = True
+        super().__init__(pool, report, "power mode", self.discover)
+
+    def discover(self) -> Profiles:
+        # Module-only installs can rely on initial activation. Never restart
+        # an intentionally stopped daemon during a later refresh.
+        if self.first_read:
+            self.first_read = False
+            return read_profiles(activate=True)
+        return profiles()
+
+    def select(self, mode: str) -> None:
+        if isinstance(self.current, Unavailable):
+            return
+        state = self.current.value
+        if mode in state.available and mode != state.active:
+            self.submit(lambda: profiles(mode), replace(state, active=mode))
 
 
 class PowerMode(Overlay):
@@ -127,9 +150,7 @@ class PowerMode(Overlay):
                 self.rows.select(index)
 
     def choose(self, index: int) -> None:
-        mode = tuple(self.ticks)[index]
-        if mode != self.active:
-            self.device.submit(lambda: profiles(mode), Profiles(mode, tuple(self.ticks)))
+        self.device.select(tuple(self.ticks)[index])
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
         key = event.keyval

@@ -1,19 +1,20 @@
 """Drive worker completions deterministically without GTK windows or hardware."""
 
+import json
 import threading
 import unittest
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from queue import Queue
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from atowm.reading import Absent, Checking, Failed, Ready, State
-from atowm.status import displays, system
-from atowm.status.capture import Source
+from atowm.status import displays, network, power, system
+from atowm.status.capture import Source, changes
 from atowm.status.device import Device
 from atowm.status.indicators import CaptureControl
-from atowm.status.state import Radio
+from atowm.status.state import Radio, SystemState
 from atowm.status.system import RadioState
 from atowm.status.targets import Inventory, Targets
 from atowm.ui.bindings import GLib
@@ -119,7 +120,6 @@ class Readings(unittest.TestCase):
             group.publish(snapshot(-1920))
             self.assertIs(group.levels[display], level)
             group.publish(snapshot(-1920, False))
-            self.finish()
             self.assertIsInstance(level.current, Failed)
             read.assert_called_once()
             group.publish(snapshot(-1920))
@@ -132,26 +132,155 @@ class Readings(unittest.TestCase):
             self.assertIsNot(group.levels[display], level)
             self.assertEqual(read.call_count, 3)
 
-    def test_missing_microphone_and_unreadable_microphone(self) -> None:
-        mic = CaptureControl(Source.MIC, self.pool, self.report)
-        with patch("atowm.status.indicators.device_state", side_effect=TimeoutError()) as query:
-            mic.no_input = True
-            mic.refresh()
+    def test_bad_connector_retains_queue_without_affecting_neighbours(self) -> None:
+        group = Targets(self.pool, self.report)
+        self.addCleanup(group.stop)
+        a = displays.Display("DP-1", "A", "DP-1", Path("/a"), bus="1")
+        b = displays.Display("DP-2", "B", "DP-2", Path("/b"), bus="2")
+        second = displays.Output(b, (100, 0))
+        first = displays.Output(a, (0, 0))
+        unknown = displays.Display("DP-1", "A", "DP-1")
+        failed = displays.Output(unknown, (0, 0), issue="EDID unavailable")
+        with (
+            patch.object(
+                displays, "discover", side_effect=[(first, second), (failed, second), (first, second)]
+            ),
+            patch.object(displays, "brightness", return_value=system.Level(42)) as read,
+        ):
+            group.refresh()
             self.finish()
-            self.assertIsInstance(mic.current, Absent)
-            query.assert_not_called()
-            mic.no_input = False
-            mic.refresh()
+            self.finish()
+            self.finish()
+            old = group.levels[a]
+            group.refresh()
+            self.finish()
+            self.assertIs(group.levels[a], old)
+            self.assertEqual(old.current, Failed("EDID unavailable"))
+            self.assertEqual(group.levels[b].current, Ready(system.Level(42)))
+            old.adjust(75)
+            self.assertEqual(read.call_count, 2)
+            group.refresh()
+            self.finish()
+            self.finish()
+            self.assertIs(group.levels[a], old)
+            self.assertEqual(old.current, Ready(system.Level(42)))
+            self.assertEqual(read.call_count, 3)
+            self.report.assert_not_called()
+
+    def test_last_microphone_removed_and_pipewire_disconnected(self) -> None:
+        mic = CaptureControl(Source.MIC, self.pool, self.report)
+        model = Mock(stopped=False, controls={Source.MIC: mic}, snapshot=None, capture=State())
+        model.schedule.side_effect = lambda *callbacks: [callback() for callback in callbacks]
+        node = {
+            "id": 43,
+            "type": "PipeWire:Interface:Node",
+            "info": {"props": {"media.class": "Audio/Source/Virtual"}},
+        }
+        metadata = {
+            "id": 37,
+            "type": "PipeWire:Interface:Metadata",
+            "props": {"metadata.name": "default"},
+        }
+        default = {"key": "default.audio.source", "value": {"name": "test-mic"}}
+        batches = [
+            [node, {**metadata, "metadata": [default]}],
+            [{"id": 43, "info": None}],
+            [{**metadata, "metadata": []}],
+            [node, {**metadata, "metadata": [default]}],
+        ]
+        stream = "\n".join(json.dumps(b, indent=2) for b in batches)
+        present, unplugged, cleared, restored = changes(stream.splitlines(keepends=True), 0)
+        with patch("atowm.status.indicators.device_state", return_value=True) as query:
+            for snapshot, expected in (
+                (present, Ready(True)),
+                (unplugged, Absent("No microphone")),
+                (cleared, Absent("No microphone")),
+                (restored, Ready(True)),
+            ):
+                SystemState.media(model, snapshot)
+                self.finish()
+                self.assertEqual(mic.current, expected)
+            self.assertEqual(query.call_count, 2)
+            query.side_effect = TimeoutError()
+            SystemState.media(model, None)
             self.finish()
             self.assertIsInstance(mic.current, Failed)
             self.assertFalse(mic.ready)
+
+    def test_unmanaged_route_and_missing_signal_strength_are_sampled(self) -> None:
+        model = Mock()
+        model.light.levels = {}
+        for label, interface in (("Wi-Fi", "wlan0"), ("wg0", "wg0")):
+            model.link.current = Ready((network.Link(label), interface, "192.0.2.42"))
+            SystemState.sample(model)
+            model.schedule.assert_called_once_with(model.link.refresh)
+            model.schedule.reset_mock()
+
+    def test_profile_selection_validates_modes_and_only_activates_once(self) -> None:
+        modes = ("balanced", "power-saver")
+        initial, changed = power.Profiles(modes[0], modes), power.Profiles(modes[1], modes)
+        device = power.PowerProfiles(self.pool, self.report)
+        with (
+            patch.object(power, "read_profiles", side_effect=[initial, changed, changed]) as read,
+            patch.object(power, "call") as write,
+        ):
+            device.refresh()
+            self.finish()
+            device.select("missing")
+            device.select(initial.active)
+            self.assertFalse(device.running)
+            device.select(changed.active)
+            self.assertEqual(device.current, Ready(changed, pending=True))
+            self.finish()
+            self.assertEqual(device.current, Ready(changed))
+            device.refresh()
+            self.finish()
+            write.assert_called_once()
+            self.assertEqual(read.call_args_list, [call(activate=True), call(), call()])
+
+    def test_confirmation_deadline_rechecks_without_repeating_the_write(self) -> None:
+        operation = Mock(return_value=RadioState(False))
+        radio = Radio(self.pool, self.report, "Wi-Fi", operation)
+        radio.publish(Ready(RadioState(False)))
+        with (
+            patch("atowm.status.device.time.monotonic", return_value=1.0) as now,
+            patch.object(GLib, "timeout_add", return_value=7) as timer,
+        ):
+            radio.toggle(True)
+            self.finish()
+            self.assertEqual(radio.current, Ready(RadioState(True), pending=True))
+            now.return_value = 7.0
+            _, callback, *args = timer.call_args.args
+            callback(*args)
+            self.finish()
+            self.assertEqual(radio.current, Ready(RadioState(False)))
+            self.finish()  # Reconciliation after rejection.
+            self.assertEqual(operation.call_args_list, [call(True), call(None), call(None)])
+            self.report.assert_called_once()
+            timer.assert_called_once()
+            self.assertFalse(radio.running)
+
+    def test_stop_cancels_scheduled_confirmation(self) -> None:
+        operation = Mock(return_value=RadioState(False))
+        radio = Radio(self.pool, self.report, "Wi-Fi", operation)
+        radio.publish(Ready(RadioState(False)))
+        with (
+            patch.object(GLib, "timeout_add", return_value=7),
+            patch.object(GLib, "source_remove") as remove,
+        ):
+            radio.toggle(True)
+            self.finish()
+            radio.stop()
+            remove.assert_called_once_with(7)
+        operation.assert_called_once_with(True)
+        self.report.assert_not_called()
 
     def test_write_during_shared_radio_discovery_wins(self) -> None:
         operation = Mock(return_value=RadioState(True))
         radio = Radio(self.pool, self.report, "Wi-Fi", operation)
         radio.publish(Ready(RadioState(False)))
         shared = Future[system.NetworkDevices]()
-        radio.observe_inventory(shared, lambda _: RadioState(False))
+        radio.refresh_from(shared, lambda _: RadioState(False))
         radio.toggle(True)
         self.assertEqual(radio.current, Ready(RadioState(True), pending=True))
         shared.set_result(system.NetworkDevices({}, {}))

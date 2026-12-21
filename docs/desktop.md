@@ -53,7 +53,7 @@ When there’s a choice, click the name beside a slider to see the devices. The 
 Changes appear immediately. If a device rejects a change, the control returns to the reported setting and you get a system notification, even after closing the panel.
 
 - **Sound output** — Click a speaker icon to mute or unmute. Adjust any output independently, even before switching to it. Select its name to make it the WirePlumber default. Apps with their own output setting may keep using it.
-- **Brightness** — The main slider starts on the display where you opened the panel. Adjust another display directly in the list, or select its name to use it on the main slider until you close the panel. An unavailable display stays dimmed. Hover over a disabled slider for the reason. Changes made with an external monitor’s own buttons can take about a minute to appear. If you unplug the selected display, choose another before using the main slider.
+- **Brightness** — The main slider starts on the display where you opened the panel. Adjust another display directly in the list, or select its name to use it on the main slider until you close the panel. If one display cannot be identified, only its slider is disabled. Hover over a disabled slider for the reason. Changes made with an external monitor’s own buttons can take about a minute to appear. If you unplug the selected display, choose another before using the main slider.
 
 Wi-Fi and Mobile Data use NetworkManager. Bluetooth uses the first BlueZ adapter. The built-in display needs a matching kernel backlight. External displays require DDC/CI enabled on the monitor, the Linux `i2c-dev` module and permission to access its I²C device. atowm includes `ddcutil` and leaves system permissions unchanged. A nested desktop can affect host audio and radios. Its virtual display does not control the host backlight.
 
@@ -96,7 +96,7 @@ Click the battery or press **Super+Shift+B** to see the modes the system offers.
 
 The module enables `services.power-profiles-daemon` by default unless another power manager is configured.
 
-Click the microphone (**Super+M**) to mute the default input or the camera (**Super+V**) to disable WirePlumber cameras. Click again to restore them. Both shortcuts work during workspace updates and cancel an unfinished guide selection. A slash shows what’s off. The glow tracks activity independently, including other inputs.
+Click the microphone (**Super+M**) to mute the default input or the camera (**Super+V**) to disable WirePlumber cameras. Click again to restore them. Both shortcuts work during workspace updates and cancel an unfinished guide selection. A slash shows what’s off. The glow tracks activity independently, including other inputs. Hover over the microphone to distinguish a missing input from a failed status check.
 
 With per-user PipeWire, the NixOS module runs camera discovery separately for all sessions. Disabling it survives restarts and logins. Apps that open video devices directly can still use them.
 

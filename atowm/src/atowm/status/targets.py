@@ -29,7 +29,7 @@ class Inventory:
 class LevelDevice(Device[system.Level]):
     def __init__(self, group: Targets, target: Target) -> None:
         self.group, self.target = group, target
-        self.powered = True
+        self.blocked = ""
         self.retry_delay = 0
         self.next_probe = 0.0
         name = "volume" if isinstance(target, Sink) else "brightness"
@@ -44,13 +44,27 @@ class LevelDevice(Device[system.Level]):
         )
 
     def publish(self, reading: Reading[system.Level]) -> None:
-        if isinstance(reading, Failed):
+        if self.blocked:
+            # A probe started before the output went away cannot re-enable it.
+            reading = Failed(self.blocked)
+        elif isinstance(reading, Failed):
             self.retry_delay = min(900, max(60, self.retry_delay * 2))
             self.next_probe = time.monotonic() + self.retry_delay
         else:
             self.retry_delay = 0
             self.next_probe = 0
         super().publish(reading)
+
+    def adjust(self, percent: int) -> None:
+        if not isinstance(self.current, Unavailable):
+            self.submit(lambda: self.level(percent), replace(self.current.value, percent=percent))
+
+    def toggle_mute(self) -> None:
+        if isinstance(self.target, Sink) and not isinstance(self.current, Unavailable):
+            muted = not self.current.value.muted
+            self.submit(
+                lambda: self.level(muted=muted), replace(self.current.value, muted=muted), key="mute"
+            )
 
     def level(self, percent: int | None = None, *, muted: bool | None = None) -> system.Level | None:
         target = self.target
@@ -59,8 +73,8 @@ class LevelDevice(Device[system.Level]):
         if isinstance(target, Sink):
             self.group.check_sink(target)
             return system.volume(target, percent, muted=muted)
-        if not self.powered:
-            raise ValueError("Display asleep")
+        if self.blocked:
+            raise ValueError(self.blocked)
         if not target.connector:
             raise ValueError("Cannot identify display")
         if not target.backlight and not target.bus:
@@ -106,6 +120,20 @@ class Targets(Device[Inventory]):
         return Inventory(sinks, default, issue="" if default else "No default output")
 
     def publish(self, reading: Reading[Inventory]) -> None:
+        if not isinstance(reading, Unavailable) and any(o.issue for o in reading.value.outputs):
+            # Preserve the existing queue during a transient identity failure.
+            # Its controls remain blocked until we verify the connector again.
+            known = {t.output: t for t in self.levels if isinstance(t, displays.Display)}
+            outputs = tuple(
+                replace(o, display=known[o.display.output])
+                if o.issue and o.display.output in known
+                else o
+                for o in reading.value.outputs
+            )
+            inventory = replace(
+                reading.value, targets=tuple(o.display for o in outputs), outputs=outputs
+            )
+            reading = replace(reading, value=inventory)
         if (
             self.deferred
             and not isinstance(reading, Unavailable)
@@ -126,15 +154,23 @@ class Targets(Device[Inventory]):
             self.levels.pop(target).stop(disconnected=True)
         if isinstance(reading, Unavailable):
             return
-        sleeping = {o.display for o in reading.value.outputs if not o.powered}
+        blocked: dict[Target, str] = {
+            o.display: o.issue or "Display asleep"
+            for o in reading.value.outputs
+            if o.issue or not o.powered
+        }
         for target in targets:
-            powered = target not in sleeping
-            if target not in self.levels:
+            reason = blocked.get(target, "")
+            device = self.levels.get(target)
+            if device is None:
                 device = self.levels[target] = LevelDevice(self, target)
-            elif (device := self.levels[target]).powered == powered:
+            elif device.blocked == reason:
                 continue
-            device.powered = powered
-            device.refresh()
+            device.blocked = reason
+            if reason:
+                device.publish(Failed(reason))
+            else:
+                device.refresh()
 
     def check_sink(self, target: Sink) -> tuple[Sink, ...]:
         sinks = self.monitor.sinks if self.monitor else None

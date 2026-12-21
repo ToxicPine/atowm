@@ -59,12 +59,17 @@ class Displays(unittest.TestCase):
             self.assertEqual(displays.brightness(panel, 50), system.Level(50))
             adjust.assert_called_once_with("intel_backlight", 50)
 
-    def test_unreadable_edid_is_a_failed_inventory(self) -> None:
-        path = self.connector("card0-DP-1", 1)
-        (path / "edid").unlink()
-        data = [{"name": "DP-1", "active": True, "rect": {"x": 0, "y": 0}}]
-        with patch.object(system, "run", return_value=json.dumps(data)), self.assertRaises(OSError):
-            displays.discover()
+    def test_unreadable_edid_only_disables_that_output(self) -> None:
+        broken = self.connector("card0-DP-1", 1)
+        healthy = self.connector("card0-DP-2", 2)
+        (broken / "edid").unlink()
+        data = [{"name": f"DP-{i}", "active": True, "rect": {"x": i * 100, "y": 0}} for i in (1, 2)]
+        with patch.object(system, "run", return_value=json.dumps(data)):
+            failed, ready = displays.discover()
+        self.assertIn("DP-1", failed.issue)
+        self.assertIsNone(failed.display.connector)
+        self.assertEqual(ready.display.connector, healthy)
+        self.assertFalse(ready.issue)
 
     def test_duplicate_connectors_require_identity(self) -> None:
         self.connector("card0-DP-1", 12)
