@@ -36,6 +36,10 @@ class PickerRows(Gtk.ListBox):
         window.connect("destroy", self.clear_snapshot)
 
     def clear_snapshot(self, *_: object) -> None:
+        # The viewport can unparent the list without destroying it. Release
+        # visible rows too, so their icons stop listening to the remote menu.
+        self.destroy()
+        self.entries.clear()
         if self.filtered:
             for row in self.filtered.values():
                 row.destroy()
