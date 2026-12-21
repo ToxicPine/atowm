@@ -172,32 +172,36 @@ filechooser .view:disabled { color: @textSubtle; }
 }
 #pickerRows row:selected .combo { color: @glassHighlight; }
 
-/* System controls. The disc shows state, the tile shows keyboard focus. */
+/* The icon shows the toggle state. Keep the raised face independent of it. */
 .workspace .controlTile {
   padding: 18px 16px 16px;
-  background: linear-gradient(to bottom right, @surfaceHigh, @surface);
-  border: 1px solid @border;
-  box-shadow: inset 0 1px alpha(@reflection, .055), 0 1px @shadow;
+  border: 1px solid @shadow;
+  background:
+    repeating-linear-gradient(135deg, @enamelShade, @enamelEdge 1px, @enamel 2px, @enamelShade 4px)
+      98% center / 5px 68% no-repeat,
+    linear-gradient(alpha(@enamelRaised, .52), transparent 52%, alpha(@shadow, .22)),
+    @enamelShade;
+  box-shadow: inset 1px 1px @enamelEdge, inset -1px -1px @enamelDeep, 0 1px @shadow;
 }
-.controlTile label { font-size: 13px; color: @textSecondary; }
-.controlTile .disc {
+.controlTile label { text-shadow: 0 1px @shadow; }
+.controlTile .tileDetail { font-size: 11px; }
+.controlTile .tileIcon {
   padding: 16px;
-  border-radius: 50%;
-  background: @surfaceInset;
-  box-shadow: inset 0 0 0 1px @border;
+  background: linear-gradient(@enamelRaised, @enamel 55%, @enamelShade);
+  box-shadow: inset 1px 1px @enamelLight, inset -1px -1px @enamelDeep, 0 0 0 1px @shadow;
 }
-.controlTile .disc .glyph { color: @textSecondary; }
-.controlTile:disabled .disc { background: transparent; box-shadow: none; }
-.controlTile:checked .disc { background: @info; box-shadow: none; }
-.controlTile:checked .disc .glyph { color: @accentSurface; }
+.controlTile .glyph { color: @textSecondary; }
+.controlTile:checked .tileIcon {
+  background: linear-gradient(@info, @accentBright 54%, @glassEdge);
+  box-shadow: inset 1px 1px @glassHighlight, inset -1px -1px @glass, 0 0 0 1px @shadow;
+}
+.controlTile:checked .glyph { color: @accentSurface; }
 .controlTile:checked label { color: @textStrong; }
-.workspace .controlTile:hover { border-color: @borderHover; }
-.workspace .controlTile:focus {
-  outline: none;
-  background: linear-gradient(to right, @selectionMuted, @surfaceHigh);
-  border-color: @focus;
-}
-.workspace .controlTile:active { background: @surfacePressed; }
+.workspace .controlTile:disabled { opacity: 1; }
+.controlTile:disabled label, .controlTile:disabled .glyph { opacity: .6; }
+.workspace .controlTile:hover { background-color: @enamel; }
+.workspace .controlTile:focus { outline: none; border-color: @focus; }
+.workspace .controlTile:active { background-color: @surfacePressed; }
 .controlLevel {
   background: @surfaceInset;
   border: 1px solid @border;
@@ -206,6 +210,7 @@ filechooser .view:disabled { color: @textSubtle; }
   padding: 5px 11px;
   background: @accentMuted;
   border: 0;
+  box-shadow: inset -1px 0 alpha(@glassDeep, .55), inset -2px 0 alpha(@glassLight, .24);
 }
 .controlLevel .glyph { color: @glassHighlight; }
 .controlLevel button:hover { background: @accent; }
@@ -239,14 +244,14 @@ filechooser .view:disabled { color: @textSubtle; }
 .controlLevel:disabled scale slider, .controlLevel:disabled scale highlight { background: transparent; }
 
 .workspace .controlTile.compact { padding: 10px 10px 10px 12px; }
-.controlTile.compact .disc { padding: 10px; }
+.controlTile.compact .tileIcon { padding: 10px; }
 .controlTile.compact .tileDetail { margin-right: 6px; }
 @keyframes controlPulse {
   from { opacity: 1; }
   to { opacity: .64; }
 }
-.controlTile.pending .disc { box-shadow: inset 0 0 0 2px @info; }
-.controlTile.pulse .disc, .controlLevel.pulse .glyph {
+.controlTile.pending .tileIcon { box-shadow: inset 0 0 0 2px @info; }
+.controlTile.pulse .tileIcon, .controlLevel.pulse .glyph {
   animation: controlPulse 620ms ease-in-out 150ms infinite alternate;
 }
 
@@ -256,8 +261,10 @@ filechooser .view:disabled { color: @textSubtle; }
   border-left: none;
   background: @surfaceHigh;
 }
-.levelPicker label { font-size: 12px; color: @textSecondary; }
-.levelPicker .glyph, .levelBack .glyph, .levelChoice .glyph { color: @info; }
+.levelPicker label { font-size: 12px; }
+.controlTile label.tileDetail, .levelPicker label, .levelPicker .glyph,
+.levelBack label, .levelBack .glyph { color: @textSecondary; }
+.levelChoice .glyph { color: @info; }
 .workspace .levelBack { padding: 0 8px 0 3px; border: none; }
 .levelBack label { font-weight: bold; }
 .workspace .levelRow { padding-right: 12px; }
@@ -274,7 +281,7 @@ filechooser .view:disabled { color: @textSubtle; }
 }
 .workspace .levelRow.chosen.focused { box-shadow: inset 3px 0 @info, inset 0 0 0 1px @focus; }
 .levelRow.chosen .controlLevel:not(.adjusting) { border-color: @glassDeep; }
-.workspace .controlTile label.tileDetail, .workspace .targetDetail { color: @textMuted; font-size: 11px; }
+.workspace .targetDetail { color: @textMuted; font-size: 11px; }
 .workspace .levelPercent { font-size: 12px; color: @accentHighlight; }
 .levelRow .controlLevel button, .levelRow .controlLevel .levelIcon { padding: 4px 7px; }
 .levelRow .controlLevel scale trough { min-height: 32px; }

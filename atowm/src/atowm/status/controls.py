@@ -27,11 +27,11 @@ class Tile(Gtk.ToggleButton):
         self.pending: bool | None = None
         content = self.content = box(True, 9)
         content.set_valign(Gtk.Align.CENTER)
-        disc = box(style="disc")
-        disc.set_halign(Gtk.Align.CENTER)
+        cap = box(style="tileIcon")
+        cap.set_halign(Gtk.Align.CENTER)
         self.icon = glyphs.Icon(icon)
-        disc.add(self.icon)
-        content.add(disc)
+        cap.add(self.icon)
+        content.add(cap)
         # A homogeneous stack reserves two lines even when the caption stands alone.
         self.labels = Gtk.Stack()
         self.labels.set_valign(Gtk.Align.CENTER)
