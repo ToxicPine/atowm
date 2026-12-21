@@ -3,7 +3,8 @@
 from typing import Literal, get_args
 
 MAX_REQUEST_BYTES = 1024 * 1024
-RunState = Literal["working", "idle", "complete", "stopped", "failed"]
+InactiveState = Literal["idle", "complete", "stopped", "failed"]
+RunState = Literal["working", InactiveState]
 Report = RunState | Literal["title", "attention", "ack"]
 RUN_ACTIONS: tuple[RunState, ...] = get_args(RunState)
 

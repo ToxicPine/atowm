@@ -1,8 +1,10 @@
+import io
+import json
 import sys
 import unittest
 from unittest.mock import patch
 
-from atowm.__main__ import main
+from atowm.__main__ import cli, main
 
 
 def parse(*args: str) -> dict[str, object]:
@@ -13,6 +15,46 @@ def parse(*args: str) -> dict[str, object]:
         main()
         send.assert_called_once()
         return send.call_args.args[0]
+
+
+class Status(unittest.TestCase):
+    def test_single_json_line(self) -> None:
+        result = {
+            "title": "Review café\nchanges",
+            "pinned": False,
+            "snoozed": False,
+            "state": {"kind": "working", "started_at": 1700000000},
+            "attention": "Continue?\nPlease confirm",
+        }
+        with (
+            patch.object(sys, "argv", ["atowm", "status"]),
+            patch.object(sys, "stdout", new_callable=io.StringIO) as stdout,
+            patch.object(sys, "stderr", new_callable=io.StringIO) as stderr,
+            patch("atowm.__main__.request", return_value=result) as send,
+        ):
+            cli()
+            send.assert_called_once_with({"op": "status"})
+            self.assertEqual(stderr.getvalue(), "")
+            self.assertEqual(stdout.getvalue().count("\n"), 1)
+            self.assertEqual(json.loads(stdout.getvalue()), result)
+
+    def test_error_only_on_stderr(self) -> None:
+        for failure, message in (
+            (ValueError("Controller lock required"), "Controller lock required"),
+            (None, "Expected a workspace status from atowm"),
+        ):
+            with (
+                self.subTest(message=message),
+                patch.object(sys, "argv", ["atowm", "status"]),
+                patch.object(sys, "stdout", new_callable=io.StringIO) as stdout,
+                patch.object(sys, "stderr", new_callable=io.StringIO) as stderr,
+                patch("atowm.__main__.request", side_effect=failure, return_value=None),
+                self.assertRaises(SystemExit) as error,
+            ):
+                cli()
+            self.assertEqual(error.exception.code, 1)
+            self.assertEqual(stdout.getvalue(), "")
+            self.assertEqual(stderr.getvalue(), json.dumps({"error": message}) + "\n")
 
 
 class Separators(unittest.TestCase):

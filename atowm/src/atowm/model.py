@@ -9,8 +9,9 @@ import tempfile
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Any, TypeIs, get_args
 
-from atowm_common.protocol import RUN_ACTIONS
+from atowm_common.protocol import RUN_ACTIONS, InactiveState
 
 TASK_ACTIONS = (*RUN_ACTIONS, "attention", "ack", "title", "remember", "close")
 SECTIONS = ("Pinned", "Active", "Working", "Snoozed")
@@ -22,6 +23,18 @@ def uid() -> str:
     return secrets.token_hex(6)
 
 
+def is_inactive(value: object) -> TypeIs[InactiveState]:
+    return value in get_args(InactiveState)
+
+
+@dataclass(frozen=True)
+class Timer:
+    """Use monotonic time for the sidebar and Unix seconds for controllers."""
+
+    monotonic: float
+    started_at: int
+
+
 @dataclass
 class Task:
     id: str
@@ -31,10 +44,45 @@ class Task:
     command: list[str]
     status: str = "active"
     pinned: bool = False
-    working: bool = False
     attention: str = ""
-    outcome: str = ""
-    started: float | None = None
+    run: Timer | InactiveState = "idle"
+
+    @property
+    def working(self) -> bool:
+        return isinstance(self.run, Timer)
+
+    @property
+    def outcome(self) -> str:
+        return "" if isinstance(self.run, Timer) or self.run == "idle" else self.run
+
+    def snapshot(self) -> dict[str, object]:
+        state = (
+            {"kind": "working", "started_at": self.run.started_at}
+            if isinstance(self.run, Timer)
+            else {"kind": self.run}
+        )
+        result: dict[str, object] = {
+            "title": self.title,
+            "pinned": self.pinned,
+            "snoozed": self.status == "snoozed",
+            "state": state,
+        }
+        if self.attention:
+            result["attention"] = self.attention
+        return result
+
+    def persisted(self) -> dict[str, object]:
+        """Keep the catalogue's outcome field. Timers belong to the live session."""
+        data = vars(self).copy()
+        del data["run"]
+        data["outcome"] = self.outcome
+        return data
+
+    @classmethod
+    def restored(cls, raw: dict[str, Any]) -> Task:
+        outcome = raw.get("outcome")
+        fields = {k: v for k, v in raw.items() if k in cls.__dataclass_fields__ and k != "run"}
+        return cls(**fields, run=outcome if is_inactive(outcome) else "idle")
 
     @property
     def is_home(self) -> bool:
@@ -46,12 +94,13 @@ class Task:
 
     def elapsed_at(self, now: float) -> tuple[str, float | None]:
         """Display text and the monotonic instant when it next changes."""
-        if self.started is None:
+        if not isinstance(self.run, Timer):
             return "", None
-        minutes, seconds = divmod(int(now - self.started), 60)
+        started = self.run.monotonic
+        minutes, seconds = divmod(int(now - started), 60)
         if not minutes:
-            return f"{seconds}s", self.started + seconds + 1
-        next_change = self.started + (minutes + 1) * 60
+            return f"{seconds}s", started + seconds + 1
+        next_change = started + (minutes + 1) * 60
         hours, minutes = divmod(minutes, 60)
         return (f"{hours}h {minutes}m" if hours else f"{minutes}m"), next_change
 
@@ -70,11 +119,9 @@ class Task:
             self.title = value.strip()[:160]
         elif action == "working":
             if not self.working:
-                self.started = time.monotonic()
-            self.working, self.outcome = True, ""
-        elif action in RUN_ACTIONS:
-            self.working, self.started = False, None
-            self.outcome = "" if action == "idle" else action
+                self.run = Timer(time.monotonic(), int(time.time()))
+        elif is_inactive(action):
+            self.run = action
         elif action == "attention":
             self.attention = value.strip()[:240] or "Needs attention"
             if self.status == "snoozed":
@@ -149,7 +196,7 @@ class Catalogue:
         ]
         self.tasks: list[Task] = []
         for raw in data.get("tasks", []):
-            task = Task(**{k: v for k, v in raw.items() if k in Task.__dataclass_fields__})
+            task = Task.restored(raw)
             if task.status == "settled":  # Migrate old catalogues without launching anything.
                 self.history.append(Launch.from_task(task))
             else:
@@ -189,11 +236,12 @@ class Catalogue:
     def update_task(self, task: Task, action: str, value: str = "", *, add: Task | None = None) -> bool:
         # Rows, controllers and windows share this object. Roll back in place.
         before = vars(task).copy()
+        previous_outcome = task.outcome
         task.update(action, value)
         if action in RUN_ACTIONS and vars(task) == before:
             return False
         # A running clock is session-only. Persist only a change of outcome.
-        if action not in RUN_ACTIONS or task.outcome != before["outcome"]:
+        if action not in RUN_ACTIONS or task.outcome != previous_outcome:
             try:
                 if add is None:
                     self.save()
@@ -235,12 +283,11 @@ class Catalogue:
             raise
 
     def save(self) -> None:
-        # Execution state belongs to the running controller, never a previous login.
         data = {
             "projects": self.projects,
             "history": [asdict(e) for e in self.history],
             "appearance": self.appearance,
-            "tasks": [dict(asdict(t), working=False, started=None) for t in self.tasks],
+            "tasks": [t.persisted() for t in self.tasks],
         }
         self.path.mkdir(exist_ok=True, parents=True, mode=0o700)
         pending = tempfile.NamedTemporaryFile(dir=self.path, mode="w", delete=False)

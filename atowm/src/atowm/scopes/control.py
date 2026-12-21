@@ -102,6 +102,8 @@ class Control:
         if op == "unlock":
             self.unlock(task)
             return None
+        if op == "status":
+            return task.snapshot()
         if op in TASK_ACTIONS:
             if op == "remember":
                 self.remember(task, req)
