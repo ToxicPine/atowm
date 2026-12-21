@@ -1,5 +1,11 @@
-{ sway-unwrapped }:
-(import ./upstream { inherit sway-unwrapped; }).overrideAttrs (old: {
+{ sway-unwrapped, wlroots_0_20 }:
+let
+  sway = sway-unwrapped.override {
+    wlroots_0_20 = wlroots_0_20.overrideAttrs (old: {
+      patches = (old.patches or [ ]) ++ [ ./popup-grab.patch ];
+    });
+  };
+in (import ./upstream { sway-unwrapped = sway; }).overrideAttrs (old: {
   patches = (old.patches or [ ]) ++ [ ./titlebar.patch ./hold.patch ./commands.patch ./placement.patch ];
   postPatch = (old.postPatch or "") + ''
     cp ${./input.c} sway/commands/atowm_input.c

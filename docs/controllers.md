@@ -26,7 +26,7 @@ programs.atowm = {
 };
 ```
 
-Use foreground, Wayland-native commands. A GUI that reuses another process or starts through D-Bus can open outside the requested display. Use its independent-instance or separate-profile options. The controller lock follows the foreground process launched by atowm.
+Use foreground, Wayland-native commands. A GUI that reuses another process or starts through D-Bus can open in a different workspace. Use its independent-instance or separate-profile options. The controller lock follows the foreground process launched by atowm.
 
 ## Report task status
 
@@ -81,7 +81,7 @@ The controller is responsible for restoring its conversation or application stat
 
 ## Background control
 
-**Use trusted applications and agents.** The broker limits its own commands to the controller’s workspace. All processes still run as the same Unix user with ordinary access to that user's filesystem, session bus and discoverable sockets. A malicious process could bypass the broker. Use a separate OS account or VM for untrusted code. Agents targeting the same display share its seat.
+**Use trusted applications and agents.** The broker limits its own commands to the controller’s workspace. All processes still run as the same Unix user with ordinary access to that user's filesystem, session bus and discoverable sockets. A malicious process could bypass the broker. Use a separate OS account or VM for untrusted code.
 
 Run these commands from the controller in your workspace. Choose a window’s numeric `id` from `atowm windows`, including windows in hidden tabs.
 
@@ -101,7 +101,9 @@ atowm drag "$window" 20 50 240 50
 
 Pointer coordinates are logical pixels from the top left of the application surface. Clicks and drags accept `--button left|middle|right` and default to left. A double-click sends two press and release pairs. Scroll accepts `up`, `down`, `left` or `right` and an optional count of 1–100 wheel steps (default 1).
 
-A drag presses at the first point, moves in a straight line and releases at the second point in one request. Sway checks each motion point against the same input surface before pressing. Use this for actions like text selection and sliders. You can’t hold a button across requests, drag between surfaces or start a compositor-managed drag and drop.
+A drag presses at the first point, moves in a straight line and releases at the second point in one request. Before pressing, Sway checks that the start and up to 32 sampled motion points hit the same input surface. All events share one timestamp. This works for text selection and sliders. Apps that use drag speed may ignore the gesture. You can’t hold a button across requests, drag between surfaces or start a compositor-managed drag and drop.
+
+Right-click works for actions handled inside the window. Separate popup surfaces can’t be targeted, and Sway dismisses popup grabs requested with background input serials. Use the foreground for context menus.
 
 Capture uses `grim -T` and writes PNG to stdout. Check the image scale on HiDPI displays. Hidden apps can throttle rendering or ignore input when inactive.
 
@@ -134,6 +136,8 @@ Use a separate Wayland instance. Later windows opened through the same private W
 **Retry.** `not_placed` confirms no tiled window took the reservation. With `unknown`, inspect `atowm tree` before retrying. The operation may already have succeeded.
 
 ## Controller protocol
+
+After upgrading, restart the session and use the matching CLI. The broker rejects obsolete display, tile and app arguments.
 
 | Variable | Meaning |
 | --- | --- |

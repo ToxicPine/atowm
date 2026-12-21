@@ -51,20 +51,21 @@ class History(unittest.TestCase):
             self.assertEqual(fresh.project, d)
             self.assertFalse(fresh.pinned or fresh.working)
 
-    def test_retired_fields_are_discarded_on_save(self) -> None:
+    def test_former_agent_entries_load_as_ordinary_workspaces(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             c = Catalogue(Path(d))
             home = c.add_home()
             c.remember(Launch.from_task(home))
             saved = json.loads(c.file.read_text())
             for group in ("tasks", "history"):
-                saved[group][0]["retired"] = True
+                saved[group][0]["agent"] = True
             c.file.write_text(json.dumps(saved))
             reopened = Catalogue(Path(d))
             self.assertEqual(reopened.tasks, c.tasks)
             self.assertEqual(reopened.history, c.history)
             reopened.save()
-            self.assertNotIn("retired", c.file.read_text())
+            self.assertTrue(reopened.tasks[0].is_home)
+            self.assertNotIn('"agent"', c.file.read_text())
 
     def test_migration_preserves_old_history_without_adding_closed_projects(self) -> None:
         with tempfile.TemporaryDirectory() as d:

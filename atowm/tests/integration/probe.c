@@ -1,5 +1,6 @@
 // A native client that records protocol events even between two IPC snapshots.
 #define _GNU_SOURCE
+#include <linux/input-event-codes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,7 +12,10 @@
 
 static uint32_t seat_version = 5;
 static struct wl_compositor *compositor;
+static struct wl_subcompositor *subcompositor;
 static struct wl_shm *shm;
+static struct wl_seat *seat;
+static struct xdg_surface *popup_parent;
 static struct xdg_wm_base *wm;
 static struct wl_output *other;
 static struct wl_buffer *buffer;
@@ -21,6 +25,34 @@ static char *activation_token;
 static void token_done(void *data, struct xdg_activation_token_v1 *token, const char *name) {
 	activation_token = strdup(name);
 	xdg_activation_token_v1_destroy(token);
+}
+
+static void popup_configure(void *data, struct xdg_popup *popup,
+		int32_t x, int32_t y, int32_t width, int32_t height) {
+	puts("popup configured");
+}
+
+static void popup_done(void *data, struct xdg_popup *popup) {
+	puts("popup dismissed");
+	xdg_popup_destroy(popup);
+}
+
+static void request_popup(uint32_t serial) {
+	struct wl_surface *surface = wl_compositor_create_surface(compositor);
+	struct xdg_surface *xdg = xdg_wm_base_get_xdg_surface(wm, surface);
+	struct xdg_positioner *positioner = xdg_wm_base_create_positioner(wm);
+	xdg_positioner_set_size(positioner, 20, 20);
+	xdg_positioner_set_anchor_rect(positioner, 0, 0, 10, 10);
+	struct xdg_popup *popup = xdg_surface_get_popup(xdg, popup_parent, positioner);
+	xdg_positioner_destroy(positioner);
+	static const struct xdg_popup_listener listener = {
+		.configure = popup_configure,
+		.popup_done = popup_done,
+	};
+	xdg_popup_add_listener(popup, &listener, NULL);
+	xdg_popup_grab(popup, seat, serial);
+	wl_surface_commit(surface);
+	popup_parent = NULL;
 }
 
 static int record(const void *data, void *object, uint32_t opcode,
@@ -40,6 +72,9 @@ static int record(const void *data, void *object, uint32_t opcode,
 		const char *name = event->name;
 		if (!strcmp(name, "button")) {
 			printf("wl_pointer button %u %u\n", args[2].u, args[3].u);
+			if (popup_parent && args[2].u == BTN_RIGHT && args[3].u == WL_POINTER_BUTTON_STATE_PRESSED) {
+				request_popup(args[0].u);
+			}
 		} else if (!strcmp(name, "motion")) {
 			printf("wl_pointer motion %d %d\n", wl_fixed_to_int(args[1].f), wl_fixed_to_int(args[2].f));
 		} else if (!strcmp(name, "axis")) {
@@ -51,6 +86,8 @@ static int record(const void *data, void *object, uint32_t opcode,
 		}
 	} else if (!strcmp(type, "wl_keyboard") && !strcmp(event->name, "keymap")) {
 		close(args[1].h);
+	} else if (!strcmp(type, "wl_keyboard") && !strcmp(event->name, "key")) {
+		puts("keyboard key");
 	} else if (!strcmp(type, "wl_seat") && !strcmp(event->name, "capabilities")) {
 		static uint32_t bound;
 		uint32_t added = args[0].u & ~bound;
@@ -86,11 +123,13 @@ static void global(void *data, struct wl_registry *reg, uint32_t name,
 	}
 	if (!strcmp(type, "wl_compositor")) {
 		compositor = wl_registry_bind(reg, name, &wl_compositor_interface, 4);
+	} else if (!strcmp(type, "wl_subcompositor")) {
+		subcompositor = wl_registry_bind(reg, name, &wl_subcompositor_interface, 1);
 	} else if (!strcmp(type, "wl_shm")) {
 		shm = wl_registry_bind(reg, name, &wl_shm_interface, 1);
 	} else if (!strcmp(type, "wl_seat")) {
-		wl_proxy_add_dispatcher(wl_registry_bind(reg, name, &wl_seat_interface,
-			version < seat_version ? version : seat_version), record, NULL, NULL);
+		seat = wl_registry_bind(reg, name, &wl_seat_interface, version < seat_version ? version : seat_version);
+		wl_proxy_add_dispatcher((struct wl_proxy *)seat, record, NULL, NULL);
 	} else if (!strcmp(type, "wl_output")) {
 		wl_proxy_add_dispatcher(wl_registry_bind(reg, name, &wl_output_interface, 4), record, NULL, NULL);
 	} else if (!strcmp(type, "xdg_activation_v1")) {
@@ -137,10 +176,23 @@ static struct xdg_toplevel *open_window(struct xdg_toplevel *parent, const char 
 	static const struct xdg_surface_listener surface_listener = { configure };
 	xdg_surface_add_listener(xdg, &surface_listener, surface);
 	struct xdg_toplevel *top = xdg_surface_get_toplevel(xdg);
+	if (!strcmp(mode, "modern") || !strcmp(mode, "popup")) popup_parent = xdg;
 	static const struct xdg_toplevel_listener listener = { state, quit };
 	xdg_toplevel_add_listener(top, &listener, NULL);
 	xdg_toplevel_set_title(top, "Placement probe");
 	if (parent) xdg_toplevel_set_parent(top, parent);
+	if (!strcmp(mode, "modern")) {
+		// Both drag endpoints hit the parent, but intermediate motions hit this strip.
+		struct wl_surface *child = wl_compositor_create_surface(compositor);
+		struct wl_subsurface *sub = wl_subcompositor_get_subsurface(subcompositor, child, surface);
+		wl_subsurface_set_position(sub, 64, 0);
+		struct wl_region *region = wl_compositor_create_region(compositor);
+		wl_region_add(region, 0, 0, 16, 120);
+		wl_surface_set_input_region(child, region);
+		wl_region_destroy(region);
+		wl_surface_attach(child, buffer, 0, 0);
+		wl_surface_commit(child);
+	}
 	if (!strcmp(mode, "fullscreen")) xdg_toplevel_set_fullscreen(top, other);
 	if (!strcmp(mode, "floating")) {
 		xdg_toplevel_set_min_size(top, 160, 120);

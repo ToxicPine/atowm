@@ -1469,7 +1469,12 @@ def exercise_gestures(task: Task) -> None:
         target = str(ident)
         client.run("drag", target, "10", "20", "160", "50", reject=True)
         client.run("drag", target, "10", "20", "10", "20", reject=True)
+        if mode == "modern":
+            client.run("drag", target, "10", "20", "110", "20", reject=True)
         client.run("click", target, "10", "20", "--button", "right", "--double")
+        if mode == "modern":
+            pump(lambda: "popup " in log.read_text(), "No reply to background popup grab")
+            assert "popup dismissed" in log.read_text(), log.read_text()
         client.run("drag", target, "10", "20", "13", "23", "--button", "middle")
         client.run("scroll", target, "10", "20", "up", "2")
         client.run("scroll", target, "10", "20", "right")
@@ -1557,7 +1562,7 @@ def exercise_background(task: Task, visible: Task) -> None:
         assert sway.focus_path(sway.query("get_tree"))[-1]["id"] == focus
         assert shell.current is visible
         log = Path(task.cwd) / "foreground-events"
-        with subprocess.Popen(["placement-probe", str(log)]) as sentinel:
+        with subprocess.Popen(["placement-probe", str(log), "popup"]) as sentinel:
             try:
                 pump(
                     lambda: log.exists() and "activated" in log.read_text(), "Missing foreground client"
@@ -1573,6 +1578,14 @@ def exercise_background(task: Task, visible: Task) -> None:
                 exercise_placement(task, visible=False)
                 changes = log.read_text()[len(before) :]
                 assert "wl_pointer" not in changes and "wl_keyboard leave" not in changes, changes
+                # A background menu must not intercept real seat input or prevent a real grab.
+                sway.command(f"seat seat0 cursor set {x + 5} {y}")
+                keys("-k", "a")
+                pump(lambda: "keyboard key" in log.read_text()[len(before) :], "Keyboard grab leaked")
+                pump(lambda: "wl_pointer motion" in log.read_text()[len(before) :], "Pointer grab leaked")
+                sway.command("seat seat0 cursor press button3")
+                sway.command("seat seat0 cursor release button3")
+                pump(lambda: "popup configured" in log.read_text(), "Real popup grab denied")
             finally:
                 sentinel.terminate()
         print("Native background keyboard, pointer, capture and workspace boundaries passed")
