@@ -18,7 +18,7 @@ from atowm.status.battery import Battery, BatteryIndicator
 from atowm.status.capture import Source
 from atowm.status.indicators import CaptureControl, Lamp
 from atowm.status.item import StatusButton, StatusItem
-from atowm.status.network import Link
+from atowm.status.network import Connection, Link
 from atowm.status.state import SystemState
 from atowm.theme import BAR_HEIGHT, chrome
 from atowm.ui import glyphs
@@ -64,8 +64,11 @@ class Network(Gtk.Box):
             cr.rectangle(i * 5, 12 - height, 2, height)
             cr.fill()
 
-    def update(self, reading: Reading[tuple[Link, str, str]]) -> None:
-        if isinstance(reading, Unavailable):
+    def update(self, reading: Reading[Connection]) -> None:
+        if isinstance(reading, Failed):
+            self.display(Link("Network status unknown"), "", "")
+            self.name.set_tooltip_text(reading.message)
+        elif isinstance(reading, Unavailable):
             self.display(Link(reading.message), "", "")
         else:
             self.display(*reading.value)

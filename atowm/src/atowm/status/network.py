@@ -194,7 +194,10 @@ def cellular(name: str) -> Link | None:
     return None
 
 
-def connection() -> tuple[Link, str, str]:
+type Connection = tuple[Link, str, str]
+
+
+def connection() -> Connection:
     address, name = local_interface() or ("", "")
     device = Path("/sys/class/net") / name
     if not name:

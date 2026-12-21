@@ -79,7 +79,9 @@ Hover a row and open **⋯** to pin, dismiss attention, snooze, wake or close a 
 
 Snoozing leaves processes running. Snoozing the focused workspace returns you to the last workspace you visited this session that is still open and awake. If there is none, you land in a new, empty Home workspace. Snoozing a background workspace leaves focus alone. Selecting a snoozed workspace or receiving an attention request wakes it.
 
-Each monitor shows network status and capture indicators. Red indicates screen capture, amber indicates microphone use and green indicates camera use. Detection uses PipeWire plus checks for `wf-recorder` and `wl-screenrec`. Apps that bypass these sources may go undetected.
+Each monitor shows network status. “Offline” means the check found no connection. If the check fails, the bar shows “Network status unknown”. Hover for details. A single temporary notification explains the failure unless Do Not Disturb is on. The next successful check clears it.
+
+Red indicates screen capture, amber indicates microphone use and green indicates camera use. Detection uses PipeWire plus checks for `wf-recorder` and `wl-screenrec`. Apps that bypass these sources may go undetected.
 
 The 24-hour clock and laptop battery are on by default. Hover for the full date and time zone or the battery’s charge and status. Under `programs.atowm.topBar`, set `clock.enable` or `battery.enable` to `false` to hide either.
 
