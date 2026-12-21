@@ -45,7 +45,8 @@ class Viewer:
         self.pending_close = False
         self.close_error = ""
         self.start_error = ""
-        self.waiting = (f"Opening {name}…", target.destination)
+        self.opening = f"Opening {name}…"
+        self.waiting = (self.opening, "")
         self.delay = 1
         self.starting = desktop is not None
         self.window = Gtk.Window(title=name, decorated=False)
@@ -249,7 +250,7 @@ class Viewer:
             self.quiet_until = 0.0
         if self.starting and reason == "Waiting for remote display":
             self.delay = 1
-            self.freeze(f"Opening {self.name}…", self.target.destination)
+            self.freeze(self.opening)
         else:
             self.freeze("Reconnecting…")
         GLib.timeout_add_seconds(self.delay, self.connect)

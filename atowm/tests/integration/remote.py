@@ -78,7 +78,13 @@ try:
         patch("atowm_viewer.viewer.FREEZE_AFTER", 2),
         patch("atowm_viewer.viewer.RECONNECT_AFTER", 5),
     ):
-        viewer = Viewer(target, session, "Kitty", "kitty.desktop")
+        with patch("atowm_viewer.viewer.attach", side_effect=ValueError("Waiting for remote display")):
+            viewer = Viewer(target, session, "Kitty", "kitty.desktop")
+            assert viewer.pause.heading.get_text() == "Opening Kitty…"
+            assert not viewer.pause.detail.get_visible()
+            pump(lambda: viewer.delay == 2)
+            assert viewer.pause.heading.get_text() == "Opening Kitty…"
+            assert not viewer.pause.detail.get_visible()
         pump(lambda: viewer.online)
         pump(guest_matches)
         assert viewer.display.get_allocated_height() == viewer.window.get_allocated_height()
