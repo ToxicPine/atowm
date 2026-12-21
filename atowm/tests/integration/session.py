@@ -3393,6 +3393,94 @@ def exercise_waterfall() -> None:
     print("Waterfall status actions, transitions and provider loss passed")
 
 
+def exercise_scaling(first: Gdk.Monitor, second: Gdk.Monitor) -> None:
+    # Change the logical extent as well as the buffer scale. Keep the right
+    # edge of the scaled monitor at x=0 throughout.
+    primary, secondary = (shell.bars.views[m].window for m in (first, second))
+    sway.command("focus output HEADLESS-2")
+    pump(lambda: shell.focused_monitor == second, "Focus did not cross to the scaled display")
+    stack = shell.notifications.previews
+    stack.hide()
+    with subprocess.Popen(["kitty", "--title", "Mixed DPI", "bash", "--norc"]) as client:
+
+        def window() -> sway.Node:
+            return next(
+                (w for w in sway.windows(sway.query("get_tree")) if w.get("pid") == client.pid),
+                sway.Node(),
+            )
+
+        try:
+            pump(lambda: (w := window()) and w["deco_rect"]["height"], "Missing client title")
+            node = window()
+            title_height = node["deco_rect"]["height"]
+            for scale, width, height in ((1.25, 1344, 840), (1.5, 1120, 700), (1.75, 960, 600)):
+                sway.command(f"output HEADLESS-2 mode 1680x1050 scale {scale} position -{width} 0")
+                pump(
+                    lambda: (
+                        second.get_geometry().width == width
+                        and secondary.get_allocated_width() == width - rail.WIDTH
+                        and shell.window.get_allocated_height() == height
+                        and secondary.get_scale_factor() == shell.window.get_scale_factor() == 2
+                    ),
+                    f"Incorrect shell geometry at {scale}",
+                )
+                assert primary.get_scale_factor() == 1 and primary.get_allocated_width() == 1440
+                assert secondary.get_allocated_height() == primary.get_allocated_height() == 30
+                assert shell.window.get_allocated_width() == rail.WIDTH
+                shell.action("apps")
+                dialog = shell.prompt
+                assert isinstance(dialog, Launcher)
+                pump(
+                    lambda: dialog.body.get_opacity() == 1 and dialog.window.get_scale_factor() == 2,
+                    "Launcher did not open",
+                )
+                check_centered(dialog)
+                assert dialog.window.get_allocated_width() == width
+                assert dialog.body.get_allocated_height() <= height
+                row = dialog.rows.entries[0][1].get_child()
+                assert isinstance(row, Gtk.Box)
+                icon = row.get_children()[0]
+                assert isinstance(icon, Gtk.Image) and icon.get_scale_factor() == 2
+                assert icon.get_allocated_width() == icon.get_pixel_size()
+                if scale == 1.75:
+                    # A live change must also refit an already open picker.
+                    before = dialog.limit
+                    sway.command("output HEADLESS-2 scale 1.5 position -1120 0")
+                    pump(lambda: dialog.limit > before, "Picker retained its old height limit")
+                    sway.command("output HEADLESS-2 scale 1.75 position -960 0")
+                    pump(lambda: dialog.limit == before, "Picker no longer fits the output")
+                dialog.dismiss()
+                pump(lambda: shell.prompt is None and not stack.feed.paused, "Launcher stayed open")
+                ident = shell.notifications.push(Notice("Build", "Finished", "All tests passed"))
+                pump(
+                    lambda: (
+                        ident in stack.cards
+                        and stack.cards[ident].widget.get_allocated_width() > 1
+                        and stack.window.get_scale_factor() == 2
+                    ),
+                    "Missing scaled notification",
+                )
+                assert Layer.get_monitor(stack.window) == second
+                assert stack.cards[ident].widget.get_allocated_width() == NOTICE.width
+                shell.notifications.remove(ident)
+
+                for output, monitor in (("HEADLESS-1", first), ("HEADLESS-2", second)):
+                    sway.command(f"[con_id={node['id']}] move container to output {output}, focus")
+                    pump(
+                        lambda: shell.focused_monitor == monitor and window().get("focused"),
+                        "Move failed",
+                    )
+                    moved = window()
+                    assert moved["id"] == node["id"] and moved["deco_rect"]["height"] == title_height
+                    assert (moved["rect"]["x"] < 0) == (monitor == second)
+        finally:
+            client.terminate()
+    pump(lambda: not window(), "Mixed-DPI client stayed mapped")
+    sway.command("output HEADLESS-2 mode 1280x720 scale 1 position -1280 0")
+    pump(lambda: shell.window.get_scale_factor() == 1, "Sidebar retained high-DPI buffers")
+    print("Fractional scaling and window moves passed")
+
+
 def exercise_displays() -> None:
     display = shell.window.get_display()
     first = display.get_monitor(0)
@@ -3481,6 +3569,8 @@ def exercise_displays() -> None:
 
     sway.command("output HEADLESS-2 mode 1280x720 position -1280 0")
     pump(lambda: Layer.get_monitor(shell.window) == second, "Rail did not follow leftmost output")
+    check_bars(1440, 1280 - rail.WIDTH)
+    exercise_scaling(first, second)
     check_bars(1440, 1280 - rail.WIDTH)
     sway.command("focus output HEADLESS-1")
     secondary.controls.clicked()

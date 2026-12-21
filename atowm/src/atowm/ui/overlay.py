@@ -315,6 +315,10 @@ class SearchOverlay(Overlay):
         self.header.add(self.position)
         self.body.add(footer)
 
+    def refit(self) -> None:
+        """Recompute the list viewport when scaling changes the logical output height."""
+        self.scroll.set_max_content_height(self.scroll.height_limit(self.window, self.body))
+
     def defer_rows(self, append_batch: Callable[[], bool]) -> None:
         """Schedule one batch per frame, always reading the latest matches."""
         if self.filling:

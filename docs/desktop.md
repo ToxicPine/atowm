@@ -106,6 +106,30 @@ Hover over a disabled microphone or camera control to see why it’s unavailable
 
 With per-user PipeWire, the NixOS module runs camera discovery separately for all sessions. Disabling it survives restarts and logins. Apps that open video devices directly can still use them.
 
+## Display scaling
+
+Run `swaymsg -t get_outputs` for connector names and current scales. Try a change
+live with `swaymsg 'output eDP-1 scale 1.5'`. To keep it across logins, put
+Sway output rules in your NixOS configuration and rebuild.
+
+```nix
+programs.atowm.extraSwayConfig = ''
+  output eDP-1 scale 1.5
+  output DP-1 scale 1.25
+  output HDMI-A-1 scale 1.75
+'';
+```
+
+Unlisted displays keep their Sway settings. If you specify positions, use
+logical pixels. A 3840×2160 display at 1.5 starting at `0 0` ends at x=2560,
+so place its right neighbour at `position 2560 0`. Check the reported rectangles
+after changing scale. Use `scale 1` for an unscaled output.
+
+The sidebar follows the leftmost display. Each top bar reserves 30 logical
+pixels. GTK 3 draws at integer buffer scales and Sway resamples for fractional
+outputs, so fine lines can look slightly softer. Leave global GTK scale
+overrides unset so windows can adapt when moved between displays.
+
 ## Wallpaper
 
 The default desktop tiles the bundled perforated mesh at its original size. To try a different image immediately, run these commands in a terminal on the desktop.

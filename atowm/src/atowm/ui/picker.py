@@ -190,6 +190,10 @@ class Picker[T](SearchOverlay):
         self.select(index)
         self.page_size = self.rows.fit(self.limit)
 
+    def refit(self) -> None:
+        self.limit = self.scroll.height_limit(self.window, self.body)
+        self.page_size = self.rows.fit(self.limit)
+
     def extend_to(self, end: int) -> None:
         self.rows.extend_to(self.matches, end, self.content)
 
