@@ -48,7 +48,7 @@ class Launcher(Picker[App]):
             self.details.get_style_context().add_class("summary")
             self.details.add(self.status)
         else:
-            self.rows.retain_snapshot()
+            self.rows.retain_snapshot(self.window)
         self.rows.set_activate_on_single_click(True)
         self.present()
         self.lookup()

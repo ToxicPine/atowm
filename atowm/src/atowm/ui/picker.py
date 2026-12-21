@@ -25,18 +25,18 @@ class PickerRows(Gtk.ListBox):
         self.connect("size-allocate", self.reveal)
         scroll.add(self)
 
-    def retain_snapshot(self) -> None:
-        """Reuse filtered rows only when the model lives as long as the dialog."""
-        filtered: dict[int, Gtk.ListBoxRow] = {}
-        self.filtered = filtered
+    def retain_snapshot(self, window: Gtk.Window) -> None:
+        """Reuse filtered rows until the owning dialog is explicitly destroyed."""
+        self.filtered = {}
+        # Detached rows outlive their list. Release them while GTK and the
+        # Python wrappers are still intact, before cyclic garbage collection.
+        window.connect("destroy", self.clear_snapshot)
 
-        # GTK can emit destroy after the Python wrapper has been cleared.
-        def clear_snapshot(*_: object) -> None:
-            for row in filtered.values():
+    def clear_snapshot(self, *_: object) -> None:
+        if self.filtered:
+            for row in self.filtered.values():
                 row.destroy()
-            filtered.clear()
-
-        self.connect("destroy", clear_snapshot)
+            self.filtered.clear()
 
     def replace[T](self, items: Sequence[T], content: Callable[[T], Gtk.Widget]) -> None:
         # Filtering keeps the same model objects. A new snapshot (including a

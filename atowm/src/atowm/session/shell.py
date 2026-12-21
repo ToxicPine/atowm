@@ -638,6 +638,11 @@ class Shell:
         for job in self.closing.values():
             GLib.source_remove(job.timer)
         self.window.get_screen().disconnect(self.monitor_signal)
+        # Retire GTK callbacks on the main thread while their owners are alive.
+        for overlay in (self.prompt, self.form, self.help):
+            if overlay:
+                overlay.window.destroy()
+        self.window.destroy()
         self.notifications.stop()
         self.ssh.stop()
         self.bars.stop()

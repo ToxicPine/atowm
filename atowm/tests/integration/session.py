@@ -2177,6 +2177,7 @@ def exercise_launcher(task: Task) -> None:
     with patch.object(shell, "spawn") as spawn:
         keys("-k", "Return")
         pump(lambda: shell.prompt is None, "Launcher did not close")
+        assert picker.rows.filtered == {}
         entry = Path.home() / ".local/share/applications/fixture.desktop"
         spawn.assert_called_once_with(
             task,
