@@ -5,16 +5,11 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from html import escape
 
-from atowm_common.gtk import show_truncated
+from atowm_common.gtk import LINE_GAP, show_truncated
 
 from atowm.theme import COLORS
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, Gtk, Pango
-
-LINE_GAP = 4
-BODY_LINE = 18 + LINE_GAP
-_body_attributes = Pango.AttrList()
-_body_attributes.insert(Pango.attr_line_height_new_absolute(BODY_LINE * Pango.SCALE))
 
 
 def set_class(widget: Gtk.Widget, name: str, active: bool) -> None:
@@ -42,14 +37,6 @@ class TextLines(Gtk.Box):
         self.get_style_context().add_class("textLines")
         if style:
             self.get_style_context().add_class(style)
-
-
-def wrap_body(text: Gtk.Label) -> None:
-    """Match wrapped prose to the baseline spacing of separate text lines."""
-    text.set_single_line_mode(False)
-    text.set_line_wrap(True)
-    text.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-    text.set_attributes(_body_attributes)
 
 
 def field_group(

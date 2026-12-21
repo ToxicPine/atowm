@@ -122,7 +122,7 @@ class ConfirmClose(Overlay):
     def __init__(self, ui: Shell, task: Task) -> None:
         super().__init__(ui, "Close workspace", "atowm-close", 480, ui.clear_prompt)
         self.task = task
-        body = box(True, 10, "fields")
+        body = TextLines("fields")
         body.add(label("Close every window here? Unsaved work may be lost."))
         if task.remote:
             body.add(label("This also closes remote windows in this workspace.", "path"))

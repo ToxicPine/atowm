@@ -2062,6 +2062,8 @@ def exercise_remote() -> None:
         path, device = preview.get_children()
         assert isinstance(path, Gtk.Label) and path.get_text() == "/remote only"
         assert isinstance(device, Device) and device.name.get_text() == "ssh -p 2222 user@lab"
+        pump(lambda: device.get_allocated_height() > 1, "SSH project preview did not lay out")
+        check_leading(path, device.name)
         form.selector.accept()
         pump(lambda: isinstance(shell.prompt, Launcher), "Remote creation did not open the launcher")
         picker = shell.prompt

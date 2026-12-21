@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from atowm_common.gtk import wrap_body
+
 from atowm.session import outputs
 from atowm.status.capture import Source
 from atowm.ui.bindings import Gdk, Gtk
 from atowm.ui.overlay import Overlay, VerticalScroll
-from atowm.ui.widgets import KeyHints, box, clipped_label, wrap_body
+from atowm.ui.widgets import KeyHints, box, clipped_label
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell

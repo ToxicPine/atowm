@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from atowm_common.gtk import BODY_LINE, wrap_body
+
 from atowm.notifications.feed import Notice
 from atowm.notifications.widgets import NoticeHeader, one_line
 from atowm.ui import glyphs
@@ -12,14 +14,12 @@ from atowm.ui.bindings import Gdk, Gtk
 from atowm.ui.motion import RESIZE, enabled
 from atowm.ui.overlay import SearchOverlay, VerticalScroll
 from atowm.ui.widgets import (
-    BODY_LINE,
     TextLines,
     box,
     clipped_label,
     label,
     selection_index,
     set_class,
-    wrap_body,
 )
 
 if TYPE_CHECKING:

@@ -11,12 +11,12 @@ from unittest.mock import Mock, patch
 
 from atowm.notifications.bus import NotificationBus
 from atowm.notifications.feed import Notice
-from atowm_common.gtk import NOTICE
+from atowm_common.gtk import BODY_LINE, NOTICE
 from atowm_remote import server
 from atowm_viewer import Target
 from atowm_viewer.client import DisplayPending, discover, request, sessions
 from atowm_viewer.viewer import Viewer
-from gi.repository import Gtk
+from gi.repository import Gtk, Pango
 
 
 def pump(until: Callable[[], object]) -> None:
@@ -160,8 +160,13 @@ try:
             assert not viewer.pause.spinner.get_visible()
             assert viewer.pause.back.get_allocated_height() >= 38
             assert card.get_allocated_width() == NOTICE.width
-            assert viewer.pause.detail.get_layout().get_line_count() == 4
-            assert viewer.pause.detail.get_layout().is_ellipsized()
+            detail = viewer.pause.detail.get_layout()
+            assert detail.get_line_count() == 4 and detail.is_ellipsized()
+            lines = detail.get_iter()
+            baseline = lines.get_baseline()
+            while lines.next_line():
+                assert lines.get_baseline() - baseline == BODY_LINE * Pango.SCALE
+                baseline = lines.get_baseline()
             viewer.pause.back.clicked()
             pump(lambda: not viewer.pause.get_mapped())
             assert viewer.display.has_focus() and not viewer.display.get_read_only()

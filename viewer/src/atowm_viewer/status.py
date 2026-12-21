@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 
 import gi
-from atowm_common.gtk import NOTICE, load_style, show_truncated
+from atowm_common.gtk import LINE_GAP, NOTICE, load_style, show_truncated, wrap_body
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
@@ -36,15 +36,16 @@ class Pause(Gtk.Revealer):
             valign=Gtk.Align.CENTER,
         )
         veil.add(self.message)
-        row = Gtk.Box(name="statusRow", spacing=11)
+        row = Gtk.Box(name="statusRow", spacing=12)
         self.message.add(row)
         self.spinner = Gtk.Spinner(valign=Gtk.Align.CENTER)
         row.add(self.spinner)
-        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        # The wrapped label supplies half the line gap, as in the inbox.
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=LINE_GAP // 2)
         row.add(text)
         self.heading = Gtk.Label(name="heading", xalign=0)
-        self.detail = Gtk.Label(name="detail", xalign=0, wrap=True)
-        self.detail.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.detail = Gtk.Label(name="detail", xalign=0)
+        wrap_body(self.detail)
         # A long SSH error must leave room for Back in a narrow split.
         self.detail.set_lines(4)
         for label in (self.heading, self.detail):

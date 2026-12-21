@@ -11,7 +11,7 @@ from atowm_common.colors import ui_colors
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, Gtk
+from gi.repository import Gdk, Gtk, Pango
 
 
 @dataclass(frozen=True)
@@ -35,6 +35,19 @@ with files("atowm_common").joinpath("ui.toml").open("rb") as source:
 
 NOTICE = NoticeStyle(**_theme["notice"])
 VIGNETTE: list[list[float]] = _theme["vignette"]["stops"]
+
+LINE_GAP = 4
+BODY_LINE = 18 + LINE_GAP
+_body_attributes = Pango.AttrList()
+_body_attributes.insert(Pango.attr_line_height_new_absolute(BODY_LINE * Pango.SCALE))
+
+
+def wrap_body(text: Gtk.Label) -> None:
+    """Match wrapped prose to the baseline spacing of separate text lines."""
+    text.set_single_line_mode(False)
+    text.set_line_wrap(True)
+    text.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+    text.set_attributes(_body_attributes)
 
 
 def load_style(screen: Gdk.Screen, stylesheet: Path) -> None:
