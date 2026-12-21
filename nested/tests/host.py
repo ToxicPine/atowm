@@ -12,7 +12,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from gi.repository import Gio, GLib
+from gi.repository import Gio, GioUnix, GLib
 
 kde = sys.argv[1] == "kde"
 runtime = Path(os.environ["XDG_RUNTIME_DIR"])
@@ -210,10 +210,15 @@ def check_output(scale: float, width: int = 1120) -> None:
 
 @contextmanager
 def nested_session() -> Iterator[subprocess.Popen[bytes]]:
+    entry = GioUnix.DesktopAppInfo.new("atowm-nested.desktop")
+    assert entry is not None and entry.should_show()
+    assert entry.get_icon().to_string() == "atowm-nested"
+    assert entry.get_commandline() == "atowm-nested"
     # An inherited host plugin path must not displace the bundled frame.
     env = {**os.environ, "WAYLAND_DEBUG": "1", "LIBDECOR_PLUGIN_DIR": "/nonexistent"}
-    with trace.open("wb") as log, subprocess.Popen(["atowm-nested"], stderr=log, env=env) as app:
+    with trace.open("wb") as log, subprocess.Popen([entry.get_executable()], stderr=log, env=env) as app:
         try:
+            expect(r'-> xdg_toplevel#\d+\.set_app_id\("atowm-nested"\)')
             yield app
         finally:
             if app.poll() is None:

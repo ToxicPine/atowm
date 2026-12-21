@@ -97,6 +97,10 @@
       } // lib.optionalAttrs pkgs.stdenv.isLinux {
         default = packageFor pkgs;
         sway = pkgs.callPackage ./atowm/sway { };
+        nested = pkgs.callPackage ./nested/package.nix {
+          inherit (self.packages.${system}) sway palette;
+          atowm = self.packages.${system}.default;
+        };
         plymouth = pkgs.callPackage ./plymouth-theme/theme.nix { };
         greeter = pkgs.callPackage ./greeter/package.nix {
           sessions = [{ name = "atowm"; command = [ "/run/current-system/sw/bin/atowm-session" ]; }];

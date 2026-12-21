@@ -1,5 +1,5 @@
-{ lib, atowm, sway, palette, libdecor, runCommand, writeText, writeShellApplication, dbus, kitty, makeFontsConf
-, dejavu_fonts, orbitron, jetbrains-mono, swaybg }:
+{ lib, callPackage, symlinkJoin, atowm, sway, palette, libdecor, runCommand, writeText, writeShellApplication
+, dbus, kitty, makeFontsConf, dejavu_fonts, orbitron, jetbrains-mono, swaybg }:
 let
   # The Cairo plugin shares the host connection. The GTK plugin would open
   # a second connection to Sway itself during startup.
@@ -55,17 +55,23 @@ let
     bindsym Mod4+Mod1+Shift+e exit
     exec ${atowm}/bin/atowm session
   '';
-in writeShellApplication {
-  name = "atowm-nested";
-  runtimeInputs = [ compositor atowm dbus kitty swaybg ];
-  runtimeEnv = {
-    ATOWM_CONFIG = config;
-    ATOWM_DBUS_CONFIG = "${dbus}/share/dbus-1/session.conf";
-    FONTCONFIG_FILE = fonts;
+  launcher = writeShellApplication {
+    name = "atowm-nested";
+    runtimeInputs = [ compositor atowm dbus kitty swaybg ];
+    runtimeEnv = {
+      ATOWM_CONFIG = config;
+      ATOWM_DBUS_CONFIG = "${dbus}/share/dbus-1/session.conf";
+      FONTCONFIG_FILE = fonts;
+    };
+    text = builtins.readFile ./run.sh;
   };
-  text = builtins.readFile ./run.sh;
+  desktop = callPackage ./packaging { inherit palette; };
+in symlinkJoin {
+  name = "atowm-nested";
+  paths = [ launcher desktop ];
   passthru = { inherit compositor fonts; };
   meta = {
+    description = "Run the atowm desktop in a Wayland window";
     mainProgram = "atowm-nested";
     platforms = lib.platforms.linux;
   };

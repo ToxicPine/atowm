@@ -20,7 +20,7 @@ let
 in runCommand "atowm-nested-${host}" {
   nativeBuildInputs = [ traced sway-unwrapped dbus glib grim
     (python3.withPackages (p: [ p.pygobject3 ])) ] ++ desktop;
-  XDG_DATA_DIRS = lib.makeSearchPath "share" desktop;
+  XDG_DATA_DIRS = lib.makeSearchPath "share" ([ traced ] ++ desktop);
   XCURSOR_PATH = lib.makeSearchPath "share/icons" desktop;
   XCURSOR_THEME = if kde then "breeze_cursors" else "Adwaita";
   FONTCONFIG_FILE = app.fonts;

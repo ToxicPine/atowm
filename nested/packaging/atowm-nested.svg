@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="frame" x2="0" y2="1">
+      <stop stop-color="$primaryHighlight"/>
+      <stop offset=".05" stop-color="$borderHover"/>
+      <stop offset=".4" stop-color="$primaryBright"/>
+      <stop offset="1" stop-color="$primaryStrong"/>
+    </linearGradient>
+    <linearGradient id="screen" x2=".45" y2="1">
+      <stop stop-color="$surfacePressed"/>
+      <stop offset=".65" stop-color="$surfaceRaised"/>
+      <stop offset="1" stop-color="$surfaceInset"/>
+    </linearGradient>
+    <linearGradient id="ice" x2="0" y2="1">
+      <stop stop-color="$accentHighlight"/>
+      <stop offset="1" stop-color="$accentBright"/>
+    </linearGradient>
+    <linearGradient id="rose" x2="0" y2="1">
+      <stop stop-color="$primaryHighlight"/>
+      <stop offset="1" stop-color="$borderHover"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="16" width="112" height="100" rx="16" fill="$primaryShade"/>
+  <rect x="8" y="12" width="112" height="100" rx="16" fill="url(#frame)"/>
+  <path d="M22 24h39l-5 5H22z" fill="$textStrong"/>
+  <path d="M97 26.5h10" stroke="$primaryShade" stroke-width="5" stroke-linecap="round"/>
+  <rect x="14" y="36" width="100" height="70" rx="10" fill="url(#screen)"/>
+  <path d="M76 42h28a4 4 0 0 1 4 4v22H76z" fill="url(#ice)"/>
+  <path d="M76 74h32v22a4 4 0 0 1-4 4H76z" fill="url(#rose)"/>
+  <path d="m29 56 15 15-15 15m19-30 15 15-15 15"
+        fill="none" stroke="url(#ice)" stroke-width="8" stroke-linejoin="round"/>
+</svg>

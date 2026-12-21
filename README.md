@@ -4,7 +4,7 @@ atowm is a task-oriented Sway session for NixOS. Each workspace opens apps in it
 
 Reopen a project from history to run its saved command in the same directory. A [resume hook](docs/controllers.md#resume-a-session) can restore an editor or agent session.
 
-To try atowm [in a window](nested/README.md) on a Linux Wayland desktop, run `nix run ./nested` from this checkout.
+To try atowm in a window on a Linux Wayland desktop, run `nix run .#nested` from this checkout or [install the nested package](nested/README.md#install-on-nixos) for your app launcher.
 
 ## Install
 

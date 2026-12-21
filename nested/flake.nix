@@ -8,10 +8,7 @@
       each = nixpkgs.lib.genAttrs [ "aarch64-linux" "x86_64-linux" ];
     in {
       packages = each (system: {
-        default = nixpkgs.legacyPackages.${system}.callPackage ./package.nix {
-          inherit (atowm.packages.${system}) sway palette;
-          atowm = atowm.packages.${system}.default;
-        };
+        default = atowm.packages.${system}.nested;
       });
       checks = each (system: nixpkgs.lib.genAttrs [ "gnome" "kde" "sway" ] (host:
         nixpkgs.legacyPackages.${system}.callPackage ./tests {
