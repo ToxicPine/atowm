@@ -1,18 +1,82 @@
 # atowm
 
-atowm is a task-oriented Sway session for NixOS. Each workspace opens apps in its own project directory or Git worktree. The sidebar shows what’s running and what needs attention.
+atowm is a task-oriented window manager for NixOS, built on Sway. Each workspace can report the status of the work being done therein, such as when a task finishes or needs your input.
 
-Workspaces stay in the sidebar across logins. A controller can save a separate history entry with `atowm remember` or a [resume hook](docs/controllers.md#resume-a-session).
+When you open a new workspace, you can create a Git worktree or choose an existing one. Terminals and apps start in that worktree by default.
 
-To try atowm in a window on a Linux Wayland desktop, run `nix run .#nested` from this checkout or [install the nested package](nested/README.md#install-on-nixos) for your app launcher.
+atowm also lets agents take screenshots, click and type in background windows without interrupting your work.
+
+Use it like a regular tiling window manager, or open the sidebar to follow several tasks at once.
+
+The brushed steel, burgundy panels and cyan highlights are inspired by 2Advanced Prophecy v4.
+
+[Try it in a window](#try-it-in-a-window) · [Install on NixOS](#install) · [Desktop guide](docs/desktop.md)
+
+![Kitty and qutebrowser tiled side by side, with the sidebar tucked into a tab at the bottom left](docs/images/collapsed.png)
+
+You start on an empty Home workspace. Press `Super+Return` for a terminal, then `Super+D` to pick a browser from the app launcher. Sway tiles the two windows side by side.
+
+Press `Super+Shift+N` for a fresh workspace with its own terminal. `Super+Space` opens the [workspace switcher](docs/images/switcher.png). `Super+Tab` takes you straight back to the browser and terminal.
+
+## See what’s happening elsewhere
+
+Press `Super+B` to open the sidebar. The session tests have been running for two minutes. The green check beside “Launcher search” means it’s done. “Audio settings” is waiting for you to choose an input device.
+
+![The sidebar shows a timer beside Session tests, a green check beside Launcher search and an amber request under Audio settings](docs/images/desktop.png)
+
+By default, the first terminal in a workspace is its [controller](docs/controllers.md). Programs you start there can update the workspace even after you switch away. Try these commands one at a time and watch the sidebar.
+
+```sh
+atowmctl title -- "Audio settings"
+atowmctl working
+atowmctl attention -- "Choose an input device"
+atowmctl ack
+atowmctl complete
+```
+
+`working` starts the timer. `attention` brings the workspace back to Active and sends a notification. `ack` clears the request, and `complete` stops the timer and adds the check mark. You can use the [same commands in a script](docs/controllers.md#report-task-status).
+
+## Give a workspace its own folder
+
+On Home, new terminals start in your home directory. Press `Super+N` to choose a project or enter a path. That folder becomes the default starting directory for terminals and apps in the new workspace.
+
+With Git, each workspace can have its own worktree. Suppose you’re writing the desktop guide and want to check the keyboard shortcuts on `main` without disturbing your edits.
+
+| Choose the project or enter a folder | Create a worktree from `main` |
+| --- | --- |
+| ![The workspace picker with ~/atowm selected](docs/images/projects.png) | ![Review keyboard shortcuts set to open a terminal in a new Git worktree](docs/images/create.png) |
+
+Select atowm and press `Enter`. Name the workspace “Review keyboard shortcuts”, choose “New worktree” from `main` and click Create. The terminal opens in a fresh checkout on its own branch. “Desktop guide” still uses your original checkout.
+
+You can also use the current checkout or an existing worktree. Home and project workspaces stay in the list across logins, even after you close their last window. Windows and layouts last only for the session.
+
+## Control a second window from the first
+
+The controller can also [open, arrange and interact with windows](docs/controllers.md#background-control) in its workspace. From the project terminal, run `atowm split horizontal -- kitty` to open a second terminal on the right.
+
+Back in the first terminal, `atowm windows` lists both windows. A program can use the second window’s ID to type a command, press Enter and capture the result while you keep typing in the first.
+
+Install the [OpenCode plugin](docs/controllers.md#opencode-example), start OpenCode in the first terminal and try this with a model that can read images.
+
+> Which shortcut opens the workspace switcher? Use `atowm` to search the Sway config in the terminal on the right, then read the result from a screenshot.
+
+You can watch the search run beside the conversation or go back to writing the guide. The plugin puts the conversation title in the sidebar, starts the timer and alerts you if OpenCode needs approval. Press `Super+R` to [resume the conversation](docs/controllers.md#resume-a-session) later.
+
+## Try it in a window
+
+On a Linux Wayland desktop with Nix, run this from the repository root.
+
+```sh
+nix run .#nested
+```
+
+The [nested session](nested/README.md) keeps its own workspace history and shares your files. Press `Super+/` for keyboard shortcuts. If your desktop intercepts one, add `Alt`. Close the window to exit.
 
 ## Install
 
-[Add the workstation module or install a reference system](docs/workstation.md) on x86-64 or Arm64.
-
 ### Add the session to an existing system
 
-Add the private repository to your system flake using SSH.
+Add atowm to your NixOS flake over SSH.
 
 ```nix
 inputs.atowm.url = "git+ssh://git@github.com/ToxicPine/atowm.git";
@@ -28,33 +92,19 @@ modules = [
 ];
 ```
 
-Rebuild and select **atowm** at login, or run `atowm-session` from a TTY. Plain Sway stays available.
+From your system flake directory, rebuild with your NixOS configuration name in place of `my-host`.
 
-## First workspace
+```sh
+sudo nixos-rebuild switch --flake .#my-host
+```
 
-You start in a Home workspace. Press **Super+Return** to open a terminal in your home directory.
+Log out and select atowm at login, or run `atowm-session` from a TTY. Plain Sway stays available.
 
-Press **Super+N** and type a project name or directory. Press **Enter** to choose a checkout or worktree, or **Ctrl+Enter** to open it with defaults. **Super+Shift+N** opens another Home workspace with a terminal.
+For a full workstation or a fresh install on x86-64 or Arm64, see the [workstation guide](docs/workstation.md).
 
-| Shortcut | Action |
-| --- | --- |
-| Super+Return | Open a terminal |
-| Super+D | Launch an app |
-| Hold Super | Browse with ↑/↓, release to switch, Esc to cancel |
-| Super+Space | Search workspaces |
-| Super+B | Show or hide the sidebar |
-| Super+C | Open system controls |
-| Super+Shift+Q | Close the workspace |
-| Super+R | Reopen from history |
-| Super+/ | Show all shortcuts |
+### Optional features
 
-The first terminal owns the [controller lock](docs/controllers.md). It can update the sidebar and [control background windows](docs/controllers.md#background-control). Close it or run `atowmctl unlock`, then run `atowmctl lock` in another terminal to take over.
-
-The [desktop guide](docs/desktop.md) covers panes, tabs, monitors, [wallpaper](docs/desktop.md#wallpaper) and notifications. See the [OpenCode example](docs/controllers.md#opencode-example) for automatic titles, timers and attention requests using [atowmctl](tools/README.md).
-
-## Optional features
-
-The WM installs Kitty with the [atowm theme](docs/desktop.md#kitty-and-nushell). Set `programs.atowm.kitty.enable = false;` to keep your own terminal styling.
+atowm installs Kitty with the [atowm theme](docs/desktop.md#kitty-and-nushell). Set `programs.atowm.kitty.enable = false;` to keep your own terminal styling.
 
 | NixOS option (off by default) | Effect |
 | --- | --- |
@@ -67,6 +117,6 @@ Disable any other display manager before enabling the login module.
 
 ## Development
 
-The [uv workspace](pyproject.toml) shares one lockfile across the [desktop](atowm/README.md), [CLI](tools/README.md), [common library](common/src/atowm_common) and the [Kitty](kitty-theme) and [Nushell](nushell-theme) theme generators. Run `nix develop` from the repository root and `nix flake check` on Linux.
+Run `nix develop` from the repository root and `nix flake check` on Linux. The [uv workspace](pyproject.toml) shares a lockfile across the [desktop](atowm/README.md), [CLI](tools/README.md), [common library](common/src/atowm_common) and the [Kitty](kitty-theme) and [Nushell](nushell-theme) theme generators.
 
 Build components separately with `nix build .#tools`, `nix build .#gtk4-theme`, `nix build .#kitty-theme`, `nix build .#nushell-theme` or `nix build .#waterfall`. [Waterfall](skydive/README.md) lives in `skydive/`.
