@@ -13,7 +13,7 @@ from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.motion import RESIZE, enabled
 from atowm.ui.overlay import Overlay
-from atowm.ui.widgets import KeyHints, box, label, set_class
+from atowm.ui.widgets import KeyHints, TextLines, box, label, set_class
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -25,7 +25,7 @@ class Tile(Gtk.ToggleButton):
         self.name = name
         self.get_style_context().add_class("controlTile")
         self.pending: bool | None = None
-        content = self.content = box(True, 9)
+        content = self.content = box(True, 10)
         content.set_valign(Gtk.Align.CENTER)
         cap = box(style="tileIcon")
         cap.set_halign(Gtk.Align.CENTER)
@@ -37,7 +37,7 @@ class Tile(Gtk.ToggleButton):
         self.labels.set_valign(Gtk.Align.CENTER)
         self.single = label(name)
         self.labels.add_named(self.single, "single")
-        lines = box(True, 2)
+        lines = TextLines()
         self.caption = label(name)
         # Let the grid allocate the available width, even for very long device names.
         self.detail = label("", "tileDetail", limit=1)
@@ -97,10 +97,10 @@ class Controls(Overlay):
             self.stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
             self.stack.set_transition_duration(RESIZE)
         self.body.add(self.stack)
-        self.home = fields = box(True, 14, "fields")
+        self.home = fields = box(True, 16, "fields")
         self.stack.add_named(fields, "home")
         self.page: Levels | None = None
-        self.tiles = box(True, 10)
+        self.tiles = box(True, 12)
         fields.add(self.tiles)
         self.visible_tiles: tuple[Tile, ...] = ()
         self.radios: dict[Tile, DeviceQueue[system.RadioState | None]] = {}
@@ -111,7 +111,7 @@ class Controls(Overlay):
         self.quiet.display(ui.bars.quiet)
         self.layout_tiles()
 
-        levels = box(True, 10)
+        levels = box(True, 12)
         fields.add(levels)
         target = Layer.get_monitor(self.window)
         rect = target.get_geometry() if target else None
@@ -255,7 +255,7 @@ class Controls(Overlay):
         self.visible_tiles = tiles
         start = 0
         for count in tile_row_sizes(len(tiles)):
-            row = box(spacing=10)
+            row = box(spacing=12)
             row.set_homogeneous(True)
             for tile in tiles[start : start + count]:
                 tile.compact(len(tiles) > 3)

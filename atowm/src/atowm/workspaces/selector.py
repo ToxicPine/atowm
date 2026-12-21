@@ -14,6 +14,7 @@ from atowm.ui.widgets import (
     KeyHints,
     box,
     button,
+    field_group,
     label,
     optical_label,
     position_text,
@@ -41,15 +42,14 @@ class Selector:
         self.choose = choose
         self.index = 0
         self.options: list[str | None] = []
-        self.body = box(True, 10, "fields")
-        self.body.add(label("SEARCH PROJECTS OR ENTER A DIRECTORY", "field"))
+        self.body = box(True, 12, "fields")
         search = box(spacing=8)
         self.entry = search_entry("Project name or path…")
         self.entry.get_accessible().set_name("Project search or directory")
         search.pack_start(self.entry, True, True, 0)
         self.browse_button = button("Browse…", browse, style="secondary")
         search.add(self.browse_button)
-        self.body.add(search)
+        self.body.add(field_group("Search projects or enter a directory", search, focus=self.entry))
         self.scroll = Results(catalogue)
         self.rows = PickerRows(self.scroll)
         self.rows.connect("row-selected", self.selected)

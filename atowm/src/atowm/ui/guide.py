@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from atowm.session import outputs, sway
 from atowm.session.targets import Pane, Tab, Workspace, panes, select_tab, tabs, workspaces
-from atowm.theme import BAR_HEIGHT, chrome
+from atowm.theme import chrome
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.guide_surface import GuideSurface
 from atowm.ui.numbers import CornerNumber
@@ -15,6 +15,9 @@ from atowm.workspaces.rail import RailBody
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
+    from atowm.workspaces.activity import WorkspaceRow
+
+ROW_INSET = 10
 
 
 class Guide:
@@ -93,10 +96,14 @@ class Guide:
         self.badges.clear()
         page = self.targets[self.offset : self.offset + 9]
         if self.kind == "workspaces":
-            self.page = self.workspace_list([t for t in page if isinstance(t, Workspace)])
+            rail = RailBody()
+            self.page = rail
+            self.window.overlay.add_overlay(rail)
+            self.draw_workspaces(rail, [t for t in page if isinstance(t, Workspace)])
         else:
             canvas = Gtk.Fixed()
             self.page = canvas
+            self.window.overlay.add_overlay(canvas)
             if self.kind == "tabs":
                 self.draw_tabs(canvas, [t for t in page if isinstance(t, Tab)])
             else:
@@ -108,19 +115,13 @@ class Guide:
                         min(target.right, self.bounds["width"]),
                         min(target.bottom, self.bounds["height"]),
                     )
-        self.window.overlay.add_overlay(self.page)
+            canvas.show_all()
         self.highlight()
-        self.page.show_all()
 
-    def workspace_list(self, page: list[Workspace]) -> Gtk.Box:
-        rail = RailBody()
+    def draw_workspaces(self, rail: RailBody, page: list[Workspace]) -> None:
         rail.set_halign(Gtk.Align.START)
-        monitor = Layer.get_monitor(self.window)
-        height = monitor.get_geometry().height if monitor else 720
-        # Leave enough room for the branch and attention lines on tall displays.
-        compact = chrome.LIP + BAR_HEIGHT * len({t.group for t in page}) + 90 * len(page) > height
-        if compact:
-            rail.get_style_context().add_class("compact")
+        details: list[Gtk.Widget] = []
+        rows: list[WorkspaceRow] = []
         docked = False
         group = ""
         for number, target in enumerate(page, 1):
@@ -145,16 +146,47 @@ class Guide:
                 self.ui.monitors.apply(row, target.output)
                 if not target.selected:
                     row.get_style_context().add_class("secondary-output")
-            content = target.content(self.ui, compact=compact)
+            content = target.content(self.ui)
             # Preserve the normal project and timer positions. Clip only text
             # on lines where the number could cover the last few characters.
-            for line in content.get_children()[1:]:
+            _, headline, *extra = content.get_children()
+            rows.append(content)
+            details.extend(extra)
+            for line in (headline, *extra):
                 line.set_margin_end(18)
             row.pack_start(content, True, True, 0)
-            target_row = self.badge(number).over(row)
+            target_row = self.badge(number, height=32).over(row)
             target_row.set_margin_end(chrome.RIM)
             rail.add(target_row)
-        return rail
+
+        rail.show_all()
+        if not rows:
+            return
+        monitor = Layer.get_monitor(self.window)
+        height = monitor.get_geometry().height if monitor else 720
+
+        def inset() -> int:
+            # Divide free space equally above and below each row, up to the
+            # sidebar's normal inset. Section headers already count toward height.
+            return min(ROW_INSET, (height - rail.get_preferred_height()[1]) // (2 * len(rows)))
+
+        # Leave unresolved branches out of this snapshot so a late Git result
+        # cannot move a numbered target while the user is choosing it.
+        padding = inset()
+        for line in details:
+            if padding < ROW_INSET or not line.get_visible():
+                line.destroy()
+        if padding < ROW_INSET:
+            padding = inset()
+        if padding < 4:
+            # Keep every title and number. The top bar identifies the project.
+            for content in rows:
+                content.metadata.destroy()
+            padding = max(0, inset())
+        for content, badge in zip(rows, self.badges, strict=True):
+            content.set_margin_top(padding)
+            content.set_margin_bottom(padding)
+            badge.digit.set_margin_bottom(padding)
 
     def draw_tabs(self, canvas: Gtk.Fixed, page: list[Tab]) -> None:
         if any(t.anchor is None for t in page):

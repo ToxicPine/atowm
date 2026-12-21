@@ -11,7 +11,8 @@
   -gtk-icon-shadow: none;
   box-shadow: none;
 }
-/* Keep font choices in one place. Components own size, weight and tracking. */
+/* Type scale. Body copy and row titles use 13px. Keep the same roles across
+ * the rail, numbered guide, dialogs and notification history. */
 .section, .workspaceTitle .heading { font-family: Orbitron, "DejaVu Sans", sans-serif; }
 .count, .elapsed, .legend label, .topbar .clock, .guideTitle .workspaceNumber, #guide .digit,
 .workspace .position, .workspaceTitle .projectPath, .workspace .keys, .summary .destination,
@@ -19,6 +20,26 @@
 .notice .source, .notice .time, .inboxRow .source, .inboxRow .time {
   font-family: "JetBrains Mono", monospace;
 }
+/* Compact metadata and tracked labels. */
+.count, .topbar .linkName, .muted, .project, .branch, .elapsed, .request,
+.workspace .field, #pickerRows .group, #pickerRows .savedTime, #pickerRows .combo,
+.notice .source, .notice .time, .inboxRow .source, .inboxRow .time { font-size: 11px; }
+
+/* Supporting text, device details and keyboard instructions. */
+.section, .legend label, .guideTitle .taskTitle, .topbar .statusItem label, .topbar .battery label,
+.workspace .position, .workspaceTitle .projectPath, .workspace .keys, .workspace .actions button label,
+.summary .destination, .workspace .combo, .path, .appDetail, .tileDetail, .levelPicker label, .targetDetail,
+.levelPercent, .notice .message, .inboxRow .actionLabel { font-size: 12px; }
+
+/* Display type is reserved for chrome, notification titles and navigation. */
+.guideTitle .workspaceNumber, #guide .digit, .notice .subject { font-size: 14px; }
+.chevron, .topbar .clock { font-size: 15px; }
+.workspaceTitle .heading { font-size: 16px; }
+#guide .digit.large { font-size: 20px; }
+
+/* TextLines spaces these 18px line boxes to match wrapped prose. Let larger fallback fonts grow. */
+.textLines > *, #pickerRows row > * { min-height: 18px; }
+
 window, viewport, dialog, menu, popover, scrolledwindow { background: @canvas; }
 #overlay { background: transparent; }
 #overlay > box { background: alpha(@scrim, .59); }
@@ -43,13 +64,13 @@ entry, combobox button {
   border: 1px solid @borderStrong;
   box-shadow: inset 0 2px 3px alpha(@scrim, .7), 0 1px @divider;
   min-height: 20px;
-  padding: 7px 10px;
+  padding: 9px 12px;
 }
 
 /* The same bevel and keyboard focus ring on every action, including icon buttons. */
 .primary, .secondary, .dismiss {
   min-height: 20px;
-  padding: 7px 15px;
+  padding: 9px 15px;
   border: 1px solid @borderStrong;
   background: linear-gradient(@surfaceTinted, @surfaceHigh 48%, @surfaceRaised 51%, @surface);
 }
@@ -68,7 +89,6 @@ entry, combobox button {
 entry { caret-color: @focus; }
 selection { background: @selection; color: @textOnFill; }
 combobox arrow { color: @accentHighlight; min-width: 12px; min-height: 12px; }
-.heading { color: @textStrong; font-weight: bold; font-size: 17px; margin-bottom: 4px; }
 
 menu {
   padding: 3px;
@@ -119,7 +139,8 @@ paned separator { min-width: 5px; min-height: 5px; background: @divider; }
 .rail .selected .stopped, #pickerRows row:selected .stopped,
 .rail .selected .project, .rail .selected .branch, #pickerRows row:selected .project,
 #pickerRows row:selected .branch, #pickerRows row:selected .muted, #pickerRows row:selected .savedTime,
-#pickerRows row:selected .path, .inboxRow.chosen .time, .workspace .levelRow.chosen .targetDetail {
+#pickerRows row:selected .path, #pickerRows row:selected .appDetail,
+.inboxRow.chosen .time, .workspace .levelRow.chosen .targetDetail {
   color: @glassText;
 }
 

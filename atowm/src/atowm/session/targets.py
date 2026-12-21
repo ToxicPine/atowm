@@ -31,12 +31,11 @@ class Workspace:
         elif any(w["id"] == self.window for w in sway.windows(sway.query("get_tree"))):
             sway.command(f"[con_id={self.window}] focus")
 
-    def content(self, ui: Shell, *, compact: bool = False) -> WorkspaceRow:
+    def content(self, ui: Shell) -> WorkspaceRow:
         if self.task:
-            return ui.activity.content(self.task, compact=compact)
+            return ui.activity.content(self.task)
         row = WorkspaceRow("Desktop", self.title)
-        if not compact:
-            row.add(label(self.detail, "muted", 36))
+        row.add(label(self.detail, "muted", 36))
         return row
 
 

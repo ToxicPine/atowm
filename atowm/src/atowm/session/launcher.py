@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from atowm.model import DEFAULT_TERMINAL
 from atowm.ui.bindings import Gio, GioUnix, GLib, Gtk
 from atowm.ui.picker import Picker
-from atowm.ui.widgets import box, clipped_label
+from atowm.ui.widgets import TextLines, box, clipped_label
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -89,10 +89,10 @@ class Launcher(Picker[GioUnix.DesktopAppInfo]):
     def content(self, app: GioUnix.DesktopAppInfo) -> Gtk.Box:
         row = box(spacing=12)
         row.add(icon_for(app))
-        text = box(True, 3)
+        text = TextLines()
         text.add(clipped_label(app.get_display_name(), "taskTitle", 48))
         detail = app.get_description() or app.get_generic_name() or app.get_id() or ""
-        text.add(clipped_label(" ".join(detail.split()), "project", 60))
+        text.add(clipped_label(" ".join(detail.split()), "appDetail", 60))
         row.pack_start(text, True, True, 0)
         return row
 

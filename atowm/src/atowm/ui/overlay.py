@@ -278,7 +278,7 @@ class SearchOverlay(Overlay):
     ) -> None:
         super().__init__(ui, title, namespace, 588, ui.clear_prompt, monitor)
         self.index = 0
-        self.fields = box(True, 10, "fields")
+        self.fields = box(True, 12, "fields")
         self.entry = search_entry(placeholder)
         self.entry.get_accessible().set_name(placeholder.removesuffix("…"))
         self.fields.add(self.entry)

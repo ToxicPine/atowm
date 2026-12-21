@@ -30,7 +30,7 @@ from atowm.status.controls import Controls, tile_row_sizes
 from atowm.status.topbar import BarOptions, TopBar
 from atowm.theme import NOTICE, chrome, load_theme
 from atowm.ui import glyphs
-from atowm.ui.bindings import Gdk, Gio, GLib, Gtk, GtkVnc, Layer
+from atowm.ui.bindings import Gdk, Gio, GLib, Gtk, GtkVnc, Layer, Pango
 from atowm.ui.guide_surface import application_icon
 from atowm.ui.overlay import Overlay
 from atowm.ui.widgets import Wheel
@@ -650,6 +650,7 @@ def exercise_targets() -> None:
         )
         assert len(panel.tiles.get_children()) == 2
         assert panel.bluetooth.detail.get_text() == "Headphones"
+        check_leading(panel.bluetooth.caption, panel.bluetooth.detail)
         assert panel.mobile.single.get_mapped() and not panel.mobile.detail.get_mapped()
         width = panel.body.get_allocated_width()
         height = panel.mobile.get_allocated_height()
@@ -972,6 +973,43 @@ def exercise_sections() -> None:
     assert isinstance(number, Gtk.Label) and number.get_text() == "2"
     guide.close()
     assert not heading.get_mapped()
+    # Use as much of the normal inset as will fit above and below all nine rows.
+    monitor = shell.window.get_display().get_monitor(0)
+    assert monitor
+    original = monitor.get_geometry()
+    try:
+        for height, inset in ((820, 10), (540, 7), (500, 5)):
+            sway.command(f"output HEADLESS-1 mode {original.width}x{height}")
+            pump(lambda: monitor.get_geometry().height == height, "Guide output did not resize")
+            shell.action("workspaces")
+            guide = shell.guide
+            assert guide and len(guide.badges) == 9
+            frame = guide.badges[-1].get_parent()
+            assert frame
+            pump(lambda: frame.get_allocated_height() > 1, "Guide rows were not allocated")
+            normal = active.rows.get_children()[8].get_allocated_height()
+            assert frame.get_allocated_height() == normal - 2 * (10 - inset)
+            assert guide.badges[-1].digit.get_margin_bottom() == inset
+            bottom = frame.translate_coordinates(guide.window, 0, frame.get_allocated_height())
+            assert bottom and bottom[1] <= height
+            guide.close()
+        # At 500px four headers leave room for titles alone. Keep digit 9 on screen.
+        mixed = [Task(uid(), str(i), saved.project, saved.cwd, ["kitty"]) for i in range(9)]
+        mixed[0].update("pin")
+        mixed[-2].update("working")
+        mixed[-1].update("snooze")
+        with patch.object(shell.catalogue, "tasks", mixed):
+            shell.action("workspaces")
+            guide = shell.guide
+            assert guide and len(guide.badges) == 9
+            last_badge = guide.badges[-1]
+            pump(lambda: last_badge.get_mapped(), "Last guide number did not map")
+            bottom = last_badge.translate_coordinates(guide.window, 0, last_badge.get_allocated_height())
+            assert bottom and 0 < bottom[1] <= 500
+            guide.close()
+    finally:
+        sway.command(f"output HEADLESS-1 mode {original.width}x{original.height}")
+        pump(lambda: monitor.get_geometry().height == original.height, "Output did not recover")
     adjustment = active.scroll.get_vadjustment()
     pump(
         lambda: adjustment.get_upper() > adjustment.get_page_size() > 100,
@@ -1821,6 +1859,20 @@ def check_heading(heading: Gtk.Label) -> None:
     assert abs(center - bar.get_allocation().y - bar.get_allocated_height() / 2) <= 1
 
 
+def check_leading(first: Gtk.Label, second: Gtk.Label) -> None:
+    """Compare rendered baselines, including GTK's centering inside each line."""
+    def baseline(line: Gtk.Label) -> float:
+        _, y = line.get_layout_offsets()
+        # Scrolled text and its headline can live in separate GDK windows.
+        origin = line.translate_coordinates(line.get_toplevel(), 0, y - line.get_allocation().y)
+        assert origin
+        return origin[1] + line.get_layout().get_baseline() / Pango.SCALE
+
+    # Pango centers a 17px font in a 22px wrapped line at a half-pixel offset.
+    gap = baseline(second) - baseline(first)
+    assert abs(gap - 22) <= 0.5, (first.get_text(), second.get_text(), gap)
+
+
 def exercise_launcher(task: Task) -> None:
     keys("-M", "logo", "-k", "d", "-m", "logo", "-s", "100", "fix")
     picker = shell.prompt
@@ -1917,6 +1969,7 @@ def exercise_launcher(task: Task) -> None:
 def exercise_help() -> None:
     def headings(widget: Gtk.Widget) -> Iterator[str]:
         if isinstance(widget, Gtk.Label) and widget.get_style_context().has_class("field"):
+            assert not widget.get_layout().is_ellipsized(), widget.get_text()
             yield widget.get_text()
         elif isinstance(widget, Gtk.Container):
             for child in widget.get_children():
@@ -1982,6 +2035,28 @@ def exercise_keyboard() -> None:
     subprocess.run(["git", "-C", str(repo), "worktree", "add", "-qb", "review", str(linked)], check=True)
     shell.catalogue.projects.append(str(repo))
 
+    # With both checkout and application pickers, the full form must still
+    # leave a margin above and below the frame on a small display.
+    monitor = shell.window.get_display().get_monitor(0)
+    assert monitor
+    original = monitor.get_geometry()
+    try:
+        sway.command("output HEADLESS-1 mode 640x480")
+        pump(lambda: monitor.get_geometry().height == 480, "Output did not shrink")
+        with patch.dict(shell.controllers, Editor=["kitty"]):
+            small = Create(shell)
+            small.choose(str(repo))
+            pump(small.reveal.get_child_revealed, "Small workspace form did not open")
+            assert small.initial_app.get_mapped()
+            assert small.window.get_allocated_height() == 480
+            assert small.body.get_allocated_height() <= 460
+            check_centered(small)
+            small.dismiss()
+            pump(lambda: shell.form is None, "Small workspace form did not close")
+    finally:
+        sway.command(f"output HEADLESS-1 mode {original.width}x{original.height}")
+        pump(lambda: monitor.get_geometry().height == original.height, "Output did not recover")
+
     keys("-M", "logo", "-k", "n", "-m", "logo")
     pump(lambda: shell.form is not None, "Super+N did not open Workspace")
     form = shell.form
@@ -2038,6 +2113,15 @@ def exercise_keyboard() -> None:
     assert form.path_label.get_text() == "~/keyboard"
     check_heading(form.heading)
     check_centered(form)
+    # Tracked words with spaces must reserve the same line as "CHECKOUT".
+    pump(form.reveal.get_child_revealed, "Checkout controls did not appear")
+    for control in (form.title, form.mode, form.choice):
+        (caption,) = control.list_mnemonic_labels()
+        assert isinstance(caption, Gtk.Label) and not caption.get_layout().is_ellipsized()
+        assert caption.get_allocated_height() == 18
+        offset = control.translate_coordinates(caption, 0, 0)
+        assert offset and offset[1] - caption.get_allocated_height() == 8
+    check_leading(form.status, form.detail)
     form.back.clicked()
     assert form.picking and not form.back.get_sensitive()
     assert form.selector.entry.get_text() == "kybd" and form.selector.options[0] == str(repo)
@@ -2649,6 +2733,7 @@ def exercise_pickers() -> None:
         content = selected.get_child()
         assert isinstance(content, WorkspaceRow)
         assert content.project.get_text() == "example"
+        check_leading(content.project, content.title)
         if isinstance(picker, Switcher):
             _, status, group = content.metadata.get_children()
             assert isinstance(group, Gtk.Label) and group.get_text() == "WORKING"
@@ -2782,9 +2867,9 @@ def exercise_notifications() -> None:
         center.remove(ident)
     pump(lambda: center.bus.connection, "No notification service")
 
-    def send(title: str, *options: str) -> int:
+    def send(title: str, *options: str, body: str = "Details") -> int:
         with subprocess.Popen(
-            ["notify-send", "-p", "-a", "Builds", *options, title, "Details"], stdout=subprocess.PIPE
+            ["notify-send", "-p", "-a", "Builds", *options, title, body], stdout=subprocess.PIPE
         ) as client:
             pump(lambda: client.poll() is not None, "D-Bus notification timed out")
             result = client.communicate()[0]
@@ -2857,7 +2942,9 @@ def exercise_notifications() -> None:
     first = send("One", "-t", "350")
     pump(lambda: not stack.window.get_visible(), "Timer did not hide preview")
     assert first in feed.history and shell.bars.count == 1
-    a, b, c = [send(title) for title in ("Two", "Three", "Four")]
+    a = send("Two")
+    b = send("Three", body="First line\nSecond line\nThird line")
+    c = send("Four")
     assert feed.visible == [a, b] and feed.below == 1 and stack.lower.get_visible()
     card = stack.cards[a]
     assert not card.meter.get_visible() and card.title.get_text() == "Two"
@@ -2889,6 +2976,18 @@ def exercise_notifications() -> None:
         center.push(Notice("Builds", f"Job {n}", "Details"))
     pump(lambda: inbox.scroll.get_vadjustment().get_value() > 0, "Selection was lost on arrival")
     assert inbox.selected == b
+    # The outer list must scroll before the revealer clips the start of the message.
+    pane = chosen.detail.get_children()[0]
+    assert pane.get_allocated_height() == 3 * 22
+    assert chosen.reveal.get_allocated_height() == chosen.detail.get_allocated_height()
+    headline = chosen.header.get_parent()
+    assert isinstance(headline, Gtk.Box) and isinstance(pane, Gtk.ScrolledWindow)
+    subject = headline.get_children()[-1]
+    viewport = pane.get_child()
+    assert isinstance(viewport, Gtk.Viewport)
+    message = viewport.get_child()
+    assert isinstance(subject, Gtk.Label) and isinstance(message, Gtk.Label)
+    check_leading(subject, message)
     unread = {i for i in inbox.ids if not feed.history[i].read}
     adjustment = inbox.scroll.get_vadjustment()
     adjustment.set_value(0)

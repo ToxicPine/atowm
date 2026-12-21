@@ -8,10 +8,19 @@ from typing import TYPE_CHECKING
 from atowm.notifications.feed import Notice
 from atowm.notifications.widgets import NoticeHeader, one_line
 from atowm.ui import glyphs
-from atowm.ui.bindings import Gdk, Gtk, Pango
+from atowm.ui.bindings import Gdk, Gtk
 from atowm.ui.motion import RESIZE, enabled
 from atowm.ui.overlay import SearchOverlay, VerticalScroll
-from atowm.ui.widgets import box, clipped_label, label, selection_index, set_class
+from atowm.ui.widgets import (
+    BODY_LINE,
+    TextLines,
+    box,
+    clipped_label,
+    label,
+    selection_index,
+    set_class,
+    wrap_body,
+)
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -30,7 +39,7 @@ class InboxRow(Gtk.Box):
         target.get_style_context().add_class("noticeHeadline")
         target.set_can_focus(False)
         target.connect("clicked", lambda _: inbox.select(self.index))
-        content = box(True, 3)
+        content = TextLines()
         self.header = NoticeHeader()
         self.header.update(item)
         content.add(self.header)
@@ -45,19 +54,19 @@ class InboxRow(Gtk.Box):
 
     def build_detail(self) -> None:
         item = self.item
-        self.detail = box(True, 8, "noticeDetail")
+        self.detail = box(True, 10, "noticeDetail")
         self.reveal.add(self.detail)
         if item.body:
+            self.get_style_context().add_class("hasBody")
             pane = VerticalScroll()
             pane.get_style_context().add_class("noticeBody")
             pane.set_propagate_natural_height(True)
             # Reserve one line above the divider, with room for up to four.
-            pane.set_min_content_height(22)
-            pane.set_max_content_height(88)
+            pane.set_min_content_height(BODY_LINE)
+            pane.set_max_content_height(4 * BODY_LINE)
             pane.set_can_focus(False)
             message = label(item.body, "message")
-            message.set_line_wrap(True)
-            message.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            wrap_body(message)
             message.set_max_width_chars(55)
             message.set_valign(Gtk.Align.START)
             message.set_selectable(True)
@@ -148,7 +157,13 @@ class Inbox(SearchOverlay):
         self.offset: float | None = None
         self.by_id: dict[int, InboxRow] = {}
         self.rows = box(True)
-        self.scroll.add(self.rows)
+        # Allocate the full revealed detail even under list pressure. With the
+        # default minimum policy the revealer clips the top of wrapped messages.
+        viewport = Gtk.Viewport()
+        viewport.set_shadow_type(Gtk.ShadowType.NONE)
+        viewport.set_vscroll_policy(Gtk.ScrollablePolicy.NATURAL)
+        viewport.add(self.rows)
+        self.scroll.add(viewport)
         self.rows.connect("size-allocate", self.reveal)
         self.outer.show_all()
         self.scroll.set_max_content_height(self.scroll.height_limit(self.window, self.body))
@@ -225,11 +240,13 @@ class Inbox(SearchOverlay):
 
     @property
     def page_size(self) -> int:
-        if not self.selected:
+        if len(self.ids) < 2:
             return 1
-        # Reserve the open message, then count the headlines that fit beside it.
+        # An open headline has less bottom padding. Measure a closed one,
+        # excluding any detail that is still animating out.
         selected = self.by_id[self.selected]
-        headline = selected.get_allocated_height() - selected.reveal.get_allocated_height()
+        other = self.by_id[self.ids[0 if self.index else 1]]
+        headline = other.get_allocated_height() - other.reveal.get_allocated_height()
         space = self.scroll.get_vadjustment().get_page_size() - selected.get_allocated_height()
         return 1 + max(0, int(space) // max(1, headline))
 

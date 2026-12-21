@@ -14,7 +14,7 @@ from atowm.session.closing import focused
 from atowm.ui.bindings import Gdk, Gtk, Pango
 from atowm.ui.overlay import Overlay
 from atowm.ui.picker import Picker
-from atowm.ui.widgets import box, button, label
+from atowm.ui.widgets import TextLines, box, button, label
 from atowm.workspaces.activity import WorkspaceRow
 from atowm.workspaces.selector import short_path
 
@@ -33,7 +33,7 @@ class History(Picker[Launch]):
         )
         self.rows.set_activate_on_single_click(False)
         self.details.get_style_context().add_class("summary")
-        preview = box(True, 4)
+        preview = TextLines()
         self.location = label("", "destination", 48)
         self.location.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         self.command = label("", "combo", 48)
@@ -121,7 +121,7 @@ class ConfirmClose(Overlay):
         super().__init__(ui, "Close workspace", "atowm-close", 480, ui.clear_prompt)
         self.task = task
         self.plain_id = None if task else focused()["id"]
-        body = box(True, 9, "fields")
+        body = box(True, 10, "fields")
         body.add(label("Close every window here? Unsaved work may be lost."))
         if task and (task.project or any(e.origin == task.id for e in ui.catalogue.history)):
             body.add(label("Reopen from History  ·  Super+R", "path"))
