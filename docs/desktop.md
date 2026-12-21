@@ -201,13 +201,15 @@ Projects, tasks and history live in `$XDG_STATE_HOME/atowm/tasks.json`. The defa
 
 ## Notifications
 
+Switching workspaces keeps previews and their timers running. A dialog or keyboard guide hides the stack and pauses its timers. When it closes, existing previews resume with their remaining time and new arrivals get their full duration. Messages you read in the inbox, dismiss or acknowledge stay out of the stack.
+
 Hover to pause the preview timers. With reduced motion enabled, previews show the full text immediately and skip the moving countdown. They expire on the same schedule.
 
 Scroll to browse the stack. **Super+Esc** hides previews and **Super+I** opens the [notification inbox](images/scroll-inbox.png). Search or use **↑ ↓** to select a message.
 
 Press **Enter** to run the default action. **Tab** and **Shift+Tab** cycle through search, the message’s actions and the **×** button. The focused action scrolls into view. Press **Enter** to activate it, or use **Delete** to dismiss the selected message. In the search field, **Delete** edits the query when text is selected or follows the cursor.
 
-The inbox keeps messages in memory until dismissal, withdrawal, eviction or logout. Transient messages skip history. If another service owns desktop notifications, atowm still shows workspace requests and errors. Errors appear in the preview stack even while a dialog is open.
+The inbox keeps messages in memory until dismissal, withdrawal, eviction or logout. Transient messages skip history. If another service owns desktop notifications, atowm still shows workspace requests and errors. An error from the active dialog appears immediately while other previews stay paused.
 
 These are the NixOS defaults. An app can override the preview timeout.
 

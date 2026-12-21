@@ -279,7 +279,6 @@ class AgentWindow:
         window = anchor.get_window()
         if window is None or ui.prompt or ui.form or ui.help:
             return
-        ui.notifications.previews.hide()
         title = "Split tile" if axis else "New tab"
         monitor = anchor.get_display().get_monitor_at_window(window)
         popup = ui.prompt = Overlay(ui, title, "atowm-launch", 420, ui.clear_prompt, monitor)

@@ -46,13 +46,21 @@ class Feed:
         self.offset = 0
         self.capacity = policy.visible
         self.serial = 0
+        self.paused = False
+        self.feedback = 0
 
     @property
     def visible(self) -> list[int]:
+        if self.paused:
+            # A dialog can report its own error without scrolling or timing
+            # the stack behind it.
+            return [self.feedback] if self.feedback in self.queue else []
         return self.queue[self.offset : self.offset + self.capacity]
 
     @property
     def below(self) -> int:
+        if self.paused:
+            return 0
         return max(0, len(self.queue) - self.capacity - self.offset)
 
     def scroll(self, step: int) -> None:
@@ -71,7 +79,9 @@ class Feed:
             self.policy.timeout if item.timeout_ms <= 0 else item.timeout_ms / 1000
         )
         self.history[item.id] = item
-        if preview and item.id not in self.queue:
+        if not preview:
+            self.hide(item.id)
+        elif item.id not in self.queue:
             self.queue.append(item.id)
         if len(self.history) > self.policy.limit:
             self.remove(next(iter(self.history)), 1)

@@ -83,6 +83,7 @@ class Overlay:
         self.pose(0)
 
     def show(self, focus: Gtk.Widget) -> None:
+        self.ui.notifications.previews.cover(self.window)
         self.window.show_all()
         focus.grab_focus()
         self.transition.play(1, ENTER if enabled(self.ui.catalogue) else 0)
@@ -94,7 +95,7 @@ class Overlay:
         return False
 
     def notify_error(self, title: str, detail: str) -> None:
-        self.error_id = self.ui.notifications.error(title, detail, self.error_id)
+        self.error_id = self.ui.notifications.error(title, detail, self.error_id, dialog=self.window)
 
     def dismiss_error(self, title: str, detail: str) -> None:
         self.dismiss(after=lambda: self.notify_error(title, detail))

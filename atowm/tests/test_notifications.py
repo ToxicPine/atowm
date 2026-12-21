@@ -5,6 +5,32 @@ from atowm.notifications.feed import Feed, Notice, Policy
 
 
 class Notifications(unittest.TestCase):
+    def test_pause_preserves_scrolled_page_and_only_times_dialog_feedback(self) -> None:
+        closed = Mock()
+        feed = Feed(Policy(visible=2, timeout=5), closed)
+        a, b, c = [feed.push(Notice("App", title, "")) for title in "ABC"]
+        feed.scroll(1)
+        feed.tick(2)
+        feed.paused = True
+        d = feed.push(Notice("App", "New", "", transient=True, timeout_ms=800))
+        self.assertFalse(feed.tick(30))
+        self.assertEqual(feed.visible, [])
+        self.assertEqual(feed.queue, [a, b, c, d])
+        self.assertEqual([feed.history[i].remaining for i in feed.queue], [5, 3, 3, 0.8])
+        feed.feedback = feed.push(Notice("atowm", "Error", "", internal=True, transient=True))
+        self.assertEqual(feed.visible, [feed.feedback])
+        self.assertTrue(feed.tick(5))
+        self.assertEqual(feed.visible, [])
+        self.assertEqual(feed.push(Notice("App", "Replaced", ""), c), c)
+        feed.paused = False
+        self.assertEqual(feed.visible, [b, c])
+        self.assertTrue(feed.tick(3))
+        self.assertEqual(feed.visible, [c, d])
+        self.assertEqual((feed.history[c].remaining, feed.history[d].remaining), (2, 0.8))
+        closed.assert_not_called()
+        feed.tick(0.8)
+        closed.assert_called_once_with(d, 1)
+
     def test_visible_time_and_both_stack_edges(self) -> None:
         feed = Feed(Policy(visible=2, timeout=5), Mock())
         items = [Notice("Build", str(i), "") for i in range(4)]

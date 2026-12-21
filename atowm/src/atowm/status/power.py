@@ -86,7 +86,9 @@ class PowerMode(Overlay):
         return GLib.SOURCE_CONTINUE
 
     def notify_error(self, title: str, detail: str) -> None:
-        self.error_id = self.ui.notifications.error(title, detail, self.error_id, transient=True)
+        self.error_id = self.ui.notifications.error(
+            title, detail, self.error_id, transient=True, dialog=self.window
+        )
 
     def rebuild(self, modes: tuple[str, ...]) -> None:
         contents = []

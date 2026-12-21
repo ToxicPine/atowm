@@ -2680,6 +2680,84 @@ def exercise_pickers() -> None:
     print("Switcher and history alignment, scrolling, branch search and empty results passed")
 
 
+def exercise_preview_lifetime(send: Callable[..., int]) -> None:
+    center = shell.notifications
+    stack, feed = center.previews, center.feed
+    first = send("Before switching", "-t", "5000")
+    item = feed.history[first]
+    pump(lambda: item.remaining < item.duration, "Preview clock did not start")
+    card, timer, remaining = stack.cards[first], stack.timer, item.remaining
+    original = shell.focused
+    sway.command("workspace preview-test")
+    pump(lambda: shell.focused == "preview-test", "Workspace did not change")
+    sway.command("workspace back_and_forth")
+    pump(lambda: shell.focused == original, "Workspace did not restore")
+    assert stack.window.get_mapped() and stack.cards[first] is card and stack.timer == timer
+    assert 0 < item.remaining <= remaining
+
+    # A normal switcher exit restores a partially spent preview without
+    # replaying its entrance or giving it a new timeout.
+    shell.action("switch")
+    frozen = item.remaining
+    assert not stack.timer and not stack.window.get_mapped()
+    keys("-k", "Escape")
+    pump(lambda: first in stack.cards, "Switcher lost the interrupted preview")
+    assert stack.cards[first].typing.tick is None and stack.cards[first].visibility.value == 1
+    assert 0 < item.remaining <= frozen
+
+    shell.action("switch")
+    switcher = shell.prompt
+    assert isinstance(switcher, Switcher)
+    frozen = item.remaining
+    assert not stack.timer and not stack.window.get_mapped()
+    second = send("While switching", "-t", "250", "-e")
+    withdrawn = send("Withdrawn")
+    assert center.withdraw(withdrawn)
+    task = Task(uid(), "Build", "", "", [], attention="Review")
+    center.attention(task)
+    center.acknowledge(task)
+    assert feed.queue == [first, second] and not stack.cards
+    pump(lambda: switcher.transition.value == 1, "Switcher did not open")
+    # Stay covered for longer than the transient's entire lifetime, then
+    # replace the switcher with the keyboard guide and a creation dialog.
+    keys("-s", "300")
+    shell.action("workspaces")
+    assert shell.guide and not shell.prompt
+    late = send("While navigating")
+    assert not stack.timer and not stack.window.get_visible()
+    shell.action("new")
+    form = shell.form
+    assert form and not shell.guide
+    form.notify_error("Invalid project", "Choose a directory")
+    check_error(form, "Invalid project")
+    assert list(stack.cards) == [form.error_id]
+    center.remove(form.error_id)
+    assert item.remaining == frozen and feed.history[second].remaining == 0.25
+    assert feed.queue == [first, second, late]
+    form.dismiss()
+    pump(lambda: stack.window.get_mapped() and first in stack.cards, "Stack did not resume")
+    assert list(stack.cards) == [first, second]
+    assert 0 < item.remaining <= frozen
+    assert 0 < feed.history[second].remaining <= 0.25
+    pump(lambda: second not in feed.history, "Deferred transient did not expire")
+    assert item.remaining < frozen and feed.visible == [first, late]
+    shell.action("switch")
+    shell.action("hide-notifications")
+    shell.action("switch")
+    pump(lambda: shell.prompt is None and not feed.paused, "Switcher did not close")
+    assert not stack.window.get_visible() and not feed.queue
+    # With no prior stack, only a new arrival can cause a preview to map.
+    shell.action("help")
+    fresh = send("While reading shortcuts")
+    assert not stack.window.get_visible() and not stack.timer
+    shell.action("help")
+    pump(lambda: fresh in stack.cards, "Help suppressed the first notification")
+    assert feed.visible == [fresh]
+    for ident in list(feed.history):
+        center.remove(ident)
+    print("Preview lifetime across workspace changes, modal handoffs and explicit dismissal passed")
+
+
 def exercise_notifications() -> None:
     wheel = Wheel()
     event = Gdk.EventScroll()
@@ -2707,6 +2785,7 @@ def exercise_notifications() -> None:
 
     task = shell.current
     with patch.dict(shell.catalogue.appearance, motion=True):
+        exercise_preview_lifetime(send)
         first_id = center.push(Notice("Builds", "Checking the workspace", "Details"))
         card = stack.cards[first_id]
         pump(lambda: card.visibility.value > 0, "Card did not animate in")
@@ -2778,7 +2857,7 @@ def exercise_notifications() -> None:
     inbox = shell.prompt
     assert isinstance(inbox, Inbox) and inbox.selected == b
     extra = send("While reading")
-    assert inbox.selected == b and not feed.queue
+    assert inbox.selected == b and feed.queue == [extra] and not stack.timer
     chosen = inbox.by_id[b]
     assert chosen.reveal.get_child_revealed()
     # The headline must not cover the selected row's glass or its accent stripe.
@@ -2818,6 +2897,8 @@ def exercise_notifications() -> None:
     assert c not in feed.history and extra in feed.history
     keys("-k", "Escape")
     pump(lambda: shell.prompt is None, "Inbox did not close")
+    assert extra in feed.queue and all(not feed.history[i].read for i in feed.queue)
+    stack.hide()
     with patch.dict(shell.catalogue.appearance, motion=True):
         plain = center.push(Notice("Chat", "Update", "Welcome"))
         actions = (("default", "Join"), ("later", "Remind me later"), ("decline", "Decline"))

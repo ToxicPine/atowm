@@ -115,13 +115,17 @@ class Shell:
     def reposition(self, *_: object) -> None:
         display = self.window.get_display()
         monitors = outputs.monitors(display)
-        if self.prompt and Layer.get_monitor(self.prompt.window) not in monitors:
-            # An unmapped surface no longer gets frame ticks for a dismissal.
-            if isinstance(self.prompt, Inbox):
-                self.notifications.end_review()
-            self.prompt.window.destroy()
-            self.clear_prompt()
-        self.notifications.previews.hide()
+        for overlay in (self.prompt, self.form, self.help):
+            if overlay and Layer.get_monitor(overlay.window) not in monitors:
+                # An unmapped surface no longer gets frame ticks for a dismissal.
+                if isinstance(overlay, Inbox):
+                    self.notifications.end_review()
+                overlay.window.destroy()
+                overlay.on_close()
+        previews = self.notifications.previews
+        if previews.window.get_visible() and Layer.get_monitor(previews.window) not in monitors:
+            previews.unmap()
+            previews.render()
         outputs.place(self.window, outputs.leftmost(display))
         self.bars.sync(monitors)
         if self.guide:
@@ -277,7 +281,6 @@ class Shell:
                 overlay.window.destroy()
                 overlay.on_close()
                 self.window.get_display().sync()
-            self.notifications.previews.hide()
             self.guide = Guide(self, action)
             return
         if self.prompt:
@@ -299,8 +302,6 @@ class Shell:
         if action == "inbox":
             self.notifications.open(monitor=monitor)
             return
-        if action in ("new", "home", "controls", "power", "apps", "switch", "history", "help", "close-workspace"):
-            self.notifications.previews.hide()
         if action == "power":
             self.prompt = PowerMode(self, monitor)
             return

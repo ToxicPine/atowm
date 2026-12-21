@@ -57,6 +57,7 @@ class Guide:
         win.connect("key-press-event", self.cancel)
         Layer.set_keyboard_mode(win, Layer.KeyboardMode.EXCLUSIVE)
         self.draw()
+        ui.notifications.previews.cover(win)
         for surface in self.surfaces.values():
             surface.reveal()
         # A disconnected keyboard can lose its release event.

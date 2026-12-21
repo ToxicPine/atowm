@@ -201,6 +201,7 @@ class Inbox(SearchOverlay):
             item = self.center.feed.history[self.selected]
             if not item.read:
                 item.read = True
+                self.center.feed.hide(item.id)
                 self.center.update_count()
             animate = not resize and enabled(self.ui.catalogue)
             if refresh:

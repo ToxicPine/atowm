@@ -142,7 +142,8 @@ class Card:
         self.y = y
         stack.canvas.put(self.widget, self.x, y)
         self.reveal(0)
-        self.update(item, type_title=not unfolding and enabled(stack.catalogue))
+        fresh = item.remaining == item.duration
+        self.update(item, type_title=fresh and not unfolding and enabled(stack.catalogue))
         self.widget.show_all()
 
     def update(self, item: Notice, *, type_title: bool = False) -> None:
@@ -196,9 +197,10 @@ class Card:
             self.target = target
             self.position.play(target, RESIZE if enabled(self.stack.catalogue) else 0)
 
-    def show(self) -> None:
+    def show(self, *, resume: bool = False) -> None:
         self.widget.set_sensitive(True)
-        self.visibility.play(1, NOTICE.reveal_ms if enabled(self.stack.catalogue) else 0)
+        animate = not resume and enabled(self.stack.catalogue)
+        self.visibility.play(1, NOTICE.reveal_ms if animate else 0)
 
     def retire(self, direction: int) -> None:
         self.widget.set_sensitive(False)
@@ -221,6 +223,8 @@ class Previews:
         self.wheel = Wheel()
         self.timer = 0
         self.last = 0.0
+        self.overlays: list[Gtk.Window] = []
+        self.resume_source = 0
         win = self.window = Gtk.Window(decorated=False)
         win.set_visual(win.get_screen().get_rgba_visual())
         win.set_name("previews")
@@ -283,18 +287,64 @@ class Previews:
         return True
 
     def shift(self, step: int) -> None:
+        if self.feed.paused:
+            return
         before = self.feed.offset
         self.feed.scroll(step)
         if self.feed.offset != before:
             self.render(self.feed.offset - before)
 
-    def hide(self, *, review: bool = False) -> None:
+    def cover(self, window: Gtk.Window) -> None:
+        """Keep the queue intact through the entire lifetime of a modal surface."""
+        self.overlays.append(window)
+        window.connect("destroy", self.uncover)
+        self.feed.paused = True
+        self.feed.feedback = 0
+        self.unmap()
+
+    def prioritize(self, ident: int, dialog: Gtk.Window | None) -> None:
+        if self.overlays:
+            if self.overlays[-1] is dialog:
+                self.feed.feedback = ident
+        elif ident not in self.feed.visible:
+            self.feed.scroll(self.feed.queue.index(ident) - self.feed.offset)
+
+    def uncover(self, window: Gtk.Window) -> None:
+        self.overlays.remove(window)
+        if not self.overlays and not self.resume_source:
+            # A dismissal callback can open another dialog or focus a different
+            # workspace. Wait for it before mapping on the focused output.
+            self.resume_source = GLib.idle_add(self.resume)
+
+    def resume(self) -> None:
+        self.resume_source = 0
+        if not self.overlays:
+            # An outstanding dialog error may already be running the clock.
+            # None of its last interval belongs to the newly uncovered cards.
+            if self.timer:
+                self.last = time.monotonic()
+            self.feed.paused = False
+            self.feed.feedback = 0
+            self.render()
+
+    def unmap(self) -> None:
+        # No fade over the incoming modal. The feed owns the remaining time,
+        # independent of any widgets and frame callbacks on this output.
+        if not self.window.get_visible():
+            return
+        self.run_timer(False)
+        self.fade.play(0, 0)
+        for card in self.cards.values():
+            card.widget.destroy()
+        self.cards.clear()
+        self.finish_hide()
+
+    def hide(self) -> None:
         if not self.feed.queue:
             return
-        if not review:
-            for ident in self.feed.queue.copy():
-                if self.feed.history[ident].transient:
-                    self.feed.remove(ident, 1)
+        for ident in self.feed.queue.copy():
+            if self.feed.history[ident].transient:
+                self.feed.remove(ident, 1)
         self.feed.queue.clear()
         self.feed.offset = 0
         self.render()
@@ -305,14 +355,15 @@ class Previews:
             card.widget.destroy()
         self.retiring.clear()
         for edge in (self.upper, self.lower):
-            if edge.animation.tick is not None:
+            if edge.goal or edge.animation.tick is not None:
+                edge.goal = 0
                 edge.animation.play(0, 0, edge.hide)
         self.window.hide()
 
     def render(self, shift: int = 0) -> None:
         feed = self.feed
         showing = bool(self.cards)
-        if feed.queue and not showing:
+        if feed.visible and not showing:
             monitor = outputs.focused(self.window.get_display())
             outputs.place(self.window, monitor)
             height = monitor.get_geometry().height if monitor else 720
@@ -320,6 +371,7 @@ class Previews:
             self.max_height = height - BAR_HEIGHT
             available = self.max_height - TOP - DEPTH
             feed.capacity = max(1, min(feed.policy.visible, (available + NOTICE.gap) // STEP))
+            feed.scroll(0)
             self.wheel = Wheel()
             self.run_timer(True)
             self.window.show()
@@ -344,7 +396,7 @@ class Previews:
         self.canvas.set_size_request(
             LEFT + WIDTH + NOTICE.right, min(self.max_height, bottom + NOTICE.shadow_bottom)
         )
-        self.upper.arrange(feed.offset, TOP - DEPTH)
+        self.upper.arrange(0 if feed.paused else feed.offset, TOP - DEPTH)
         self.lower.arrange(feed.below, bottom)
         for index, ident in enumerate(current):
             y = TOP + STEP * index
@@ -358,7 +410,7 @@ class Previews:
                 else:
                     card.update(item)
                 self.cards[ident] = card
-                card.show()
+                card.show(resume=not showing and item.remaining < item.duration)
             elif card.item is not item:
                 card.update(item)
             card.move(y)
@@ -383,5 +435,7 @@ class Previews:
         return bool(self.timer)
 
     def stop(self) -> None:
+        if self.resume_source:
+            GLib.source_remove(self.resume_source)
         self.run_timer(False)
         self.window.destroy()
