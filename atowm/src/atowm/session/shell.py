@@ -18,8 +18,9 @@ from atowm_viewer.client import RemoteApp, RemoteSession
 
 from atowm.model import DEFAULT_TERMINAL, LAST_WORKSPACE, SECTIONS, Catalogue, Task, terminal_command
 from atowm.notifications.center import Notifications
-from atowm.notifications.feed import Policy
+from atowm.notifications.feed import Notice, Policy
 from atowm.notifications.inbox import Inbox
+from atowm.reading import Failed, Reading
 from atowm.scopes import native
 from atowm.scopes.control import Control
 from atowm.scopes.protocol import EDITS, GESTURES, Request
@@ -32,6 +33,7 @@ from atowm.session.ssh import Connections
 from atowm.session.targets import select_tab, tabs
 from atowm.status.capture import Source
 from atowm.status.controls import Controls
+from atowm.status.network import Connection
 from atowm.status.power import PowerMode
 from atowm.status.state import SystemState
 from atowm.status.topbar import BarOptions, TopBars
@@ -121,11 +123,31 @@ class Shell:
                 Transition(surface, surface.set_opacity).play(1, 280)
         self.focused_monitor: Gdk.Monitor | None = None
         self.notifications = Notifications(self, policy or Policy())
+        self.network_notice = 0
+        self.system.link.subscribe(self.network_changed)
         self.desktops = Desktops(self.apply_desktops, self.action, self.notifications.error)
         self.events = sway.Events(GLib.idle_add, self.event)
         # The initial catalogue must be usable before Shell is returned.
         self.sync(force=True)
         self.monitor_signal = win.get_screen().connect("monitors-changed", self.reposition)
+
+    def network_changed(self, reading: Reading[Connection]) -> None:
+        # One temporary preview per failure, even across retries and new bars.
+        # A background lookup respects Do Not Disturb and leaves no unread item.
+        if isinstance(reading, Failed):
+            if not self.network_notice:
+                self.network_notice = self.notifications.push(
+                    Notice(
+                        "atowm",
+                        "Could not check network status",
+                        reading.message,
+                        internal=True,
+                        transient=True,
+                    )
+                )
+        elif self.network_notice:
+            self.notifications.remove(self.network_notice)
+            self.network_notice = 0
 
     def device_error(self, title: str, detail: str) -> None:
         if isinstance(self.prompt, (Controls, PowerMode)) and not self.prompt.closing:
@@ -326,15 +348,15 @@ class Shell:
         if action in PRIVACY:
             # Preserve completed gestures even if their delivery is delayed.
             self.desktops.cancel_trailing(UNCOMMITTED)
-            return self.action(action)
+            return self.desktops.dispatch(action)
         if not self.desktops.has_waiting_actions:
             if action in ("sidebar", "hide-notifications"):
-                return self.action(action)
+                return self.desktops.dispatch(action)
             # Resolve a visible guide's input against its displayed targets.
             if self.guide and (
                 action in BROWSE or action.isdigit() or action in ("guide-accept", "super-release")
             ):
-                return self.action(action)
+                return self.desktops.dispatch(action)
             if action == "super-release":
                 return
         self.desktops.when_focused(action)

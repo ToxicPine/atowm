@@ -55,6 +55,15 @@ class Desktops:
         while self._waiting and self._waiting[-1] in actions:
             self._waiting.pop()
 
+    def dispatch(self, *actions: str) -> None:
+        try:
+            for action in actions:
+                self.action(action)
+        except (OSError, ValueError) as error:
+            # Later keys can depend on the failed action. A digit following
+            # a failed pane guide must never select a workspace instead.
+            self.report("Could not run shortcut", str(error))
+
     def when_focused(self, action: str) -> None:
         # A binding following a native focus event must see the new workspace.
         if self.focus is None:
@@ -68,7 +77,7 @@ class Desktops:
             if self.retry:
                 self.refresh()
         else:
-            self.action(action)
+            self.dispatch(action)
 
     def done(self, result: Future[list[sway.Node]]) -> None:
         if result is not self.read:
@@ -122,8 +131,7 @@ class Desktops:
         waiting, self._waiting = self._waiting, []
         if self.focus is None or previous != self.focus:
             return
-        for action in waiting:
-            self.action(action)
+        self.dispatch(*waiting)
 
     def retry_read(self) -> None:
         self.retry = 0

@@ -117,6 +117,19 @@ class DesktopUpdates(unittest.TestCase):
             self.finish()
             self.action.assert_called_once_with("controls")
 
+    def test_failed_shortcut_reports_once_and_aborts_dependent_keys(self) -> None:
+        self.action.side_effect = TimeoutError("Sway IPC timed out")
+        with patch.object(sway, "query", return_value=[{"id": 1, "focused": True}]):
+            self.model.focused(1)
+            Shell.binding(self.shell, "panes")
+            Shell.binding(self.shell, "2")
+            self.finish()
+        self.action.assert_called_once_with("panes")
+        self.report.assert_called_once_with("Could not run shortcut", "Sway IPC timed out")
+        self.report.reset_mock()
+        Shell.binding(self.shell, "tab")
+        self.report.assert_called_once_with("Could not run shortcut", "Sway IPC timed out")
+
     def test_no_focus_cannot_target_the_previous_or_next_workspace(self) -> None:
         self.applied.side_effect = [True, False, True]
         with patch.object(

@@ -49,7 +49,10 @@ class CaptureControl(Device[bool]):
         return self.enabled is not None and not self.writing
 
     def toggle(self) -> None:
-        if self.ready:
+        if isinstance(self.current, Unavailable):
+            # A keyboard shortcut can reach a disabled control.
+            self.report(f"Could not change {self.name}", self.current.message)
+        elif self.ready:
             target = not self.enabled
             self.submit(lambda: device_state(self.source, target), target)
 

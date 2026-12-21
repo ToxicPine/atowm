@@ -14,12 +14,12 @@ from atowm import integrations
 from atowm.model import Catalogue
 from atowm.reading import Failed, Reading, Unavailable
 from atowm.session import outputs
-from atowm.session.ssh import Connection
+from atowm.session.ssh import Connection as SSHConnection
 from atowm.status.battery import Battery, BatteryIndicator
 from atowm.status.capture import Source
 from atowm.status.indicators import CaptureControl, Lamp
 from atowm.status.item import StatusButton, StatusItem
-from atowm.status.network import Link
+from atowm.status.network import Connection, Link
 from atowm.status.remote import Server
 from atowm.status.state import SystemState
 from atowm.theme import BAR_HEIGHT, chrome
@@ -57,8 +57,12 @@ class Network(Gtk.Box):
         self.add(self.signal)
         self.add(self.name)
 
-    def update(self, reading: Reading[tuple[Link, str, str]]) -> None:
-        if isinstance(reading, Unavailable):
+    def update(self, reading: Reading[Connection]) -> None:
+        if isinstance(reading, Failed):
+            # The shell reports the error once. Clear the old name and signal
+            # on every monitor without claiming the connection is offline.
+            self.display(Link(""), "", "")
+        elif isinstance(reading, Unavailable):
             self.display(Link(reading.message), "", "")
         else:
             self.display(*reading.value)
@@ -234,7 +238,7 @@ class TopBars:
         self.system = system
         self.action = action
         self.views: dict[Gdk.Monitor, TopBar] = {}
-        self.servers: dict[Gdk.Monitor, Connection] = {}
+        self.servers: dict[Gdk.Monitor, SSHConnection] = {}
         self.count = 0
         self.timer = 0
         self.items = integrations.load(status_items, self.items_changed)
@@ -266,7 +270,7 @@ class TopBars:
         # A hotplug can straddle a minute boundary between timer ticks.
         self.refresh_clocks()
 
-    def workspaces(self, servers: dict[Gdk.Monitor, Connection]) -> None:
+    def workspaces(self, servers: dict[Gdk.Monitor, SSHConnection]) -> None:
         if servers == self.servers:
             return
         self.servers = servers

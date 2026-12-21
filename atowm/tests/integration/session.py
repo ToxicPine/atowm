@@ -3168,6 +3168,31 @@ def exercise_displays() -> None:
     shell.system.signal("org.freedesktop.login1.Manager", "PrepareForSleep", GLib.Variant("(b)", (False,)))
     assert primary.clock.get_text() == time.strftime("%H:%M")
     assert primary.network.name.get_text() == secondary.network.name.get_text()
+    # A lookup failure on two monitors is one temporary event. Neither
+    # stale signal bars nor a technical error belong in the network label.
+    link, feed = shell.system.link, shell.notifications.feed
+    original_link = link.current
+    link.publish(Ready((links.Link("Studio", 72), "wlan0", "10.0.0.1")))
+    before = feed.serial
+    link.publish(Failed("Resource temporarily unavailable"))
+    notice = feed.history[before + 1]
+    assert notice.transient and notice.body == "Resource temporarily unavailable"
+    assert notice.id in feed.queue
+    link.publish(Failed("Permission denied"))
+    assert feed.serial == before + 1
+    for bar in (primary, secondary):
+        assert not bar.network.name.get_text()
+        assert not bar.network.name.get_tooltip_text()
+        assert not bar.network.name.get_accessible().get_name()
+        assert not bar.network.signal.get_visible()
+    link.publish(Ready((links.Link("Offline"), "", "")))
+    assert notice.id not in feed.history and notice.id not in feed.queue
+    assert primary.network.name.get_text() == secondary.network.name.get_text() == "Offline"
+    assert primary.network.name.get_tooltip_text() == "Offline"
+    with patch.object(shell.system, "quiet", True):
+        link.publish(Failed("Service unavailable"))
+        assert feed.serial == before + 2 and feed.serial not in feed.history
+    link.publish(original_link)
     # The headless PipeWire reconnect loop must not clear simulated capture
     # while these checks pump GTK for device changes and Waterfall events.
     with patch.object(shell.system.monitor, "notify"):

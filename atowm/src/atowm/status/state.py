@@ -62,9 +62,7 @@ class SystemState:
         self.mobile = Radio(self.pool, report, "Mobile Data", lambda on: system.mobile(on))
         self.bluetooth = Radio(self.pool, report, "Bluetooth", lambda on: system.bluetooth(on))
         self.power = power.PowerProfiles(self.pool, report)
-        self.link = Device[tuple[network.Link, str, str]](
-            self.pool, report, "network", network.connection
-        )
+        self.link = Device[network.Connection](self.pool, report, "network", network.connection)
         self.devices = (
             self.wifi,
             self.mobile,

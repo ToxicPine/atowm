@@ -167,6 +167,20 @@ class Readings(unittest.TestCase):
             self.assertEqual(read.call_count, 3)
             self.report.assert_not_called()
 
+    def test_unavailable_privacy_control_reports_only_on_explicit_toggle(self) -> None:
+        camera = CaptureControl(Source.CAMERA, self.pool, self.report)
+        with patch(
+            "atowm.status.indicators.device_state", side_effect=ValueError("Camera service failed")
+        ) as query:
+            camera.refresh()
+            self.finish()
+            self.assertIsNone(camera.enabled)
+            self.assertFalse(camera.ready)
+            self.report.assert_not_called()
+            camera.toggle()
+            self.report.assert_called_once_with("Could not change camera", "Camera service failed")
+            query.assert_called_once_with(Source.CAMERA, None)
+
     def test_last_microphone_removed_and_pipewire_disconnected(self) -> None:
         mic = CaptureControl(Source.MIC, self.pool, self.report)
         model = Mock(stopped=False, controls={Source.MIC: mic}, snapshot=None, capture=State())

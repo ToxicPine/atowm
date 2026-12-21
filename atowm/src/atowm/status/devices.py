@@ -44,8 +44,10 @@ def device_state(source: Source, enable: bool | None = None) -> bool | None:
         if "LoadState=loaded" in fields:
             if "ActiveState=active" in fields:
                 return True
-            if "ActiveState=inactive" in fields or "ActiveState=failed" in fields:
+            if "ActiveState=inactive" in fields:
                 return False
+            if "ActiveState=failed" in fields:
+                raise ValueError("Camera service failed")
         if "LoadState=not-found" in fields:
             return None
         raise ValueError("Camera service state unknown")
