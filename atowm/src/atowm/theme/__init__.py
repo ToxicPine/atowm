@@ -24,6 +24,7 @@ class NoticeStyle:
     slide: int
     reveal_ms: int
     typing_ms: int
+    typing_limit: int
 
 
 with files("atowm_common").joinpath("ui.toml").open("rb") as source:

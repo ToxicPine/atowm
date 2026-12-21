@@ -164,17 +164,21 @@ class Card:
             # Replacements often carry live progress. Show the new value immediately.
             self.typing.play(1, 0)
 
-    def progress(self) -> None:
-        if self.meter.get_visible():
-            # Only invalidate the gauge when a complete rib drains.
-            steps = NOTICE.gauge_steps
-            fraction = ceil(steps * (self.item.remaining / self.item.duration)) / steps
-            if self.meter.get_fraction() != fraction:
-                self.meter.set_fraction(fraction)
+    def progress(self) -> float:
+        """Return seconds until the next rib drains, or expiry with reduced motion."""
+        remaining = self.item.remaining
+        if not self.meter.get_visible():
+            return remaining
+        steps = NOTICE.gauge_steps
+        lit = ceil(steps * (remaining / self.item.duration))
+        fraction = lit / steps
+        if self.meter.get_fraction() != fraction:
+            self.meter.set_fraction(fraction)
+        return remaining - self.item.duration * (lit - 1) / steps
 
     def write(self, t: float) -> None:
         # Stop typing at the visible line, even for very long messages.
-        count = round(min(46, len(self.text)) * phase(t, 0.1, 0.78))
+        count = round(min(NOTICE.typing_limit, len(self.text)) * phase(t, 0.1, 0.78))
         if t >= 0.78:
             count = len(self.text)
         if count != self.letters:
@@ -264,16 +268,25 @@ class Previews:
 
     def hover(self, _: Gtk.Window, event: Gdk.EventCrossing, inside: bool) -> bool:
         if event.detail != Gdk.NotifyType.INFERIOR:
-            self.run_timer(bool(self.cards) and not inside)
+            if inside:
+                if self.pause_timer():
+                    self.render()
+            else:
+                self.start_timer()
         return False
 
-    def run_timer(self, running: bool) -> None:
-        if running and not self.timer:
+    def start_timer(self) -> None:
+        if self.cards and not self.timer:
+            delay = min(card.progress() for card in self.cards.values())
             self.last = time.monotonic()
-            self.timer = GLib.timeout_add(40, self.tick)
-        elif not running and self.timer:
-            GLib.source_remove(self.timer)
-            self.timer = 0
+            self.timer = GLib.timeout_add(max(1, ceil(delay * 1000)), self.tick)
+
+    def pause_timer(self) -> bool:
+        if not self.timer:
+            return False
+        GLib.source_remove(self.timer)
+        self.timer = 0
+        return self.feed.tick(time.monotonic() - self.last, (c.item for c in self.cards.values()))
 
     def press(self, _: Gtk.Button, event: Gdk.EventButton) -> bool:
         if event.button == 3:
@@ -319,10 +332,6 @@ class Previews:
     def resume(self) -> None:
         self.resume_source = 0
         if not self.overlays:
-            # An outstanding dialog error may already be running the clock.
-            # None of its last interval belongs to the newly uncovered cards.
-            if self.timer:
-                self.last = time.monotonic()
             self.feed.paused = False
             self.feed.feedback = 0
             self.render()
@@ -332,7 +341,7 @@ class Previews:
         # independent of any widgets and frame callbacks on this output.
         if not self.window.get_visible():
             return
-        self.run_timer(False)
+        self.pause_timer()
         self.fade.play(0, 0)
         for card in self.cards.values():
             card.widget.destroy()
@@ -363,6 +372,10 @@ class Previews:
     def render(self, shift: int = 0) -> None:
         feed = self.feed
         showing = bool(self.cards)
+        # Settle the old page before swapping cards. An existing stack
+        # without a timer is hovered and must stay paused through updates.
+        running = bool(self.timer) or not showing
+        self.pause_timer()
         if feed.visible and not showing:
             monitor = outputs.focused(self.window.get_display())
             outputs.place(self.window, monitor)
@@ -373,7 +386,6 @@ class Previews:
             feed.capacity = max(1, min(feed.policy.visible, (available + NOTICE.gap) // STEP))
             feed.scroll(0)
             self.wheel = Wheel()
-            self.run_timer(True)
             self.window.show()
             self.fade.play(1, NOTICE.reveal_ms if enabled(self.catalogue) else 0)
         current = feed.visible
@@ -388,7 +400,6 @@ class Previews:
             if showing:
                 self.upper.arrange(0, TOP - DEPTH)
                 self.lower.arrange(0, TOP + HEIGHT)
-                self.run_timer(False)
                 self.window.input_shape_combine_region(cairo.Region())
                 self.fade.play(0, RESIZE if enabled(self.catalogue) else 0, self.finish_hide, curve=ease_in)
             return
@@ -414,6 +425,8 @@ class Previews:
             elif card.item is not item:
                 card.update(item)
             card.move(y)
+        if running:
+            self.start_timer()
         # Leave the gaps between cards transparent to clicks.
         region = cairo.Region()
         for index in range(len(current)):
@@ -426,16 +439,14 @@ class Previews:
         self.window.input_shape_combine_region(region)
 
     def tick(self) -> bool:
-        now = time.monotonic()
-        elapsed, self.last = now - self.last, now
-        if self.feed.tick(elapsed):
+        self.timer = 0
+        if self.feed.tick(time.monotonic() - self.last):
             self.render()
-        for card in self.cards.values():
-            card.progress()
-        return bool(self.timer)
+        self.start_timer()
+        return GLib.SOURCE_REMOVE
 
     def stop(self) -> None:
         if self.resume_source:
             GLib.source_remove(self.resume_source)
-        self.run_timer(False)
+        self.pause_timer()
         self.window.destroy()

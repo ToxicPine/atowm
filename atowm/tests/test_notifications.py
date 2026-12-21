@@ -5,6 +5,16 @@ from atowm.notifications.feed import Feed, Notice, Policy
 
 
 class Notifications(unittest.TestCase):
+    def test_old_interval_does_not_debit_a_replacement_or_newly_visible_card(self) -> None:
+        feed = Feed(Policy(visible=2, timeout=5), Mock())
+        old = [Notice("App", title, "") for title in "AB"]
+        a, b = [feed.push(item) for item in old]
+        c = feed.push(Notice("App", "Queued", ""))
+        feed.push(Notice("App", "Updated", ""), a)
+        self.assertTrue(feed.tick(5, old))
+        self.assertEqual(feed.visible, [a, c])
+        self.assertEqual([feed.history[i].remaining for i in (a, b, c)], [5, 0, 5])
+
     def test_pause_preserves_scrolled_page_and_only_times_dialog_feedback(self) -> None:
         closed = Mock()
         feed = Feed(Policy(visible=2, timeout=5), closed)

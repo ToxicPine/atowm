@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 
@@ -101,10 +101,15 @@ class Feed:
         if item and not item.task and not item.internal:
             self.closed(ident, reason)
 
-    def tick(self, elapsed: float) -> bool:
+    def tick(self, elapsed: float, displayed: Iterable[Notice] | None = None) -> bool:
+        """Charge only the messages on screen during this interval, even across a replacement."""
         changed = False
-        for ident in self.visible:
-            item = self.history[ident]
+        if displayed is None:
+            displayed = (self.history[i] for i in self.visible)
+        for item in displayed:
+            ident = item.id
+            if self.history.get(ident) is not item or ident not in self.queue:
+                continue
             if item.duration:
                 item.remaining = max(0, item.remaining - elapsed)
                 if not item.remaining:

@@ -14,9 +14,9 @@ Item {
     property real typed: 1
 
     function showError(subject: string, message: string, origin = "SIGN IN"): void {
-        source = origin
-        title = subject
-        detail = message
+        source = origin.replace(/\s+/g, " ").trim()
+        title = subject.replace(/\s+/g, " ").trim()
+        detail = message.replace(/\s+/g, " ").trim()
         stamp = Qt.formatTime(new Date(), "HH:mm")
         expiry.restart()
         if (motion) {
@@ -83,7 +83,9 @@ Item {
                 height: 18
                 CenteredText {
                     id: origin
-                    width: 7 * text.length
+                    width: Math.max(0, Math.min(7 * text.length, clock.x - 18))
+                    maximumLineCount: 1
+                    elide: Text.ElideRight
                     text: notice.source
                     color: Theme.colors.warning
                     font { family: "JetBrains Mono"; pixelSize: 11; bold: true }
@@ -112,10 +114,12 @@ Item {
                 height: 20
                 CenteredText {
                     opticalOffset: 2
-                    readonly property int count: Math.round(notice.title.length *
-                        Math.min(1, Math.max(0, (notice.typed - .1) / .68)))
+                    readonly property int count: notice.typed >= .78 ? notice.title.length :
+                        Math.round(Math.min(Theme.notice.typing_limit, notice.title.length) *
+                            Math.max(0, (notice.typed - .1) / .68))
                     width: parent.width
                     sample: notice.title
+                    maximumLineCount: 1
                     elide: Text.ElideRight
                     text: count < notice.title.length ? notice.title.slice(0, count) + "▏" : notice.title
                     color: Theme.colors.textStrong
@@ -127,6 +131,7 @@ Item {
                 height: 16
                 CenteredText {
                     width: parent.width
+                    maximumLineCount: 1
                     elide: Text.ElideRight
                     text: notice.detail
                     opacity: Math.max(0, (notice.typed - .54) / .46)

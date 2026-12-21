@@ -261,7 +261,9 @@ def exercise_power_modes() -> None:
         feed = shell.notifications.feed
         item = feed.history[panel.error_id]
         assert item.transient and panel.ticks[state.active].get_opacity() == 1
+        shell.notifications.previews.pause_timer()
         item.remaining = 0.01
+        shell.notifications.previews.start_timer()
         pump(lambda: item.id not in feed.history, "Transient error survived expiry")
         keys("-k", "Escape")
         pump(lambda: shell.prompt is None, "Escape did not dismiss power modes")
@@ -2686,13 +2688,13 @@ def exercise_preview_lifetime(send: Callable[..., int]) -> None:
     first = send("Before switching", "-t", "5000")
     item = feed.history[first]
     pump(lambda: item.remaining < item.duration, "Preview clock did not start")
-    card, timer, remaining = stack.cards[first], stack.timer, item.remaining
+    card, remaining = stack.cards[first], item.remaining
     original = shell.focused
     sway.command("workspace preview-test")
     pump(lambda: shell.focused == "preview-test", "Workspace did not change")
     sway.command("workspace back_and_forth")
     pump(lambda: shell.focused == original, "Workspace did not restore")
-    assert stack.window.get_mapped() and stack.cards[first] is card and stack.timer == timer
+    assert stack.window.get_mapped() and stack.cards[first] is card and stack.timer
     assert 0 < item.remaining <= remaining
 
     # A normal switcher exit restores a partially spent preview without
@@ -2800,6 +2802,17 @@ def exercise_notifications() -> None:
         assert card.meter.translate_coordinates(card.widget, 0, 0) == (5, 7)
         assert card.meter.get_clip().equal(card.meter.get_allocation())
         assert not card.header.source.get_layout().is_ellipsized()
+        overflow = "Long text\n" * 75
+        center.push(Notice("Service " * 16, overflow, overflow * 12), first_id)
+        pump(lambda: card.detail.get_layout().is_ellipsized(), "Replacement did not settle")
+        for line in (card.header.source, card.title, card.detail):
+            assert line.get_single_line_mode() and line.get_layout().get_line_count() == 1
+            assert line.get_layout().is_ellipsized(), line.get_text()[:20]
+        assert not card.header.timestamp.get_layout().is_ellipsized()
+        assert (card.widget.get_allocated_width(), card.widget.get_allocated_height()) == (
+            NOTICE.width,
+            NOTICE.height,
+        )
         crossing = Gdk.EventCrossing()
         crossing.detail = Gdk.NotifyType.NONLINEAR
         stack.hover(stack.window, crossing, True)
