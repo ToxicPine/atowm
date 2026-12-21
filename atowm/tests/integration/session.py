@@ -1009,7 +1009,7 @@ def exercise_subscription() -> None:
         sway.switch(home)
         pump(lambda: shell.desktops.dirty, "Focus change did not reach pending workspace read")
         keys("-M", "logo", "-M", "shift", "-k", "q", "-m", "shift", "-m", "logo")
-        pump(lambda: "close-workspace" in shell.desktops.waiting, "Close did not wait for focus")
+        pump(lambda: shell.desktops.has_waiting_actions, "Close did not wait for focus")
         assert shell.prompt is None
         delayed.set_result([])
         pump(lambda: shell.current is home, "Focus change was lost")

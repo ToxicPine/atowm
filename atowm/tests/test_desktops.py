@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 
 from atowm.session import sway
 from atowm.session.desktops import Desktops
+from atowm.session.shell import Shell
 from atowm.ui.bindings import GLib
 
 
@@ -23,6 +24,7 @@ class DesktopUpdates(unittest.TestCase):
         self.applied, self.action, self.report = Mock(), Mock(), Mock()
         self.model = Desktops(self.applied, self.action, self.report)
         self.addCleanup(self.model.stop)
+        self.shell = Mock(desktops=self.model, action=self.action, guide=None)
 
     def finish(self) -> None:
         self.deliver.get(timeout=5)()
@@ -45,7 +47,7 @@ class DesktopUpdates(unittest.TestCase):
             self.model.focused(2)
             for _ in range(100):
                 self.model.refresh()
-            self.model.binding("close-workspace")
+            Shell.binding(self.shell, "close-workspace")
             self.finish()
             self.assertFalse(calls)
             self.finish()
@@ -58,7 +60,7 @@ class DesktopUpdates(unittest.TestCase):
         with patch.object(sway, "query", return_value=[{"id": 1, "focused": True}]):
             self.model.focused(1)
             for key in ("workspace-next", "super-release", "panes", "guide-next", "microphone"):
-                self.model.binding(key)
+                Shell.binding(self.shell, key)
             self.assertEqual(actions, ["microphone"])
             self.finish()
             self.assertEqual(actions, ["microphone", "workspace-next", "super-release"])
@@ -68,11 +70,12 @@ class DesktopUpdates(unittest.TestCase):
         self.action.side_effect = actions.append
         with patch.object(sway, "query", return_value=[{"id": 1, "focused": True}]):
             self.model.focused(1)
+            self.shell.guide = Mock()
             for key in ("guide-next", "2", "super-release"):
-                self.model.binding(key, guide_open=True)
-            self.model.binding("sidebar")
-            self.model.binding("hide-notifications")
-            self.model.binding("controls")
+                Shell.binding(self.shell, key)
+            Shell.binding(self.shell, "sidebar")
+            Shell.binding(self.shell, "hide-notifications")
+            Shell.binding(self.shell, "controls")
             self.assertEqual(
                 actions, ["guide-next", "2", "super-release", "sidebar", "hide-notifications"]
             )
@@ -103,14 +106,14 @@ class DesktopUpdates(unittest.TestCase):
     def test_intervening_focus_cannot_retarget_a_shortcut(self) -> None:
         with patch.object(sway, "query", return_value=[{"id": 2, "focused": True}]):
             self.model.focused(1)
-            self.model.binding("close-workspace")
+            Shell.binding(self.shell, "close-workspace")
             self.model.focused(2)
-            self.model.binding("controls")
+            Shell.binding(self.shell, "controls")
             self.finish()
             self.finish()
             self.action.assert_called_once_with("controls")
             self.model.focused(3)
-            self.model.binding("close-workspace")
+            Shell.binding(self.shell, "close-workspace")
             self.finish()
             self.action.assert_called_once_with("controls")
 
@@ -121,23 +124,23 @@ class DesktopUpdates(unittest.TestCase):
         ):
             self.model.sync(True)
             self.model.refresh()
-            self.model.binding("close-workspace")
+            Shell.binding(self.shell, "close-workspace")
             self.finish()
-            self.model.binding("close-workspace")
+            Shell.binding(self.shell, "close-workspace")
             self.finish()
             self.action.assert_not_called()
-            self.model.binding("controls")
+            Shell.binding(self.shell, "controls")
             self.action.assert_called_once_with("controls")
 
     def test_readback_preserves_waiting_shortcuts_only_for_the_same_focus(self) -> None:
         with patch.object(sway, "query", return_value=[{"id": 2, "focused": True}]):
             self.model.focused(2)
-            self.model.binding("switch")
+            Shell.binding(self.shell, "switch")
             self.model.sync(True)
             self.finish()
             self.action.assert_called_once_with("switch")
             self.model.focused(1)
-            self.model.binding("close-workspace")
+            Shell.binding(self.shell, "close-workspace")
             self.model.sync(True)
             self.finish()
             self.action.assert_called_once_with("switch")
@@ -158,11 +161,11 @@ class DesktopUpdates(unittest.TestCase):
             patch.object(GLib, "timeout_add_seconds", return_value=3),
         ):
             self.model.focused(1)
-            self.model.binding("close-workspace")
+            Shell.binding(self.shell, "close-workspace")
             self.finish()
             self.report.assert_called_once()
-            self.model.binding("camera")
-            self.model.binding("super-release")
+            Shell.binding(self.shell, "camera")
+            Shell.binding(self.shell, "super-release")
             self.action.assert_called_once_with("camera")
             self.assertIsNone(self.model.read)
             self.model.retry_read()

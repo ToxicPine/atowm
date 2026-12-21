@@ -8,10 +8,6 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from atowm.session import sway
 from atowm.ui.bindings import GLib
 
-GUIDES = ("workspaces", "panes", "tabs")
-BROWSE = {"workspace-previous", "workspace-next", "guide-previous", "guide-next", "0"}
-UNCOMMITTED = {*GUIDES, *BROWSE, "super-hold"}
-
 
 class Desktops:
     """One outstanding read, plus a trailing read for events received in flight."""
@@ -27,7 +23,7 @@ class Desktops:
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="workspaces")
         self.read: Future[list[sway.Node]] | None = None
         self.dirty = self.trailing = False
-        self.waiting: list[str] = []
+        self._waiting: list[str] = []
         self.focus: int | None = None
         self.retry = 0
         self.failures = 0
@@ -37,7 +33,7 @@ class Desktops:
         # A second native focus change can arrive before the first read
         # completes. Never redirect an intervening shortcut to the new target.
         if self.focus != ident:
-            self.waiting.clear()
+            self._waiting.clear()
         self.focus = ident
         self.refresh()
 
@@ -51,26 +47,15 @@ class Desktops:
         self.read = self.pool.submit(lambda: sway.query("get_workspaces"))
         self.read.add_done_callback(lambda result: GLib.idle_add(self.done, result))
 
-    def binding(self, action: str, *, guide_open: bool = False) -> None:
-        if action in ("microphone", "camera"):
-            # Cancel only unfinished navigation. A previous Super release
-            # or explicit selection ends a gesture and must stay ordered.
-            while self.waiting and self.waiting[-1] in UNCOMMITTED:
-                self.waiting.pop()
-            return self.action(action)
-        if not self.waiting:
-            # Dialogs such as System Controls still need the focused monitor.
-            if action in ("sidebar", "hide-notifications"):
-                return self.action(action)
-            # A visible guide owns its displayed targets. Resolve its input
-            # before the guide can close and turn a pane digit into a workspace.
-            if guide_open and (
-                action in BROWSE or action.isdigit() or action in ("guide-accept", "super-release")
-            ):
-                return self.action(action)
-            if action == "super-release":
-                return
+    @property
+    def has_waiting_actions(self) -> bool:
+        return bool(self._waiting)
 
+    def cancel_trailing(self, actions: set[str]) -> None:
+        while self._waiting and self._waiting[-1] in actions:
+            self._waiting.pop()
+
+    def when_focused(self, action: str) -> None:
         # A binding following a native focus event must see the new workspace.
         if self.focus is None:
             # The rail can retain its previous task while outputs settle.
@@ -79,7 +64,7 @@ class Desktops:
                 self.refresh()
             return
         if self.read or self.retry:
-            self.waiting.append(action)
+            self._waiting.append(action)
             if self.retry:
                 self.refresh()
         else:
@@ -101,7 +86,7 @@ class Desktops:
             desktops = result.result()
         except (OSError, ValueError) as error:
             # Never replay a destructive shortcut later against a different focus.
-            self.waiting.clear()
+            self._waiting.clear()
             if not self.failures:
                 self.report("Could not refresh workspaces", str(error))
             self.failures = min(5, self.failures + 1)
@@ -122,7 +107,7 @@ class Desktops:
         try:
             desktops = sway.query("get_workspaces")
         except (OSError, ValueError):
-            self.waiting.clear()
+            self._waiting.clear()
             self.refresh()
             raise
         self.accept(desktops, force=force)
@@ -134,7 +119,7 @@ class Desktops:
             return
         focused = self.apply(desktops, force)
         previous, self.focus = self.focus, ident if focused else None
-        waiting, self.waiting = self.waiting, []
+        waiting, self._waiting = self._waiting, []
         if self.focus is None or previous != self.focus:
             return
         for action in waiting:
@@ -152,7 +137,7 @@ class Desktops:
     def supersede(self) -> None:
         self.cancel_read()
         self.focus = None
-        self.waiting.clear()
+        self._waiting.clear()
 
     def cancel_read(self) -> None:
         self.cancel_retry()

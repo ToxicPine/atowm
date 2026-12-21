@@ -21,7 +21,7 @@ from atowm.scopes.control import Control
 from atowm.scopes.protocol import EDITS, GESTURES, Request
 from atowm.session import outputs, sway
 from atowm.session.closing import Closing
-from atowm.session.desktops import GUIDES, Desktops
+from atowm.session.desktops import Desktops
 from atowm.session.launcher import Launcher
 from atowm.session.placement import Placement
 from atowm.session.targets import select_tab, tabs
@@ -41,6 +41,13 @@ from atowm.workspaces.activity import Activity
 from atowm.workspaces.create import Create
 from atowm.workspaces.history import ConfirmClose, History
 from atowm.workspaces.switcher import Switcher
+
+PRIVACY = {"microphone": Source.MIC, "camera": Source.CAMERA}
+GUIDES = ("workspaces", "panes", "tabs")
+WORKSPACE_STEPS = {"workspace-previous": "guide-previous", "workspace-next": "guide-next"}
+GUIDE_STEPS = {"guide-previous": -1, "guide-next": 1}
+BROWSE = {*WORKSPACE_STEPS, *GUIDE_STEPS, "0"}
+UNCOMMITTED = {*GUIDES, *BROWSE, "super-hold"}
 
 
 class Shell:
@@ -197,7 +204,7 @@ class Shell:
         ):
             self.guide.close()
         if binding.startswith("nop atowm-"):
-            self.desktops.binding(binding[10:], guide_open=self.guide is not None)
+            self.binding(binding[10:])
         elif change == "focus" and (current := event.get("current")) and "id" in current:
             self.desktops.focused(current["id"])
         elif "current" in event or change in ("reload", "unspecified"):
@@ -300,12 +307,28 @@ class Shell:
         self.sidebar(changed=changed)
         return focused
 
+    def binding(self, action: str) -> None:
+        """Only queue shortcuts that need fresh focus or an earlier action."""
+        if action in PRIVACY:
+            # Preserve completed gestures even if their delivery is delayed.
+            self.desktops.cancel_trailing(UNCOMMITTED)
+            return self.action(action)
+        if not self.desktops.has_waiting_actions:
+            if action in ("sidebar", "hide-notifications"):
+                return self.action(action)
+            # Resolve a visible guide's input against its displayed targets.
+            if self.guide and (
+                action in BROWSE or action.isdigit() or action in ("guide-accept", "super-release")
+            ):
+                return self.action(action)
+            if action == "super-release":
+                return
+        self.desktops.when_focused(action)
+
     def action(self, action: str, monitor: Gdk.Monitor | None = None) -> None:
-        if action in ("microphone", "camera"):
-            # Cancel a pending Super-release selection, but leave dialogs open.
+        if source := PRIVACY.get(action):
             if self.guide:
                 self.guide.close()
-            source = Source.MIC if action == "microphone" else Source.CAMERA
             return self.system.controls[source].toggle()
         if self.form:
             return
@@ -317,17 +340,15 @@ class Shell:
             if self.prompt or self.help or self.guide:
                 return
             action = "workspaces"
-        if action in ("workspace-previous", "workspace-next"):
+        if step := WORKSPACE_STEPS.get(action):
             if not self.guide:
                 self.action("workspaces")
-            action = "guide-previous" if action == "workspace-previous" else "guide-next"
+            action = step
         if guide := self.guide:
             if action.isdigit():
                 return guide.select(int(action))
-            if action == "guide-previous":
-                return guide.browse(guide.index - 1)
-            if action == "guide-next":
-                return guide.browse(guide.index + 1)
+            if action in GUIDE_STEPS:
+                return guide.browse(guide.index + GUIDE_STEPS[action])
             if action == "guide-accept":
                 return guide.confirm()
             guide.close()
