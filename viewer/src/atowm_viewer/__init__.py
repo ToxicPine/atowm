@@ -23,7 +23,7 @@ class Target:
             r"([\w.][\w.-]*@)?([\w.][\w.-]*|\[[0-9a-fA-F:.]+\])(?::[0-9]+)?", parts.netloc, re.ASCII
         )
         if not match or parts.port == 0 or "?" in uri or "#" in uri:
-            raise ValueError("Use ssh://[user@]host[:port][/directory] without a password")
+            raise ValueError("Use ssh://[user@]host[:port][/directory]")
         user, host = match.groups("")
         if host.startswith("["):
             host = str(ipaddress.IPv6Address(host[1:-1]))
@@ -40,17 +40,12 @@ class Target:
             "ATOWM_REMOTE_PATH": self.path,
         }
 
-    def ssh(self, *, terminal: bool = False) -> list[str]:
+    def ssh_args(self, *, terminal: bool = False) -> list[str]:
         args = ["ssh"]
         if self.port:
             args.extend(["-p", str(self.port)])
         if terminal:
-            args.extend(["-t", "--", self.destination])
-            if self.path:
-                # A TTY needs stdin. Encode the path as one shell-independent
-                # argument, including for accounts whose login shell is Nu.
-                args.append("atowm-remote --shell-path " + self.path.encode().hex())
-            return args
+            return [*args, "-t", "--", self.destination]
         return [
             *args,
             "-T",
@@ -64,5 +59,14 @@ class Target:
             "-oServerAliveCountMax=2",
             "--",
             self.destination,
-            "atowm-remote",
         ]
+
+    def ssh(self, *, terminal: bool = False) -> list[str]:
+        args = self.ssh_args(terminal=terminal)
+        if terminal:
+            if self.path:
+                # A TTY needs stdin. Encode the path as one shell-independent
+                # argument, including for accounts whose login shell is Nu.
+                args.append("atowm-remote --shell-path " + self.path.encode().hex())
+            return args
+        return [*args, "atowm-remote"]

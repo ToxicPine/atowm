@@ -93,6 +93,9 @@ button.grip, button.grip:hover, button.grip:active {
 .topbar { padding: 0 13px; }
 .topbar .linkName, .topbar .clock, .guideTitle .taskTitle { color: @steelText; }
 .topbar .linkName { font-weight: 600; }
+.topbar .ssh-connected { color: @signalSuccess; }
+.topbar .ssh-retrying { color: @signalRetry; }
+.topbar .ssh-unreachable { color: @signalDanger; }
 .topbar button {
   border: none;
   border-radius: 0;

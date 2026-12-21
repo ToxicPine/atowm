@@ -45,11 +45,11 @@ class Selector:
         self.body = box(True, 12, "fields")
         search = box(spacing=8)
         self.entry = search_entry("Project, path or ssh://user@host…")
-        self.entry.get_accessible().set_name("Project search or directory")
+        self.entry.get_accessible().set_name("Project, directory or SSH address")
         search.pack_start(self.entry, True, True, 0)
         self.browse_button = button("Browse…", browse, style="secondary")
         search.add(self.browse_button)
-        self.body.add(field_group("Search projects or enter a directory", search, focus=self.entry))
+        self.body.add(field_group("Project, directory or SSH address", search, focus=self.entry))
         self.scroll = Results(catalogue)
         self.rows = PickerRows(self.scroll)
         self.rows.connect("row-selected", self.selected)
@@ -110,10 +110,11 @@ class Selector:
         self.update_actions()
 
     def update_actions(self) -> None:
-        home = self.options[self.index] is None
-        action = ("Esc", "Close") if home else ("Ctrl+Enter", "Open defaults")
+        path = self.options[self.index]
+        opens = path is None or path.startswith("ssh://")
+        action = ("Esc", "Close") if opens else ("Ctrl+Enter", "Open defaults")
         self.hint.set_hints(("↑↓", "Select"), action)
-        caption = "Open" if home or (self.options[self.index] or "").startswith("ssh://") else "Continue"
+        caption = "Open" if opens else "Continue"
         if self.go.get_label() != caption:
             self.go.set_label(caption)
 

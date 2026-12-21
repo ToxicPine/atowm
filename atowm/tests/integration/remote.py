@@ -26,7 +26,7 @@ def pump(until: Callable[[], object]) -> None:
         if until():
             return
         time.sleep(0.01)
-    raise RuntimeError(viewer.status.get_text())
+    raise RuntimeError(viewer.pause.heading.get_text() + " " + viewer.pause.detail.get_text())
 
 
 target = Target.parse("ssh://example")
@@ -48,10 +48,15 @@ def push(notice: Notice, _: int) -> int:
 
 
 def guest_matches() -> bool:
-    result = subprocess.check_output(["swaymsg", "-s", str(directory / "ipc"), "-r", "-t", "get_outputs"])
+    result = subprocess.check_output(
+        ["swaymsg", "-s", str(directory / "ipc"), "-r", "-t", "get_outputs"]
+    )
     rect = json.loads(result)[0]["rect"]
     display = viewer.display
-    return (rect["width"], rect["height"]) == (display.get_allocated_width(), display.get_allocated_height())
+    return (rect["width"], rect["height"]) == (
+        display.get_allocated_width(),
+        display.get_allocated_height(),
+    )
 
 
 def send(target: Target, op: str, **fields: str) -> object:
@@ -74,6 +79,16 @@ try:
         viewer = Viewer(target, session, "Kitty", "kitty.desktop")
         pump(lambda: viewer.online)
         pump(guest_matches)
+        assert viewer.display.get_allocated_height() == viewer.window.get_allocated_height()
+        ipc = ["swaymsg", "-s", str(directory / "ipc")]
+        subprocess.run([*ipc, "exec kitty --title other-window"], check=True)
+        pump(lambda: viewer.window.get_title() == "other-window")
+        subprocess.run([*ipc, "kill"], check=True)
+        pump(lambda: viewer.window.get_title() != "other-window")
+        viewer.confirm()
+        assert viewer.display.get_read_only() and viewer.pause.get_reveal_child()
+        viewer.keep.clicked()
+        assert not viewer.display.get_read_only() and not viewer.pause.get_reveal_child()
         # Simulate another viewer resizing the same guest. A remote configure
         # must not trigger a feedback loop that overrides the other viewer.
         subprocess.run(
@@ -106,12 +121,12 @@ try:
         pump(lambda: not viewer.online)
         subprocess.run(["swaymsg", "output HEADLESS-1 mode 1440x900"], check=True)
         viewer.confirm()
-        assert not viewer.actions.get_visible() and operations == ["start"]
+        assert viewer.quit_app.get_parent() is None and operations == ["start"]
         pump(lambda: viewer.online)
         assert viewer.tunnel is not tunnel and tunnel.process.poll() is not None
         pump(lambda: viewer.display.get_allocated_width() > 1200 and guest_matches())
         viewer.confirm()
-        assert viewer.actions.get_visible()
+        assert viewer.quit_app.get_parent() is viewer.pause.buttons
         viewer.quit_app.clicked()
         pump(lambda: host.poll() is not None)
         # Simulate systemd's RuntimeDirectory cleanup before the next attach.

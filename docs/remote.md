@@ -11,6 +11,19 @@ hosts and identity files in `~/.ssh/config`. Use a bracketed IPv6 address.
 Keep passwords out of the address. The address is saved with the workspace
 and in recent projects.
 
+## Read the connection indicator
+
+The bar on each screen shows the visible workspace’s SSH login next to the
+network name. If you leave out the username, atowm asks OpenSSH which user
+it would use for the alias. Hover for the status in words and any explicit port.
+
+Visible workspaces for the same destination and port share one SSH connection.
+Every three seconds it sends one byte to `cat` and waits for the echo. The first
+reply gets nine seconds, later ones get five. The check stops when the last
+matching workspace leaves the screen. A failed check retries automatically,
+even when red. A green icon means an SSH command answered. The launcher and
+the app’s picture can still have separate problems.
+
 ## Set up the two computers
 
 - On your computer, install the usual atowm desktop. It includes the
@@ -43,6 +56,13 @@ open. If a check fails it keeps local wrappers and open viewers available,
 removes the other remote rows and keeps trying. Local workspaces still show
 all visible local desktop entries.
 
+## Work in the app
+
+The guest fills the window. Its title follows the focused remote window,
+including document changes and dialogs. Hold the workspace shortcut to see
+the remote address in the guide. When the same desktop entry is installed
+locally the guide can also use its icon.
+
 ## Disconnect, close and recover
 
 - **Disconnect** closes just this viewer. To return, open the launcher in a
@@ -50,7 +70,7 @@ all visible local desktop entries.
   **Reconnect**. This also works after you remove and recreate the workspace.
   A detached app still uses remote resources.
 - **Super+Q** in a connected viewer offers **Cancel**, **Close remote window**
-  and **Disconnect**. The close request goes to the focused window inside that
+  and **Disconnect**. **Esc** cancels. The close request goes to the focused window inside that
   remote display once. Finish any save prompt there. For apps with several
   windows, use the app's own Quit command to close them all. A workspace close
   also asks each viewer. If a window remains open, atowm keeps the workspace.
@@ -66,7 +86,7 @@ all visible local desktop entries.
 
 The viewer requests full color and lossless compression to keep text sharp.
 This can use more bandwidth for fast-moving images. When you finish resizing
-the window, the guest gets the size of the area below the toolbar in logical
+the window, the guest gets the full content area of the local window in logical
 pixels. This keeps text readable on HiDPI screens, though it can look softer
 than native text. The viewer sends that size again after reconnecting, so
 changes made offline count too.

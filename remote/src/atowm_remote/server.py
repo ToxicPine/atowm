@@ -7,6 +7,7 @@ import os
 import re
 import select
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -146,6 +147,27 @@ def serve() -> None:
     print(json.dumps(reply), flush=True)
 
 
+def caption(windows: list[sway.Node], fallback: str) -> str:
+    name = next((w.get("name") for w in windows if w.get("focused")), None)
+    # WayVNC's desktop-name control field holds 256 bytes including the NUL.
+    title = " ".join((name or "").split()) or fallback
+    return title.encode()[:255].decode(errors="ignore")
+
+
+def rename(control: Path, title: str) -> bool:
+    # Use WayVNC's local JSON control socket so frequent title changes don't
+    # spawn a CLI process or put arbitrary window titles on a command line.
+    change = dict(method="set-desktop-name", params={"desktop-name": title}, id=1)
+    try:
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(0.5)
+            client.connect(str(control))
+            client.sendall(json.dumps(change).encode())
+            return json.loads(client.recv(1024))["code"] == 0
+    except (OSError, ValueError, KeyError):
+        return False  # Retry after startup or a server restart.
+
+
 def host() -> None:
     """Run inside the new Sway. Track its actual windows, including forked apps."""
     directory = Path(os.environ["RUNTIME_DIRECTORY"])
@@ -170,6 +192,8 @@ def host() -> None:
     # window. Re-check the tree on events instead of relying on a launcher PID.
     deadline = time.monotonic() + 45
     server = None
+    title = info["name"]
+    sent = None
     while True:
         if child and child.poll() and server is None:
             return
@@ -179,6 +203,8 @@ def host() -> None:
             server = subprocess.Popen(
                 [
                     "wayvnc",
+                    "-n",
+                    info["name"],
                     "-C",
                     "/dev/null",
                     "-S",
@@ -186,12 +212,17 @@ def host() -> None:
                     f"unix:{directory / 'vnc'}",
                 ]
             )
+            sent = info["name"]
+        if server and title != sent and rename(directory / "control", title):
+            sent = title
         if select.select([events.stdout], [], [], 1)[0]:
             if not os.read(events.stdout.fileno(), 65536):
                 return
         elif not deadline:
             continue
-        if sway.windows(sway.query("get_tree")):
+        windows = sway.windows(sway.query("get_tree"))
+        if windows:
+            title = caption(windows, info["name"])
             deadline = 0
         elif not deadline:
             deadline = time.monotonic() + 1.5

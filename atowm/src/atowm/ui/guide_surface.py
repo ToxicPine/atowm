@@ -156,9 +156,17 @@ class GuideSurface(Gtk.Window):
         size = min(72, width // 2, height // 2)
         if size < 12:
             return
-        image = Gtk.Image.new_from_gicon(application_icon(pane.app_id), Gtk.IconSize.DIALOG)
+        # Match our own viewer PID. Resolve the guest desktop ID against local
+        # icons only, without letting it impersonate another Wayland client.
+        app_id = pane.app_id
+        name = app_id
+        for app, process in self.ui.viewers.values():
+            if process.pid == pane.pid and process.poll() is None:
+                app_id, name = app.desktop, app.name
+                break
+        image = Gtk.Image.new_from_gicon(application_icon(app_id), Gtk.IconSize.DIALOG)
         image.get_style_context().add_class("appIcon")
         image.set_pixel_size(size)
         image.set_size_request(size, size)
-        image.get_accessible().set_name(pane.app_id or "Application")
+        image.get_accessible().set_name(name or "Application")
         self.icons.put(image, pane.left + (width - size) // 2, pane.top + (height - size) // 2)

@@ -7,12 +7,18 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from atowm_remote.server import application, catalogue, handle
+from atowm_remote.server import application, caption, catalogue, handle
 
 SESSION = "a" * 32
 
 
 class Server(unittest.TestCase):
+    def test_caption(self) -> None:
+        self.assertEqual(caption([], "Editor"), "Editor")
+        self.assertEqual(caption([{"focused": True, "name": "  a\nb  "}], "Editor"), "a b")
+        title = caption([{"focused": True, "name": "é" * 150}], "Editor")
+        self.assertEqual(title, "é" * 127)
+
     def test_login_shell_starts_in_the_decoded_directory(self) -> None:
         with tempfile.TemporaryDirectory(prefix="project space ") as folder:
             path = Path(folder).resolve()

@@ -10,6 +10,7 @@ from math import tau
 
 import cairo
 from atowm_common.colors import rgb
+from atowm_viewer import Target
 
 from atowm import integrations
 from atowm.model import Catalogue
@@ -19,6 +20,7 @@ from atowm.status.capture import PipeWire, Source, direct_recorder
 from atowm.status.indicators import CaptureControl, Lamp
 from atowm.status.item import StatusButton, StatusItem
 from atowm.status.network import Link, connection
+from atowm.status.remote import Connection, Server
 from atowm.theme import BAR_HEIGHT, chrome
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, GLib, GObject, Gtk, Layer
@@ -108,7 +110,11 @@ class TopBar:
         bar.connect("draw", chrome.topbar)
         win.add(bar)
         self.network = Network()
-        bar.pack_start(self.network, True, True, 0)
+        self.server = Server()
+        links = box()
+        links.add(self.network)
+        links.add(self.server)
+        bar.pack_start(links, True, True, 0)
         self.items = {name: StatusButton(item) for name, item in items.items()}
         self.controls = Gtk.Button()
         self.controls.set_name("controlsButton")
@@ -202,6 +208,8 @@ class TopBars:
         self.action = action
         self.quiet = False
         self.views: dict[Gdk.Monitor, TopBar] = {}
+        self.remotes: dict[Gdk.Monitor, Target] = {}
+        self.connections: dict[Target, Connection] = {}
         self.count = 0
         self.next_link = 0.0
         self.next_controls = 0.0
@@ -242,6 +250,20 @@ class TopBars:
             bar.window.show_all()
         # A hotplug can straddle a minute boundary between timer ticks.
         self.refresh_clocks()
+
+    def workspaces(self, remotes: dict[Gdk.Monitor, Target]) -> None:
+        self.remotes = remotes
+        targets = set(remotes.values())
+        for target in self.connections.keys() - targets:
+            self.connections.pop(target).stopped.set()
+        for target in targets - self.connections.keys():
+            self.connections[target] = Connection(target, self.refresh_servers)
+        self.refresh_servers()
+
+    def refresh_servers(self) -> None:
+        for monitor, bar in self.views.items():
+            target = self.remotes.get(monitor)
+            bar.server.display(self.connections.get(target) if target else None)
 
     def unread(self, count: int) -> None:
         self.count = count
@@ -284,6 +306,8 @@ class TopBars:
 
     def refresh(self) -> bool:
         self.refresh_clocks()
+        if self.connections:
+            self.refresh_servers()
         if time.monotonic() >= self.next_link:
             self.next_link = time.monotonic() + 5
             self.pool.submit(connection).add_done_callback(lambda f: GLib.idle_add(self.link_ready, f))
@@ -318,4 +342,5 @@ class TopBars:
         self.monitor.stop()
         for item in self.items.values():
             item.stop()
+        self.workspaces({})
         self.sync(set())

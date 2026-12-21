@@ -67,6 +67,15 @@ def cross(cr: cairo.Context, radius: float) -> None:
         path(cr, ((-radius, y), (radius, -y)))
 
 
+def _server(cr: cairo.Context) -> None:
+    for y in (-7, 1):
+        cr.rectangle(-8, y, 16, 6)
+        path(cr, ((-5, y + 3), (-4, y + 3)))
+
+
+SERVER = Glyph(_server, stroke=1.6, grid=20)
+
+
 def _activity(cr: cairo.Context) -> None:
     # Static dashes avoid a frame callback per running task.
     for i in range(8):

@@ -217,6 +217,7 @@ class Shell:
         names = {w["name"] for w in desktops}
         homes = (t for name, t in tasks.items() if name not in names and self.available(t) and t.is_home)
         visible: dict[str, str] = {}
+        remotes: dict[Gdk.Monitor, Target] = {}
         current = None
         for desktop in desktops:
             task = tasks.get(desktop["name"])
@@ -229,8 +230,16 @@ class Shell:
                 force = True
             if desktop["visible"]:
                 visible[sway.workspace(task)] = desktop["output"]
+                if remote := task.remote:
+                    rect = desktop["rect"]
+                    monitor = self.window.get_display().get_monitor_at_point(
+                        rect["x"] + rect["width"] // 2, rect["y"] + rect["height"] // 2
+                    )
+                    if monitor:
+                        remotes[monitor] = Target(remote.destination, remote.port, "")
             if desktop["focused"]:
                 current = task
+        self.bars.workspaces(remotes)
         if current is None:
             # During output changes Sway may briefly report no keyboard focus.
             if not self.catalogue.tasks:

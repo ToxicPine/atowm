@@ -28,6 +28,7 @@ from atowm.status import battery, displays, power, system
 from atowm.status import network as links
 from atowm.status.capture import Sink, Source
 from atowm.status.controls import Controls, tile_row_sizes
+from atowm.status.remote import Connection, login
 from atowm.status.topbar import BarOptions, TopBar
 from atowm.theme import COLORS, NOTICE, chrome, load_theme
 from atowm.ui import glyphs
@@ -41,6 +42,7 @@ from atowm.workspaces.create import Create
 from atowm.workspaces.history import ConfirmClose, History
 from atowm.workspaces.switcher import Switcher
 from atowm_remote.server import catalogue as remote_catalogue
+from atowm_viewer import Target
 from atowm_viewer.client import RemoteApp
 
 from atowm import integrations
@@ -370,8 +372,9 @@ def exercise_battery() -> None:
 def check_dividers(bar: TopBar) -> None:
     row = bar.window.get_child()
     assert isinstance(row, Gtk.Box)
-    network, *right = row.get_children()
-    assert network == bar.network
+    links, *right = row.get_children()
+    assert isinstance(links, Gtk.Box) and links.get_children() == [bar.network, bar.server]
+    assert not bar.server.get_visible()
     indicators = bar.lamps[Source.SCREEN].get_parent()
     expected = [*bar.items.values(), bar.inbox, bar.controls, indicators]
     if bar.battery is not None:
@@ -1963,6 +1966,18 @@ def check_leading(first: Gtk.Label, second: Gtk.Label) -> None:
 
 
 def exercise_remote() -> None:
+    alias = Target.parse("ssh://lab:2222")
+    config = subprocess.CompletedProcess([], 0, b"host lab\nuser sam\n")
+    with patch("subprocess.run", return_value=config):
+        assert login(alias) == "sam@lab"
+    with patch.object(Target, "ssh_args", return_value=[]):
+        # Run the actual echo loop locally, replacing only the ssh prefix.
+        probe = Connection(Target.parse("ssh://sam@lab"), lambda: None)
+        try:
+            pump(lambda: probe.state() == "connected", "Missing SSH round trip")
+        finally:
+            probe.stopped.set()
+    previous = shell.current
     assert "backend.desktop" not in {a["desktop"] for a in remote_catalogue(Path.home(), "")}
     uri = "ssh://user@lab:2222/remote only"
     row = RemoteApp("editor.desktop", "A remote editor", "Remote", "editor")
@@ -1973,7 +1988,10 @@ def exercise_remote() -> None:
         assert ready.wait(5)
         return [row, resume]
 
-    with patch("atowm.session.launcher.discover", discover):
+    with (
+        patch("atowm.session.launcher.discover", discover),
+        patch("atowm.status.remote.Connection.run"),
+    ):
         form = Create(shell)
         form.selector.entry.set_text(uri)
         form.selector.accept()
@@ -1982,6 +2000,18 @@ def exercise_remote() -> None:
         assert isinstance(picker, Launcher)
         task = shell.current
         assert task.project == uri and task.cwd == str(Path.home())
+        server = next(bar.server for bar in shell.bars.views.values() if bar.server.get_visible())
+        assert server.name.get_text() == "user@lab"
+        connection = next(iter(shell.bars.connections.values()))
+        assert connection.target.port == 2222 and connection.state() == "retrying"
+        connection.update("user@lab", True)
+        assert server.icon.get_style_context().has_class("ssh-connected")
+        connection.update("user@lab", False)
+        assert server.icon.get_style_context().has_class("ssh-retrying")
+        assert connection.lost is not None
+        connection.lost -= 16
+        shell.bars.refresh_servers()
+        assert server.icon.get_style_context().has_class("ssh-unreachable")
         assert [app.get_id() for app in picker.matches] == ["backend.desktop"]
         ready.set()
         pump(lambda: row in picker.matches, "Remote discovery did not finish")
@@ -1999,7 +2029,10 @@ def exercise_remote() -> None:
         key = (task.remote, resume.session)
         shell.viewers[key] = (resume, existing)
         try:
-            assert [app.get_id() for _, _, app in picker.entries([])] == ["editor.desktop", "backend.desktop"]
+            assert [app.get_id() for _, _, app in picker.entries([])] == [
+                "editor.desktop",
+                "backend.desktop",
+            ]
             assert len(picker.entries([row, resume])) == 3
             with patch.object(sway, "command") as focus:
                 picker.launch(resume)
@@ -2024,7 +2057,11 @@ def exercise_remote() -> None:
         with patch.object(shell, "spawn") as spawn:
             shell.action("terminal")
             assert spawn.call_args.args[1][:2] == ["kitty", "ssh"]
-    print("Remote workspace, asynchronous discovery, wrapper and viewer routing passed")
+        shell.open(previous)
+        assert connection.stopped.is_set() and not server.get_visible()
+        connection.update("user@lab", True)
+        assert not server.get_visible() and not shell.bars.connections
+    print("Remote workspace, SSH status, asynchronous discovery, wrapper and viewer routing passed")
 
 
 def exercise_launcher(task: Task) -> None:
