@@ -117,6 +117,7 @@ def command(
 def _shell_script(path: str, remote: str, session: str, program: tuple[str, ...]) -> str:
     if session and not zmx.SESSION.fullmatch(session):
         raise ValueError("Invalid terminal session")
+
     # A remote command passes through the user's shell before sh.
     # Encode every byte, including quotes and shell metacharacters.
     def encode(value: str) -> str:
@@ -134,7 +135,9 @@ def _shell_script(path: str, remote: str, session: str, program: tuple[str, ...]
         endpoint = remote
         link = cleanup = ""
         if session:
-            endpoint = f"/tmp/{session}.reports"
+            # The session name is visible in ps. Keep its stable link out
+            # of the shared temporary directory between SSH connections.
+            endpoint = f'"${{XDG_RUNTIME_DIR:-$HOME}}/.{session}.reports"'
             link = f" && ln -sfn {remote} {endpoint}"
             # An old attachment can finish after the next one has begun.
             cleanup = f'if [ "$(readlink {endpoint})" = {remote} ]; then rm -f {endpoint}; fi; '
@@ -290,7 +293,11 @@ def interact(login: Login, local: str) -> None:
                     delay = 0
                     continue
             else:
-                print("\nCould not start the saved session." if login.submitted else "\nProject shell exited.")
+                print(
+                    "\nCould not start the saved session."
+                    if login.submitted
+                    else "\nProject shell exited."
+                )
                 action = choose(("Enter", "Plain SSH login"))
             if action == "q":
                 raise Closed

@@ -359,10 +359,10 @@ class Client(unittest.TestCase):
             args = terminal.command(target, "/private/relay", session=session)
             remote = args[args.index("-R") + 1].split(":")[0]
             forward = path / "forward"
-            stable = path / "reports"
-            command = (
-                args[-1].replace(remote, str(forward)).replace(f"/tmp/{session}.reports", str(stable))
-            )
+            runtime = path / "private runtime"
+            runtime.mkdir(mode=0o700)
+            stable = runtime / f".{session}.reports"
+            command = args[-1].replace(remote, str(forward))
             zmx = path / "zmx"
             zmx.write_text(
                 f"#!{sys.executable}\n"
@@ -375,7 +375,9 @@ class Client(unittest.TestCase):
                 "    link.symlink_to('newer')\n"
             )
             zmx.chmod(0o700)
-            env = dict(ssh_environment(), PATH=f"{path}:{os.environ['PATH']}")
+            env = dict(
+                ssh_environment(), XDG_RUNTIME_DIR=str(runtime), PATH=f"{path}:{os.environ['PATH']}"
+            )
             listener.bind(str(forward))
             subprocess.run(["sh", "-c", command], env=dict(env, REPLACEMENT="yes"), check=True)
             self.assertEqual(stable.readlink(), Path("newer"))

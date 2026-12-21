@@ -4,6 +4,7 @@ import hashlib
 import os
 import re
 import subprocess
+from itertools import batched
 from pathlib import Path
 
 from atowm_viewer import Target, ssh_environment
@@ -20,10 +21,13 @@ def pending(target: Target) -> Path | None:
     return Path(runtime) / "atowm-zmx" / hashlib.sha256(key).hexdigest()
 
 
-def _send(target: Target, session: str, control: str) -> bool:
+def _send(target: Target, control: str, *sessions: str) -> bool:
+    # One SSH round trip even on hosts with single-session kill commands.
+    # An already-ended session must not skip the remaining ones.
+    commands = "; ".join(f"zmx kill {name}" for name in sessions)
     try:
         result = subprocess.run(
-            target.ssh_args(control=control, command=f"sh -c 'zmx kill {session}'"),
+            target.ssh_args(control=control, command=f"sh -c '{commands}'"),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -40,7 +44,7 @@ def _send(target: Target, session: str, control: str) -> bool:
 def close(target: Target, session: str, control: str = "none") -> None:
     if not SESSION.fullmatch(session):
         raise ValueError("Invalid terminal session")
-    if control != "none" and _send(target, session, control):
+    if control != "none" and _send(target, control, session):
         return
     directory = pending(target)
     if directory:
@@ -52,7 +56,7 @@ def close(target: Target, session: str, control: str = "none") -> None:
             pass
     # Standalone usage outside a desktop login has no runtime queue.
     if control == "none":
-        _send(target, session, control)
+        _send(target, control, session)
 
 
 def flush(target: Target, control: str) -> None:
@@ -60,11 +64,12 @@ def flush(target: Target, control: str) -> None:
     if not directory:
         return
     try:
-        for entry in directory.iterdir():
-            if SESSION.fullmatch(entry.name):
-                if not _send(target, entry.name, control):
-                    break
-                entry.unlink(missing_ok=True)
+        names = (entry.name for entry in directory.iterdir() if SESSION.fullmatch(entry.name))
+        for batch in batched(names, 32):
+            if not _send(target, control, *batch):
+                break
+            for name in batch:
+                (directory / name).unlink(missing_ok=True)
     except OSError:
         # Usually there is no queue. Cleanup must never block a login.
         pass

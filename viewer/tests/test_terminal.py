@@ -229,7 +229,7 @@ class Terminal(unittest.TestCase):
             self.assertIn(name, output.getvalue())
             self.assertNotIn("new shell", output.getvalue())
             if target.path:
-                self.assertIn(f"/tmp/{name}.reports", second[-1])
+                self.assertIn(f"${{XDG_RUNTIME_DIR:-$HOME}}/.{name}.reports", second[-1])
                 self.assertNotEqual(first[first.index("-R") + 1], second[second.index("-R") + 1])
         self.assertEqual(len(names), 3)
 
@@ -299,6 +299,29 @@ class Terminal(unittest.TestCase):
             for attempt in ssh.call_args_list[2:]:
                 self.assertEqual(attempt.args[0][-1], f"sh -c 'zmx kill {name}'")
                 self.assertIn("-oBatchMode=yes", attempt.args[0])
+
+    def test_queued_terminal_closes_share_a_round_trip_and_retry_by_session(self) -> None:
+        host = Target.parse("ssh://dev")
+        names = [f"atowm-{i:016x}" for i in range(3)]
+        with (
+            tempfile.TemporaryDirectory() as runtime,
+            patch.dict(os.environ, XDG_RUNTIME_DIR=runtime),
+            patch(
+                "subprocess.run", side_effect=[subprocess.CompletedProcess([], c) for c in (255, 0)]
+            ) as ssh,
+        ):
+            for name in [*names, names[0]]:
+                zmx.close(host, name)
+            directory = zmx.pending(host)
+            assert directory
+            (directory / "invalid; ignored").touch()
+            zmx.flush(host, "/broken")
+            zmx.flush(host, "/new")
+            zmx.flush(host, "/again")
+            self.assertEqual(ssh.call_count, 2)
+            for attempt in ssh.call_args_list:
+                script = attempt.args[0][-1].removeprefix("sh -c '").removesuffix("'")
+                self.assertCountEqual(script.split("; "), [f"zmx kill {name}" for name in names])
 
     def test_missing_zmx_and_unsupported_shell_give_distinct_warnings(self) -> None:
         for status, expected in ((42, "zmx"), (127, "Plain SSH")):
