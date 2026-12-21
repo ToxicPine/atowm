@@ -55,7 +55,7 @@ class Viewer:
         self.window.connect("delete-event", self.close_remote)
         self.window.connect("key-press-event", self.key)
         self.back = Gtk.Button()
-        self.back.connect("clicked", self.cancel)
+        self.back.connect("clicked", self.dismiss_error)
         self.display = GtkVnc.Display()
         self.display.set_shared_flag(True)
         self.display.set_force_size(False)
@@ -126,7 +126,7 @@ class Viewer:
                 self.window.destroy()
             elif self.starting:
                 self.back.set_label("Dismiss")
-                self.back.disconnect_by_func(self.cancel)
+                self.back.disconnect_by_func(self.dismiss_error)
                 self.back.connect("clicked", lambda _: self.window.destroy())
                 self.pause.present(
                     f"Could not open {self.name}",
@@ -226,14 +226,11 @@ class Viewer:
 
     def show_wait(self) -> None:
         if self.pending_close:
-            self.back.set_label("Cancel close")
             self.pause.present(
                 "Waiting to close",
                 f"The window will close when {self.target.destination} responds.",
-                self.back,
                 busy=True,
             )
-            self.back.grab_focus()
         else:
             self.pause.present(*self.waiting, busy=True)
 
@@ -263,8 +260,8 @@ class Viewer:
         self.delay = min(15, self.delay * 2)
 
     def key(self, _: Gtk.Window, event: Gdk.EventKey) -> bool:
-        if (self.pending_close or self.close_error) and event.keyval == Gdk.KEY_Escape:
-            self.cancel()
+        if self.close_error and event.keyval == Gdk.KEY_Escape:
+            self.dismiss_error()
             return True
         return False
 
@@ -273,13 +270,10 @@ class Viewer:
         self.display.set_read_only(False)
         self.display.grab_focus()
 
-    def cancel(self, *_: object) -> None:
-        self.pending_close = False
+    def dismiss_error(self, *_: object) -> None:
         self.close_error = ""
         if self.online:
             self.resume()
-        else:
-            self.show_wait()
 
     def show_error(self) -> None:
         self.pause_input()

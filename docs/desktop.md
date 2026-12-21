@@ -10,7 +10,7 @@ Home and project workspaces stay in the sidebar after you close their last windo
 
 At login, atowm reuses an available, awake Home workspace or creates one if needed. You can rename, pin, snooze or close it like any other workspace.
 
-For a [remote workspace](remote.md), press **Super+N** and enter `ssh://user@host/path`. The terminal, tab and split shortcuts open [local Kitty with SSH](remote.md#open-a-terminal-over-ssh). On a disconnect, press **Enter** to reconnect, **A** to keep trying or **Q** to close. Local SSH frontends work with any SSH host. Installing the optional Linux helper adds the remote computer’s applications.
+For a [remote workspace](remote.md), press **Super+N** and enter `ssh://user@host/path`. The terminal, tab and split shortcuts open [local Kitty with SSH](remote.md#open-a-terminal-over-ssh). On a disconnect, press **Enter** to reconnect, **A** to keep trying or **Q** to close. When the host has zmx, reconnecting resumes the same running shell. Local SSH frontends work with any SSH host. Installing the optional Linux helper adds the remote computer’s applications.
 
 For a local project, press **Super+N** and type a name, abbreviation or directory path. Relative paths start at Home. Highlight a result with **↑ ↓**. Press **Ctrl+Enter** to open the current checkout with the default app and an automatic name, or **Enter** to review the options first. A successful launch registers the directory.
 
@@ -34,7 +34,7 @@ The controller can [capture, type and click in background windows](controllers.m
 
 ## Launch applications
 
-Press **Super+D** to browse installed applications on the focused monitor. Search by name, keyword, description or executable. If you move focus with **Tab**, typing returns you to the search box and continues your query. Use **↑ ↓** to select and **Enter** to launch, or click a result. **Esc** or a second **Super+D** closes the launcher.
+Press **Super+D** to browse installed applications on the focused monitor. Search by name, keyword, description or executable. If you move focus with **Tab**, typing returns you to the search box and continues your query. Use **↑ ↓** to select and **Enter** to launch, or click a result. **Esc** or a second **Super+D** closes the launcher. To [recover a remote window](remote.md#close-and-recover) after a viewer crash, use **⋯ → Recover remote windows…** in the workspace sidebar.
 
 The list comes from visible `.desktop` entries. To add a personal launcher, put its file in `~/.local/share/applications/`. Use **Super+Return** for commands without a desktop entry.
 

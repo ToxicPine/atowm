@@ -40,10 +40,11 @@ from atowm.workspaces import rail
 from atowm.workspaces.activity import Branch, StatusIcon, WorkspaceRow
 from atowm.workspaces.create import Create
 from atowm.workspaces.history import ConfirmClose, History
+from atowm.workspaces.recovery import Recovery
 from atowm.workspaces.switcher import Switcher
 from atowm_remote.server import catalogue as remote_catalogue
 from atowm_viewer import Target
-from atowm_viewer.client import RemoteApp
+from atowm_viewer.client import RemoteApp, RemoteSession
 
 from atowm import integrations
 
@@ -1971,16 +1972,17 @@ def exercise_remote() -> None:
     with patch("subprocess.run", return_value=config):
         assert login(alias) == "sam@lab"
     previous = shell.current
-    assert "backend.desktop" not in {a["desktop"] for a in remote_catalogue(Path.home(), "")}
+    assert "backend.desktop" not in {a["desktop"] for a in remote_catalogue()}
     uri = "ssh://user@lab:2222/remote only"
     row = RemoteApp("editor.desktop", "A remote editor", "Remote", "editor")
-    resume = RemoteApp("editor.desktop", "A remote editor", "Remote", "reconnect", "a" * 32)
+    resume = RemoteSession(row.desktop, row.name, "a" * 32)
+    visible = RemoteSession(row.desktop, row.name, "b" * 32)
     ready = Event()
 
     def discover(_: object, control: str) -> list[RemoteApp]:
         assert control == "none"
         assert ready.wait(5)
-        return [row, resume]
+        return [row]
 
     with (
         patch("atowm.session.launcher.discover", discover),
@@ -2015,26 +2017,15 @@ def exercise_remote() -> None:
             args = spawn.call_args.args[1]
             assert args[:3] == ["atowm-viewer", "--", uri]
             assert len(args[3]) == 32 and args[4:] == [row.name, row.desktop]
-            picker.launch(resume)
-            assert spawn.call_args.args[1] == ["atowm-viewer", "--", uri, resume.session, row.name]
-            assert spawn.call_args.kwargs["viewer"] == resume
+            picker.launch(row)
+            again = spawn.call_args.args[1]
+            assert again[3] != args[3] and again[4:] == [row.name, row.desktop]
         assert task.remote
         existing = subprocess.Popen(["sleep", "30"])
-        key = (task.remote, resume.session)
-        shell.viewers[key] = (resume, existing)
-        try:
-            assert [app.get_id() for _, _, app in picker.entries([])] == [
-                "editor.desktop",
-                "backend.desktop",
-            ]
-            assert len(picker.entries([row, resume])) == 3
-            with patch.object(sway, "command") as focus:
-                picker.launch(resume)
-                focus.assert_called_once_with(f"[pid={existing.pid}] focus")
-        finally:
-            del shell.viewers[key]
-            existing.terminate()
-            existing.wait()
+        key = (task.remote, visible.session)
+        shell.viewers[key] = (visible, existing)
+        assert [app.get_id() for _, _, app in picker.entries([])] == ["backend.desktop"]
+        assert len(picker.entries([row])) == 2
         offline: concurrent.futures.Future[list[RemoteApp]] = concurrent.futures.Future()
         offline.set_exception(OSError("No route"))
         picker.loaded(offline)
@@ -2048,6 +2039,24 @@ def exercise_remote() -> None:
         )
         env = proof.read_text().splitlines()
         assert "ATOWM_SSH_DESTINATION=user@lab" in env and "ATOWM_REMOTE_PATH=/remote only" in env
+        try:
+            with patch("atowm.workspaces.recovery.sessions", return_value=[visible, resume]):
+                actions = shell.sections[task.section].members[sway.workspace(task)].actions
+                recover = actions.menu.get_children()[2]
+                assert recover.get_accessible().get_name() == "Recover remote windows…"
+                recover.activate()
+                recovery = shell.prompt
+                assert isinstance(recovery, Recovery)
+                pump(lambda: recovery.matches == [resume], "Recovery should omit open viewers")
+                with patch.object(shell, "spawn") as spawn:
+                    recovery.accept()
+                    pump(lambda: spawn.called, "Recovery did not attach")
+                    assert spawn.call_args.args[1] == ["atowm-viewer", "--", uri, resume.session, row.name]
+                    assert spawn.call_args.kwargs["viewer"] == resume
+        finally:
+            del shell.viewers[key]
+            existing.terminate()
+            existing.wait()
         terminal = ["kitty", "-o", "close_on_child_death=yes", "atowm-ssh", uri]
         assert task.command == terminal
         for action in ("terminal", "tab", "horizontal", "vertical"):

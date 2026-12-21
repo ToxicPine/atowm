@@ -13,7 +13,7 @@ from atowm.notifications.bus import NotificationBus
 from atowm.notifications.feed import Notice
 from atowm_remote import server
 from atowm_viewer import Target
-from atowm_viewer.client import discover, request
+from atowm_viewer.client import discover, request, sessions
 from atowm_viewer.viewer import Viewer
 from gi.repository import Gtk
 
@@ -115,7 +115,8 @@ try:
         assert viewer.display.get_width() == 960
         subprocess.run(["swaymsg", "output HEADLESS-1 mode 1152x792"], check=True)
         pump(lambda: viewer.display.get_allocated_width() < 1200 and guest_matches())
-        assert [app.session for app in discover(target) if app.session] == [session]
+        assert [w.session for w in sessions(target)] == [session]
+        assert sum(app.desktop == "kitty.desktop" for app in discover(target)) == 1
         assert viewer.tunnel
         # A real stall has no EOF. Stop only the transport, leaving both
         # desktops and the connection alive, then recover on the same socket.
@@ -125,13 +126,10 @@ try:
             pump(lambda: viewer.pause.get_child_revealed())
             assert not viewer.online and viewer.display.get_read_only()
             assert viewer.pause.heading.get_text() == "Picture frozen"
-            viewer.window.close()
-            pump(lambda: viewer.pending_close)
-            assert viewer.window.get_focus() is viewer.back
-            with subprocess.Popen(["wtype", "-s", "100", "-k", "Escape", "-s", "120"]) as keyboard:
-                pump(lambda: keyboard.poll() is not None)
-                assert keyboard.wait() == 0
-            assert not viewer.pending_close and operations == ["start", "close"]
+            heading, detail = viewer.pause.heading, viewer.pause.detail
+            assert heading.get_style_context().get_color(heading.get_state_flags()) == (
+                detail.get_style_context().get_color(detail.get_state_flags())
+            )
         finally:
             tunnel.process.send_signal(signal.SIGCONT)
         pump(lambda: viewer.online and not viewer.pause.get_child_revealed())
@@ -148,6 +146,12 @@ try:
         pump(lambda: not viewer.online)
         viewer.window.close()
         pump(lambda: viewer.pending_close)
+        assert viewer.pause.heading.get_text() == "Waiting to close"
+        assert not viewer.pause.buttons.get_children() and not viewer.pause.buttons.get_visible()
+        with subprocess.Popen(["wtype", "-s", "100", "-k", "Escape", "-s", "120"]) as keyboard:
+            pump(lambda: keyboard.poll() is not None)
+            assert keyboard.wait() == 0
+        assert viewer.pending_close
         viewer.close_remote()
         assert operations == ["start", "close"]
         viewer.tunnel.process.send_signal(signal.SIGCONT)

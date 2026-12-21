@@ -181,6 +181,8 @@ def task_actions(ui: Shell, task: Task) -> ActionMenu:
         actions.add_action("Wake", glyphs.SUN, lambda: ui.edit_workspace(task, "wake"))
     else:
         actions.add_action("Snooze", glyphs.MOON, lambda: ui.edit_workspace(task, "snooze"))
+    if task.remote:
+        actions.add_action("Recover remote windows…", glyphs.SERVER, lambda: ui.recover(task))
     actions.add_action(
         "Close workspace…",
         glyphs.CLOSE,

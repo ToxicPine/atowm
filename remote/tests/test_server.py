@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from atowm_remote.server import application, caption, catalogue, handle
+from atowm_remote.server import application, caption, handle
 
 SESSION = "a" * 32
 
@@ -31,8 +31,14 @@ class Server(unittest.TestCase):
                 other.mkdir()
                 (other / "app.json").write_text(invalid)
             with patch("atowm_remote.server.installed", return_value=[]) as installed:
-                self.assertFalse(catalogue(runtime, "/elsewhere"))
-                self.assertEqual(catalogue(runtime, "/x")[0]["session"], SESSION)
+                self.assertFalse(handle(dict(op="sessions", path="/elsewhere"))["sessions"])
+                self.assertEqual(
+                    handle(dict(op="sessions", path="/x"))["sessions"],
+                    [dict(session=SESSION, desktop="a", name="A")],
+                )
+                installed.assert_not_called()
+                with patch.object(Path, "glob", side_effect=AssertionError("Unexpected session scan")):
+                    self.assertEqual(handle(dict(op="list", path="/x"))["apps"], [])
                 with self.assertRaises(ValueError):
                     application("a")
                 installed.assert_called_with(False)

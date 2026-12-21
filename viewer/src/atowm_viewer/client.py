@@ -21,10 +21,16 @@ class RemoteApp:
     name: str
     detail: str
     search: str
-    session: str = ""
 
     def get_id(self) -> str:
         return self.desktop
+
+
+@dataclass(frozen=True)
+class RemoteSession:
+    desktop: str
+    name: str
+    session: str
 
 
 def ssh_environment() -> dict[str, str]:
@@ -61,15 +67,33 @@ def discover(target: Target, control: str = "none") -> list[RemoteApp]:
         raise ValueError("Missing remote application list")
     apps = []
     for row in rows:
-        if not isinstance(row, dict):
+        # Older hosts mixed existing sessions into the application catalogue.
+        if not isinstance(row, dict) or "session" in row:
             continue
-        values = [row.get(key, "") for key in ("desktop", "name", "detail", "search", "session")]
+        values = [row.get(key, "") for key in ("desktop", "name", "detail", "search")]
         if not all(isinstance(v, str) and "\0" not in v and len(v) < 8192 for v in values):
             continue
-        desktop, name, detail, search, session = values
-        if desktop and name and (not session or re.fullmatch("[0-9a-f]{32}", session)):
-            apps.append(RemoteApp(desktop, name, detail, search, session))
+        desktop, name, detail, search = values
+        if desktop and name:
+            apps.append(RemoteApp(desktop, name, detail, search))
     return apps
+
+
+def sessions(target: Target, control: str = "none") -> list[RemoteSession]:
+    rows = request(target, "sessions", control=control, path=target.path).get("sessions")
+    if not isinstance(rows, list):
+        raise ValueError("Missing remote session list")
+    windows = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        values = [row.get(key) for key in ("desktop", "name", "session")]
+        if not all(isinstance(v, str) and v and "\0" not in v and len(v) < 8192 for v in values):
+            continue
+        desktop, name, session = values
+        if re.fullmatch("[0-9a-f]{32}", session):
+            windows.append(RemoteSession(desktop, name, session))
+    return windows
 
 
 @dataclass

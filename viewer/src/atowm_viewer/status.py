@@ -37,7 +37,7 @@ def style(window: Gtk.Window) -> None:
         padding: 16px 22px;
     }
     #viewer #heading { font-size: 15px; font-weight: bold; }
-    #viewer #detail { color: %(textHint)s; font-size: 12px; }
+    #viewer #detail { font-size: 12px; }
     """
         % colors
     )

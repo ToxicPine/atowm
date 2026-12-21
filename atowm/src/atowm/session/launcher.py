@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import secrets
 from concurrent.futures import Future
-from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from atowm_common.desktop import command, description, installed, keywords
-from atowm_viewer.client import RemoteApp, discover
+from atowm_viewer.client import RemoteApp, RemoteSession, discover
 
 from atowm.ui.bindings import Gio, GioUnix, GLib, Gtk
 from atowm.ui.picker import Picker
@@ -54,20 +53,8 @@ class Launcher(Picker[App]):
         self.lookup()
 
     def entries(self, remote: list[RemoteApp]) -> list[tuple[str, str, App]]:
-        # An open viewer is a local window. It remains reachable when the
-        # remote app list is unknown, including just after opening the picker.
-        viewing = {
-            session: app
-            for (target, session), (app, process) in self.ui.viewers.items()
-            if target == self.target and process.poll() is None
-        }
         apps = self.local.copy()
-        for app in remote:
-            if app.session not in viewing:
-                apps.append((app.name.casefold(), app.search.casefold(), app))
-        for session, app in viewing.items():
-            search = f"show window reconnect {app.name} {session}"
-            apps.append((app.name.casefold(), search.casefold(), replace(app, detail=session[:8])))
+        apps.extend((app.name.casefold(), app.search.casefold(), app) for app in remote)
         return sorted(apps, key=lambda entry: entry[0])
 
     def lookup(self) -> None:
@@ -88,7 +75,7 @@ class Launcher(Picker[App]):
         else:
             self.status.set_text(f"Connected to {host}")
             self.status.set_tooltip_text(self.task.project)
-        # Keep only one lookup in flight. Drop stale sessions on an outage.
+        # Keep only one lookup in flight. Drop stale apps on an outage.
         GLib.timeout_add_seconds(10, self.lookup)
         apps = self.entries(remote)
         if apps == self.apps:
@@ -118,10 +105,7 @@ class Launcher(Picker[App]):
         if isinstance(app, RemoteApp):
             row.add(Gtk.Image.new_from_icon_name("computer-symbolic", Gtk.IconSize.DND))
             name = app.name
-            prefix = "Reconnect" if app.session else "Remote · VNC"
-            if self.target and (self.target, app.session) in self.ui.viewers:
-                prefix = "Show window"
-            detail = f"{prefix}  ·  {app.detail}"
+            detail = f"Remote · VNC  ·  {app.detail}"
         else:
             row.add(icon_for(app))
             name, detail = app.get_display_name(), description(app)
@@ -144,11 +128,9 @@ class Launcher(Picker[App]):
             return
         if isinstance(app, RemoteApp):
             assert self.target
-            session = app.session or secrets.token_hex(16)
-            argv = ["atowm-viewer", "--", self.task.project, session, app.name]
-            if not app.session:
-                argv.append(app.desktop)
-            self.ui.spawn(self.task, argv, viewer=replace(app, session=session))
+            session = secrets.token_hex(16)
+            argv = ["atowm-viewer", "--", self.task.project, session, app.name, app.desktop]
+            self.ui.spawn(self.task, argv, viewer=RemoteSession(app.desktop, app.name, session))
             return
         try:
             if app.get_commandline():

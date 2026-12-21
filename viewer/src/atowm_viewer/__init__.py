@@ -41,17 +41,18 @@ class Target:
             "ATOWM_REMOTE_PATH": self.path,
         }
 
-    def ssh_args(self, *, terminal: bool = False, control: str = "none") -> list[str]:
+    def ssh_args(
+        self, *, terminal: bool = False, control: str = "none", probe: bool = False
+    ) -> list[str]:
         args = ["ssh"]
         if self.port:
             args.extend(["-p", str(self.port)])
         if terminal:
-            # A terminal owns its transport. A dead shared master must not
-            # strand the shell or keep a reporting forward alive after logout.
+            # Never share an interactive transport with the status indicator.
             return [
                 *args,
-                "-t",
-                "-oControlPath=none",
+                "-T" if probe else "-t",
+                f"-oControlPath={control}",
                 "-oConnectTimeout=10",
                 "-oServerAliveInterval=5",
                 "-oServerAliveCountMax=2",
@@ -79,10 +80,12 @@ class Target:
             args[1:1] = ["-M", "-oControlPersist=no"]
         return [*args, "atowm-remote"]
 
-    def terminal(self, reports: str = "") -> list[str]:
-        args = self.ssh_args(terminal=True)
-        if not self.path and not reports:
+    def terminal(self, reports: str = "", *, control: str = "none", session: str = "") -> list[str]:
+        args = self.ssh_args(terminal=True, control=control)
+        if not self.path and not reports and not session:
             return args
+        if session and not re.fullmatch(r"atowm-[0-9a-f]{16}", session):
+            raise ValueError("Invalid terminal session")
         # A remote command passes through the user's shell before sh.
         # Encode every byte, including quotes and shell metacharacters.
         encoded = "".join(f"\\0{byte:03o}" for byte in self.path.encode())
@@ -90,13 +93,25 @@ class Target:
         if reports:
             remote = "/tmp/atowm-" + secrets.token_hex(16)
             args[1:1] = ["-oExitOnForwardFailure=no", "-R", f"{remote}:{reports}"]
+            # A resumed shell still has its original environment. Point that
+            # address at this login's socket, even if the old sshd is alive.
+            endpoint = remote
+            link = cleanup = ""
+            if session:
+                endpoint = f"/tmp/{session}.reports"
+                link = f" && ln -sfn {remote} {endpoint}"
+                # An old attachment can finish after the next one has begun.
+                cleanup = f'if [ "$(readlink {endpoint})" = {remote} ]; then rm -f {endpoint}; fi; '
             script = (
-                f"if [ -S {remote} ] && chmod 600 {remote}; then "
-                f'trap "rm -f {remote}" EXIT; '
-                f"export ATOWM_SOCKET={remote} ATOWM_TOKEN=remote; fi; " + script
+                f"cleanup() {{ {cleanup}rm -f {remote}; }}; trap cleanup EXIT; "
+                f"if [ -S {remote} ] && chmod 600 {remote}{link}; then "
+                f"export ATOWM_SOCKET={endpoint} ATOWM_TOKEN=remote; fi; " + script
             )
-        # Logging out can return the last command's failure status. Only a
-        # failed shell invocation should offer a fallback after a successful cd.
-        script += '"${SHELL:-sh}" -l; case $? in 126|127) exit 126;; esac'
+        if session:
+            script += f"zmx attach {session}"
+        else:
+            # Logging out can return the last command's failure status. Only a
+            # failed shell invocation should offer a fallback after a successful cd.
+            script += '"${SHELL:-sh}" -l; case $? in 126|127) exit 126;; esac'
         args.append(f"sh -c '{script}' sh '{encoded}'")
         return args

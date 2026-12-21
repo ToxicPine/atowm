@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from atowm_viewer import Target
-from atowm_viewer.client import RemoteApp
+from atowm_viewer.client import RemoteSession
 
 from atowm.model import DEFAULT_TERMINAL, LAST_WORKSPACE, SECTIONS, Catalogue, Task, terminal_command
 from atowm.notifications.center import Notifications
@@ -41,6 +41,7 @@ from atowm.workspaces import rail
 from atowm.workspaces.activity import Activity
 from atowm.workspaces.create import Create
 from atowm.workspaces.history import ConfirmClose, History
+from atowm.workspaces.recovery import Recovery
 from atowm.workspaces.switcher import Switcher
 
 
@@ -58,7 +59,7 @@ class Shell:
         self.catalogue = Catalogue()
         self.controllers = controllers
         self.pending: dict[int, tuple[Task, int | None, subprocess.Popen[bytes]]] = {}
-        self.viewers: dict[tuple[Target, str], tuple[RemoteApp, subprocess.Popen[bytes]]] = {}
+        self.viewers: dict[tuple[Target, str], tuple[RemoteSession, subprocess.Popen[bytes]]] = {}
         self.placements: set[Placement] = set()
         self.closing: dict[str, Closing] = {}
         self.prompt: Overlay | None = None
@@ -417,6 +418,13 @@ class Shell:
         for name, section in self.sections.items():
             section.sync(self, groups[name], animate)
 
+    def recover(self, task: Task) -> None:
+        if self.prompt or not task.remote or task.id in self.closing:
+            return
+        self.open(task)
+        if self.current is task:
+            self.prompt = Recovery(self, task)
+
     def close_workspace(self, task: Task, *, confirm: bool = False) -> bool:
         if task.id in self.closing or task not in self.catalogue.tasks:
             return True
@@ -528,21 +536,15 @@ class Shell:
         controller: bool = False,
         cwd: str | None = None,
         placement: Placement | None = None,
-        viewer: RemoteApp | None = None,
+        viewer: RemoteSession | None = None,
     ) -> int | None:
         if task.id in self.closing:
             return None
         # Two viewers would compete to set the size of one remote display.
         remote = task.remote
         key = (remote, viewer.session) if remote and viewer else None
-        if key and (entry := self.viewers.get(key)) and entry[1].poll() is None:
-            _, existing = entry
-            if existing.pid not in self.pending:
-                try:
-                    sway.command(f"[pid={existing.pid}] focus")
-                except (OSError, ValueError) as error:
-                    self.notifications.error("Could not focus remote window", str(error))
-            return existing.pid
+        if key in self.viewers:
+            return None
         anchor = sway.prepare_tab() if tab else None
         cwd = cwd or task.cwd
         variables: dict[str, str] = {}
@@ -572,7 +574,7 @@ class Shell:
             self.pending[process.pid] = (task, anchor, process)
 
         def finished() -> None:
-            if key and self.viewers.get(key) == (viewer, process):
+            if key:
                 del self.viewers[key]
             if not placement:
                 self.pending.pop(process.pid, None)

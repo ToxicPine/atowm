@@ -25,8 +25,8 @@ def application(desktop: str) -> GioUnix.DesktopAppInfo:
     raise ValueError("This application is no longer available on the remote host")
 
 
-def catalogue(runtime: Path, path: str) -> list[dict[str, str]]:
-    apps = [
+def catalogue() -> list[dict[str, str]]:
+    return [
         dict(
             desktop=app.get_id() or "",
             name=app.get_display_name(),
@@ -36,28 +36,23 @@ def catalogue(runtime: Path, path: str) -> list[dict[str, str]]:
         for app in installed(False)
         if app.get_id()
     ]
-    # A new workspace on the same host/path can recover a detached session.
+
+
+def sessions(runtime: Path, path: str) -> list[dict[str, str]]:
+    windows = []
     for file in runtime.glob("atowm-vnc-*/app.json"):
         try:
             saved = json.loads(file.read_bytes())
         except (OSError, ValueError):
-            continue  # A disappeared or damaged record must not hide other apps.
+            continue  # Skip a display that ended during the lookup.
         if not isinstance(saved, dict) or not all(
             isinstance(saved.get(key), str) for key in ("name", "desktop", "path")
         ):
             continue
         if saved["path"] == path:
             session = file.parent.name.removeprefix("atowm-vnc-")
-            apps.append(
-                dict(
-                    desktop=saved["desktop"],
-                    name=saved["name"],
-                    detail=f"{saved['name']} · {session[:8]}",
-                    session=session,
-                    search=f"reconnect {saved['name']} {session}",
-                )
-            )
-    return apps
+            windows.append(dict(desktop=saved["desktop"], name=saved["name"], session=session))
+    return windows
 
 
 def start(directory: Path, desktop: str, path: str) -> None:
@@ -102,10 +97,12 @@ def start(directory: Path, desktop: str, path: str) -> None:
 
 
 def handle(message: dict[str, str]) -> dict[str, object]:
-    runtime = Path(os.environ["XDG_RUNTIME_DIR"])
     op = message["op"]
     if op == "list":
-        return dict(status="ok", apps=catalogue(runtime, message["path"]))
+        return dict(status="ok", apps=catalogue())
+    runtime = Path(os.environ["XDG_RUNTIME_DIR"])
+    if op == "sessions":
+        return dict(status="ok", sessions=sessions(runtime, message["path"]))
     session = message["session"]
     if not re.fullmatch("[0-9a-f]{32}", session):
         raise ValueError("Invalid display ID")

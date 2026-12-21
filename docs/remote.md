@@ -28,8 +28,8 @@ computer. Kitty immediately runs SSH for this workspace. It uses your SSH
 configuration and can prompt for a password. Terminal shortcuts work
 independently of the remote app list and VNC.
 
-Logging out or typing `exit` closes Kitty. Closing the window ends that
-SSH session. Kitty may ask for confirmation while SSH is running. If the
+Logging out or typing `exit` ends the shell and closes Kitty. Closing the
+window ends the SSH connection. Kitty may ask for confirmation. If the
 connection fails or drops, Kitty shows the error and waits for your choice.
 The retry menu counts as an idle prompt and never opens a local shell.
 
@@ -41,14 +41,25 @@ The retry menu counts as an idle prompt and never opens a local shell.
 | **Q** or **Ctrl+D** | Close the terminal at either prompt. |
 
 Each terminal owns its connection. SSH checks a quiet connection every
-five seconds and allows two missed replies. Reconnecting opens a **new
-shell** in the same window and project directory. The previous shell’s
-variables and jobs do not automatically return. Use a remote multiplexer
-such as `tmux` if you want to reattach to a running terminal session.
+five seconds and allows two missed replies. On the first login, atowm
+checks whether the host’s `sh` can find [zmx](https://zmx.sh/) on its
+PATH. The check and the shell share one SSH login.
 
-Without a path, the terminal requests a normal SSH login with the host’s
-default shell. With a path, the local `atowm-ssh` command asks the host’s
-`sh` to enter that directory and start the login shell. If the host lacks
+- **With zmx**, each Kitty window gets a unique session name. Reconnecting
+  in that window attaches to the same shell, including its working
+  directory, variables and running jobs. If the host ended the session,
+  `zmx attach` starts a new one. Closing Kitty or pressing **Q** can leave
+  the session running. Use `zmx list` and `zmx attach NAME` on the host to
+  find it again. Type `exit` inside the shell to end it.
+- **Without zmx**, Kitty warns that reconnecting starts a new shell in
+  the project directory. The previous shell’s variables and jobs do not
+  automatically return. A failed connection before the check completes
+  leaves the host’s capabilities unknown.
+
+If you omit the path and zmx is unavailable, the terminal requests a
+normal SSH login with the host’s default shell. With a path, the local
+`atowm-ssh` command asks the host’s `sh` to enter that directory before
+starting zmx or the login shell. If the host lacks
 `sh` or the path is unavailable, press **Enter** after the error to try a
 plain login. Later reconnects in that window keep using the plain login.
 Local wrappers always get the original destination and decoded
@@ -93,13 +104,13 @@ remote lookup error.
 | --- | --- |
 | Local · SSH backend | A local wrapper opens the UI on your computer and gets the SSH destination in its environment. These entries remain available offline. |
 | Remote · VNC | The remote computer starts a new copy of an app from its own desktop menu. A local window shows the app and its dialogs. |
-| Reconnect | Return to an existing display. The short ID distinguishes copies of the same app. |
-| Show window | Focus the viewer that is already open in this desktop session. |
 
-The launcher checks the remote menu on opening and every ten seconds while
-open. If a check fails it keeps local wrappers and open viewers available,
-removes the other remote rows and keeps trying. Local workspaces still show
-all visible local desktop entries.
+**Super+D** only lists applications to launch. Each remote launch requests
+a new display. The launcher checks the remote menu on opening and every
+ten seconds while open. If a check fails it keeps local wrappers available,
+removes stale remote entries and keeps trying. Local workspaces still show
+all visible local desktop entries. Use the pane and tab guides
+(**Super+P** and **Super+Backtick**) to switch to an open window.
 
 ## Work in the app
 
@@ -142,8 +153,8 @@ needs to claim the lock again. Reports sent offline can fail and are never
 replayed automatically.
 
 **Where it works.** A terminal with a project path uses the host’s POSIX
-shell. A pathless address keeps the ordinary SSH login for compatibility
-with any OS. To opt into reporting from the home directory, specify its
+shell. A pathless address leaves reporting off by default.
+To opt into reporting from the home directory, specify its
 absolute path or run `atowm-ssh --reports ssh://sam@atlas` from a local
 atowm terminal. VNC apps get the connection automatically. SSH must allow
 remote Unix socket forwarding for reports to work. If it refuses, the
@@ -159,7 +170,8 @@ printf '%s\n' '{"op":"title","value":"Weather tests"}' | nc -U "$ATOWM_SOCKET"
 ```
 
 SSH carries these requests back over the existing connection. Each terminal
-gets a fresh socket. A VNC app keeps one address in its private runtime
+gets a fresh socket. With zmx, a stable link points the running shell at
+the new socket after each reconnect. A VNC app keeps one address in its private runtime
 directory and each new attachment reconnects it. The most recent attachment
 receives reports. Processes with access to that remote account can send
 them, so use a trusted account. The local relay accepts only lock, unlock,
@@ -176,17 +188,20 @@ a resume command, inspect windows, inject input or close the workspace.
 - Closing the workspace requests close on its remote windows too. If any
   windows remain open, atowm keeps the workspace.
 - If the picture is frozen or reconnecting, closing the window shows
-  **Waiting to close**. Press **Esc** or **Cancel close** to keep working.
-  Otherwise the first live frame triggers one close request. A lost reply
+  **Waiting to close**. The first live frame triggers one close request,
+  even if you tried closing several times. A lost reply
   shows **Close unconfirmed**. Check the app before trying again, since the
   first request might already have reached it.
 - If the app exited while you were offline, the viewer closes once the host
   confirms the display is gone. A notification names the app and host.
   A prompt exit in the focused viewer or after a close request is normally
   silent. The host cannot reliably tell a normal exit from a crash.
-- If the viewer crashes or the desktop restarts, open the launcher for the
-  same SSH destination, port and path and choose **Reconnect**. The app
-  may still be running under the remote user manager.
+- If the viewer crashes or the desktop restarts, the remote user manager
+  may still be running the app. Open the workspace’s **⋯** menu in the
+  sidebar and choose **Recover remote windows…**. Search by name or short
+  ID. This checks the same SSH destination, port and project path and
+  skips viewers already tracked by this desktop. Recovery needs the updated
+  remote helper. A viewer that’s still open reconnects on its own.
 
 ## Picture quality and interruptions
 

@@ -77,6 +77,7 @@ class Client(unittest.TestCase):
         rows = [
             dict(desktop="id", name="App", command="untrusted"),
             dict(desktop="bad", name="Broken", session=".."),
+            dict(desktop="id", name="Running copy", session=SESSION),
             dict(desktop="bad", name=None),
         ]
         result = subprocess.CompletedProcess([], 0, json.dumps(dict(status="ok", apps=rows)).encode())
@@ -142,6 +143,41 @@ class Client(unittest.TestCase):
             listener.bind(str(endpoint))
             self.assertEqual(run(), f"remote {endpoint}")
             self.assertFalse(endpoint.exists())
+
+    def test_zmx_reports_follow_the_newest_login_and_clean_up(self) -> None:
+        with tempfile.TemporaryDirectory() as folder, socket.socket(socket.AF_UNIX) as listener:
+            path = Path(folder).resolve()
+            target = Target.parse(f"ssh://lab{path}")
+            session = "atowm-" + "c" * 16
+            args = target.terminal("/private/relay", session=session)
+            remote = args[args.index("-R") + 1].split(":")[0]
+            forward = path / "forward"
+            stable = path / "reports"
+            command = (
+                args[-1].replace(remote, str(forward)).replace(f"/tmp/{session}.reports", str(stable))
+            )
+            zmx = path / "zmx"
+            zmx.write_text(
+                f"#!{sys.executable}\n"
+                "import os, sys\n"
+                "from pathlib import Path\n"
+                "link = Path(os.environ['ATOWM_SOCKET'])\n"
+                "assert link.resolve() == Path.cwd() / 'forward'\n"
+                "if os.getenv('REPLACEMENT'):\n"
+                "    link.unlink()\n"
+                "    link.symlink_to('newer')\n"
+            )
+            zmx.chmod(0o700)
+            env = dict(ssh_environment(), PATH=f"{path}:{os.environ['PATH']}")
+            listener.bind(str(forward))
+            subprocess.run(["sh", "-c", command], env=dict(env, REPLACEMENT="yes"), check=True)
+            self.assertEqual(stable.readlink(), Path("newer"))
+            self.assertFalse(forward.exists())
+            with socket.socket(socket.AF_UNIX) as next_login:
+                next_login.bind(str(forward))
+                subprocess.run(["sh", "-c", command], env=env, check=True)
+            self.assertFalse(stable.is_symlink())
+            self.assertFalse(forward.exists())
 
     def test_optional_forwarding_keeps_vnc_and_uses_only_the_private_master(self) -> None:
         target = Target.parse("ssh://box")
