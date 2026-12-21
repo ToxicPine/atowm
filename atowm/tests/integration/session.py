@@ -1074,7 +1074,8 @@ def exercise_sections() -> None:
             assert bottom and bottom[1] <= height
             guide.close()
         # At 500px four headers leave room for titles alone. Keep digit 9 on screen.
-        mixed = [Task(uid(), str(i), saved.project, saved.cwd, ["kitty"]) for i in range(9)]
+        mixed = [Task(uid(), str(i), saved.project, saved.cwd, ["kitty"]) for i in range(8)]
+        mixed.insert(1, shell.current)
         mixed[0].update("pin")
         mixed[-2].update("working")
         mixed[-1].update("snooze")

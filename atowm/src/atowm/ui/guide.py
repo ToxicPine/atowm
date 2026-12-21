@@ -248,7 +248,7 @@ class Guide:
             self.ui.agents[self.ui.current.id].refocus()
 
     def release(self) -> None:
-        # Just looking must never launch a dormant workspace.
+        # Holding and releasing without moving must leave focus alone.
         if self.index != self.initial:
             self.confirm()
         else:
