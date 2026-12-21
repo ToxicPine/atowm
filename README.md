@@ -160,11 +160,13 @@ Disable any other display manager before enabling the login module.
 
 Run `nix develop` from the repository root and `nix flake check` on Linux. The
 [uv workspace](pyproject.toml) shares a lockfile across the
-[desktop](atowm/README.md), [CLI](tools/README.md),
+[desktop](atowm/README.md), [CLI](tools/README.md), [remote host](remote),
+[VNC viewer](viewer),
 [common library](common/src/atowm_common) and the [Kitty](kitty-theme) and
 [Nushell](nushell-theme) theme generators.
 
-Build components separately with `nix build .#tools`, `nix build .#gtk4-theme`,
+Build components separately with `nix build .#remote`, `nix build .#viewer`,
+`nix build .#tools`, `nix build .#gtk4-theme`,
 `nix build .#kitty-theme`, `nix build .#nushell-theme` or
 `nix build .#waterfall`. [Waterfall](skydive/README.md) lives in `skydive/`.
 

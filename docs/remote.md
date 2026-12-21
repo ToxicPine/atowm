@@ -13,11 +13,15 @@ and in recent projects.
 
 ## Set up the two computers
 
-- Install the same atowm package on both. The remote account needs SSH access,
-  a working systemd user manager and `atowm` on the non-interactive SSH path.
-  It can run without a monitor or a desktop login.
+- On your computer, install the usual atowm desktop. It includes the
+  [viewer](../viewer) (`atowm-viewer`, also available as `.#viewer`).
+- On the remote Linux machine, install the [remote package](../remote) from
+  the same revision. From the repository root, run `nix profile add .#remote`.
+  On NixOS you can instead add `atowm.packages.${pkgs.stdenv.hostPlatform.system}.remote`
+  to `environment.systemPackages`. The account needs SSH access and a working
+  systemd user manager. It can run without a monitor or a desktop login.
 - Connect with `ssh dev` first to verify the host key. Check that
-  `ssh -T -o BatchMode=yes dev atowm --help` succeeds without a password
+  `ssh -T -o BatchMode=yes dev atowm-remote --help` succeeds without a password
   prompt. Use a key or an unlocked agent. The launcher checks in the background
   and never asks for credentials. Hover over its connection status for errors.
 - If the host stops your user services after the last logout, ask its
@@ -53,7 +57,13 @@ workspaces still show all visible local desktop entries.
   check the app before trying again. If the app exited while you were offline,
   the viewer closes once the host confirms the display is gone.
 
-Each launch gets a private headless Sway display and a separate session bus.
+SSH starts `atowm-remote` on demand. It handles one request at a time. For
+a new app it asks systemd to start a private headless Sway display with a
+separate session bus. Sway runs `atowm-remote-host` from the same package.
+This helper watches the app's windows even while the viewer is disconnected.
+It exits after the last window closes, and systemd cleans up the display.
+There is no permanent atowm service to enable.
+
 VNC runs through SSH over a user-private Unix socket. No VNC network port is
 needed. The viewer requests a resize and can scale the image to fit.
 

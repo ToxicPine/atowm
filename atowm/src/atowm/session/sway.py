@@ -6,33 +6,17 @@ import json
 import re
 import subprocess
 import threading
-from collections.abc import Callable, Iterator
-from typing import Literal, TypedDict, overload
+from collections.abc import Callable
+from typing import TypedDict
 
 from atowm_common.protocol import OutcomeUnknown
+from atowm_common.sway import Node as Node
+from atowm_common.sway import command as command
+from atowm_common.sway import nodes as nodes
+from atowm_common.sway import query as query
+from atowm_common.sway import windows as windows
 
 from atowm.model import Task
-
-
-class Node(TypedDict, total=False):
-    id: int
-    pid: int
-    type: str
-    layout: str
-    name: str
-    nodes: list[Node]
-    floating_nodes: list[Node]
-    focus: list[int]
-    focused: bool
-    visible: bool
-    output: str
-    app_id: str
-    foreign_toplevel_identifier: str | None
-    rect: dict[str, int]
-    window_rect: dict[str, int]
-    deco_rect: dict[str, int]
-    border: str
-    current_border_width: int
 
 
 class Event(TypedDict, total=False):
@@ -42,37 +26,10 @@ class Event(TypedDict, total=False):
     container: Node
 
 
-class Reply(TypedDict, total=False):
-    success: bool
-    error: str
-
-
 def workspace(task: Task) -> str:
     if not re.fullmatch("[0-9a-f]{12}", task.id):
         raise ValueError("Invalid task ID")
     return "atowm-" + task.id
-
-
-@overload
-def query(kind: Literal["get_tree"]) -> Node: ...
-@overload
-def query(kind: Literal["get_workspaces"]) -> list[Node]: ...
-@overload
-def query(kind: Literal["command"], *args: str) -> list[Reply]: ...
-
-
-def query(kind: str, *args: str) -> Node | list[Node] | list[Reply]:
-    result = subprocess.run(["swaymsg", "-r", "-t", kind, *args], capture_output=True)
-    # swaymsg exits 2 with a structured error from the compositor.
-    if result.returncode and not (kind == "command" and result.returncode == 2 and result.stdout):
-        raise ValueError(result.stderr.decode(errors="replace").strip() or "Sway IPC failed")
-    return json.loads(result.stdout)
-
-
-def command(text: str) -> None:
-    for result in query("command", text):
-        if not result["success"]:
-            raise ValueError(result.get("error", "Sway rejected command"))
 
 
 def switch(task: Task) -> None:
@@ -119,22 +76,11 @@ def edit(text: str) -> None:
             raise OutcomeUnknown("Unexpected Sway reply. Inspect the tree before retrying.")
 
 
-def nodes(root: Node) -> Iterator[Node]:
-    yield root
-    for key in ("nodes", "floating_nodes"):
-        for child in root.get(key, []):
-            yield from nodes(child)
-
-
 def subtree(task: Task) -> Node:
     name = workspace(task)
     return next(
         (n for n in nodes(query("get_tree")) if n["type"] == "workspace" and n["name"] == name), Node()
     )
-
-
-def windows(root: Node) -> list[Node]:
-    return [node for node in nodes(root) if node.get("pid")]
 
 
 def focus_path(root: Node) -> list[Node]:

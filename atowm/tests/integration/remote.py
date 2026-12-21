@@ -7,11 +7,11 @@ from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
 
-from atowm.remote import Target, server
-from atowm.remote.client import discover, request
-from atowm.remote.viewer import Viewer
-from atowm.theme import load_theme
-from atowm.ui.bindings import Gtk
+from atowm_remote import server
+from atowm_viewer import Target
+from atowm_viewer.client import discover, request
+from atowm_viewer.viewer import Viewer
+from gi.repository import Gtk
 
 
 def pump(until: Callable[[], object]) -> None:
@@ -25,7 +25,6 @@ def pump(until: Callable[[], object]) -> None:
     raise RuntimeError(viewer.status.get_text())
 
 
-load_theme()
 target = Target.parse("ssh://example")
 session = "a" * 32
 directory = Path(os.environ["XDG_RUNTIME_DIR"]) / f"atowm-vnc-{session}"
@@ -48,8 +47,8 @@ def send(target: Target, op: str, **fields: str) -> object:
 
 try:
     with (
-        patch.object(Target, "ssh", return_value=["atowm", "remote"]),
-        patch("atowm.remote.viewer.request", send),
+        patch.object(Target, "ssh", return_value=["atowm-remote"]),
+        patch("atowm_viewer.viewer.request", send),
     ):
         viewer = Viewer(target, session, "Kitty", "kitty.desktop")
         pump(lambda: viewer.online)

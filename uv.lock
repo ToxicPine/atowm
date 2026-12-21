@@ -8,7 +8,9 @@ members = [
     "atowm-common",
     "atowm-kitty-theme",
     "atowm-nushell-theme",
+    "atowm-remote",
     "atowm-tools",
+    "atowm-viewer",
 ]
 
 [manifest.dependency-groups]
@@ -27,8 +29,9 @@ name = "atowm"
 version = "0.1.0"
 source = { editable = "atowm" }
 dependencies = [
-    { name = "atowm-common" },
+    { name = "atowm-common", extra = ["desktop"] },
     { name = "atowm-tools" },
+    { name = "atowm-viewer" },
     { name = "netifaces", marker = "sys_platform == 'linux'" },
     { name = "pycairo", marker = "sys_platform == 'linux'" },
     { name = "pygobject", marker = "sys_platform == 'linux'" },
@@ -41,8 +44,9 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "atowm-common", editable = "common" },
+    { name = "atowm-common", extras = ["desktop"], editable = "common" },
     { name = "atowm-tools", editable = "tools" },
+    { name = "atowm-viewer", editable = "viewer" },
     { name = "netifaces", marker = "sys_platform == 'linux'", specifier = "==0.11.0" },
     { name = "pycairo", marker = "sys_platform == 'linux'", specifier = "==1.29.0" },
     { name = "pygobject", marker = "sys_platform == 'linux'", specifier = "==3.56.3" },
@@ -55,6 +59,15 @@ dev = [{ name = "pygobject-stubs", specifier = "==2.20.0" }]
 name = "atowm-common"
 version = "0.1.0"
 source = { editable = "common" }
+
+[package.optional-dependencies]
+desktop = [
+    { name = "pygobject", marker = "sys_platform == 'linux'" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pygobject", marker = "sys_platform == 'linux' and extra == 'desktop'", specifier = "==3.56.3" }]
+provides-extras = ["desktop"]
 
 [[package]]
 name = "atowm-kitty-theme"
@@ -79,6 +92,17 @@ dependencies = [
 requires-dist = [{ name = "atowm-common", editable = "common" }]
 
 [[package]]
+name = "atowm-remote"
+version = "0.1.0"
+source = { editable = "remote" }
+dependencies = [
+    { name = "atowm-common", extra = ["desktop"] },
+]
+
+[package.metadata]
+requires-dist = [{ name = "atowm-common", extras = ["desktop"], editable = "common" }]
+
+[[package]]
 name = "atowm-tools"
 version = "0.1.0"
 source = { editable = "tools" }
@@ -88,6 +112,17 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "atowm-common", editable = "common" }]
+
+[[package]]
+name = "atowm-viewer"
+version = "0.1.0"
+source = { editable = "viewer" }
+dependencies = [
+    { name = "pygobject", marker = "sys_platform == 'linux'" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pygobject", marker = "sys_platform == 'linux'", specifier = "==3.56.3" }]
 
 [[package]]
 name = "netifaces"

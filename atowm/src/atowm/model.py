@@ -11,13 +11,12 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, TypeIs, get_args
 
+from atowm_common import DEFAULT_TERMINAL as DEFAULT_TERMINAL
 from atowm_common.protocol import RUN_ACTIONS, InactiveState
-
-from atowm.remote import Target
+from atowm_viewer import Target
 
 TASK_ACTIONS = (*RUN_ACTIONS, "attention", "ack", "title", "remember", "close")
 SECTIONS = ("Pinned", "Active", "Working", "Snoozed")
-DEFAULT_TERMINAL = "kitty"
 LAST_WORKSPACE = "Create another workspace first with Super+N or Super+Shift+N."
 
 

@@ -10,7 +10,7 @@ import subprocess
 from dataclasses import dataclass
 from typing import Any
 
-from atowm.remote import Target
+from atowm_viewer import Target
 
 
 @dataclass(frozen=True)

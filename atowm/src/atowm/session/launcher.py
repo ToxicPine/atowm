@@ -6,8 +6,9 @@ import secrets
 from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
-from atowm.desktop import command, description, installed, keywords
-from atowm.remote.client import RemoteApp, discover
+from atowm_common.desktop import command, description, installed, keywords
+from atowm_viewer.client import RemoteApp, discover
+
 from atowm.ui.bindings import Gio, GioUnix, GLib, Gtk
 from atowm.ui.picker import Picker
 from atowm.ui.widgets import TextLines, box, clipped_label, label
@@ -125,7 +126,7 @@ class Launcher(Picker[App]):
             return
         if isinstance(app, RemoteApp):
             session = app.session or secrets.token_hex(16)
-            argv = ["atowm", "remote-view", "--", self.task.project, session, app.name]
+            argv = ["atowm-viewer", "--", self.task.project, session, app.name]
             if not app.session:
                 argv.append(app.desktop)
             self.ui.spawn(self.task, argv)

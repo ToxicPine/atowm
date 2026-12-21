@@ -1,1 +1,3 @@
-"""Shared constants and color functions. No desktop dependencies."""
+"""Shared atowm utilities. Only the desktop module requires GObject bindings."""
+
+DEFAULT_TERMINAL = "kitty"

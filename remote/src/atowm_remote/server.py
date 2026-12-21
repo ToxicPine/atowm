@@ -12,8 +12,8 @@ import sys
 import time
 from pathlib import Path
 
-from atowm.desktop import GioUnix, command, description, installed, keywords
-from atowm.session import sway
+from atowm_common import sway
+from atowm_common.desktop import GioUnix, command, description, installed, keywords
 
 
 def application(desktop: str) -> GioUnix.DesktopAppInfo:

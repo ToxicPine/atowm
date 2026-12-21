@@ -8,11 +8,12 @@ from pathlib import Path
 
 import gi
 
-from atowm.model import DEFAULT_TERMINAL
-from atowm.remote import BACKEND
+from atowm_common import DEFAULT_TERMINAL
 
 gi.require_version("GioUnix", "2.0")
 from gi.repository import Gio, GioUnix, GLib
+
+BACKEND = "X-Atowm-RemoteBackend"
 
 
 def installed(backend: bool | None = None) -> Iterator[GioUnix.DesktopAppInfo]:

@@ -29,5 +29,6 @@ done
 export WAYLAND_DISPLAY=wayland-1
 export SWAYSOCK=$(echo "$XDG_RUNTIME_DIR"/sway-ipc.*.sock)
 swaymsg -t get_version
+atowm-viewer --help >/dev/null
 timeout 35 python -X faulthandler -u "$3"
 timeout 180 python -X faulthandler -u "$1"

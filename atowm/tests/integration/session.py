@@ -20,8 +20,6 @@ from atowm.model import Catalogue, Launch, Task, Timer, uid
 from atowm.notifications.feed import Notice
 from atowm.notifications.inbox import Inbox
 from atowm.projects import Project
-from atowm.remote.client import RemoteApp
-from atowm.remote.server import catalogue as remote_catalogue
 from atowm.session import sway
 from atowm.session.launcher import Launcher
 from atowm.session.shell import Shell
@@ -42,6 +40,8 @@ from atowm.workspaces.activity import Branch, StatusIcon, WorkspaceRow
 from atowm.workspaces.create import Create
 from atowm.workspaces.history import ConfirmClose, History
 from atowm.workspaces.switcher import Switcher
+from atowm_remote.server import catalogue as remote_catalogue
+from atowm_viewer.client import RemoteApp
 
 from atowm import integrations
 
@@ -1989,10 +1989,10 @@ def exercise_remote() -> None:
         with patch.object(shell, "spawn") as spawn:
             picker.launch(row)
             args = spawn.call_args.args[1]
-            assert args[:4] == ["atowm", "remote-view", "--", uri]
-            assert len(args[4]) == 32 and args[5:] == [row.name, row.desktop]
+            assert args[:3] == ["atowm-viewer", "--", uri]
+            assert len(args[3]) == 32 and args[4:] == [row.name, row.desktop]
             picker.launch(resume)
-            assert spawn.call_args.args[1] == ["atowm", "remote-view", "--", uri, resume.session, row.name]
+            assert spawn.call_args.args[1] == ["atowm-viewer", "--", uri, resume.session, row.name]
         offline: concurrent.futures.Future[list[RemoteApp]] = concurrent.futures.Future()
         offline.set_exception(OSError("No route"))
         picker.loaded(offline)

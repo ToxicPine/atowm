@@ -6,9 +6,10 @@ from concurrent.futures import Future
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from atowm_viewer import Target
+
 from atowm.model import DEFAULT_TERMINAL, Task, uid
 from atowm.projects import Project, directory, worktree_path
-from atowm.remote import Target
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer, Pango
 from atowm.ui.motion import RESIZE, enabled
 from atowm.ui.overlay import Overlay

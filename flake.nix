@@ -53,6 +53,8 @@
       };
       build = path: pkgs: pkgs.callPackage path { pythonSet = workspaceFor pkgs; };
       packageFor = build ./atowm/package.nix;
+      remoteFor = build ./remote/package.nix;
+      viewerFor = build ./viewer/package.nix;
       toolsFor = build ./tools/package.nix;
       kittyThemeFor = build ./kitty-theme/package.nix;
       nushellThemeFor = build ./nushell-theme/package.nix;
@@ -61,6 +63,8 @@
       overlays.default = final: _: {
         atowm = packageFor final;
         atowm-tools = toolsFor final;
+        atowm-remote = remoteFor final;
+        atowm-viewer = viewerFor final;
       };
       nixosModules = {
         wm.imports = [
@@ -96,6 +100,8 @@
         };
       } // lib.optionalAttrs pkgs.stdenv.isLinux {
         default = packageFor pkgs;
+        remote = remoteFor pkgs;
+        viewer = viewerFor pkgs;
         sway = pkgs.callPackage ./atowm/sway { };
         nested = pkgs.callPackage ./nested/package.nix {
           inherit (self.packages.${system}) sway palette;
@@ -136,14 +142,14 @@
           touch "$out"
         '';
       } // lib.optionalAttrs pkgs.stdenv.isLinux {
-        inherit (packages) default;
+        inherit (packages) default remote viewer;
         types = pkgs.callPackage ./check-python.nix { inherit (packages.default) devEnv; };
         sway-focus = pkgs.callPackage ./atowm/sway/upstream/check.nix {
           sway = pkgs.callPackage ./atowm/sway/upstream { };
         };
         session = pkgs.callPackage ./atowm/tests/session.nix {
           atowm = packages.default;
-          inherit (packages) sway;
+          inherit (packages) sway remote viewer;
         };
         login = import ./greeter/check.nix moduleArgs;
         modules = import ./check-modules.nix (moduleArgs // { inherit packages; });
@@ -151,6 +157,7 @@
 
       devShells = each (system: let
         pkgs = nixpkgs.legacyPackages.${system};
+        inherit (self.packages.${system}) remote viewer;
         app = self.packages.${system}.default;
         inherit (pkgs.stdenv) isLinux;
         python = [ pkgs.uv pkgs.ty pkgs.ruff pkgs.gitMinimal ];
@@ -158,8 +165,8 @@
       in {
         default = pkgs.mkShell {
           packages = python ++ [ pkgs.nushell ]
-            ++ (if isLinux then [ app.devEnv ] ++ app.runtimeTools else [ pkgs.python3 ]);
-          inputsFrom = lib.optional isLinux app;
+            ++ (if isLinux then [ remote ] ++ app.runtimeTools ++ [ app.devEnv ] else [ pkgs.python3 ]);
+          inputsFrom = lib.optionals isLinux [ app viewer ];
           env = env // lib.optionalAttrs isLinux {
             UV_NO_SYNC = "1";
             UV_PROJECT_ENVIRONMENT = "${app.devEnv}";

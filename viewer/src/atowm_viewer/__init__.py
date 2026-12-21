@@ -7,8 +7,6 @@ import re
 from dataclasses import dataclass
 from urllib.parse import unquote, urlsplit
 
-BACKEND = "X-Atowm-RemoteBackend"
-
 
 @dataclass(frozen=True)
 class Target:
@@ -51,7 +49,7 @@ class Target:
             if self.path:
                 # A TTY needs stdin. Encode the path as one shell-independent
                 # argument, including for accounts whose login shell is Nu.
-                args.append("atowm remote --shell-path " + self.path.encode().hex())
+                args.append("atowm-remote --shell-path " + self.path.encode().hex())
             return args
         return [
             *args,
@@ -66,5 +64,5 @@ class Target:
             "-oServerAliveCountMax=2",
             "--",
             self.destination,
-            "atowm remote",
+            "atowm-remote",
         ]

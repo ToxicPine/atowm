@@ -4,7 +4,7 @@ let
     root = ./.;
     fileset = lib.fileset.unions ([ ./pyproject.toml ] ++ map
       (lib.fileset.fileFilter (f: f.hasExt "py" || f.hasExt "pyi"))
-      [ ./atowm ./common ./tools ./kitty-theme ./nushell-theme ]);
+      [ ./atowm ./common ./remote ./viewer ./tools ./kitty-theme ./nushell-theme ]);
   };
 in runCommand "atowm-types" { nativeBuildInputs = [ ty ruff ]; } ''
   cd ${src}

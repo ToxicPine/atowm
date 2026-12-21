@@ -7,11 +7,11 @@ from typing import TYPE_CHECKING
 
 import gi
 
-from atowm.remote import Target
-from atowm.remote.client import Tunnel, attach, request
-from atowm.theme import load_theme
-from atowm.ui.bindings import GLib, Gtk
-from atowm.ui.widgets import box, button, label
+from atowm_viewer import Target
+from atowm_viewer.client import Tunnel, attach, request
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import GLib, Gtk, Pango
 
 if TYPE_CHECKING:
     import GtkVnc
@@ -31,19 +31,25 @@ class Viewer:
         self.window = Gtk.Window(title=f"{name} · {target.destination}", decorated=False)
         self.window.set_default_size(1024, 720)
         self.window.connect("delete-event", self.confirm)
-        body = box(True)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.window.add(body)
-        bar = box(spacing=8)
-        self.status = label("Starting…" if desktop else "Connecting…", "appDetail", 64)
+        bar = Gtk.Box(spacing=8)
+        self.status = Gtk.Label(xalign=0, max_width_chars=64, single_line_mode=True)
+        self.status.set_ellipsize(Pango.EllipsizeMode.END)
+        self.report("Starting…" if desktop else "Connecting…")
         self.status.set_margin_start(10)
         bar.pack_start(self.status, True, True, 0)
-        self.actions = box(spacing=4)
-        self.keep = button("Cancel", self.cancel)
+        self.actions = Gtk.Box(spacing=4)
+        self.keep = Gtk.Button(label="Cancel")
+        self.keep.connect("clicked", self.cancel)
         self.actions.add(self.keep)
-        self.quit_app = button("Close remote window", self.close_remote)
+        self.quit_app = Gtk.Button(label="Close remote window")
+        self.quit_app.connect("clicked", self.close_remote)
         self.actions.add(self.quit_app)
         bar.add(self.actions)
-        self.detach = button("Disconnect", lambda _: self.window.destroy(), "Leave the app running remotely")
+        self.detach = Gtk.Button(label="Disconnect")
+        self.detach.set_tooltip_text("Leave the app running remotely")
+        self.detach.connect("clicked", lambda _: self.window.destroy())
         bar.add(self.detach)
         body.add(bar)
         self.display = GtkVnc.Display()
@@ -168,7 +174,6 @@ class Viewer:
 
 
 def view(uri: str, session: str, name: str, desktop: str | None) -> None:
-    load_theme()
     viewer = Viewer(Target.parse(uri), session, name, desktop)
     viewer.window.connect("destroy", lambda *_: Gtk.main_quit())
     try:

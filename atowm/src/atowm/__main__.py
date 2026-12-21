@@ -14,14 +14,6 @@ def main() -> None:
     parser = Parser(prog="atowm", description="Control your workspace and its windows.")
     sub = parser.add_subparsers(dest="op", required=True)
     sub.add_parser("session", help="start the shell inside Sway").add_argument("--config", type=Path)
-    remote = sub.add_parser("remote", help="serve one SSH workspace request on stdin")
-    remote.add_argument("--shell-path", help="start a login shell in a hex-encoded directory")
-    sub.add_parser("remote-host", help="manage a private headless display")
-    viewer = sub.add_parser("remote-view", help="view or start a remote desktop application")
-    viewer.add_argument("uri")
-    viewer.add_argument("session")
-    viewer.add_argument("name")
-    viewer.add_argument("desktop", nargs="?")
     add_reports(sub.add_parser)
     sub.add_parser("status", help="show this workspace's title and live state as JSON")
     sub.add_parser("tree")
@@ -95,20 +87,6 @@ def main() -> None:
                 p.add_argument("direction", choices=DIRECTIONS)
                 p.add_argument("steps", type=int, nargs="?", default=1, help="wheel steps (1–100)")
     args = parser.parse_args()
-    if args.op == "remote" and args.shell_path:
-        path = bytes.fromhex(args.shell_path).decode()
-        os.chdir(path)
-        os.environ["PWD"] = os.getcwd()
-        shell = os.environ["SHELL"]
-        os.execl(shell, shell, "-l")
-    if args.op in ("remote", "remote-host"):
-        from atowm.remote.server import host, serve
-
-        return serve() if args.op == "remote" else host()
-    if args.op == "remote-view":
-        from atowm.remote.viewer import view
-
-        return view(args.uri, args.session, args.name, args.desktop)
     if args.op == "session":
         from atowm.session.shell import run
 
