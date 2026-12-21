@@ -6,7 +6,7 @@ from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
 from atowm_common.desktop import command, description, installed, keywords
-from atowm_viewer.client import RemoteApp, discover
+from atowm_viewer.client import RemoteApp, RequestError, discover
 
 from atowm.ui.bindings import Gio, GioUnix, GLib, Gtk
 from atowm.ui.picker import Picker
@@ -41,7 +41,9 @@ class Launcher(Picker[App]):
             if not self.target or app.get_commandline()
         ]
         self.apps = self.entries([])
+        self.refresh_timer = 0
         if self.target:
+            self.window.connect("destroy", self.stop_refresh)
             self.status = label(f"Checking remote apps on {self.target.destination}…", "appDetail", 54)
             self.details.get_style_context().add_class("summary")
             self.details.add(self.status)
@@ -56,7 +58,13 @@ class Launcher(Picker[App]):
         apps.extend((app.name.casefold(), app.search.casefold(), app) for app in remote)
         return sorted(apps, key=lambda entry: entry[0])
 
+    def stop_refresh(self, *_: object) -> None:
+        if self.refresh_timer:
+            GLib.source_remove(self.refresh_timer)
+            self.refresh_timer = 0
+
     def lookup(self) -> None:
+        self.refresh_timer = 0
         if self.target and not self.closing and self.window.get_realized():
             future = self.ui.pool.submit(discover, self.target, self.ui.ssh.control_path(self.target))
             future.add_done_callback(lambda f: GLib.idle_add(self.loaded, f))
@@ -68,14 +76,16 @@ class Launcher(Picker[App]):
         try:
             remote = future.result()
         except Exception as error:
-            self.status.set_text(f"Remote apps unavailable on {host}")
+            summary = error.summary if isinstance(error, RequestError) else "Remote apps unavailable"
+            self.status.set_text(f"{summary} · {host}")
             self.status.set_tooltip_text(str(error))
             remote = []
         else:
             self.status.set_text(f"Connected to {host}")
             self.status.set_tooltip_text(self.task.project)
         # Keep only one lookup in flight. Drop stale apps on an outage.
-        GLib.timeout_add_seconds(10, self.lookup)
+        if not self.refresh_timer:
+            self.refresh_timer = GLib.timeout_add_seconds(10, self.lookup)
         apps = self.entries(remote)
         if apps == self.apps:
             return

@@ -7,6 +7,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from atowm_common.projects import check_directory
+
 
 def git(path: Path, *args: str, timeout: int | None = 10) -> str:
     try:
@@ -25,8 +27,10 @@ def git(path: Path, *args: str, timeout: int | None = 10) -> str:
 
 
 def directory(path: str | Path) -> Path:
-    if not path or not (folder := Path(path).expanduser()).is_dir():
+    if not path:
         raise ValueError("Choose an existing project directory")
+    folder = Path(path).expanduser()
+    check_directory(folder)
     return folder.resolve()
 
 

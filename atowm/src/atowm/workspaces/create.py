@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from atowm_viewer import Target
+from atowm_viewer.project import check_project
 
 from atowm.model import Task, terminal_command, uid
 from atowm.projects import Project, directory, worktree_path
@@ -372,29 +373,29 @@ class Create(Overlay):
         )
 
     def create_remote(self, uri: str) -> None:
-        # A workspace is useful offline too. Discovery belongs to the launcher.
-        catalogue = self.ui.catalogue
         try:
             target = Target.parse(uri)
-            title = catalogue.default_title(uri, target.destination)
-            task = Task(
-                self.task_id,
-                title,
-                uri,
-                str(Path.home()),
-                terminal_command(uri),
-            )
-            catalogue.add(task, register=True)
-        except (ValueError, OSError) as error:
+        except ValueError as error:
             self.notify_error("Could not create remote workspace", str(error))
             return
 
-        def open_launcher() -> None:
+        catalogue = self.ui.catalogue
+        control = self.ui.ssh.control_path(target)
+
+        def prepare() -> Task:
+            check_project(target, control)
+            return Task(self.task_id, "", uri, str(Path.home()), terminal_command(uri))
+
+        def register(task: Task) -> None:
+            task.title = catalogue.default_title(uri, target.destination)
+            catalogue.add(task, register=True)
+
+        def open_launcher(task: Task) -> None:
             self.ui.open(task)
             if self.ui.current is task:
                 self.ui.action("apps")
 
-        self.dismiss(after=open_launcher)
+        self.run_action("Cannot open project", prepare, register, open_launcher)
 
     def launch(
         self,

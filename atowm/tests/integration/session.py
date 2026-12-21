@@ -42,9 +42,10 @@ from atowm.workspaces.create import Create
 from atowm.workspaces.history import ConfirmClose, History
 from atowm.workspaces.recovery import Recovery
 from atowm.workspaces.switcher import Switcher
+from atowm_common.projects import DirectoryError, DirectoryIssue
 from atowm_remote.server import catalogue as remote_catalogue
 from atowm_viewer import Target
-from atowm_viewer.client import RemoteApp, RemoteSession
+from atowm_viewer.client import Rejected, RemoteApp, RemoteSession, RequestError
 
 from atowm import integrations
 
@@ -1998,8 +1999,20 @@ def exercise_remote() -> None:
     with (
         patch("atowm.session.launcher.discover", discover),
         patch("atowm.session.ssh.Connection.run"),
+        patch("atowm.workspaces.create.check_project") as check,
     ):
         form = Create(shell)
+        missing = "ssh://user@lab:2222/missing"
+        form.selector.entry.set_text(missing)
+        check.side_effect = DirectoryError(DirectoryIssue.MISSING, "user@lab · /missing")
+        form.selector.accept()
+        check_error(form, "Cannot open project")
+        notice = shell.notifications.feed.history[form.error_id]
+        assert "Directory not found" in notice.body and "/missing" in notice.body
+        assert form.picking and form.window.get_focus() is form.selector.entry
+        assert form.selector.entry.get_text() == missing
+        assert shell.current is previous and missing not in shell.catalogue.projects
+        check.side_effect = None
         form.selector.entry.set_text(uri)
         form.selector.accept()
         pump(lambda: isinstance(shell.prompt, Launcher), "Remote creation did not open the launcher")
@@ -2039,11 +2052,17 @@ def exercise_remote() -> None:
         shell.viewers[key] = (visible, existing)
         assert [app.get_id() for _, _, app in picker.entries([])] == ["backend.desktop"]
         assert len(picker.entries([row])) == 2
-        offline: concurrent.futures.Future[list[RemoteApp]] = concurrent.futures.Future()
-        offline.set_exception(OSError("No route"))
-        picker.loaded(offline)
-        assert [app.get_id() for app in picker.matches] == ["backend.desktop"]
-        assert "Remote apps unavailable" in picker.status.get_text()
+        for error in (
+            Rejected("Directory not found", "Directory not found · /remote only"),
+            Rejected("atowm-remote unavailable", "Command not found"),
+            RequestError("SSH connection failed", "No route"),
+        ):
+            failed: concurrent.futures.Future[list[RemoteApp]] = concurrent.futures.Future()
+            failed.set_exception(error)
+            picker.loaded(failed)
+            assert [app.get_id() for app in picker.matches] == ["backend.desktop"]
+            assert error.summary in picker.status.get_text()
+            assert picker.status.get_tooltip_text() == str(error)
         picker.accept()
         proof = Path.home() / "backend-env"
         pump(
@@ -2051,6 +2070,7 @@ def exercise_remote() -> None:
             "Missing backend environment",
         )
         env = proof.read_text().splitlines()
+        assert not picker.refresh_timer
         assert "ATOWM_SSH_DESTINATION=user@lab" in env and "ATOWM_REMOTE_PATH=/remote only" in env
         try:
             with patch("atowm.workspaces.recovery.sessions", return_value=[visible, resume]):
@@ -2453,6 +2473,7 @@ def exercise_keyboard() -> None:
     assert invalid is not None
     keys(str(repo / "missing"), "-k", "Return")
     check_error(invalid, "Cannot open project")
+    assert "Directory not found" in shell.notifications.feed.history[invalid.error_id].body
     first_error = invalid.error_id
     assert invalid.picking and invalid.window.get_focus() is invalid.selector.entry
     assert invalid.selector.entry.get_text() == str(repo / "missing")

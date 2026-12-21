@@ -7,6 +7,7 @@ import unittest
 from contextlib import nullcontext, redirect_stdout
 from unittest.mock import call, patch
 
+from atowm_common.projects import DirectoryIssue
 from atowm_viewer import Target, zmx
 from atowm_viewer.terminal import run
 
@@ -70,6 +71,26 @@ class Terminal(unittest.TestCase):
             self.assertEqual(attempt.args[0][-3:-1], ["--", "atlas"])
             self.assertEqual(attempt.args[0][0], "ssh")
 
+    def test_directory_failure_offers_project_retry_without_reconnecting_automatically(self) -> None:
+        with (
+            patch("atowm_viewer.terminal.reports", return_value=nullcontext("")),
+            patch("atowm_viewer.terminal.choose", side_effect=["r", "enter"]) as choose,
+            redirect_stdout(io.StringIO()) as output,
+            patch(
+                "subprocess.run",
+                side_effect=[
+                    subprocess.CompletedProcess([], code)
+                    for code in (42, DirectoryIssue.MISSING, DirectoryIssue.DENIED, 0)
+                ],
+            ) as ssh,
+        ):
+            run(Target.parse("ssh://atlas/weather"), project_shell=True)
+        self.assertEqual(choose.call_args_list, [call("r"), call("r")])
+        self.assertIn("Directory not found · /weather", output.getvalue())
+        self.assertIn("Directory access denied · /weather", output.getvalue())
+        self.assertNotIn("SSH disconnected", output.getvalue())
+        self.assertEqual(ssh.call_args.args[0][-2:], ["--", "atlas"])
+
     def test_plain_login_fallback_stays_plain_after_an_outage(self) -> None:
         with (
             patch("atowm_viewer.terminal.reports", return_value=nullcontext("/relay")),
@@ -121,7 +142,7 @@ class Terminal(unittest.TestCase):
             self.assertNotIn(control, second)
             self.assertIn("-M", second)
             self.assertIn("-oControlPersist=5", second)
-            name = first[-1].split("zmx attach ")[1].split("'")[0]
+            name = first[-1].split("zmx attach ")[1].split()[0]
             names.add(name)
             self.assertIn(f"zmx attach {name}", second[-1])
             self.assertIn(name, output.getvalue())
@@ -148,7 +169,7 @@ class Terminal(unittest.TestCase):
             run(target, project_shell=False)
         self.assertEqual(signal.getsignal(signal.SIGHUP), previous)
         _, attach, close = calls.call_args_list
-        name = attach.args[0][-1].split("zmx attach ")[1].split("'")[0]
+        name = attach.args[0][-1].split("zmx attach ")[1].split()[0]
         control = next(a for a in attach.args[0] if a.startswith("-oControlPath="))
         self.assertNotEqual(control, "-oControlPath=none")
         self.assertIn(control, close.args[0])
@@ -168,7 +189,7 @@ class Terminal(unittest.TestCase):
             ) as ssh,
         ):
             run(target, project_shell=True)
-        name = ssh.call_args.args[0][-1].split("zmx attach ")[1].split("'")[0]
+        name = ssh.call_args.args[0][-1].split("zmx attach ")[1].split()[0]
         close.assert_called_once_with(target, name, "none")
 
     def test_offline_close_survives_transport_failure_until_the_same_login_returns(self) -> None:
@@ -185,7 +206,7 @@ class Terminal(unittest.TestCase):
         ):
             run(target, project_shell=True)
             self.assertEqual(ssh.call_count, 2)
-            name = ssh.call_args.args[0][-1].split("zmx attach ")[1].split("'")[0]
+            name = ssh.call_args.args[0][-1].split("zmx attach ")[1].split()[0]
             for other in ("ssh://kim@dev:2222", "ssh://sam@dev", "ssh://sam@other:2222"):
                 zmx.flush(Target.parse(other), "/other")
             self.assertEqual(ssh.call_count, 2)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
-from atowm_viewer.client import RemoteSession, sessions
+from atowm_viewer.client import RemoteSession, RequestError, sessions
 
 from atowm.model import Task
 from atowm.ui.bindings import GLib, Gtk
@@ -42,7 +42,9 @@ class Recovery(Picker[RemoteSession]):
             ]
             self.message = "No matching windows" if self.windows else "No windows to recover"
         except Exception as error:
-            self.message = "Could not check remote windows"
+            self.message = (
+                error.summary if isinstance(error, RequestError) else "Could not check remote windows"
+            )
             self.empty.set_tooltip_text(str(error))
         self.filter()
 

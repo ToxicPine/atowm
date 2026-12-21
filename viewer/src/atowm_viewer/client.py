@@ -36,31 +36,59 @@ class DisplayPending(ValueError):
     """The host is still waiting for the first application window."""
 
 
+class RequestError(ValueError):
+    """A short, visible status and a diagnostic for the tooltip or notification."""
+
+    def __init__(self, summary: str, detail: str = "") -> None:
+        self.summary = summary
+        super().__init__(detail or summary)
+
+
+class Rejected(RequestError):
+    """An explicit refusal, as distinct from losing the reply to a possible launch."""
+
+
 def response(data: bytes) -> dict[str, Any]:
     if not data:
-        raise OSError("No response from atowm over SSH")
-    reply = json.loads(data)
-    if isinstance(reply, dict) and (
-        reply.get("status") == "pending" or reply.get("error") == "Waiting for remote display"
-    ):
+        raise RequestError("No reply from atowm-remote")
+    try:
+        reply = json.loads(data)
+    except ValueError as error:
+        raise RequestError("Invalid reply from atowm-remote") from error
+    if not isinstance(reply, dict):
+        raise RequestError("Invalid reply from atowm-remote")
+    status = reply.get("status")
+    if status == "pending" or reply.get("error") == "Waiting for remote display":
         # Older helpers only sent the error text.
         raise DisplayPending("Waiting for remote display")
-    if not isinstance(reply, dict) or reply.get("status") not in ("ok", "gone", "ready", "reports"):
-        message = reply.get("error") if isinstance(reply, dict) else None
-        raise ValueError(message if isinstance(message, str) else "Invalid remote response")
+    if status == "error" and isinstance(message := reply.get("error"), str):
+        summary = reply.get("summary")
+        raise Rejected(summary if isinstance(summary, str) else "Remote request failed", message)
+    if status not in ("ok", "gone", "ready", "reports"):
+        raise RequestError("Invalid reply from atowm-remote")
     return reply
 
 
 def request(target: Target, op: str, *, control: str = "none", **fields: str) -> dict[str, Any]:
-    result = subprocess.run(
-        target.ssh(control=control),
-        input=json.dumps(dict(op=op, **fields)).encode() + b"\n",
-        capture_output=True,
-        env=ssh_environment(),
-        timeout=12,
-    )
+    try:
+        result = subprocess.run(
+            target.ssh(control=control),
+            input=json.dumps(dict(op=op, **fields)).encode() + b"\n",
+            capture_output=True,
+            env=ssh_environment(),
+            timeout=12,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise RequestError("Remote request timed out") from error
+    except OSError as error:
+        raise Rejected("Could not start SSH", str(error)) from error
     if result.returncode:
-        raise OSError(result.stderr.decode(errors="replace").strip()[:512] or "SSH connection failed")
+        detail = result.stderr.decode(errors="replace").strip()[:512]
+        if result.returncode == 255:
+            raise RequestError("SSH connection failed", detail)
+        if result.returncode in (126, 127):
+            raise Rejected("atowm-remote unavailable", detail)
+        raise RequestError("Remote command failed", detail)
     return response(result.stdout)
 
 

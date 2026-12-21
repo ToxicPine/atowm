@@ -8,8 +8,18 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from atowm_common.projects import DirectoryError, DirectoryIssue
 from atowm_viewer import Target, ssh_environment, terminal
-from atowm_viewer.client import DisplayPending, attach, close_window, discover, response
+from atowm_viewer.client import (
+    DisplayPending,
+    Rejected,
+    RequestError,
+    attach,
+    close_window,
+    discover,
+    response,
+)
+from atowm_viewer.project import check_project
 
 SESSION = "a" * 32
 
@@ -96,6 +106,64 @@ class Client(unittest.TestCase):
                 ["sh", "-c", command], env={**os.environ, "SHELL": str(shell)}, text=True
             )
             self.assertEqual(result.strip(), f"-l {path}")
+
+    def test_project_check_and_kitty_agree_without_a_helper(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder).resolve() / "a ' $(false) é"
+            target = Target.parse(f"ssh://lab{path}")
+
+            def shell(*_: str, command: str, **kwargs: str) -> list[str]:
+                self.assertNotIn(target.path, command)
+                return ["sh", "-c", command]
+
+            with patch.object(Target, "ssh_args", side_effect=shell):
+                for issue in (DirectoryIssue.MISSING, DirectoryIssue.NOT_DIRECTORY):
+                    with self.assertRaises(DirectoryError) as error:
+                        check_project(target, "none")
+                    self.assertIn(str(path), str(error.exception))
+                    result = subprocess.run(terminal.command(target), check=False)
+                    self.assertEqual(result.returncode, issue)
+                    path.touch()
+                path.unlink()
+                path.mkdir()
+                check_project(target, "none")
+
+    def test_unverified_paths_and_pathless_logins_never_block_creation(self) -> None:
+        with patch("subprocess.run") as ssh:
+            check_project(Target.parse("ssh://dev"), "none")
+            ssh.assert_not_called()
+            target = Target.parse("ssh://dev/work")
+            for code in (255, 127, 43):
+                ssh.return_value = subprocess.CompletedProcess([], code, b"")
+                check_project(target, "none")
+            ssh.side_effect = subprocess.TimeoutExpired("ssh", 2)
+            check_project(target, "none")
+
+    def test_ssh_helper_and_project_errors_stay_distinct(self) -> None:
+        target = Target.parse("ssh://dev/work")
+        for code, summary in (
+            (255, "SSH connection failed"),
+            (127, "atowm-remote unavailable"),
+            (1, "Remote command failed"),
+        ):
+            with (
+                self.subTest(code=code),
+                patch("subprocess.run", return_value=subprocess.CompletedProcess([], code, b"", b"detail")),
+                self.assertRaises(RequestError) as error,
+            ):
+                discover(target)
+            self.assertEqual(error.exception.summary, summary)
+            self.assertEqual(str(error.exception), "detail")
+            self.assertEqual(isinstance(error.exception, Rejected), code == 127)
+        with (
+            patch("subprocess.run", side_effect=subprocess.TimeoutExpired("ssh", 12)),
+            self.assertRaisesRegex(RequestError, "timed out"),
+        ):
+            discover(target)
+        with self.assertRaises(Rejected) as rejected:
+            response(b'{"status":"error","summary":"Directory not found","error":"missing /work"}')
+        self.assertEqual(rejected.exception.summary, "Directory not found")
+        self.assertEqual(str(rejected.exception), "missing /work")
 
     def test_only_data_goes_over_stdin(self) -> None:
         target = Target.parse("ssh://box/dir with ' $(touch x)")

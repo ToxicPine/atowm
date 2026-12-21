@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from atowm_common.projects import DirectoryError
 from atowm_remote.host import WayVNC, caption
 from atowm_remote.server import application, handle
 
@@ -61,7 +62,7 @@ class Server(unittest.TestCase):
                 )
                 installed.assert_not_called()
                 with patch.object(Path, "glob", side_effect=AssertionError("Unexpected session scan")):
-                    self.assertEqual(handle(dict(op="list", path="/x"))["apps"], [])
+                    self.assertEqual(handle(dict(op="list", path=folder))["apps"], [])
                 with self.assertRaises(ValueError):
                     application("a")
                 installed.assert_called_with(False)
@@ -77,6 +78,25 @@ class Server(unittest.TestCase):
                 self.assertEqual(
                     handle(dict(op="close", session=SESSION)), dict(status="ok", last_window=True)
                 )
+
+    def test_discovery_and_launch_check_the_directory_but_recovery_does_not(self) -> None:
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, XDG_RUNTIME_DIR=folder):
+            path = Path(folder) / "project"
+            for op in ("list", "start"):
+                message = dict(op=op, path=str(path), desktop="editor", session=SESSION)
+                with self.assertRaisesRegex(DirectoryError, "Directory not found"):
+                    handle(message)
+                path.touch()
+                with self.assertRaisesRegex(DirectoryError, "Path is not a directory"):
+                    handle(message)
+                path.unlink()
+                path.mkdir()
+                with patch("os.access", return_value=False), self.assertRaisesRegex(
+                    DirectoryError, "Directory access denied"
+                ):
+                    handle(message)
+                path.rmdir()
+            self.assertEqual(handle(dict(op="sessions", path=str(path)))["sessions"], [])
 
     def test_attachment_distinguishes_startup_from_a_missing_session(self) -> None:
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, XDG_RUNTIME_DIR=folder):

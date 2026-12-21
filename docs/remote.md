@@ -21,6 +21,25 @@ hosts and identity files in `~/.ssh/config`. Use a bracketed IPv6 address.
 Keep passwords out of the address. The address is saved with the workspace
 and in recent projects.
 
+## If a project won't open
+
+For both local and SSH folders, **Cannot open project** tells you whether
+the directory is missing, the path points to a file, or access was denied.
+The picker keeps your address editable. Correct it and press **Enter**.
+The failed attempt doesn't add a workspace or a recent project.
+
+With an explicit SSH path, atowm gives the host's `sh` two seconds to try
+entering the directory. This needs no remote package and never prompts for
+a password. If SSH can't connect, the host lacks `sh`, or the check times out,
+the path is unverified. The workspace still opens so you can use local apps.
+Omitting the path skips the check.
+
+The launcher shows connection and directory failures inline. Hover for
+the underlying diagnostic, including SSH authentication or host key errors.
+The optional helper checks the folder again during discovery and launch.
+If it disappears between those checks, the viewer closes with one error
+notification. Recovery still finds running windows for the original path.
+
 ## Open a terminal over SSH
 
 **Super+Return**, **Super+T** and both split shortcuts start Kitty on your
@@ -77,9 +96,9 @@ desktop can clear pending requests before they reach the host.
 If you omit the path and zmx is unavailable, the terminal requests a
 normal SSH login with the host’s default shell. With a path, the local
 `atowm-ssh` command asks the host’s `sh` to enter that directory before
-starting zmx or the login shell. If the host lacks
-`sh` or the path is unavailable, press **Enter** after the error to try a
-plain login. Later reconnects in that window keep using the plain login.
+starting zmx or the login shell. If the folder is unavailable, **R** retries
+the project after you fix it. **Enter** tries a plain SSH login, also available
+if the host lacks `sh`. Later reconnects in that window keep using the plain login.
 Local wrappers always get the original destination and decoded
 project path, regardless of shell support.
 
@@ -99,7 +118,7 @@ three seconds of inactivity and allows two missed replies. The connection
 stays open for 30 seconds after switching away. Remote app discovery and
 pending zmx closes can reuse it.
 
-A green icon with **Remote apps unavailable** is normal on an SSH-only
+A green icon with **atowm-remote unavailable** is normal on an SSH-only
 machine. Local wrappers still work. Hover over the launcher status for the
 remote lookup error.
 

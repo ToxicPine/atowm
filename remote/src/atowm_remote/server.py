@@ -13,6 +13,7 @@ from pathlib import Path
 
 from atowm_common import sway
 from atowm_common.desktop import GioUnix, description, installed, keywords
+from atowm_common.projects import DirectoryError, check_directory
 
 
 def application(desktop: str) -> GioUnix.DesktopAppInfo:
@@ -53,11 +54,17 @@ def sessions(runtime: Path, path: str) -> list[dict[str, str]]:
     return windows
 
 
-def start(directory: Path, desktop: str, path: str) -> None:
-    application(desktop)
+def project_directory(path: str) -> Path:
     cwd = Path(path) if path else Path.home()
-    if not cwd.is_absolute() or not cwd.is_dir():
-        raise ValueError("Remote project directory unavailable")
+    if not cwd.is_absolute():
+        raise ValueError("Use an absolute remote directory")
+    check_directory(cwd)
+    return cwd
+
+
+def start(directory: Path, desktop: str, path: str) -> None:
+    cwd = project_directory(path)
+    application(desktop)
     # Type=exec waits for the private runtime directory to exist. The manager
     # removes it and all remaining children when the compositor exits.
     subprocess.run(
@@ -91,13 +98,18 @@ def start(directory: Path, desktop: str, path: str) -> None:
             str(Path(__file__).with_name("remote.conf")),
         ],
         check=True,
+        stderr=subprocess.PIPE,
+        text=True,
     )
 
 
 def handle(message: dict[str, str]) -> dict[str, object]:
     op = message["op"]
     if op == "list":
+        project_directory(message["path"])
         return dict(status="ok", apps=catalogue())
+    if not os.environ.get("XDG_RUNTIME_DIR"):
+        raise ValueError("Remote user session unavailable. XDG_RUNTIME_DIR is unset.")
     runtime = Path(os.environ["XDG_RUNTIME_DIR"])
     if op == "sessions":
         return dict(status="ok", sessions=sessions(runtime, message["path"]))
@@ -146,6 +158,12 @@ def serve() -> None:
         if not isinstance(message, dict) or not all(isinstance(v, str) for v in message.values()):
             raise ValueError("Invalid remote request")
         reply = handle(message)
+    except DirectoryError as error:
+        reply = dict(status="error", summary=error.summary, error=str(error))
+    except subprocess.CalledProcessError as error:
+        # CalledProcessError includes the whole command and its environment flags.
+        reason = (error.stderr or "").strip()[:512] or f"Exit status {error.returncode}"
+        reply = dict(status="error", error=f"Remote command failed · {reason}")
     except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
         reply = dict(status="error", error=str(error))
     print(json.dumps(reply), flush=True)

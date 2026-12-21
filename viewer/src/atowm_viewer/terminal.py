@@ -15,7 +15,10 @@ from dataclasses import dataclass, field
 from types import FrameType
 from typing import Literal
 
+from atowm_common.projects import DirectoryError, DirectoryIssue
+
 from atowm_viewer import Target, ssh_environment, zmx
+from atowm_viewer.project import ENTER_DIRECTORY
 from atowm_viewer.reports import reports
 
 
@@ -78,7 +81,7 @@ def _shell_script(path: str, remote: str, session: str) -> str:
     # A remote command passes through the user's shell before sh.
     # Encode every byte, including quotes and shell metacharacters.
     encoded = "".join(f"\\0{byte:03o}" for byte in path.encode())
-    script = 'if [ -n "$1" ]; then cd "$(printf "%b" "$1")" || exit 1; fi; '
+    script = 'dir=$(printf "%b" "$1")\n' + ENTER_DIRECTORY if path else ""
     if remote:
         # A resumed shell still has its original environment. Point that
         # address at this login's socket, even if the old sshd is alive.
@@ -95,7 +98,8 @@ def _shell_script(path: str, remote: str, session: str) -> str:
             f"export ATOWM_SOCKET={endpoint} ATOWM_TOKEN=remote; fi; " + script
         )
     if session:
-        script += f"zmx attach {session}"
+        # Keep zmx failures separate from the directory check's exit codes.
+        script += f"zmx attach {session} || exit 1"
     else:
         # Logging out can return the last command's failure status. Only a
         # failed shell invocation should offer a fallback after a successful cd.
@@ -213,8 +217,17 @@ def interact(login: Login, local: str) -> None:
         if status != 255:
             if not login.project and not isinstance(login.mode, Persistent):
                 return
-            print("\nProject shell exited.  [Enter] Plain SSH login   [Q] Close", flush=True)
-            if choose("") == "q":
+            if login.project and status in DirectoryIssue:
+                print(f"\n{DirectoryError(DirectoryIssue(status), login.target.path)}")
+                print("[R] Retry project   [Enter] Plain SSH login   [Q] Close", flush=True)
+                action = choose("r")
+                if action == "r":
+                    delay = 0
+                    continue
+            else:
+                print("\nProject shell exited.  [Enter] Plain SSH login   [Q] Close", flush=True)
+                action = choose("")
+            if action == "q":
                 raise Closed
             login.fallback()
             delay = 0

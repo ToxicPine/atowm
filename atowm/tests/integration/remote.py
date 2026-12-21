@@ -261,6 +261,18 @@ try:
             pump(lambda: failed.ended and len(notices) == 3)
             assert "Could not open Editor" in notices[-1].title
             assert notices[-1].body == "Missing application"
+        # The path can vanish between discovery and launch. The real helper
+        # rejects it immediately, even if a subsequent SSH connection would fail.
+        with (
+            patch("atowm_viewer.client.request", request),
+            patch("atowm_viewer.client.attach") as attach,
+        ):
+            missing = Target.parse("ssh://example/missing-project")
+            failed = Viewer(missing, session, "Editor", "kitty.desktop")
+            pump(lambda: failed.ended and len(notices) == 4)
+            assert notices[-1].title == "Could not open Editor on example"
+            assert notices[-1].body == "Directory not found · /missing-project"
+            attach.assert_not_called()
         check_close_notifications()
         print("Guest resize, stall recovery, reattach, intentional close and window loss passed")
 finally:

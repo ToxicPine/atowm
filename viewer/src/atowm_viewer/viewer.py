@@ -93,7 +93,7 @@ class Viewer:
             return
 
         def worker() -> None:
-            # A lost start reply can mean success. Always probe the original ID,
+            # A lost start reply can mean success. Probe the original ID,
             # never issue a second start, even if the first attempt timed out.
             error = ""
             if desktop:
@@ -105,6 +105,10 @@ class Viewer:
                         desktop=desktop,
                         path=self.target.path,
                     )
+                except client.Rejected as exc:
+                    # The remote explicitly declined. There is nothing to reattach.
+                    GLib.idle_add(self.attached, None, str(exc))
+                    return
                 except Exception as exc:
                     error = str(exc) or "The server did not confirm the launch."
             try:
