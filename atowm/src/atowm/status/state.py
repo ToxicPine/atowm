@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 
 from atowm.reading import Failed, Ready, State, Unavailable
 from atowm.status import dbus, displays, network, power, system
@@ -29,6 +29,21 @@ class Radio(Device[system.RadioState]):
         self.retry = 0
         self.deadline = 0.0
         super().__init__(pool, report, name, lambda: operation(None), absent="No adapter")
+
+    def observe_inventory(
+        self,
+        result: Future[system.NetworkDevices],
+        lookup: Callable[[system.NetworkDevices], system.RadioState | None],
+    ) -> None:
+        # Reserve this queue until the inventory and per-radio detail are in.
+        # Never wait on another worker from inside the pool.
+        self.running = True
+
+        def ready() -> None:
+            if not self.stopped:
+                self.start(lambda: lookup(result.result()), None)
+
+        result.add_done_callback(lambda _: GLib.idle_add(ready))
 
     def toggle(self, on: bool) -> None:
         if isinstance(self.current, Unavailable) or self.current.value.enabled is None:
@@ -161,6 +176,14 @@ class SystemState:
     def flush(self) -> None:
         self.flush_timer = 0
         pending, self.pending = self.pending, set()
+        # A shared invalidation needs only one NetworkManager enumeration.
+        # Busy radios already have their own ordering and verification rules.
+        both = {self.wifi.refresh, self.mobile.refresh}
+        if both <= pending and not self.wifi.running and not self.mobile.running:
+            pending -= both
+            inventory = self.pool.submit(system.network_devices)
+            self.wifi.observe_inventory(inventory, lambda data: system.wireless(inventory=data))
+            self.mobile.observe_inventory(inventory, lambda data: system.mobile(inventory=data))
         for refresh in pending:
             refresh()
 

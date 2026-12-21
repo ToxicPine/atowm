@@ -36,21 +36,37 @@ class RadioState:
 type RadioOperation = Callable[[bool | None], RadioState | None]
 
 
-def radio(
-    kind: str, device_type: int, enabled: bool | None, detail: Callable[[list[str]], str]
-) -> RadioState | None:
+@dataclass(frozen=True)
+class NetworkDevices:
+    properties: dict[str, bool]
+    types: dict[str, int]
+
+
+def network_devices() -> NetworkDevices:
     # RadioFlags alone also reports rfkill switches on machines with no modem.
-    key = kind + "Enabled"
-    if enabled is not None:
-        set_flag(NM, NM_PATH, NM, key, enabled)
     args = GLib.Variant("(s)", (NM,))
     (props,) = bus_call(NM, NM_PATH, PROPERTIES, "GetAll", args, "(a{sv})").unpack()
     args = GLib.Variant("(ss)", (NM + ".Device", "DeviceType"))
-    devices = [
-        path
-        for path in props["Devices"]
-        if bus_call(NM, path, PROPERTIES, "Get", args, "(v)").unpack()[0] == device_type
-    ]
+    types = {
+        path: bus_call(NM, path, PROPERTIES, "Get", args, "(v)").unpack()[0] for path in props["Devices"]
+    }
+    return NetworkDevices({k: v for k, v in props.items() if isinstance(v, bool)}, types)
+
+
+def radio(
+    kind: str,
+    device_type: int,
+    enabled: bool | None,
+    detail: Callable[[list[str]], str],
+    inventory: NetworkDevices | None,
+) -> RadioState | None:
+    key = kind + "Enabled"
+    if enabled is not None:
+        set_flag(NM, NM_PATH, NM, key, enabled)
+        inventory = None  # A write always requires a new read-back.
+    current = inventory or network_devices()
+    props = current.properties
+    devices = [path for path, value in current.types.items() if value == device_type]
     if not devices:
         return None
     if not props["NetworkingEnabled"]:
@@ -66,12 +82,16 @@ def radio(
         return RadioState(True, "Connection unknown")
 
 
-def wireless(enabled: bool | None = None) -> RadioState | None:
-    return radio("Wireless", 2, enabled, network.wifi_detail)  # NM_DEVICE_TYPE_WIFI
+def wireless(
+    enabled: bool | None = None, *, inventory: NetworkDevices | None = None
+) -> RadioState | None:
+    return radio("Wireless", 2, enabled, network.wifi_detail, inventory)  # NM_DEVICE_TYPE_WIFI
 
 
-def mobile(enabled: bool | None = None) -> RadioState | None:
-    return radio("Wwan", 8, enabled, lambda _: network.mobile_detail())  # NM_DEVICE_TYPE_MODEM
+def mobile(enabled: bool | None = None, *, inventory: NetworkDevices | None = None) -> RadioState | None:
+    return radio(
+        "Wwan", 8, enabled, lambda _: network.mobile_detail(), inventory
+    )  # NM_DEVICE_TYPE_MODEM
 
 
 def bluetooth(enabled: bool | None = None) -> RadioState | None:

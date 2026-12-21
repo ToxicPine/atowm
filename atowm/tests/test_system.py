@@ -42,6 +42,32 @@ class SystemControls(unittest.TestCase):
             )
             self.assertEqual(run.call_args_list, [call(*args, "set", "1%"), call(*args, "info")])
 
+    def test_shared_enumeration_is_never_used_as_write_confirmation(self) -> None:
+        props = {
+            "Devices": GLib.Variant("ao", ["/wifi", "/modem"]),
+            "NetworkingEnabled": GLib.Variant("b", True),
+            "WirelessEnabled": GLib.Variant("b", False),
+            "WirelessHardwareEnabled": GLib.Variant("b", True),
+            "WwanEnabled": GLib.Variant("b", False),
+            "WwanHardwareEnabled": GLib.Variant("b", False),
+        }
+        replies = [
+            GLib.Variant("(a{sv})", (props,)),
+            GLib.Variant("(v)", (GLib.Variant("u", 2),)),
+            GLib.Variant("(v)", (GLib.Variant("u", 8),)),
+        ]
+        with patch.object(
+            system, "bus_call", side_effect=replies + [GLib.Variant("()", ())] + replies
+        ) as read:
+            inventory = system.network_devices()
+            self.assertEqual(system.wireless(inventory=inventory), system.RadioState(False))
+            self.assertEqual(
+                system.mobile(inventory=inventory), system.RadioState(None, "Hardware blocked")
+            )
+            self.assertEqual(read.call_count, 3)
+            system.wireless(False, inventory=inventory)
+            self.assertEqual(read.call_count, 7)
+
     def test_wireless_hardware_switch_and_readback(self) -> None:
         props = {
             "Devices": GLib.Variant("ao", ["/device"]),
