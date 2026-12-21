@@ -89,12 +89,15 @@ The bar on each screen shows the visible workspace’s SSH login next to the
 network name. If you leave out the username, atowm asks OpenSSH which user
 it would use for the alias. Hover for the status in words and any explicit port.
 
-Visible workspaces for the same destination and port share an authenticated
-SSH connection. Checking reachability needs no remote command. OpenSSH sends keepalives
-after three seconds of inactivity and allows two missed replies. The bar
-turns orange after a loss, then red after 15 seconds. It keeps retrying.
-The connection stays open for 30 seconds after switching away for quick
-returns. Remote app discovery and pending zmx closes can reuse it.
+The server icon is **green** once SSH authenticates, **orange** while connecting
+or just after a drop, and **red** after 15 seconds without a connection.
+Retries continue while the icon is red.
+
+Visible workspaces for the same destination and port share one SSH connection.
+Checking reachability runs no remote command. OpenSSH sends keepalives after
+three seconds of inactivity and allows two missed replies. The connection
+stays open for 30 seconds after switching away. Remote app discovery and
+pending zmx closes can reuse it.
 
 A green icon with **Remote apps unavailable** is normal on an SSH-only
 machine. Local wrappers still work. Hover over the launcher status for the
