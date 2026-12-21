@@ -79,7 +79,7 @@ class GuideSurface(Gtk.Window):
 
         # Paint our own opaque strip above the normal bar, including when
         # a fullscreen client has covered it. Never change the reserved area.
-        self.heading = box(spacing=7, style="topbar")
+        self.heading = box(spacing=8, style="topbar")
         self.heading.get_style_context().add_class("guideTitle")
         self.heading.set_size_request(-1, BAR_HEIGHT)
         self.heading.connect("draw", chrome.topbar)
@@ -118,6 +118,7 @@ class GuideSurface(Gtk.Window):
         for child in self.heading.get_children():
             child.destroy()
         state = self.ui.activity.status(task, show_time=False)
+        # Keep the title aligned while browsing tasks with and without a status.
         state.set_size_request(14, -1)
         self.heading.add(state)
         name = optical_label(task.title, "taskTitle", 48)
@@ -126,7 +127,7 @@ class GuideSurface(Gtk.Window):
             folder = Gtk.Image.new_from_icon_name("folder-symbolic", Gtk.IconSize.MENU)
             folder.set_pixel_size(14)
             folder.get_style_context().add_class("project")
-            folder.set_margin_start(9)
+            folder.set_margin_start(6)
             self.heading.add(folder)
             remote = task.remote
             path = (remote.path or "~") if remote else (Path(task.project).name or "/")
@@ -134,7 +135,8 @@ class GuideSurface(Gtk.Window):
             self.heading.add(project)
             if self.available >= 340 and not remote:
                 branch = self.ui.activity.branch(task.cwd, live=False)
-                branch.set_margin_start(9)
+                branch.set_margin_start(6)
+                branch.set_spacing(self.heading.get_spacing())
                 self.heading.add(branch)
         number = optical_label(str(index % 9 + 1), "workspaceNumber")
         self.heading.pack_end(number, False, False, 0)

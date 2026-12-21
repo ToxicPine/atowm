@@ -9,6 +9,7 @@ from typing import Literal
 from atowm.status.capture import Source
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gtk
+from atowm.ui.widgets import label
 
 type Shortcuts = tuple[str, tuple[tuple[str, str], ...]]
 type Tone = Literal["muted", "pending", "live", "warning"]
@@ -55,8 +56,13 @@ class StatusButton(Gtk.Button):
         self.previous: Status | None = None
         self.get_style_context().add_class("statusItem")
         self.set_can_focus(False)
-        self.set_always_show_image(True)
-        self.set_image_position(Gtk.PositionType.RIGHT)
+        self.row = Gtk.Box()
+        self.caption = label("")
+        self.row.add(self.caption)
+        self.icon: glyphs.Icon | None = None
+        self.add(self.row)
+        self.row.show()
+        self.set_no_show_all(True)
         self.connect("clicked", lambda _: item.activate())
         self.refresh()
 
@@ -69,13 +75,19 @@ class StatusButton(Gtk.Button):
             context.remove_class(self.previous.tone)
         context.add_class(status.tone)
         self.set_sensitive(status.enabled)
-        self.set_label(status.label)
-        if not self.previous or self.previous.glyph != status.glyph:
-            icon = None
-            if status.glyph:
-                icon = glyphs.Icon(status.glyph)
-                icon.set_margin_start(4)
-            self.set_image(icon)
+        self.caption.set_text(status.label)
+        self.caption.set_visible(bool(status.label))
+        if status.glyph is not None:
+            if self.icon is None:
+                self.icon = glyphs.Icon(status.glyph)
+                self.row.add(self.icon)
+                self.icon.show()
+            else:
+                self.icon.display(status.glyph)
+        elif self.icon is not None:
+            self.icon.destroy()
+            self.icon = None
+        self.set_visible(bool(status.label) or self.icon is not None)
         self.set_tooltip_text(status.tooltip)
         self.get_accessible().set_name(status.tooltip)
         self.previous = status

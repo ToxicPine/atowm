@@ -11,11 +11,10 @@ from atowm.ui.widgets import label, set_class
 
 class Server(Gtk.Box):
     def __init__(self) -> None:
-        super().__init__(spacing=4)
+        super().__init__()
         self.connection: Connection | None = None
         self.detach: list[Callable[[], None]] = []
         self.connect("destroy", lambda _: self.display(None))
-        self.add(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
         self.icon = glyphs.Icon(glyphs.SERVER)
         self.add(self.icon)
         self.name = label("", "linkName", 28)

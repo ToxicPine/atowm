@@ -10,7 +10,7 @@ import time
 import weakref
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from itertools import batched
+from itertools import batched, pairwise
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
@@ -32,6 +32,7 @@ from atowm.status import battery, dbus, displays, power, system
 from atowm.status import network as links
 from atowm.status.capture import Sink, Source
 from atowm.status.controls import Controls, tile_row_sizes
+from atowm.status.item import Status, StatusItem
 from atowm.status.state import Radio
 from atowm.status.topbar import BarOptions, TopBar
 from atowm.theme import COLORS, NOTICE, chrome, load_theme
@@ -393,8 +394,11 @@ def check_dividers(bar: TopBar) -> None:
     row = bar.window.get_child()
     assert isinstance(row, Gtk.Box)
     links, *right = row.get_children()
-    assert isinstance(links, Gtk.Box) and links.get_children() == [bar.network, bar.server]
-    assert not bar.server.get_visible()
+    assert isinstance(links, Gtk.Box)
+    network, divider, server = links.get_children()
+    assert network == bar.network and server == bar.server
+    assert isinstance(divider, Gtk.Separator)
+    assert divider.get_visible() == (network.get_visible() and server.get_visible())
     indicators = bar.lamps[Source.SCREEN].get_parent()
     expected = [*bar.items.values(), bar.inbox, bar.controls, indicators]
     if bar.battery is not None:
@@ -403,12 +407,60 @@ def check_dividers(bar: TopBar) -> None:
         expected.append(bar.clock)
     assert right[::2] == expected
     assert len(right) == 2 * len(expected) - 1
-    for divider, section in zip(right[1::2], right[2::2], strict=True):
-        assert divider.get_visible() == section.get_visible()
+    visible = [child for child in right if child.get_visible()]
+    assert visible[::2] == [section for section in right[::2] if section.get_visible()]
+    assert len(visible) % 2 == 1
+    for divider in right[1::2]:
         assert isinstance(divider, Gtk.Separator)
         assert divider.get_orientation() == Gtk.Orientation.VERTICAL
         margin = divider.get_style_context().get_margin(divider.get_state_flags())
         assert margin.left == margin.right > 0
+
+
+def check_bar_spacing(bar: TopBar, *, narrow: bool = False) -> None:
+    # Allocate the strip without mapping another layer surface. Measure text
+    # layouts and the 16px symbol boxes, including padding inside buttons.
+    row = bar.window.get_child()
+    assert isinstance(row, Gtk.Box)
+    row.show_all()
+    check_dividers(bar)
+    bounds = Gdk.Rectangle()
+    bounds.width = row.get_preferred_width()[0] if narrow else 1024
+    bounds.height = 30
+    row.size_allocate(bounds)
+
+    def spans(widget: Gtk.Widget) -> Iterator[tuple[Gtk.Widget, int, int]]:
+        if not widget.get_visible():
+            return
+        if isinstance(widget, Gtk.Container):
+            for child in widget.get_children():
+                yield from spans(child)
+        elif isinstance(widget, Gtk.Label):
+            x, _ = widget.get_layout_offsets()
+            yield widget, x, x + widget.get_layout().get_pixel_size()[0]
+        else:
+            rect = widget.get_allocation()
+            center = rect.x + rect.width // 2
+            if isinstance(widget, Gtk.Separator):
+                yield widget, center, center + 1
+            else:
+                assert isinstance(widget, (glyphs.Icon, Gtk.Image))
+                yield widget, center - 8, center + 8
+
+    left, *right = row.get_children()
+    links = list(spans(left))
+    controls = [span for section in right for span in spans(section)]
+    assert links[0][1] == bounds.x + 13
+    assert controls[-1][2] == bounds.width - 13
+    for group in (links, controls):
+        for (a, _, end), (b, start, _) in pairwise(group):
+            if isinstance(a, Gtk.Separator) or isinstance(b, Gtk.Separator):
+                gap = 13
+            elif isinstance(a, Gtk.Label) or isinstance(b, Gtk.Label):
+                gap = 8
+            else:
+                gap = 14  # Adjacent capture indicators
+            assert start - end == gap, (a, b, start - end, gap)
 
 
 def exercise_glyphs() -> None:
@@ -452,7 +504,6 @@ def exercise_topbar() -> None:
         assert isinstance(icon, glyphs.Icon)
         assert icon.size == icon.glyph.grid == glyphs.STATUS_GRID
     # Unmapped bars exercise both extremes without reserving extra screen space.
-    provider = shell.bars.items["waterfall"]
     compact = TopBar(
         shell.catalogue,
         monitor,
@@ -463,13 +514,17 @@ def exercise_topbar() -> None:
         ),
     )
     assert compact.clock is None and compact.battery is None
-    check_dividers(compact)
+    compact.network.display(links.Link("Offline"), "", "")
+    check_bar_spacing(compact)
     compact.window.destroy()
 
+    provider = StatusItem(lambda: None)
+    muted = StatusItem(lambda: None)
+    muted.publish(Status("Skydiving", "Muted", glyph=glyphs.MUTED_MIC))
     other = TopBar(
         shell.catalogue,
         monitor,
-        {"first": provider, "second": provider},
+        {"first": provider, "second": muted},
         shell.system.controls,
         options=BarOptions.from_settings(
             {"clock": {"showDate": True}, "battery": {"showPercentage": True}}
@@ -487,7 +542,22 @@ def exercise_topbar() -> None:
     other.battery.display(battery.Battery(73, 2, 1))
     assert other.battery.icon.get_pixel_size() == 16
     assert other.battery.percent.get_visible() and other.battery.percent.get_text() == "73%"
-    check_dividers(other)
+    other.server.name.set_text("builder@atlas")
+    other.server.show()
+    other.network.display(links.Link("Ethernet"), "eth0", "")
+    check_bar_spacing(other)
+    other.network.display(links.Link("Studio", 72), "wlan0", "")
+    other.battery.display(battery.Battery(8, 2, 3))
+    check_bar_spacing(other, narrow=True)
+    provider.publish(Status("", "Unavailable"))
+    other.items["first"].refresh()
+    muted.publish(Status("", "Muted", glyph=glyphs.MUTED_MIC))
+    other.items["second"].refresh()
+    other.battery.display(battery.Battery(100, 4, 1))
+    check_bar_spacing(other)
+    other.network.update(Failed("Unavailable"))
+    other.battery.display(None)
+    check_bar_spacing(other)
     other.window.destroy()
     pump(lambda: bar.window.get_allocated_width() == 1440, "Sidebar did not start collapsed")
     assert shell.window.get_allocated_width() == chrome.GRIP_WIDTH
@@ -3258,7 +3328,7 @@ def exercise_waterfall() -> None:
             pump(lambda: provider.status.label == label, "Waterfall state did not change")
             for bar in bars.views.values():
                 button = bar.items["waterfall"]
-                assert button.get_label() == label
+                assert button.caption.get_text() == label
                 assert button.get_sensitive() == (command is not None)
                 assert bar.lamps[Source.SCREEN].active == (phase == "sharing")
                 button.clicked()
@@ -3293,8 +3363,8 @@ def exercise_waterfall() -> None:
             assert provider.status.sources == {Source.SCREEN}
             for bar in bars.views.values():
                 button = bar.items["waterfall"]
-                assert button.get_label() == "Skydiving"
-                image = button.get_image()
+                assert button.caption.get_text() == "Skydiving"
+                image = button.icon
                 if value == "muted":
                     assert isinstance(image, glyphs.Icon) and image.get_visible()
                     assert image.size == glyphs.STATUS_GRID
@@ -3305,13 +3375,13 @@ def exercise_waterfall() -> None:
                     assert image is None
         status.set_state(GLib.Variant("(sb)", ("stopping", False)))
         pump(lambda: provider.status.label == "Stopping", "Missing stop while muted")
-        assert all(bar.items["waterfall"].get_image() is None for bar in bars.views.values())
+        assert all(bar.items["waterfall"].icon is None for bar in bars.views.values())
         status.set_state(GLib.Variant("(sb)", ("sharing", False)))
         pump(lambda: provider.status.label == "Skydiving", "Missing muted session")
-        assert all(bar.items["waterfall"].get_image() is not None for bar in bars.views.values())
+        assert all(bar.items["waterfall"].icon is not None for bar in bars.views.values())
         actions.remove_action("mic")
         pump(lambda: "Skydive microphone" not in provider.status.tooltip, "Stale microphone hint")
-        assert all(bar.items["waterfall"].get_image() is None for bar in bars.views.values())
+        assert all(bar.items["waterfall"].icon is None for bar in bars.views.values())
     finally:
         Gio.bus_unown_name(owner)
         bus.unexport_action_group(registration)

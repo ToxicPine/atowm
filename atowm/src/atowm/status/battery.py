@@ -114,7 +114,7 @@ class BatteryIndicator(Gtk.Button):
     def __init__(self, show_percentage: bool) -> None:
         super().__init__()
         self.set_can_focus(False)
-        row = Gtk.Box(spacing=5)
+        row = Gtk.Box()
         self.add(row)
         row.show()
         self.get_style_context().add_class("battery")
@@ -122,7 +122,6 @@ class BatteryIndicator(Gtk.Button):
         self.icon.set_pixel_size(16)
         self.icon.set_size_request(glyphs.STATUS_GRID, glyphs.STATUS_GRID)
         self.percent = label("")
-        self.percent.set_xalign(0.5)
         row.add(self.icon)
         row.add(self.percent)
         self.icon.show()
