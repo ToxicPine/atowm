@@ -57,6 +57,8 @@
   box-shadow: inset 2px 0 @primaryHighlight, inset 0 1px @border, inset 0 -1px @enamelDeep;
 }
 .inboxRow .noticeHeadline { border: 0; padding: 10px 14px; }
+/* The wrapped body supplies the other 2px of the 4px line gap. */
+.inboxRow.chosen.hasBody .noticeHeadline { padding-bottom: 2px; }
 .inboxRow .subject { color: @textStrong; font-weight: bold; }
 .inboxRow .noticeBody { margin: 0 14px; }
 .workspace .inboxRow scrolledwindow, .workspace .inboxRow viewport { background: transparent; }

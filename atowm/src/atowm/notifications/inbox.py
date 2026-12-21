@@ -57,6 +57,7 @@ class InboxRow(Gtk.Box):
         self.detail = box(True, 10, "noticeDetail")
         self.reveal.add(self.detail)
         if item.body:
+            self.get_style_context().add_class("hasBody")
             pane = VerticalScroll()
             pane.get_style_context().add_class("noticeBody")
             pane.set_propagate_natural_height(True)
@@ -239,11 +240,13 @@ class Inbox(SearchOverlay):
 
     @property
     def page_size(self) -> int:
-        if not self.selected:
+        if len(self.ids) < 2:
             return 1
-        # Reserve the open message, then count the headlines that fit beside it.
+        # An open headline has less bottom padding. Measure a closed one,
+        # excluding any detail that is still animating out.
         selected = self.by_id[self.selected]
-        headline = selected.get_allocated_height() - selected.reveal.get_allocated_height()
+        other = self.by_id[self.ids[0 if self.index else 1]]
+        headline = other.get_allocated_height() - other.reveal.get_allocated_height()
         space = self.scroll.get_vadjustment().get_page_size() - selected.get_allocated_height()
         return 1 + max(0, int(space) // max(1, headline))
 

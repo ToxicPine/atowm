@@ -1863,9 +1863,14 @@ def check_leading(first: Gtk.Label, second: Gtk.Label) -> None:
     """Compare rendered baselines, including GTK's centering inside each line."""
     def baseline(line: Gtk.Label) -> float:
         _, y = line.get_layout_offsets()
-        return y + line.get_layout().get_baseline() / Pango.SCALE
+        # Scrolled text and its headline can live in separate GDK windows.
+        origin = line.translate_coordinates(line.get_toplevel(), 0, y - line.get_allocation().y)
+        assert origin
+        return origin[1] + line.get_layout().get_baseline() / Pango.SCALE
 
-    assert baseline(second) - baseline(first) == 22, (first.get_text(), second.get_text())
+    # Pango centers a 17px font in a 22px wrapped line at a half-pixel offset.
+    gap = baseline(second) - baseline(first)
+    assert abs(gap - 22) <= 0.5, (first.get_text(), second.get_text(), gap)
 
 
 def exercise_launcher(task: Task) -> None:
@@ -2975,6 +2980,14 @@ def exercise_notifications() -> None:
     pane = chosen.detail.get_children()[0]
     assert pane.get_allocated_height() == 3 * 22
     assert chosen.reveal.get_allocated_height() == chosen.detail.get_allocated_height()
+    headline = chosen.header.get_parent()
+    assert isinstance(headline, Gtk.Box) and isinstance(pane, Gtk.ScrolledWindow)
+    subject = headline.get_children()[-1]
+    viewport = pane.get_child()
+    assert isinstance(viewport, Gtk.Viewport)
+    message = viewport.get_child()
+    assert isinstance(subject, Gtk.Label) and isinstance(message, Gtk.Label)
+    check_leading(subject, message)
     unread = {i for i in inbox.ids if not feed.history[i].read}
     adjustment = inbox.scroll.get_vadjustment()
     adjustment.set_value(0)
