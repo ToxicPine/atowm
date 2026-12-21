@@ -45,7 +45,8 @@ The retry menu counts as an idle prompt and never opens a local shell.
 Each terminal owns its connection. SSH checks a quiet connection every
 five seconds and allows two missed replies. On the first login, atowm
 checks whether the host’s `sh` can find [zmx](https://zmx.sh/) on its
-PATH. The check and the shell share one SSH login.
+PATH. The remote package includes zmx. On an SSH-only host, you can install
+zmx separately. The check and the shell share one SSH login.
 
 - **With zmx**, each Kitty window gets a unique session name. Reconnecting
   in that window attaches to the same shell, including its working

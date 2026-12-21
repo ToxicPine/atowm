@@ -1,5 +1,5 @@
 { lib, stdenvNoCC, makeWrapper, gobject-introspection, glib, wrapGAppsHook3
-, sway-unwrapped, systemd, wayvnc, neatvnc, socat, dbus, xwayland, kitty, mesa, pythonSet }:
+, sway-unwrapped, systemd, wayvnc, neatvnc, socat, dbus, xwayland, kitty, mesa, zmx, pythonSet }:
 let
   env = pythonSet.mkVirtualEnv "atowm-remote-env" { atowm-remote = [ ]; atowm-tools = [ ]; };
   # Neat VNC 1.0.4 otherwise redraws the entire desktop after a 1x1 idle probe.
@@ -23,6 +23,12 @@ in stdenvNoCC.mkDerivation {
   installPhase = ''
     mkdir -p "$out/bin"
     ln -s ${env}/bin/atowmctl "$out/bin/atowmctl"
+    # SSH terminals probe zmx directly, outside the remote helper's wrapper.
+    ln -s ${lib.getExe zmx} "$out/bin/zmx"
+  '';
+  doInstallCheck = true;
+  installCheckPhase = ''
+    HOME="$TMPDIR" XDG_RUNTIME_DIR="$TMPDIR" PATH="$out/bin" zmx --version
   '';
   preFixup = ''
     for command in atowm-remote atowm-remote-host; do

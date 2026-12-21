@@ -53,7 +53,11 @@
       };
       build = path: pkgs: pkgs.callPackage path { pythonSet = workspaceFor pkgs; };
       packageFor = build ./atowm/package.nix;
-      remoteFor = build ./remote/package.nix;
+      remoteFor = pkgs: pkgs.callPackage ./remote/package.nix {
+        pythonSet = workspaceFor pkgs;
+        # The pinned 26.05 package set doesn't include zmx yet.
+        zmx = pkgs.zmx or inputs.nixpkgs-unstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.zmx;
+      };
       viewerFor = build ./viewer/package.nix;
       toolsFor = build ./tools/package.nix;
       kittyThemeFor = build ./kitty-theme/package.nix;
