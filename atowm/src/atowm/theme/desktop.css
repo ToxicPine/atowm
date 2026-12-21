@@ -50,20 +50,18 @@
 }
 .stripe.arriving { animation: stripeReveal 110ms ease-out; }
 .rail .row button, .rail .selected button { padding: 10px 13px 10px 10px; border: 0; }
-.rail .row button:hover, .rail .selected button:hover { background: transparent; }
-.rail .row button.actions, .rail .selected button.actions {
-  margin: 32px 7px 0 0; padding: 0 6px; min-height: 18px;
+.rail .row button:not(.menuTrigger):hover, .rail .selected button:not(.menuTrigger):hover {
+  background: transparent;
 }
-.rail button.actions label { color: @textSubtle; opacity: 0; transition: opacity 90ms ease-out; }
-.rail button:hover + button.actions label, .rail button.actions:hover label,
-.rail button.actions:focus label { opacity: 1; }
-.rail .row button.actions:hover label { color: @text; }
-.rail .selected button.actions label { color: @glassText; }
-.rail .selected button.actions:hover label, .rail .selected button.actions:focus label {
-  color: @glassHighlight;
+.rail .row button.menuTrigger, .rail .selected button.menuTrigger {
+  margin-right: 7px; padding: 0; min-width: 29px; min-height: 27px;
 }
+.rail button.menuTrigger > label { opacity: 0; transition: opacity 90ms ease-out; }
+.rail button:hover + button.menuTrigger > label, .rail button.menuTrigger:hover > label,
+.rail button.menuTrigger:focus > label, .rail button.menuTrigger:checked > label { opacity: 1; }
+.rail .selected button.menuTrigger > label { color: @glassText; }
 .taskTitle { font-weight: 700; color: @text; }
-.rail button .taskTitle { margin-right: 24px; }
+.rail button .taskTitle { margin-right: 29px; }
 .muted, .project, .branch { color: @textMuted; }
 .running, .elapsed { color: @info; }
 .elapsed { margin-left: 4px; }

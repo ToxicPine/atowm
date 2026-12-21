@@ -90,6 +90,12 @@ def _branch(cr: cairo.Context) -> None:
         cr.stroke()
 
 
+def _pin(cr: cairo.Context) -> None:
+    path(cr, ((2, -6), (6, -2), (4, -2), (1, 2), (1, 5), (-5, -1), (-2, -1), (2, -4)))
+    cr.close_path()
+    path(cr, ((-2, 2), (-6, 6)))
+
+
 def _mobile(cr: cairo.Context) -> None:
     for i in range(4):
         cr.rectangle(i * 7 - 12, 6 - i * 5, 3, 5 + i * 5)
@@ -201,6 +207,7 @@ def draw_status_slash(cr: cairo.Context) -> None:
 
 # The small status marks are drawn at their final optical weight.
 CLOSE = Glyph(lambda cr: cross(cr, 5.5), 2.2, 16, cairo.LineCap.BUTT)
+PIN = Glyph(_pin, 1.4, 16)
 BRANCH = Glyph(_branch, 1.25, 14, cairo.LineCap.BUTT)
 WORK = {
     "complete": Glyph(lambda cr: path(cr, ((-4.5, 0), (-1.5, 3), (4.5, -3.5))), 2.25, 14),

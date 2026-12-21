@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterable
 from html import escape
 
 from atowm.theme import COLORS
+from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, Gtk, Pango
 
 LINE_GAP = 4
@@ -163,14 +164,44 @@ def button(
     return widget
 
 
-def menu(anchor: Gtk.Widget, items: Iterable[tuple[str, Callable[[], object]]]) -> None:
-    popup = Gtk.Menu()
-    for text, callback in items:
-        item = Gtk.MenuItem(label=text)
-        item.connect("activate", lambda _, f=callback: f())
-        popup.append(item)
-    popup.show_all()
-    popup.popup_at_widget(anchor, Gdk.Gravity.SOUTH_WEST, Gdk.Gravity.NORTH_WEST, None)
+class ActionMenu(Gtk.MenuButton):
+    """Prefer the right of the trigger. GTK flips or slides the menu at screen edges."""
+
+    def __init__(self, title: str) -> None:
+        super().__init__()
+        self.set_label("⋯")
+        self.set_tooltip_text(title)
+        self.get_accessible().set_name(title)
+        self.get_style_context().add_class("menuTrigger")
+        self.set_direction(Gtk.ArrowType.RIGHT)
+        self.menu = Gtk.Menu()
+        self.menu.set_valign(Gtk.Align.START)
+        self.menu.set_reserve_toggle_size(False)
+        self.menu.get_style_context().add_class("actionMenu")
+        self.set_popup(self.menu)
+        self.connect("unmap", self._dismiss)
+
+    def _dismiss(self, _: Gtk.Widget) -> None:
+        # A live update can replace the row while its menu still has the grab.
+        if self.get_active():
+            self.menu.deactivate()
+
+    def add_action(
+        self, text: str, icon: glyphs.Glyph, callback: Callable[[], object], *, destructive: bool = False
+    ) -> None:
+        item = Gtk.MenuItem()
+        if destructive:
+            if self.menu.get_children():
+                self.menu.append(Gtk.SeparatorMenuItem(visible=True))
+            item.get_style_context().add_class("destructive")
+        row = box(spacing=11)
+        row.add(glyphs.Icon(icon, 16))
+        row.add(label(text))
+        item.add(row)
+        item.get_accessible().set_name(text)
+        item.connect("activate", lambda _: callback())
+        self.menu.append(item)
+        item.show_all()
 
 
 def picker(items: Iterable[tuple[str, str]]) -> Gtk.ComboBoxText:

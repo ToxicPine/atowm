@@ -11,10 +11,11 @@ from atowm_common.colors import accent
 
 from atowm.model import SECTIONS, Catalogue, Task
 from atowm.theme import chrome
+from atowm.ui import glyphs
 from atowm.ui.bindings import GLib, Gtk, Layer
 from atowm.ui.motion import RESIZE, Transition, ease_in_out, enabled
 from atowm.ui.shortcuts import LEGEND
-from atowm.ui.widgets import TextLines, box, button, label, optical_label, set_class
+from atowm.ui.widgets import ActionMenu, TextLines, box, label, optical_label, set_class
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -157,6 +158,27 @@ class Rail(Gtk.Stack):
         self.set_visible_child_name("collapsed" if collapsed else "open")
 
 
+def task_actions(ui: Shell, task: Task) -> ActionMenu:
+    actions = ActionMenu("Task actions")
+    actions.menu.set_property("rect-anchor-dx", chrome.RIM)
+    actions.add_action(
+        "Unpin" if task.pinned else "Pin", glyphs.PIN, lambda: ui.edit_workspace(task, "pin")
+    )
+    if task.attention:
+        actions.add_action("Dismiss attention", glyphs.CHECK, lambda: ui.edit_workspace(task, "ack"))
+    if task.status == "snoozed":
+        actions.add_action("Wake", glyphs.SUN, lambda: ui.edit_workspace(task, "wake"))
+    else:
+        actions.add_action("Snooze", glyphs.MOON, lambda: ui.edit_workspace(task, "snooze"))
+    actions.add_action(
+        "Close workspace…",
+        glyphs.CLOSE,
+        lambda: ui.close_workspace(task, confirm=True),
+        destructive=True,
+    )
+    return actions
+
+
 class Row(Gtk.Box):
     """Keep task content, branch subscriptions and clocks alive across focus moves."""
 
@@ -174,10 +196,12 @@ class Row(Gtk.Box):
         self.open_button.add(ui.activity.content(task))
         self.open_button.connect("clicked", lambda _: ui.open(task))
         content.add(self.open_button)
-        actions = button("⋯", lambda b: ui.actions(b, task), "Task actions", "actions")
-        actions.set_halign(Gtk.Align.END)
-        actions.set_valign(Gtk.Align.START)
-        content.add_overlay(actions)
+        self.actions = task_actions(ui, task)
+        self.actions.set_halign(Gtk.Align.END)
+        self.actions.set_valign(Gtk.Align.START)
+        # Keep the project line outside the menu's anchor rectangle.
+        self.actions.set_margin_top(27)
+        content.add_overlay(self.actions)
         self.pack_start(content, True, True, 0)
 
     def highlight(self, ui: Shell, output: str | None, focused: bool, animate: bool) -> None:

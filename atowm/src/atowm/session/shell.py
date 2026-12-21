@@ -9,7 +9,6 @@ import signal
 import subprocess
 import tempfile
 import threading
-from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -35,7 +34,6 @@ from atowm.ui.guide import Guide
 from atowm.ui.motion import Transition, enabled
 from atowm.ui.overlay import Overlay
 from atowm.ui.shortcuts import Help
-from atowm.ui.widgets import menu
 from atowm.workspaces import rail
 from atowm.workspaces.activity import Activity
 from atowm.workspaces.create import Create
@@ -405,17 +403,6 @@ class Shell:
         animate = changed and enabled(self.catalogue)
         for name, section in self.sections.items():
             section.sync(self, groups[name], animate)
-
-    def actions(self, anchor: Gtk.Button, task: Task) -> None:
-        actions = [("Unpin" if task.pinned else "Pin", "pin")]
-        if task.attention:
-            actions.append(("Dismiss attention", "ack"))
-        actions.append(("Wake", "wake") if task.status == "snoozed" else ("Snooze", "snooze"))
-        items: list[tuple[str, Callable[[], object]]] = [
-            (name, lambda a=action: self.edit_workspace(task, a)) for name, action in actions
-        ]
-        items.append(("Close workspace…", lambda: self.close_workspace(task, confirm=True)))
-        menu(anchor, items)
 
     def close_workspace(self, task: Task, *, confirm: bool = False) -> bool:
         if task.id in self.closing or task not in self.catalogue.tasks:
