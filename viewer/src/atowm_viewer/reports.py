@@ -25,6 +25,7 @@ class Reports(socketserver.StreamRequestHandler):
             data = json.loads(line)
             if not isinstance(data, dict) or data.get("op") not in (
                 "remember",
+                "refresh-apps",
                 "lock",
                 "unlock",
                 "title",

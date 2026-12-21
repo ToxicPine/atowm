@@ -44,7 +44,7 @@ class Reports(unittest.TestCase):
             )
 
     def test_controller_commands(self) -> None:
-        for op in ("lock", "unlock"):
+        for op in ("lock", "unlock", "refresh-apps"):
             with (
                 self.subTest(op=op),
                 patch.object(sys, "argv", ["atowmctl", op]),

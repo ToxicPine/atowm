@@ -108,6 +108,14 @@ class Control:
         if op == "unlock":
             self.unlock(task)
             return None
+        if op == "refresh-apps":
+            if not task.remote:
+                raise ValueError("This workspace is local")
+            menu = self.ui.ssh.applications(task.remote)
+            if not menu:
+                raise ValueError("SSH is not connected")
+            menu.refresh(self.ui.notifications.error)
+            return None
         if op == "status":
             return task.snapshot()
         if op in TASK_ACTIONS:

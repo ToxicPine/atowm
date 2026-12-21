@@ -168,11 +168,21 @@ files named by desktop entries. GTK tints symbolic icons for the dark
 background. The launcher and guide share up to 512 distinct icons per SSH
 connection. All other entries stay searchable with a monitor symbol.
 
-The workspace checks again 30 seconds after each refresh and when SSH
-reconnects. It downloads only missing or changed artwork. If one batch
-fails, the rest can still load. A failed transfer retries on the next check.
-If the host can’t read an icon file, atowm tries that icon again when the
-file changes or SSH reconnects.
+**After installing an app**, run `atowmctl refresh-apps` in the controlling
+SSH terminal, or `atowm refresh-apps` from the local controller of that
+workspace. Both schedule the same background check. Success is silent and
+means the check was queued. A local workspace, a missing controller lock
+or a disconnected SSH master returns a JSON error on stderr. If the
+subsequent menu lookup fails, the desktop shows a notification.
+
+The menu loads on the first connection and checks for changes on reconnect.
+There is no periodic polling. The desktop sends its last menu checksum
+with the request. The host checks the desktop entries and icon file
+metadata without decoding the images. If the checksum matches, the host
+sends just the status and checksum. Otherwise it returns the updated list
+in that same reply. Only missing or changed icons need downloading, in
+batches of up to 24. A failed batch leaves later batches free to load.
+The next reconnect or manual check retries missing artwork.
 
 Folders on the same SSH connection share one menu. Switching between them
 doesn’t trigger another lookup. If SSH drops while you’re searching, the
@@ -181,10 +191,10 @@ app shows a notification and leaves your search open so you can retry.
 Opening a new launcher while offline shows only local SSH-capable apps
 until discovery succeeds again.
 
-When you switch away from the last visible workspace on a host, polling
-stops. The menu stays in memory for the SSH connection’s 30-second grace
-period so you can switch back quickly. Closing the launcher leaves this
-background work alone.
+The menu and icons live in memory on your computer. When you switch away
+from the last visible workspace on a host, atowm keeps the connection and
+cache for 30 seconds. Returning within that time reuses both. Closing
+the launcher leaves background work alone.
 
 ## Work in the app
 
@@ -249,7 +259,7 @@ socket after each reconnect. A VNC app keeps one address in its private
 runtime directory and each new attachment reconnects it. The most recent attachment
 receives reports. Processes with access to that remote account can send
 them, so use a trusted account. The local relay accepts lock, unlock,
-title, run state, attention, acknowledgement and a saved SSH launch.
+title, run state, attention, acknowledgement, app refresh and a saved SSH launch.
 The real controller token stays local. The remote end cannot inspect windows,
 inject input, close the workspace or run a command on your computer.
 

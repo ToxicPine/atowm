@@ -11,10 +11,16 @@ from atowm_tools.cli import main as hook
 
 class ControllerOutput(unittest.TestCase):
     def test_history_and_report_streams(self) -> None:
+        offline = '{"error": "SSH is not connected"}'
+        local = '{"error": "This workspace is local"}'
         refused = '{"error": "Invalid or expired scope"}'
         lost = '{"error": "Lost broker reply. Inspect state before retrying.", "outcome": "unknown"}'
         for name, run in (("atowm", cli), ("atowmctl", hook)):
             for args, reply, code, out, err in (
+                (["refresh-apps"], b'{"result":null}', 0, "", ""),
+                (["refresh-apps"], offline.encode(), 1, "", offline),
+                (["refresh-apps"], local.encode(), 1, "", local),
+                (["refresh-apps", "host"], b"", 2, "", '{"error": "unrecognized arguments: host"}'),
                 (["remember", "--", "vim", "forecast.py"], b'{"result":null}', 0, "", ""),
                 (
                     ["remember", "--cwd"],

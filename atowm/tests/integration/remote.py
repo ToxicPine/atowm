@@ -243,7 +243,9 @@ try:
             (entries / "settings.desktop").write_text(
                 "[Desktop Entry]\nType=Application\nName=Settings\nExec=true\nIcon=preferences-system-symbolic\n"
             )
-            apps = {app.desktop: app for app in discover(target)}
+            menu = discover(target)
+            assert menu.revision and discover(target, previous=menu) is menu
+            apps = {app.desktop: app for app in menu.apps}
             kitty, settings = apps["kitty.desktop"], apps["settings.desktop"]
             artwork = fetch_icons(target, (kitty, settings))
             pixels = artwork[kitty.icon]
@@ -251,6 +253,10 @@ try:
             # A dark symbolic SVG must still be readable on the launcher's dark rows.
             symbol = artwork[settings.icon]
             assert any(symbol[i] > 200 and symbol[i + 3] == 255 for i in range(0, len(symbol), 4))
+            (entries / "settings.desktop").unlink()
+            changed = discover(target, previous=menu)
+            assert changed.revision != menu.revision
+            assert settings.desktop not in {app.desktop for app in changed.apps}
         assert viewer.tunnel
         # A real stall has no EOF. Stop only the transport, leaving both
         # desktops and the connection alive, then recover on the same socket.
@@ -356,7 +362,7 @@ try:
         # definitive and needs no second SSH connection.
         with patch("atowm_viewer.client.attach", wraps=attach) as connects:
             missing = Target.parse("ssh://example/missing-project")
-            assert "kitty.desktop" in {app.desktop for app in discover(missing)}
+            assert "kitty.desktop" in {app.desktop for app in discover(missing).apps}
             failed = Viewer(missing, "b" * 32, "Editor", "kitty.desktop")
             pump(lambda: failed.ended and len(notices) == 4)
             assert notices[-1].title == "Could not open Editor on example"

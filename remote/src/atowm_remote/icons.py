@@ -57,7 +57,7 @@ class Artwork:
         if not stat.S_ISREG(attrs.st_mode):
             return None
         # Checking a menu must never render or read every image.
-        stamp = f"{path}:{attrs.st_ino}:{attrs.st_size}:{attrs.st_mtime_ns}"
+        stamp = f"{path}:{attrs.st_ino}:{attrs.st_size}:{attrs.st_mtime_ns}:{attrs.st_ctime_ns}"
         return Source(hashlib.blake2s(stamp.encode(), digest_size=16).hexdigest(), info)
 
 

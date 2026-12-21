@@ -152,9 +152,22 @@ def _valid_text(value: object) -> bool:
     return valid_text(value) and len(value) < 8192
 
 
-def discover(target: Target, control: str = "none") -> list[RemoteApp]:
+@dataclass(frozen=True)
+class RemoteMenu:
+    apps: list[RemoteApp]
+    revision: str = ""
+
+
+def discover(target: Target, control: str = "none", previous: RemoteMenu | None = None) -> RemoteMenu:
     # The catalogue belongs to the login. Older helpers require a path field.
-    rows = request(target, "list", control=control, path="").get("apps")
+    fields = {"revision": previous.revision} if previous and previous.revision else {}
+    reply = request(target, "list", control=control, path="", **fields)
+    revision = reply.get("revision", "")
+    if not isinstance(revision, str) or (revision and not icons.KEY.fullmatch(revision)):
+        raise ValueError("Invalid remote menu revision")
+    if previous and revision and revision == previous.revision and "apps" not in reply:
+        return previous
+    rows = reply.get("apps")
     if not isinstance(rows, list):
         raise ValueError("Missing remote application list")
     apps = []
@@ -172,7 +185,7 @@ def discover(target: Target, control: str = "none") -> list[RemoteApp]:
             key = row.get("icon")
             icon = key if isinstance(key, str) and icons.KEY.fullmatch(key) else ""
             apps.append(RemoteApp(desktop, name, detail, search, icon))
-    return apps
+    return RemoteMenu(apps, revision)
 
 
 def fetch_icons(target: Target, apps: tuple[RemoteApp, ...], control: str = "none") -> dict[str, bytes]:

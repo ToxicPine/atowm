@@ -3,21 +3,22 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from itertools import batched
 from typing import TYPE_CHECKING
 
 from atowm_common import icons
-from atowm_viewer.client import RemoteApp, RequestError, discover, fetch_icons
+from atowm_viewer.client import RemoteApp, RemoteMenu, RequestError, discover, fetch_icons
 
-from atowm.reading import Checking, Failed, Ready, State, Unavailable
+from atowm.reading import Checking, Failed, Ready, State
 from atowm.ui.bindings import Gdk, GdkPixbuf, GLib, Gtk
 
 if TYPE_CHECKING:
     from atowm.session.ssh import Connection
 
-REFRESH_SECONDS = 30
 MAX_ICONS = 512
+type Report = Callable[[str, str], object]
 
 
 def icon_sources(apps: list[RemoteApp]) -> dict[str, RemoteApp]:
@@ -46,54 +47,68 @@ class Applications(State[list[RemoteApp]]):
         self.link = link
         # One slow host cannot occupy the shell's shared pool on repeated visits.
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="remote-menu")
+        self.snapshot: RemoteMenu | None = None
         self.keys: dict[str, str] = {}
-        self.icons: dict[str, GdkPixbuf.Pixbuf | None] = {}
+        self.icons: dict[str, GdkPixbuf.Pixbuf] = {}
         self.images: set[RemoteImage] = set()
-        self.timer = 0
+        self.again: Report | None = None
         self.pending: threading.Event | None = None
 
     def stop(self) -> None:
         self.cancel()
         self.worker.shutdown(wait=False, cancel_futures=True)
         self.publish(Checking())
+        self.snapshot = None
         self.keys.clear()
         self.icons.clear()
         self.images.clear()
 
     def cancel(self) -> None:
-        if self.timer:
-            GLib.source_remove(self.timer)
-            self.timer = 0
+        self.again = None
         if self.pending:
             self.pending.set()
             self.pending = None
 
     def restart(self, error: Failed | None) -> None:
-        self.publish(error or Checking())
-        if error:
-            # Retry unreadable files on a fresh login, keeping successful artwork.
-            self.icons = {key: image for key, image in self.icons.items() if image is not None}
-        self.refresh()
-
-    def refresh(self) -> None:
+        # Keep the last validated snapshot across outages, even though the
+        # launcher must not offer it to new callers until SSH confirms it.
         self.cancel()
-        if not self.link.visible or not self.link.control or self.link.stopped.is_set():
+        self.publish(error or Checking())
+        if not error:
+            self.refresh()
+
+    def refresh(self, report: Report | None = None) -> None:
+        control = self.link.control
+        if not control or self.link.stopped.is_set():
+            raise ValueError("SSH is not connected")
+        if self.pending:
+            # A package may have been installed after the current scan began.
+            # Collapse all such requests into one follow-up scan.
+            if report:
+                self.again = report
             return
         self.pending = threading.Event()
-        self.worker.submit(self.load, self.pending, self.link.control, set(self.icons))
+        self.worker.submit(self.load, self.pending, control, self.snapshot, set(self.icons), report)
 
-    def load(self, cancelled: threading.Event, control: str, cached: set[str]) -> None:
+    def load(
+        self,
+        cancelled: threading.Event,
+        control: str,
+        previous: RemoteMenu | None,
+        cached: set[str],
+        report: Report | None,
+    ) -> None:
         try:
             if cancelled.is_set():
                 return
             try:
-                apps = discover(self.link.target, control)
+                menu = discover(self.link.target, control, previous)
             except (OSError, ValueError) as error:
                 summary = error.summary if isinstance(error, RequestError) else "Remote apps unavailable"
-                GLib.idle_add(self.failed, cancelled, Failed(summary, str(error)))
+                GLib.idle_add(self.failed, cancelled, Failed(summary, str(error)), report)
                 return
-            sources = icon_sources(apps)
-            GLib.idle_add(self.loaded, cancelled, apps, set(sources))
+            sources = icon_sources(menu.apps)
+            GLib.idle_add(self.loaded, cancelled, menu, set(sources))
             self.load_icons(cancelled, control, sources, cached)
         finally:
             GLib.idle_add(self.finished, cancelled)
@@ -109,33 +124,38 @@ class Applications(State[list[RemoteApp]]):
                 pixels = fetch_icons(self.link.target, batch, control)
             except (OSError, ValueError):
                 continue  # Retry this batch next time. Later batches may still succeed.
-            # A successful reply can omit a broken file. Remember the miss
-            # until the revision changes or we reconnect.
-            images = {a.icon: pixbuf(pixels[a.icon]) if a.icon in pixels else None for a in batch}
+            # Keep only successes. A manual sync or reconnect retries missing artwork.
+            images = {key: pixbuf(data) for key, data in pixels.items()}
             GLib.idle_add(self.received, cancelled, images)
 
-    def failed(self, cancelled: threading.Event, error: Failed) -> None:
-        if not cancelled.is_set():
-            self.publish(error)
-
-    def loaded(self, cancelled: threading.Event, apps: list[RemoteApp], keep: set[str]) -> None:
+    def failed(self, cancelled: threading.Event, error: Failed, report: Report | None) -> None:
         if cancelled.is_set():
             return
-        if not isinstance(self.current, Unavailable):
-            if self.current.value == apps:
-                return
-            # Picker rows follow object identity. Keep unchanged entries intact.
-            old = {app: app for app in self.current.value}
-            apps = [old.get(app, app) for app in apps]
-        old_keys = self.keys
-        self.keys = {app.desktop: app.icon for app in apps if app.icon in keep}
-        self.icons = {k: value for k, value in self.icons.items() if k in keep}
-        for image in self.images:
-            if old_keys.get(image.desktop) != self.keys.get(image.desktop):
-                image.refresh()
-        self.publish(Ready(apps))
+        self.publish(error)
+        if report:
+            report(
+                f"Could not refresh apps on {self.link.target.destination}",
+                error.detail or error.message,
+            )
 
-    def received(self, cancelled: threading.Event, images: dict[str, GdkPixbuf.Pixbuf | None]) -> None:
+    def loaded(self, cancelled: threading.Event, menu: RemoteMenu, keep: set[str]) -> None:
+        if cancelled.is_set():
+            return
+        if self.snapshot is not menu:
+            if self.snapshot:
+                # Picker rows follow object identity. Keep unchanged entries intact.
+                old = {app: app for app in self.snapshot.apps}
+                menu = RemoteMenu([old.get(app, app) for app in menu.apps], menu.revision)
+            self.snapshot = menu
+            old_keys = self.keys
+            self.keys = {app.desktop: app.icon for app in menu.apps if app.icon in keep}
+            self.icons = {k: value for k, value in self.icons.items() if k in keep}
+            for image in self.images:
+                if old_keys.get(image.desktop) != self.keys.get(image.desktop):
+                    image.refresh()
+        self.publish(Ready(menu.apps))
+
+    def received(self, cancelled: threading.Event, images: dict[str, GdkPixbuf.Pixbuf]) -> None:
         if cancelled.is_set():
             return
         self.icons.update(images)
@@ -146,7 +166,9 @@ class Applications(State[list[RemoteApp]]):
     def finished(self, cancelled: threading.Event) -> None:
         if not cancelled.is_set():
             self.pending = None
-            self.timer = GLib.timeout_add_seconds(REFRESH_SECONDS, self.refresh)
+            if report := self.again:
+                self.again = None
+                self.refresh(report)
 
 
 class RemoteImage(Gtk.Image):

@@ -9,14 +9,14 @@ from typing import Literal
 from atowm_common.cli import Parser, fail
 from atowm_common.protocol import OutcomeUnknown
 
-from . import RUN_ACTIONS, Report, ack, attention, lock, status, title, unlock
+from . import RUN_ACTIONS, Report, ack, attention, lock, refresh_apps, status, title, unlock
 from .ipc import request
 
 TEXT_HELP = "use -- before text that starts with a dash"
 
 
 class Arguments(argparse.Namespace):
-    op: Report | Literal["lock", "unlock", "remember"]
+    op: Report | Literal["lock", "unlock", "remember", "refresh-apps"]
     value: str
 
 
@@ -27,6 +27,7 @@ def add_reports(add: Callable[..., argparse.ArgumentParser]) -> None:
     )
     remember.add_argument("--title", default="", help="suggest a workspace title")
     remember.add_argument("command", nargs=argparse.REMAINDER, help="-- executable [arguments...]")
+    add("refresh-apps", help="refresh this SSH workspace’s remote applications and icons")
     add("lock")
     add("unlock")
     add("title").add_argument("value", metavar="TITLE", help=TEXT_HELP)
@@ -60,6 +61,8 @@ def main() -> None:
             case "remember":
                 prepare_remember(args)
                 request(vars(args), timeout=3)
+            case "refresh-apps":
+                refresh_apps()
             case "lock":
                 lock()
             case "unlock":

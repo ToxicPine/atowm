@@ -108,12 +108,33 @@ class Server(unittest.TestCase):
                     handle(dict(op="close", session=SESSION)), dict(status="ok", last_window=True)
                 )
 
+    def test_reconnect_omits_unchanged_catalogue_and_invalidates_every_field(self) -> None:
+        rows = [
+            dict(desktop=f"{i}.desktop", name=f"App {i}", detail="", search="", icon="a" * 32)
+            for i in range(100)
+        ]
+        with patch("atowm_remote.server.catalogue", return_value=rows):
+            first = handle(dict(op="list"))
+            revision = str(first["revision"])
+            rows.reverse()
+            check = dict(op="list", revision=revision)
+            same = handle(check)
+            self.assertEqual(same, dict(status="ok", revision=revision))
+            self.assertLess(len(json.dumps(same)), 80)
+            for field in rows[0]:
+                original = rows[0][field]
+                rows[0][field] = "b" * 32
+                self.assertIn("apps", handle(check), field)
+                rows[0][field] = original
+            rows.pop()
+            self.assertIn("apps", handle(check))
+
     def test_only_launch_needs_the_project_directory(self) -> None:
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, XDG_RUNTIME_DIR=folder):
             path = Path(folder) / "project"
             with patch("atowm_remote.server.catalogue", return_value=[]) as scan:
-                self.assertEqual(handle(dict(op="list")), dict(status="ok", apps=[]))
-                self.assertEqual(handle(dict(op="list", path=str(path))), dict(status="ok", apps=[]))
+                self.assertEqual(handle(dict(op="list"))["apps"], [])
+                self.assertEqual(handle(dict(op="list", path=str(path)))["apps"], [])
                 assert scan.call_count == 2
             message = dict(op="start", path=str(path), desktop="editor", session=SESSION)
             with self.assertRaisesRegex(DirectoryError, "Directory not found"):

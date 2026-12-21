@@ -32,4 +32,4 @@ A [State](src/atowm/reading.py) immediately replays its last reading to each sub
 
 [SSH connections](src/atowm/session/ssh.py) follow visible workspaces. Bars and rows subscribe to the connection and login name. Numbered guides use the last known name. The SSH outage timer runs independently of the clock. Remote projects skip local Git discovery.
 
-[Remote applications](src/atowm/session/applications.py) share one desktop catalogue and icon cache per connection. Each folder has its own reading because it can disappear while the host stays online. Opening the launcher subscribes to that reading. Closing it detaches the view and leaves discovery running while the workspace is visible.
+[Remote applications](src/atowm/session/applications.py) share one desktop catalogue and icon cache per connection. The launcher subscribes while open. SSH login, reconnect and `refresh-apps` start background discovery. The host checks the project directory when launching an app.

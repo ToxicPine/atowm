@@ -33,6 +33,8 @@ class Remote(unittest.TestCase):
             token = control.grant(Task("l", "Home", "", folder, ["kitty"]), controller=True)
             with self.assertRaisesRegex(ValueError, "remote launch"):
                 control.prepare(dict(op="remember", remote=True, token=token["ATOWM_TOKEN"]))
+            with self.assertRaisesRegex(ValueError, "workspace is local"):
+                control.prepare(dict(op="refresh-apps", token=token["ATOWM_TOKEN"]))
             ui.catalogue.remember.assert_not_called()
             with self.assertRaises(ValueError):
                 Launch("a", "Bad", "ssh://-invalid", folder, ["false"]).recreate()
@@ -69,9 +71,17 @@ class Remote(unittest.TestCase):
                 self.assertIn("error", send("lock"))
                 self.assertIn("error", send("title", value="hijack"))
                 self.assertIn("error", send("remember", command=["false"]))
+                self.assertIn("error", send("refresh-apps"))
+                ui.ssh.applications.assert_not_called()
                 control.ended(task, first)
                 self.assertEqual(send("lock"), {"result": None})
                 self.assertEqual(control.owners[task.id], grant["ATOWM_TOKEN"])
+                menu = ui.ssh.applications.return_value
+                self.assertEqual(send("refresh-apps", project="ssh://another"), {"result": None})
+                ui.ssh.applications.assert_called_once_with(task.remote)
+                menu.refresh.assert_called_once_with(ui.notifications.error)
+                ui.ssh.applications.return_value = None
+                self.assertEqual(send("refresh-apps"), {"error": "SSH is not connected"})
                 argv = ["remote-only", "resume", "--", "id; $PATH", ""]
                 self.assertIn("error", send("remember", cwd="relative", command=argv))
                 self.assertIn("error", send("remember", command=[""]))

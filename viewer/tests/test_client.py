@@ -219,11 +219,32 @@ class Client(unittest.TestCase):
             patch.dict(os.environ, ATOWM_TOKEN="private"),
             patch("subprocess.run", return_value=result) as run,
         ):
-            (app,) = discover(target)
+            (app,) = discover(target).apps
         self.assertEqual((app.desktop, app.name), ("id", "App"))
         self.assertNotIn(target.path, " ".join(run.call_args.args[0]))
         self.assertNotIn("ATOWM_TOKEN", run.call_args.kwargs["env"])
         self.assertEqual(json.loads(run.call_args.kwargs["input"]), dict(op="list", path=""))
+
+    def test_revalidate_only_reuses_an_exact_revision(self) -> None:
+        target = Target.parse("ssh://box")
+        revision = "a" * 32
+        with patch("atowm_viewer.client.request") as send:
+            send.return_value = dict(revision=revision, apps=[])
+            menu = discover(target)
+            send.return_value = dict(revision=revision)
+            self.assertIs(discover(target, "/master", menu), menu)
+            send.assert_called_with(target, "list", control="/master", path="", revision=revision)
+            with self.assertRaises(ValueError):
+                discover(target)
+            for invalid in (None, [], "bad", "b" * 32):
+                send.return_value = dict(revision=invalid)
+                with self.assertRaises(ValueError):
+                    discover(target, previous=menu)
+            # A helper without revision support always supplies a complete list.
+            send.return_value = dict(apps=[dict(desktop="id", name="App")])
+            fresh = discover(target, previous=menu)
+            self.assertEqual(fresh.revision, "")
+            self.assertEqual(fresh.apps[0].name, "App")
 
     def test_artwork_is_optional_and_only_requested_revisions_are_accepted(self) -> None:
         target = Target.parse("ssh://box")
@@ -232,7 +253,7 @@ class Client(unittest.TestCase):
             for index, value in enumerate(("../path", None, [], "a" * 32))
         ]
         with patch("atowm_viewer.client.request", return_value=dict(apps=rows)):
-            self.assertEqual([app.icon for app in discover(target)], ["", "", "", "a" * 32])
+            self.assertEqual([app.icon for app in discover(target).apps], ["", "", "", "a" * 32])
         a = RemoteApp("a.desktop", "A", "", "", "a" * 32)
         b = RemoteApp("b.desktop", "B", "", "", "b" * 32)
         pixels = bytes(icons.PIXELS)

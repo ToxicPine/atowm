@@ -29,6 +29,9 @@ class Icons(unittest.TestCase):
                 patch("atowm_remote.icons.installed", return_value=[app]),
             ):
                 with patch("atowm_remote.icons.render") as render:
+                    revision = str(handle(dict(op="list"))["revision"])
+                    check = dict(op="list", revision=revision)
+                    self.assertNotIn("apps", handle(check))
                     (row,) = catalogue()
                     self.assertTrue(icons.KEY.fullmatch(row["icon"]))
                     self.assertEqual(fetch(str(path)), {})
@@ -38,6 +41,11 @@ class Icons(unittest.TestCase):
                 self.assertEqual(pixels[:4], bytes(4))
                 center = icons.SIZE * icons.SIZE * 2
                 self.assertEqual(pixels[center : center + 4], b"\x12\x88\xff\xff")
+                # Changing only artwork invalidates the list, even though
+                # neither the desktop entry nor its Icon field changed.
+                image.fill(0x880011FF)
+                image.savev(str(path), "png", [], [])
+                self.assertIn("apps", handle(check))
                 path.write_text("broken image")
                 self.assertNotEqual(catalogue()[0]["icon"], row["icon"])
                 self.assertEqual(fetch(desktop), {})

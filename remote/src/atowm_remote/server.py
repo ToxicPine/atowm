@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -122,7 +123,13 @@ def handle(message: dict[str, str]) -> dict[str, object]:
         if message.get("check_only") == "1":
             project_directory(message["path"])
             return dict(status="ok")
-        return dict(status="ok", apps=catalogue())
+        # GIO enumeration order can vary between SSH invocations. Include every
+        # launcher field and icon revision, without opening the image files.
+        apps = sorted(catalogue(), key=lambda row: row["desktop"])
+        revision = hashlib.blake2s(json.dumps(apps).encode(), digest_size=16).hexdigest()
+        if message.get("revision") == revision:
+            return dict(status="ok", revision=revision)
+        return dict(status="ok", revision=revision, apps=apps)
     if op == "icons":
         from atowm_remote.icons import fetch
 

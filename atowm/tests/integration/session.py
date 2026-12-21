@@ -12,7 +12,7 @@ from itertools import batched
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import cairo
 from atowm.integrations.waterfall import NAME, PATH
@@ -48,7 +48,7 @@ from atowm_common import icons
 from atowm_common.projects import DirectoryError, DirectoryIssue
 from atowm_remote.server import catalogue as remote_catalogue
 from atowm_viewer import Target
-from atowm_viewer.client import Rejected, RemoteApp, RemoteSession, RequestError
+from atowm_viewer.client import Rejected, RemoteApp, RemoteMenu, RemoteSession, RequestError
 
 from atowm import integrations
 
@@ -2211,9 +2211,10 @@ def exercise_app_cache() -> None:
         RemoteApp(f"{i}.desktop", f"App {i:03}", "", "", f"{i:032x}") for i in range(icons.BATCH + 2)
     ]
     last = apps[-1].icon
+    snapshot = RemoteMenu(apps, "a" * 32)
     with (
         patch.object(Connection, "run"),
-        patch("atowm.session.applications.discover", return_value=apps) as discover,
+        patch("atowm.session.applications.discover", return_value=snapshot) as discover,
         patch("atowm.session.applications.fetch_icons") as fetch,
     ):
         monitor = shell.window.get_display().get_monitor(0)
@@ -2222,35 +2223,64 @@ def exercise_app_cache() -> None:
         link = connections.sync({monitor: first})[monitor]
         menu = link.apps
         try:
-            # Transport errors retry. A successful reply without one requested
-            # revision means the helper could not render that particular file.
+            # A failed batch must not starve later batches. Missing artwork
+            # retries even when the remote catalogue itself is unchanged.
             fetch.side_effect = [RequestError("Timeout"), {last: bytes(icons.PIXELS)}]
             link.update("/test/master")
             pump(lambda: menu.pending is None, "Initial icon batches did not settle")
-            assert menu.icons[last] and menu.icons[apps[-2].icon] is None
-            assert apps[0].icon not in menu.icons
-            fetch.side_effect = None
-            fetch.return_value = {}
-            # A workspace switch on the same host must not restart discovery.
+            assert set(menu.icons) == {last}
+            saved = menu.icons[last]
             assert connections.sync({monitor: second})[monitor] is link
             assert connections.applications(second) is menu and menu.current == Ready(apps)
-            discover.assert_called_once_with(first.endpoint, "/test/master")
-            menu.refresh()
-            pump(lambda: menu.pending is None, "Failed artwork did not retry")
-            assert fetch.call_count == 3 and fetch.call_args.args[1] == tuple(apps[: icons.BATCH])
-            readings = []
-            detach = menu.subscribe(readings.append)
-            menu.refresh()
-            pump(lambda: menu.pending is None, "Menu revalidation did not finish")
-            assert readings == [Ready(apps)]  # Immediate replay, no unchanged refresh.
+            connections.sync({})
+            assert connections.sync({monitor: first})[monitor] is link
+            discover.assert_called_once_with(first.endpoint, "/test/master", None)
+
+            def images(_: Target, batch: tuple[RemoteApp, ...], control: str) -> dict[str, bytes]:
+                return {app.icon: bytes(icons.PIXELS) for app in batch}
+
+            fetch.side_effect = images
             link.update()
-            assert isinstance(readings[-1], Failed) and set(menu.icons) == {last}
-            detach()
+            assert isinstance(menu.current, Failed)
+            try:
+                menu.refresh()
+            except ValueError as error:
+                assert str(error) == "SSH is not connected"
+            else:
+                raise AssertionError("Accepted a refresh without SSH")
             link.update("/test/another")
             assert isinstance(menu.current, Checking)
             pump(lambda: menu.pending is None, "Reconnected menu did not settle")
-            assert menu.current == Ready(apps)
-            assert len(readings) == 2
+            discover.assert_called_with(first.endpoint, "/test/another", snapshot)
+            assert menu.current == Ready(apps) and menu.icons[last] is saved
+            assert [app for call in fetch.call_args_list[2:] for app in call.args[1]] == apps[:-1]
+            fetch.reset_mock()
+            link.update()
+            link.update("/test/third")
+            pump(lambda: menu.pending is None, "Warm reconnect did not settle")
+            assert menu.current == Ready(apps) and menu.icons[last] is saved
+            fetch.assert_not_called()
+            assert discover.call_count == 3
+
+            # Repeated commands during one scan schedule one follow-up, with
+            # no redundant rows, notifications or unmodified icon transfers.
+            readings = []
+            detach = menu.subscribe(readings.append)
+            report = Mock()
+            changed = RemoteApp(apps[0].desktop, "Changed", "", "", "f" * 32)
+            discover.side_effect = [snapshot, RemoteMenu([changed, apps[-1]], "b" * 32)]
+            for _ in range(10):
+                menu.refresh(report)
+            pump(lambda: menu.pending is None, "Manual refresh did not settle")
+            assert discover.call_count == 5 and readings == [Ready(apps), Ready([changed, apps[-1]])]
+            fetch.assert_called_once_with(first.endpoint, (changed,), "/test/third")
+            assert set(menu.icons) == {changed.icon, last} and menu.icons[last] is saved
+            report.assert_not_called()
+            discover.side_effect = RequestError("Remote command failed", "Missing helper")
+            menu.refresh(report)
+            pump(lambda: menu.pending is None, "Failed refresh did not settle")
+            report.assert_called_once_with("Could not refresh apps on user@lab", "Missing helper")
+            detach()
         finally:
             connections.stop()
 
@@ -2287,10 +2317,10 @@ def exercise_remote() -> None:
         assert artwork.wait(5)
         return {row.icon: b"\xff" * icons.PIXELS}
 
-    def discover(_: object, control: str) -> list[RemoteApp]:
+    def discover(_: object, control: str, previous: RemoteMenu | None) -> RemoteMenu:
         assert control == "/test/master"
         assert ready.wait(5)
-        return [row]
+        return RemoteMenu([row])
 
     with (
         patch("atowm.session.applications.discover", side_effect=discover) as lookup,
@@ -2435,7 +2465,7 @@ def exercise_remote() -> None:
         # must reach every item before the remaining rows have even been built.
         many = [RemoteApp(f"{i}.desktop", f"Item {i:03}", "", "", row.icon) for i in range(80)]
         lookup.side_effect = None
-        lookup.return_value = many
+        lookup.return_value = RemoteMenu(many)
         menu.refresh()
         pump(lambda: menu.pending is None, "Menu update did not finish")
         assert row not in warm.matches and download.call_count == 1
@@ -2459,7 +2489,7 @@ def exercise_remote() -> None:
         warm.entry.set_text("item")
         warm.select(-1)
         assert warm.matches[warm.index] == many[-1]
-        lookup.return_value = []
+        lookup.return_value = RemoteMenu([])
         menu.refresh()
         pump(lambda: menu.pending is None, "Menu removal did not finish")
         assert not warm.matches and not menu.icons and not menu.images
@@ -2499,7 +2529,7 @@ def exercise_remote() -> None:
         endpoint = connection.target
         assert not server.get_visible() and endpoint in shell.ssh.idle
         assert not connection.listeners
-        assert not menu.timer and menu.pending is None
+        assert menu.pending is None
         # The terminal binding arrives after native focus changed but before
         # the shell knows which SSH project now owns the keyboard.
         delayed = delay_refresh()
@@ -2519,7 +2549,7 @@ def exercise_remote() -> None:
         GLib.source_remove(shell.ssh.idle[endpoint])
         shell.ssh.expire(endpoint)
         assert connection.stopped.is_set()
-        assert not menu.listeners and not menu.icons and not menu.timer and menu.pending is None
+        assert not menu.listeners and not menu.icons and menu.pending is None
         connection.update("/test/master")
         assert not server.get_visible() and not shell.ssh.links
 

@@ -46,7 +46,6 @@ class Connection(State[str]):
         super().__init__()
         self.target = target
         self.login = login
-        self.visible = True
         self.apps = Applications(self)
         self.stopped = threading.Event()
         self.process: subprocess.Popen[bytes] | None = None
@@ -176,15 +175,9 @@ class Connections:
         for target in active:
             if timer := self.idle.pop(target, None):
                 GLib.source_remove(timer)
-                link = self.links[target]
-                link.visible = True
-                link.apps.refresh()
             elif target not in self.links:
                 self.links[target] = Connection(target, self.resolve(target))
         for target in self.links.keys() - active - self.idle.keys():
-            link = self.links[target]
-            link.visible = False
-            link.apps.cancel()
             self.idle[target] = GLib.timeout_add_seconds(30, self.expire, target)
         return {monitor: self.links[target] for monitor, target in endpoints.items()}
 
