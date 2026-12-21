@@ -108,3 +108,82 @@
 +	}
  	struct seatop_default_event *e = seat->seatop_data;
  	struct sway_cursor *cursor = seat->cursor;
+--- a/sway/desktop/output.c
++++ b/sway/desktop/output.c
+@@ -30,4 +30,5 @@
+ #include "sway/scene_descriptor.h"
+ #include "sway/server.h"
++#include "sway/window.h"
+ #include "sway/tree/arrange.h"
+ #include "sway/tree/container.h"
+@@ -275,4 +276,8 @@
+ 		return 0;
+ 	}
++	// The modeset renders a frame itself. Don't also repaint the old size.
++	if (window_apply_resize(output->wlr_output)) {
++		return 0;
++	}
+ 
+ 	output_configure_scene(output, &root->root_scene->tree.node, 1.0f);
+--- a/sway/input/keyboard.c
++++ b/sway/input/keyboard.c
+@@ -4,4 +4,5 @@
+ #include <wlr/config.h>
+ #include <wlr/backend/multi.h>
++#include <wlr/backend/wayland.h>
+ #include <wlr/interfaces/wlr_keyboard.h>
+ #include <wlr/types/wlr_cursor.h>
+@@ -719,8 +720,25 @@
+ }
+ 
++static void sync_host_keymap(struct sway_keyboard *keyboard) {
++	xkb_keymap_unref(keyboard->keymap);
++	keyboard->keymap = xkb_keymap_ref(keyboard->wlr->keymap);
++	keyboard->effective_layout = keyboard->wlr->modifiers.group;
++	ipc_event_input("xkb_keymap", keyboard->seat_device->input_device);
++}
++
+ static void handle_keyboard_modifiers(struct wl_listener *listener,
+ 		void *data) {
+ 	struct sway_keyboard *keyboard =
+ 		wl_container_of(listener, keyboard, keyboard_modifiers);
++	// The Wayland backend restores the host modifiers after installing a
++	// new map. Report both together, even if the group index didn't change.
++	if (keyboard->keymap != keyboard->wlr->keymap &&
++			wlr_input_device_is_wl(&keyboard->wlr->base)) {
++		sync_host_keymap(keyboard);
++		struct wlr_seat *seat = keyboard->seat_device->sway_seat->wlr_seat;
++		if (wlr_seat_get_keyboard(seat) != keyboard->wlr) {
++			return;
++		}
++	}
+ 	handle_modifier_event(keyboard);
+ }
+@@ -1105,5 +1123,11 @@
+ 	}
+ 
+-	if (!keyboard->seat_device->input_device->is_virtual) {
++	// Host keyboards already have a complete keymap and modifier stream.
++	// Don't replace it on reload or merge independently managed seats.
++	if (wlr_input_device_is_wl(&keyboard->wlr->base)) {
++		if (!keyboard->keymap) {
++			sync_host_keymap(keyboard);
++		}
++	} else if (!keyboard->seat_device->input_device->is_virtual) {
+ 		sway_keyboard_set_layout(keyboard, input_config);
+ 	}
+--- a/sway/commands/input/xkb_switch_layout.c
++++ b/sway/commands/input/xkb_switch_layout.c
+@@ -1,3 +1,4 @@
+ #include <assert.h>
++#include <wlr/backend/wayland.h>
+ #include <wlr/interfaces/wlr_keyboard.h>
+ #include "sway/config.h"
+@@ -92,5 +93,6 @@
+ 			continue;
+ 		}
+-		if (dev->wlr_device->type != WLR_INPUT_DEVICE_KEYBOARD) {
++		if (dev->wlr_device->type != WLR_INPUT_DEVICE_KEYBOARD ||
++				wlr_input_device_is_wl(dev->wlr_device)) {
+ 			continue;
+ 		}

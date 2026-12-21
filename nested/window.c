@@ -26,6 +26,7 @@ static struct {
 	struct wlr_output *output;
 	struct wl_listener destroy;
 	int width, height;
+	bool resize_pending;
 	uint32_t scale;
 } window = {.width = 1120, .height = 700, .scale = 120};
 
@@ -33,6 +34,7 @@ static void resize(void) {
 	if (!window.output) {
 		return;
 	}
+	window.resize_pending = false;
 	// Round up in protocol units to preserve every logical row and column.
 	int width = ((int64_t)window.width * window.scale + 119) / 120;
 	int height = ((int64_t)window.height * window.scale + 119) / 120;
@@ -42,6 +44,15 @@ static void resize(void) {
 	wlr_output_state_set_scale(&state, window.scale / 120.f);
 	wlr_output_send_request_state(window.output, &state);
 	wlr_output_state_finish(&state);
+}
+
+bool window_apply_resize(struct wlr_output *output) {
+	if (output != window.output || !window.resize_pending) {
+		return false;
+	}
+	resize();
+	// Skip the normal repaint only if the modeset committed a frame.
+	return output->frame_pending;
 }
 
 static void apply_scale(uint32_t scale) {
@@ -89,17 +100,13 @@ static void configure(struct libdecor_frame *frame,
 	struct libdecor_state *state = libdecor_state_new(window.width, window.height);
 	libdecor_frame_commit(frame, state, config);
 	libdecor_state_free(state);
-	if (!changed) {
-		// Acknowledge focus and decoration changes without relaying out Sway.
-		wl_surface_commit(window.surface);
-		return;
-	}
+
 	// Fit the last buffer immediately, even if a tiled app is slow to redraw.
-	wp_viewport_set_destination(window.viewport, window.width, window.height);
-	// The first commit must include the actual buffer and its geometry together.
-	if (window.output) {
-		wl_surface_commit(window.surface);
-	} else {
+	if (changed) {
+		wp_viewport_set_destination(window.viewport, window.width, window.height);
+	}
+	if (!window.output) {
+		// The first commit must include the actual buffer and its geometry together.
 		window.output = wlr_wl_output_create_from_surface(window.backend, window.surface);
 		if (!window.output) {
 			// wlroots destroys the supplied surface on failure.
@@ -110,8 +117,25 @@ static void configure(struct libdecor_frame *frame,
 		}
 		wl_list_remove(&window.destroy.link);
 		wl_signal_add(&window.output->events.destroy, &window.destroy);
+		resize();
+		return;
 	}
-	resize();
+
+	wl_surface_commit(window.surface);
+	if (!changed && !window.resize_pending) {
+		return;
+	}
+
+	// Coalesce live sizes into Sway's next repaint. The final configure can
+	// repeat the last size, so apply any pending resize on release as well.
+	enum libdecor_window_state flags;
+	if (libdecor_configuration_get_window_state(config, &flags)
+			&& (flags & LIBDECOR_WINDOW_STATE_RESIZING)) {
+		window.resize_pending = true;
+		wlr_output_schedule_frame(window.output);
+	} else {
+		resize();
+	}
 }
 
 static void close_window(struct libdecor_frame *frame, void *data) {

@@ -10,6 +10,7 @@ import sys
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from itertools import pairwise
 from pathlib import Path
 
 from gi.repository import Gio, GioUnix, GLib
@@ -62,9 +63,9 @@ def shortcut(session: Session, *keys: int) -> None:
         time.sleep(0.05)
 
 
-def move(session: Session, x: float, y: float) -> None:
+def move(session: Session, x: float, y: float, delay: float = 0.1) -> None:
     call(*session, "NotifyPointerMotionRelative", GLib.Variant("(dd)", (x, y)))
-    time.sleep(0.1)
+    time.sleep(delay)
 
 
 def button(session: Session, pressed: bool) -> None:
@@ -208,6 +209,94 @@ def check_output(scale: float, width: int = 1120) -> None:
     raise AssertionError(f"Expected scale {scale}, width={width}, last size {size}")
 
 
+def check_keymap() -> None:
+    # Compare what a real client gets, including variants and options.
+    def keymap(server: str) -> bytes:
+        return subprocess.check_output(
+            ["xkbcli", "dump-keymap-wayland"], env={**os.environ, "WAYLAND_DISPLAY": server}, timeout=3
+        )
+
+    (display,) = (p for p in runtime.glob("atowm-nested.*/wayland-*") if p.is_socket())
+    assert keymap(str(display)) == keymap("host")
+
+
+def check_keyboard(session: Session) -> None:
+    (sock,) = runtime.glob("atowm-nested.*/sway-ipc.*.sock")
+    sway = ["swaymsg", "-s", str(sock)]
+
+    def layout(name: str, index: int) -> None:
+        deadline = time.monotonic() + 3
+        while True:
+            inputs = json.loads(subprocess.check_output([*sway, "-rt", "get_inputs"]))
+            (keyboard,) = (device for device in inputs if device["type"] == "keyboard")
+            if keyboard["xkb_active_layout_name"] == name and keyboard["xkb_active_layout_index"] == index:
+                return
+            if time.monotonic() >= deadline:
+                raise AssertionError(f"Expected {name} at index {index}, got {keyboard}")
+            time.sleep(0.05)
+
+    layout("English (US)", 0)
+    check_keymap()
+    shortcut(session, SUPER, ord(" "))  # GNOME switches groups in the same keymap.
+    layout("German", 1)
+    subprocess.run(
+        [
+            "gsettings", "set", "org.gnome.desktop.input-sources", "sources",
+            "[('xkb', 'fr'), ('xkb', 'us+dvorak')]",
+        ],
+        check=True,
+    )
+    layout("French", 0)
+    check_keymap()
+    shortcut(session, SUPER, ord(" "))
+    layout("English (Dvorak)", 1)
+    subprocess.run([*sway, "input type:keyboard xkb_switch_layout next"], check=True)
+    layout("English (Dvorak)", 1)
+    subprocess.run([*sway, "reload"], check=True)
+    layout("English (Dvorak)", 1)
+    check_keymap()
+    # The physical L key is N in Dvorak. Exercise Sway's Super+Alt+N binding.
+    mark = trace.stat().st_size
+    for code in (125, 56, 38, -38, -56, -125):
+        call(*session, "NotifyKeyboardKeycode", GLib.Variant("(ub)", (abs(code), code > 0)))
+    expect('"atowm-create"', mark)
+    shortcut(session, ESCAPE)
+
+
+def check_live_resize(session: Session, surface: str) -> None:
+    # Drag the west edge at 150% with the terminals still open. The shadow
+    # surface doubles as the resize handle, so identify it by pointer enter.
+    mark = trace.stat().st_size
+    move(session, -BELL_X - 4, 200)  # From the inbox button to 4px outside the frame.
+    border = expect(r"wl_pointer#\d+\.enter\(\d+, (wl_surface#\d+),", mark)[1]
+    button(session, True)
+    expect(r"-> xdg_toplevel#\d+\.resize\(wl_seat#\d+, \d+, 4\)", mark)
+    start = trace.stat().st_size
+    steps = 40
+    width = 1120 - steps * 4
+    for _ in range(steps):
+        move(session, 4, 0, delay=1 / 120)
+    check_output(1.5, width)
+    end = trace.stat().st_size
+    button(session, False)
+
+    # Check progress while the button was held without a machine-specific
+    # frame rate threshold. Each repaint should keep its host frame callback.
+    drag = trace.read_bytes()[start:end].decode(errors="replace")
+    callbacks = list(re.finditer(rf"-> {surface}\.frame\(new id (wl_callback#\d+)\)", drag))
+    assert len(callbacks) >= 2
+    for current, following in pairwise(callbacks):
+        # IDs can be reused, including by clients on the other side of Sway.
+        assert f"{{Default Queue}} {current[1]}.done(" in drag[current.end():following.start()]
+    assert f"-> {border}.attach(wl_buffer#" not in drag
+    expect(rf"-> {border}\.attach\(wl_buffer#", end)
+    expect(r"-> wp_cursor_shape_device_v1#\d+\.set_shape\(\d+, 25\)", end)
+    # The opposite handle must follow the new width after the shadow returns.
+    move(session, width + 8, 0)
+    expect(r"-> wp_cursor_shape_device_v1#\d+\.set_shape\(\d+, 18\)", end)
+    check_output(1.5, width)
+
+
 @contextmanager
 def nested_session() -> Iterator[subprocess.Popen[bytes]]:
     entry = GioUnix.DesktopAppInfo.new("atowm-nested.desktop")
@@ -230,6 +319,7 @@ def exercise() -> None:
     with nested_session() as app:
         check_output(1.0)
         if kde:
+            check_keymap()
             set_scale(1.5)
             check_output(1.5)
             kwin("win.frameGeometry = {x: 30, y: 40, width: 993, height: 681};", "resize")
@@ -243,11 +333,14 @@ def exercise() -> None:
             with gnome_input() as session:
                 surface = expect(r"get_viewport\(new id wp_viewport#\d+, (wl_surface#\d+)\)")[1]
                 check_input(session, surface)
-                for scale in (1.25, 1.5):
-                    set_scale(scale)
-                    check_output(scale)
-                    x, y = enter_content(session, surface, scale)
-                click_bell(session, x, y)
+                set_scale(1.25)
+                check_output(1.25)
+                enter_content(session, surface, 1.25)
+                set_scale(1.5)
+                check_output(1.5)
+                click_bell(session, *enter_content(session, surface, 1.5))
+                check_live_resize(session, surface)
+                check_keyboard(session)
                 shortcut(session, SUPER, 0xFF52)  # Super+Up
                 check_output(1.5, 1280)
                 # Remove the pointing device over the header, then change
@@ -301,6 +394,12 @@ def main() -> None:
         check_sway_host()
         return
     if kde:
+        # KWin supplies a keyboard at startup, before any input is injected.
+        config = Path.home() / ".config"
+        config.mkdir(exist_ok=True)
+        (config / "kxkbrc").write_text(
+            "[Layout]\nUse=true\nLayoutList=gb,us\nVariantList=,dvorak\nOptions=caps:escape\n"
+        )
         command = [
             "kwin_wayland", "--virtual", "--width", "1920", "--height", "1200", "--socket", "host",
             "--no-global-shortcuts", "--no-kactivities", "--no-lockscreen",
