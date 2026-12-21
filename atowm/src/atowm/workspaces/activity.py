@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import time
-from concurrent.futures import Future, ThreadPoolExecutor
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from math import ceil
 from pathlib import Path
 
 from atowm.model import Launch, Task
-from atowm.projects import linked_head
+from atowm.reading import Reading, Unavailable
 from atowm.ui import glyphs
-from atowm.ui.bindings import Gio, GLib, Gtk, Pango
+from atowm.ui.bindings import GLib, Gtk, Pango
 from atowm.ui.widgets import TextLines, box, label
+from atowm.workspaces.worktrees import Worktrees
 
 STATUS_NAMES = {
     "attention": "Needs input",
@@ -50,72 +52,11 @@ class Branch(Gtk.Box):
         self.name.set_tooltip_text(f"Worktree · {branch}\n{self.cwd}")
         self.show()
 
-
-class Worktrees:
-    """Discover each checkout off the GTK thread. Watch only linked worktree HEADs."""
-
-    def __init__(self, pool: ThreadPoolExecutor) -> None:
-        self.pool = pool
-        self.rows: dict[str, set[Branch]] = {}
-        self.branches: dict[str, str] = {}
-        self.monitors: dict[str, Gio.FileMonitor] = {}
-        self.closed = False
-
-    def attach(self, cwd: str) -> Branch:
-        row = Branch(cwd)
-        if cwd not in self.rows:
-            subscribers = self.rows[cwd] = set()
-            self.pool.submit(linked_head, cwd).add_done_callback(
-                lambda f: GLib.idle_add(self.discovered, cwd, subscribers, f)
-            )
-        self.rows[cwd].add(row)
-        row.connect("destroy", self.detach)
-        if cwd in self.branches:
-            row.display(self.branches[cwd])
-        return row
-
-    def detach(self, row: Branch) -> None:
-        subscribers = self.rows[row.cwd]
-        subscribers.discard(row)
-        if not subscribers:
-            # Moving a row to another section can reattach it in the same GTK turn.
-            GLib.idle_add(self.release, row.cwd)
-
-    def release(self, cwd: str) -> None:
-        if self.rows.get(cwd):
-            return
-        self.rows.pop(cwd, None)
-        self.branches.pop(cwd, None)
-        if monitor := self.monitors.pop(cwd, None):
-            monitor.cancel()
-
-    def discovered(self, cwd: str, subscribers: set[Branch], result: Future[Path | None]) -> None:
-        if self.closed or self.rows.get(cwd) is not subscribers or not (head := result.result()):
-            return
-        try:
-            monitor = Gio.File.new_for_path(str(head)).monitor_file(Gio.FileMonitorFlags.NONE, None)
-            monitor.connect("changed", lambda *_: self.refresh(cwd, head))
-            self.monitors[cwd] = monitor
-        except GLib.Error:
-            pass
-        self.refresh(cwd, head)
-
-    def refresh(self, cwd: str, head: Path) -> None:
-        if self.closed or cwd not in self.rows:
-            return
-        try:
-            ref = head.read_text(errors="replace").strip()
-        except OSError:
-            ref = ""
-        branch = ref.removeprefix("ref: refs/heads/") if ref.startswith("ref: ") else ref[:8]
-        self.branches[cwd] = branch or "Worktree"
-        for row in self.rows[cwd]:
-            row.display(self.branches[cwd])
-
-    def stop(self) -> None:
-        self.closed = True
-        for monitor in self.monitors.values():
-            monitor.cancel()
+    def update(self, reading: Reading[str]) -> None:
+        if isinstance(reading, Unavailable):
+            self.hide()
+        else:
+            self.display(reading.value)
 
 
 class WorkspaceRow(TextLines):
@@ -145,8 +86,8 @@ class WorkspaceRow(TextLines):
 
 
 class Activity:
-    def __init__(self, pool: ThreadPoolExecutor) -> None:
-        self.worktrees = Worktrees(pool)
+    def __init__(self, pool: ThreadPoolExecutor, changed: Callable[[], None]) -> None:
+        self.worktrees = Worktrees(pool, changed)
         self.clocks: dict[Gtk.Label, Task] = {}
         self.timer: int | None = None
         self.deadline = 0.0
@@ -217,11 +158,18 @@ class Activity:
         if not self.clocks:
             self.cancel_timer()
 
+    def branch(self, cwd: str) -> Branch:
+        row = Branch(cwd)
+        if state := self.worktrees.entries.get(cwd):
+            detach = state.subscribe(row.update)
+            row.connect("destroy", lambda _: detach())
+        return row
+
     def content(self, task: Task) -> WorkspaceRow:
         row = WorkspaceRow(task.project, task.title)
         if task.attention or task.working or task.outcome:
             row.metadata.add(self.status(task))
-        row.add(self.worktrees.attach(task.cwd))
+        row.add(self.branch(task.cwd))
         if task.attention:
             row.add(label(task.attention, "request", 32))
         return row

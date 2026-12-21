@@ -78,7 +78,7 @@ class Control:
         cwd, title, argv = req.get("cwd", task.cwd), req.get("title", ""), req.get("command", [])
         if not Path(cwd).is_absolute():
             raise ValueError("A resume directory must be an absolute path")
-        branch = self.ui.activity.worktrees.branches.get(cwd, "")
+        branch = self.ui.activity.worktrees.branch(cwd)
         self.ui.catalogue.remember(Launch.from_task(task, cwd, title, argv, branch=branch))
         self.ui.history_changed()
 

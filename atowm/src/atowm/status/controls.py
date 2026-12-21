@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from atowm.reading import Absent, Reading, Unavailable
 from atowm.status import system
-from atowm.status.device import Absent, Reading, Unavailable
 from atowm.status.levels import Levels
 from atowm.status.state import Radio
 from atowm.ui import glyphs

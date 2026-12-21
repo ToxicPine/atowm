@@ -9,8 +9,9 @@ import cairo
 from atowm_common.colors import rgb
 
 from atowm.model import Catalogue
+from atowm.reading import Unavailable
 from atowm.status.capture import Source
-from atowm.status.device import Device, Report, Unavailable
+from atowm.status.device import Device, Report
 from atowm.status.devices import device_state
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gtk

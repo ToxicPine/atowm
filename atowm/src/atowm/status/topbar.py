@@ -12,10 +12,10 @@ from atowm_common.colors import rgb
 
 from atowm import integrations
 from atowm.model import Catalogue
+from atowm.reading import Failed, Reading, Unavailable
 from atowm.session import outputs
 from atowm.status.battery import Battery, BatteryIndicator
 from atowm.status.capture import Source
-from atowm.status.device import Failed, Reading, Unavailable
 from atowm.status.indicators import CaptureControl, Lamp
 from atowm.status.item import StatusButton, StatusItem
 from atowm.status.network import Link

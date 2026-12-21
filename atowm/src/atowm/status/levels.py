@@ -6,9 +6,9 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from atowm.reading import Failed, Reading, Unavailable
 from atowm.status import displays, system
 from atowm.status.capture import Sink
-from atowm.status.device import Failed, Reading, Unavailable
 from atowm.status.targets import Inventory, Target
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, Gtk, Pango

@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from atowm.reading import Reading, Unavailable
 from atowm.status.dbus import PROPERTIES, call
-from atowm.status.device import Reading, Unavailable
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, GLib, Gtk
 from atowm.ui.overlay import Overlay, Results

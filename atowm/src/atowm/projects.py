@@ -111,6 +111,6 @@ def linked_head(cwd: str) -> Path | None:
         local, common = git(
             Path(cwd), "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"
         ).splitlines()
-    except (ValueError, OSError):
+    except ValueError:
         return None
     return Path(local) / "HEAD" if local != common else None

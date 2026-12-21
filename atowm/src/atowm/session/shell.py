@@ -66,7 +66,7 @@ class Shell:
         self.form: Create | None = None
         self.help: Help | None = None
         self.pool = ThreadPoolExecutor(max_workers=8)
-        self.activity = Activity(self.pool)
+        self.activity = Activity(self.pool, self.branch_changed)
         self.control = Control(runtime / "control", self, GLib.idle_add)
         self.control.start()
         win = self.window = Gtk.Window(title="atowm", decorated=False)
@@ -407,7 +407,12 @@ class Shell:
 
         return sorted(self.catalogue.tasks, key=order)
 
+    def branch_changed(self) -> None:
+        if isinstance(self.prompt, Switcher) and self.prompt.entry.get_text().strip():
+            self.prompt.refresh()
+
     def sidebar(self, *, changed: bool = False) -> None:
+        self.activity.worktrees.sync({task.cwd for task in self.catalogue.tasks})
         if isinstance(self.prompt, Switcher):
             self.prompt.refresh()
 

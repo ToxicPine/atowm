@@ -6,10 +6,11 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
+from atowm.reading import Failed, Ready, State, Unavailable
 from atowm.status import dbus, displays, network, power, system
 from atowm.status.battery import BatteryMonitor
 from atowm.status.capture import PipeWire, Snapshot, Source, direct_recorder
-from atowm.status.device import Device, Failed, Ready, Report, State, Unavailable
+from atowm.status.device import Device, Report
 from atowm.status.devices import CameraWatch
 from atowm.status.indicators import CaptureControl
 from atowm.status.targets import Targets

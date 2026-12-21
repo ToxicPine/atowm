@@ -7,9 +7,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 
+from atowm.reading import Failed, Reading, Ready, Unavailable
 from atowm.status import displays, system
 from atowm.status.capture import PipeWire, Sink
-from atowm.status.device import Device, Failed, Reading, Ready, Report, Unavailable, error_detail
+from atowm.status.device import Device, Report, error_detail
 
 type Target = Sink | displays.Display
 

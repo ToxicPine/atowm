@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from atowm.status.device import Absent, Failed, Ready, State, error_detail
+from atowm.reading import Absent, Failed, Ready, State
+from atowm.status.device import error_detail
 from atowm.ui.bindings import Gio, GLib, Gtk
 from atowm.ui.widgets import label, set_class
 

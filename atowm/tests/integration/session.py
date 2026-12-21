@@ -20,6 +20,7 @@ from atowm.model import Catalogue, Launch, Task, Timer, uid
 from atowm.notifications.feed import Notice
 from atowm.notifications.inbox import Inbox
 from atowm.projects import Project
+from atowm.reading import Failed, Ready
 from atowm.session import sway
 from atowm.session.launcher import Launcher
 from atowm.session.shell import Shell
@@ -28,7 +29,6 @@ from atowm.status import battery, dbus, displays, power, system
 from atowm.status import network as links
 from atowm.status.capture import Sink, Source
 from atowm.status.controls import Controls, tile_row_sizes
-from atowm.status.device import Failed, Ready
 from atowm.status.state import Radio
 from atowm.status.topbar import BarOptions, TopBar
 from atowm.theme import COLORS, NOTICE, chrome, load_theme
@@ -2427,10 +2427,18 @@ def exercise_keyboard() -> None:
         ).strip()
         == f"atowm/{form.task_id}"
     )
-    branches = shell.activity.worktrees.branches
-    pump(lambda: branches.get(str(target)) == f"atowm/{form.task_id}", "Linked branch missing")
+    worktrees = shell.activity.worktrees
+    pump(lambda: worktrees.branch(str(target)) == f"atowm/{form.task_id}", "Linked branch missing")
+    shell.action("switch")
+    switcher = shell.prompt
+    assert isinstance(switcher, Switcher)
+    switcher.entry.set_text("topic/renamed")
+    assert not switcher.matches
     subprocess.run(["git", "-C", str(target), "switch", "-qc", "topic/renamed"], check=True)
-    pump(lambda: branches.get(str(target)) == "topic/renamed", "Stale worktree branch")
+    pump(lambda: switcher.matches == [shell.current], "Search missed a branch change without a row")
+    assert worktrees.branch(str(target)) == "topic/renamed"
+    switcher.dismiss()
+    pump(lambda: shell.prompt is None, "Switcher did not close")
     shell.action("workspaces")
     guide = shell.guide
     assert guide

@@ -8,9 +8,10 @@ from pathlib import Path
 from queue import Queue
 from unittest.mock import Mock, patch
 
+from atowm.reading import Absent, Checking, Failed, Ready, State
 from atowm.status import displays, system
 from atowm.status.capture import Source
-from atowm.status.device import Absent, Checking, Device, Failed, Ready, State
+from atowm.status.device import Device
 from atowm.status.indicators import CaptureControl
 from atowm.status.state import Radio
 from atowm.status.system import RadioState
