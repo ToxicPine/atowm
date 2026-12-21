@@ -1,19 +1,35 @@
+--- a/src/libdecor.h
++++ b/src/libdecor.h
+@@ -83,4 +83,5 @@
+ 	LIBDECOR_WINDOW_STATE_TILED_BOTTOM = 1 << 6,
+ 	LIBDECOR_WINDOW_STATE_SUSPENDED = 1 << 7,
++	LIBDECOR_WINDOW_STATE_RESIZING = 1 << 8,
+ };
+ 
 --- a/src/libdecor.c
 +++ b/src/libdecor.c
-@@ -511,4 +511,6 @@
+@@ -393,4 +393,7 @@
+ 			pending_state |= LIBDECOR_WINDOW_STATE_MAXIMIZED;
+ 			break;
++		case XDG_TOPLEVEL_STATE_RESIZING:
++			pending_state |= LIBDECOR_WINDOW_STATE_RESIZING;
++			break;
+ 		case XDG_TOPLEVEL_STATE_ACTIVATED:
+ 			pending_state |= LIBDECOR_WINDOW_STATE_ACTIVE;
+@@ -511,4 +514,6 @@
  				frame_priv->xdg_toplevel);
  
 +	zxdg_toplevel_decoration_v1_set_mode(frame_priv->toplevel_decoration,
 +				ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
  	zxdg_toplevel_decoration_v1_add_listener(
  				frame_priv->toplevel_decoration,
-@@ -1549,5 +1551,4 @@
+@@ -1549,5 +1554,4 @@
  init_plugins(struct libdecor *context)
  {
 -	const char *plugin_dir_env;
  	char *all_plugin_dirs;
  	char *plugin_dir;
-@@ -1559,9 +1560,6 @@
+@@ -1559,9 +1563,6 @@
  	struct libdecor_plugin *plugin;
  
 -	plugin_dir_env = getenv("LIBDECOR_PLUGIN_DIR");
@@ -25,7 +41,7 @@
 +	all_plugin_dirs = strdup(LIBDECOR_PLUGIN_DIR);
  
  	wl_list_init(&plugin_loaders);
-@@ -1738,7 +1736,8 @@
+@@ -1738,7 +1739,8 @@
  
  	if (init_plugins(context) != 0) {
 -		fprintf(stderr,
@@ -295,6 +311,13 @@
 +			const size_t small = 8;
  			cairo_rectangle(cr,
  					x,
+@@ -1398,5 +1324,5 @@
+ 			   struct border_component *border_component)
+ {
+-	if (border_component->type == SHADOW && frame_cairo->shadow_showing) {
++	if (border_component->type == SHADOW) {
+ 		struct wl_region *input_region;
+ 		int component_x;
 @@ -1469,19 +1395,7 @@
  	old_image = border_component->client.image;
  	if (old_image) {
@@ -328,6 +351,15 @@
 +		wl_surface_commit(border_component->server.wl_surface);
  		wl_subsurface_set_position(border_component->server.wl_subsurface,
  					   component_x, component_y);
+@@ -1685,6 +1599,6 @@
+ 	if (window_state & LIBDECOR_WINDOW_STATE_FULLSCREEN)
+ 		return DECORATION_TYPE_NONE;
+-	else if (window_state & LIBDECOR_WINDOW_STATE_MAXIMIZED)
+-		/* title bar, no shadows */
++	else if (window_state & (LIBDECOR_WINDOW_STATE_MAXIMIZED | LIBDECOR_WINDOW_STATE_RESIZING))
++		/* The host owns the resize grab. Skip the full-window shadow until release. */
+ 		return DECORATION_TYPE_MAXIMIZED;
+ 	else if (window_state & LIBDECOR_WINDOW_STATE_TILED_LEFT ||
 @@ -2044,5 +1958,4 @@
  		return false;
  

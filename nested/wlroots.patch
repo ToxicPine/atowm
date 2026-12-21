@@ -1,3 +1,11 @@
+--- a/include/backend/wayland.h
++++ b/include/backend/wayland.h
+@@ -162,4 +162,5 @@
+ 	struct wlr_wl_backend *backend;
+ 
++	bool has_keyboard;
+ 	struct wl_keyboard *wl_keyboard;
+ 	struct wlr_keyboard wlr_keyboard;
 --- a/include/wlr/backend/wayland.h
 +++ b/include/wlr/backend/wayland.h
 @@ -74,3 +74,6 @@
@@ -116,7 +124,96 @@
  
 --- a/backend/wayland/seat.c
 +++ b/backend/wayland/seat.c
-@@ -122,6 +122,8 @@
+@@ -3,4 +3,6 @@
+ #include <stdlib.h>
+ #include <string.h>
++#include <sys/mman.h>
++#include <sys/stat.h>
+ #include <time.h>
+ #include <unistd.h>
+@@ -17,9 +19,57 @@
+ 
+ #include "backend/wayland.h"
++#include "types/wlr_keyboard.h"
+ #include "util/time.h"
++
++static struct xkb_keymap *read_keymap(struct xkb_context *context, int fd, uint32_t size) {
++	struct stat st;
++	if (size == 0 || fstat(fd, &st) < 0 || st.st_size < size) {
++		return NULL;
++	}
++	void *map = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
++	if (map == MAP_FAILED) {
++		return NULL;
++	}
++	struct xkb_keymap *keymap = xkb_keymap_new_from_buffer(context, map, size,
++		XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS);
++	munmap(map, size);
++	return keymap;
++}
+ 
+ static void keyboard_handle_keymap(void *data, struct wl_keyboard *wl_keyboard,
+ 		uint32_t format, int32_t fd, uint32_t size) {
++	struct wlr_keyboard *keyboard = data;
++	struct wlr_wl_seat *seat = wl_container_of(keyboard, seat, wlr_keyboard);
++	bool initial = !keyboard->keymap;
++	struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
++	struct xkb_keymap *keymap = NULL;
++	if (context && format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1) {
++		keymap = read_keymap(context, fd, size);
++	}
+ 	close(fd);
++
++	// Keep a working map on a bad update. Raw-keycode hosts need a default.
++	if (context && !keymap && (initial || format == WL_KEYBOARD_KEYMAP_FORMAT_NO_KEYMAP)) {
++		keymap = xkb_keymap_new_from_names(context, NULL, XKB_KEYMAP_COMPILE_NO_FLAGS);
++	}
++	xkb_context_unref(context);
++	struct wlr_keyboard_modifiers mods = keyboard->modifiers;
++	bool ok = keymap && wlr_keyboard_set_keymap(keyboard, keymap);
++	xkb_keymap_unref(keymap);
++	if (!ok) {
++		wlr_log(WLR_ERROR, "Failed to install host keyboard map");
++		return;
++	}
++
++	if (initial) {
++		wl_signal_emit_mutable(&seat->backend->backend.events.new_input, &keyboard->base);
++	} else {
++		// Installing a map rebuilds XKB state from pressed keys. The host
++		// owns locks, latches and the active group, even across map changes.
++		xkb_state_update_mask(keyboard->xkb_state, mods.depressed, mods.latched,
++			mods.locked, 0, 0, mods.group);
++		keyboard_modifier_update(keyboard);
++		wl_signal_emit_mutable(&keyboard->events.modifiers, keyboard);
++	}
+ }
+ 
+@@ -98,15 +148,18 @@
+ 
+ void init_seat_keyboard(struct wlr_wl_seat *seat) {
+-	assert(seat->wl_keyboard);
++	// Request the keyboard only when we can listen for its first keymap.
++	// Startup roundtrips can otherwise discard it before backend_start.
++	seat->wl_keyboard = wl_seat_get_keyboard(seat->wl_seat);
++	if (!seat->wl_keyboard) {
++		wlr_log(WLR_ERROR, "Failed to request host keyboard");
++		return;
++	}
+ 
+ 	char name[128] = {0};
+-	snprintf(name, sizeof(name), "wayland-keyboard-%s", seat->name);
++	snprintf(name, sizeof(name), "wayland-keyboard-%s", seat->name ? seat->name : "unknown");
+ 
+ 	wlr_keyboard_init(&seat->wlr_keyboard, &keyboard_impl, name);
+ 	wl_keyboard_add_listener(seat->wl_keyboard, &keyboard_listener,
+ 		&seat->wlr_keyboard);
+-
+-	wl_signal_emit_mutable(&seat->backend->backend.events.new_input,
+-		&seat->wlr_keyboard.base);
+ }
+ 
+@@ -122,6 +175,8 @@
  	struct wlr_wl_output *output, *tmp;
  	wl_list_for_each_safe(output, tmp, &seat->backend->outputs, link) {
 -		*sx = wl_fixed_to_double(x) / output->wlr_output.width;
@@ -127,7 +224,7 @@
 +		*sy = wl_fixed_to_double(y) / height;
  		return; // Choose the first output in the list
  	}
-@@ -136,6 +138,10 @@
+@@ -136,6 +191,10 @@
  	struct wlr_touch *touch = &seat->wlr_touch;
  
 +	// Only track contacts that started on the desktop, never the frame.
@@ -139,7 +236,7 @@
 +	}
  	points->ids[points->len++] = id;
  
-@@ -149,11 +155,11 @@
+@@ -149,11 +208,11 @@
  }
  
 -static bool remove_touch_point(struct wlr_wl_touch_points *points, int32_t id) {
@@ -155,7 +252,7 @@
 +			}
  			return true;
  		}
-@@ -167,5 +173,7 @@
+@@ -167,5 +226,7 @@
  	struct wlr_touch *touch = &seat->wlr_touch;
  
 -	remove_touch_point(&seat->touch_points, id);
@@ -164,7 +261,7 @@
 +	}
  
  	struct wlr_touch_up_event event = {
-@@ -181,4 +189,8 @@
+@@ -181,4 +242,8 @@
  	struct wlr_wl_seat *seat = data;
  	struct wlr_touch *touch = &seat->wlr_touch;
 +
@@ -173,7 +270,28 @@
 +	}
  
  	struct wlr_touch_motion_event event = {
-@@ -364,4 +376,5 @@
+@@ -334,15 +399,9 @@
+ 	}
+ 
+-	if ((caps & WL_SEAT_CAPABILITY_KEYBOARD) && seat->wl_keyboard == NULL) {
+-		wlr_log(WLR_DEBUG, "seat '%s' offering keyboard", seat->name);
+-
+-		struct wl_keyboard *wl_keyboard = wl_seat_get_keyboard(wl_seat);
+-		seat->wl_keyboard = wl_keyboard;
+-
+-		if (backend->started) {
+-			init_seat_keyboard(seat);
+-		}
+-	}
+-	if (!(caps & WL_SEAT_CAPABILITY_KEYBOARD) && seat->wl_keyboard != NULL) {
++	seat->has_keyboard = caps & WL_SEAT_CAPABILITY_KEYBOARD;
++	if (backend->started && seat->has_keyboard && !seat->wl_keyboard) {
++		init_seat_keyboard(seat);
++	}
++	if (!seat->has_keyboard && seat->wl_keyboard) {
+ 		wlr_log(WLR_DEBUG, "seat '%s' dropping keyboard", seat->name);
+ 
+@@ -364,4 +423,5 @@
  		wlr_log(WLR_DEBUG, "seat '%s' dropping touch", seat->name);
  
 +		touch_handle_cancel(seat, seat->wl_touch);
@@ -240,6 +358,13 @@
 -			&zwp_relative_pointer_manager_v1_interface, 1);
  	} else if (strcmp(iface, wl_drm_interface.name) == 0) {
  		wl->legacy_drm = wl_registry_bind(registry, name, &wl_drm_interface, 1);
+@@ -454,5 +451,5 @@
+ 	struct wlr_wl_seat *seat;
+ 	wl_list_for_each(seat, &wl->seats, link) {
+-		if (seat->wl_keyboard) {
++		if (seat->has_keyboard) {
+ 			init_seat_keyboard(seat);
+ 		}
 --- a/types/output/output.c
 +++ b/types/output/output.c
 @@ -1,6 +1,8 @@

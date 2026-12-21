@@ -20,6 +20,8 @@ Focus the window and press **Super+Shift+N** for a terminal, **Super+N** for a p
 
 If the host reserves a shortcut, add **Alt**. For example, **Super+Alt+N** opens the project picker on GNOME. If the host captures a bare **Super** hold, use **Super+Alt+G** to show workspace numbers.
 
+Switch keyboard layouts on the host. Nested Sway and its apps follow the host’s Wayland keymap and active layout, including changes made while the window is open. If the host supplies only raw keycodes, the session uses the default XKB layout.
+
 The nested window requests a client-side titlebar with the desktop’s enamel finish and native window controls. A host that enforces server-side decorations draws its own frame.
 
 The host shows its default arrow over the desktop and resize cursors on the outer frame. Nested apps and inner window borders cannot change, hide, lock or confine the pointer. Captures of the nested output omit it. On hosts without `wp_cursor_shape_manager_v1`, the window uses the frame's cursor theme.
