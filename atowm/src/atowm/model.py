@@ -7,7 +7,7 @@ import os
 import secrets
 import tempfile
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import Any, TypeIs, get_args
@@ -19,14 +19,19 @@ from atowm_viewer import Target
 from atowm.projects import short_path
 
 TASK_ACTIONS = (*RUN_ACTIONS, "attention", "ack", "title", "remember", "close")
+_INACTIVE_STATES = get_args(InactiveState)
 SECTIONS = ("Pinned", "Active", "Working", "Snoozed")
 LAST_WORKSPACE = "Create another workspace first with Super+N or Super+Shift+N."
 
 
-@lru_cache(maxsize=128)
 def remote_project(uri: str) -> Target | None:
     if not uri.startswith("ssh://"):
         return None
+    return _parse_remote(uri)
+
+
+@lru_cache(maxsize=128)
+def _parse_remote(uri: str) -> Target | None:
     try:
         return Target.parse(uri)
     except ValueError:
@@ -51,7 +56,7 @@ def uid() -> str:
 
 
 def is_inactive(value: object) -> TypeIs[InactiveState]:
-    return value in get_args(InactiveState)
+    return value in _INACTIVE_STATES
 
 
 @dataclass(frozen=True)
@@ -112,8 +117,8 @@ class Task:
     @classmethod
     def restored(cls, raw: dict[str, Any]) -> Task:
         outcome = raw.get("outcome")
-        fields = {k: v for k, v in raw.items() if k in cls.__dataclass_fields__ and k != "run"}
-        return cls(**fields, run=outcome if is_inactive(outcome) else "idle")
+        values = {k: v for k, v in raw.items() if k in _TASK_FIELDS}
+        return cls(**values, run=outcome if is_inactive(outcome) else "idle")
 
     @property
     def remote(self) -> Target | None:
@@ -225,7 +230,13 @@ class Launch:
 
     def persisted(self) -> dict[str, object]:
         # Exclude derived search fields. The synchronous encoder only reads argv.
-        return {name: getattr(self, name) for name in self.__dataclass_fields__}
+        return {name: getattr(self, name) for name in _LAUNCH_FIELDS}
+
+    @classmethod
+    def restored(cls, raw: dict[str, Any]) -> Launch:
+        if not _LAUNCH_KEYS.issuperset(raw):
+            raw = {k: v for k, v in raw.items() if k in _LAUNCH_KEYS}
+        return cls(**raw)
 
     def recreate(self) -> Task:
         if self.project.startswith("ssh://"):
@@ -239,6 +250,12 @@ class Launch:
         return Task(uid(), self.title, self.project, self.cwd, self.command.copy())
 
 
+_TASK_FIELDS = frozenset(f.name for f in fields(Task) if f.name != "run")
+_LAUNCH_FIELDS = tuple(f.name for f in fields(Launch))
+_LAUNCH_KEYS = frozenset(_LAUNCH_FIELDS)
+_encode = json.JSONEncoder(separators=(",", ":")).encode
+
+
 class Catalogue:
     def __init__(self, path: Path | None = None) -> None:
         self.path = path or Path(os.getenv("XDG_STATE_HOME", Path.home() / ".local/state")) / "atowm"
@@ -248,21 +265,20 @@ class Catalogue:
         # controller commands alone, including terminal-specific options.
         for group in ("tasks", "history"):
             for entry in data.get(group, []):
-                if remote := remote_project(entry.get("project", "")):
-                    # Early SSH entries saved Kitty and its local working directory.
-                    if group == "history" and entry.get("command") == terminal_command(entry["project"]):
-                        entry.update(command=[], cwd=remote.path)
-                    continue
                 match entry.get("command"):
                     case ["foot"] | ["foot", "opencode", "--session", _]:
-                        entry["command"][0] = DEFAULT_TERMINAL
+                        if not remote_project(entry["project"]):
+                            entry["command"][0] = DEFAULT_TERMINAL
+                    case [_, _, _, "atowm-ssh", _] as command if group == "history":
+                        # Early SSH entries saved Kitty and its local working directory.
+                        project = entry["project"]
+                        if (remote := remote_project(project)) and command == terminal_command(project):
+                            entry.update(command=[], cwd=remote.path)
         self.appearance: dict[str, bool] = data.get("appearance", {})
         self.projects: list[str] = data.get("projects", [])
-        # Project only persisted fields understood by the current model.
-        self.history = [
-            Launch(**{k: v for k, v in entry.items() if k in Launch.__dataclass_fields__})
-            for entry in data.get("history", [])
-        ]
+        self.history = [Launch.restored(entry) for entry in data.get("history", [])]
+        self._history_snapshot: list[tuple[Launch, list[str]]] = []
+        self._history_json = "[]"
         self.tasks: list[Task] = []
         for raw in data.get("tasks", []):
             task = Task.restored(raw)
@@ -362,18 +378,28 @@ class Catalogue:
             self.tasks.insert(index, task)
             raise
 
+    def _encoded_history(self) -> str:
+        # Launch is frozen, but its argv and the history list can change in place.
+        if len(self.history) != len(self._history_snapshot) or any(
+            entry is not old or entry.command != argv
+            for entry, (old, argv) in zip(self.history, self._history_snapshot, strict=True)
+        ):
+            self._history_json = _encode([entry.persisted() for entry in self.history])
+            self._history_snapshot = [(entry, entry.command.copy()) for entry in self.history]
+        return self._history_json
+
     def save(self) -> None:
-        data = {
-            "projects": self.projects,
-            "history": [e.persisted() for e in self.history],
-            "appearance": self.appearance,
-            "tasks": [t.persisted() for t in self.tasks],
-        }
+        data = (
+            f'{{"projects":{_encode(self.projects)},'
+            f'"history":{self._encoded_history()},'
+            f'"appearance":{_encode(self.appearance)},'
+            f'"tasks":{_encode([task.persisted() for task in self.tasks])}}}'
+        )
         self.path.mkdir(exist_ok=True, parents=True, mode=0o700)
         pending = tempfile.NamedTemporaryFile(dir=self.path, mode="w", delete=False)
         try:
             with pending:
-                pending.write(json.dumps(data, separators=(",", ":")))
+                pending.write(data)
                 pending.flush()
                 os.fsync(pending.fileno())
             os.replace(pending.name, self.file)

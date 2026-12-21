@@ -28,6 +28,26 @@ class History(unittest.TestCase):
             self.assertEqual(catalogue.history, [updated])
             self.assertEqual(updated.search_locations, "/tmp/other")
 
+    def test_saved_history_tracks_edits_reordering_and_failed_writes(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            catalogue = Catalogue(Path(d))
+            first = Launch("a", 'A "title"', "", d, ["one"])
+            second = Launch("b", "第二", "", d, ["two"])
+            catalogue.remember(first)
+            catalogue.remember(second)
+            with patch.object(Launch, "persisted", side_effect=AssertionError):
+                catalogue.set_collapsed(True)
+            first.command.append("new argument")
+            catalogue.save()
+            self.assertEqual(Catalogue(Path(d)).history, catalogue.history)
+            catalogue.history.reverse()
+            catalogue.save()
+            self.assertEqual(Catalogue(Path(d)).history, [first, second])
+            with patch("os.replace", side_effect=OSError), self.assertRaises(OSError):
+                catalogue.remember(Launch("a", "Unsaved", "", d, []))
+            catalogue.save()
+            self.assertEqual(Catalogue(Path(d)).history, [first, second])
+
     def test_fresh_launch_and_exit_hook(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             shell = Mock()
