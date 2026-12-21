@@ -73,7 +73,7 @@ def choose(*items: tuple[str, str], delay: int = 0) -> str:
                 if remaining <= 0:
                     return "retry"
                 seconds = ceil(remaining)
-                print(f"\r\033[KRetrying in {seconds}s", end="", flush=True)
+                print(f"\r\033[KTrying again in {seconds}s", end="", flush=True)
                 timeout = remaining - (seconds - 1)
             if not select.select([fd], [], [], timeout)[0]:
                 continue
@@ -253,11 +253,14 @@ class Login:
 
     def explain(self) -> None:
         if isinstance(self.mode, Persistent):
-            print(f"zmx will resume {self.mode.name} if it’s still running.")
-        elif self.mode == "missing":
-            print("\033[1;33mWarning\033[0m  zmx wasn’t found. Retrying starts a new shell.")
-        elif self.mode == "plain":
-            print("\033[1;33mWarning\033[0m  Plain SSH login. Retrying starts a new shell.")
+            print("If your session is still running, zmx will bring back your open programs.")
+            print("Closing this window asks the server to end that session.")
+        elif self.mode in ("missing", "plain"):
+            print("\033[1;33mWarning\033[0m  Reconnecting won’t bring back your open programs.")
+            if self.mode == "missing":
+                print("         This server can’t find zmx, so you’ll start a new session.")
+            else:
+                print("         A plain SSH login starts a new session each time.")
 
 
 def run(target: Target, *, project_shell: bool, program: tuple[str, ...] = ()) -> None:
@@ -284,11 +287,14 @@ def interact(login: Login, local: str) -> None:
         if status <= 0:
             return
         if status != 255:
-            if not login.project and not isinstance(login.mode, Persistent):
-                return
-            if login.project and status in DirectoryIssue:
+            if not login.project:
+                if not isinstance(login.mode, Persistent):
+                    return
+                print("\nCould not open your zmx session.")
+                action = choose(("Enter", "Log in without zmx"))
+            elif status in DirectoryIssue:
                 print(f"\n{DirectoryError(DirectoryIssue(status), login.target.path)}")
-                action = choose(("R", "Retry project"), ("Enter", "Plain SSH login"))
+                action = choose(("R", "Try folder again"), ("Enter", "Log in without the project"))
                 if action == "r":
                     delay = 0
                     continue
@@ -296,9 +302,9 @@ def interact(login: Login, local: str) -> None:
                 print(
                     "\nCould not start the saved session."
                     if login.submitted
-                    else "\nProject shell exited."
+                    else "\nCould not open the project terminal."
                 )
-                action = choose(("Enter", "Plain SSH login"))
+                action = choose(("Enter", "Log in without the project"))
             if action == "q":
                 raise Closed
             login.fallback()
@@ -309,22 +315,23 @@ def interact(login: Login, local: str) -> None:
         print(f"\033[?1049l\033[0m\033[?25h\033]2;Disconnected · {host}\007")
         # An offline first attempt may only discover zmx on a later retry.
         if not delay or login.mode != previous_mode or time.monotonic() - started >= 30:
-            print(f"\033[1mSSH disconnected\033[0m  ·  {host}")
+            heading = "Couldn’t connect" if login.mode == "unknown" else "SSH disconnected"
+            print(f"\033[1m{heading}\033[0m  ·  {host}")
             login.explain()
             if login.submitted:
-                print("Reconnecting won’t run the saved command again.")
+                print("Your saved command may have started. It won’t run again automatically.")
             print()
             if delay:
                 delay = 2
         if delay:
-            action = choose(("Enter", "Retry now"), ("P", "Pause"), delay=delay)
+            action = choose(("Enter", "Retry now"), ("P", "Pause retries"), delay=delay)
             if action == "q":
                 raise Closed
             if action != "p":
                 delay = min(delay * 2, 15)
                 continue
             delay = 0
-            print("\033[1mRetries paused\033[0m")
+            print("\033[1mThis terminal won’t reconnect on its own.\033[0m")
         action = choose(("Enter", "Retry now"), ("A", "Keep retrying"))
         if action == "q":
             raise Closed

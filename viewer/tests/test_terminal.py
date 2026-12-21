@@ -15,8 +15,8 @@ from atowm_viewer.terminal import SAVED_COMMAND, choose, run
 
 RETRY = ("Enter", "Retry now")
 AUTO = ("A", "Keep retrying")
-PAUSE = ("P", "Pause")
-PLAIN = ("Enter", "Plain SSH login")
+PAUSE = ("P", "Pause retries")
+PLAIN = ("Enter", "Log in without the project")
 
 
 class Terminal(unittest.TestCase):
@@ -73,9 +73,9 @@ class Terminal(unittest.TestCase):
             self.assertEqual(choose(RETRY, PAUSE, delay=2), "retry")
         screen = output.getvalue()
         self.assertIn("Retry now\n", screen)
-        self.assertIn("Pause\n", screen)
-        self.assertIn("Retrying in 2s", screen)
-        self.assertIn("Retrying in 1s", screen)
+        self.assertIn("Pause retries\n", screen)
+        self.assertIn("Trying again in 2s", screen)
+        self.assertIn("Trying again in 1s", screen)
         self.assertTrue(screen.endswith("\033[?25h"))
 
     def test_retry_keeps_the_project_and_replaces_only_the_ssh_connection(self) -> None:
@@ -131,9 +131,9 @@ class Terminal(unittest.TestCase):
             ],
         )
         self.assertEqual(ssh.call_count, 6)
-        self.assertEqual(output.getvalue().count("SSH disconnected"), 1)
-        self.assertIn("Retries paused", output.getvalue())
-        self.assertNotIn("new shell", output.getvalue())
+        self.assertEqual(output.getvalue().count("Couldn’t connect"), 1)
+        self.assertIn("This terminal won’t reconnect on its own.", output.getvalue())
+        self.assertNotIn("new session", output.getvalue())
         for attempt in ssh.call_args_list:
             self.assertEqual(attempt.args[0][-3:-1], ["--", "atlas"])
             self.assertEqual(attempt.args[0][0], "ssh")
@@ -148,7 +148,7 @@ class Terminal(unittest.TestCase):
             ),
         ):
             run(Target.parse("ssh://atlas"), project_shell=False)
-        self.assertEqual(output.getvalue().count("new shell"), 1)
+        self.assertEqual(output.getvalue().count("new session"), 1)
 
     def test_directory_failure_offers_project_retry_without_reconnecting_automatically(self) -> None:
         with (
@@ -166,7 +166,7 @@ class Terminal(unittest.TestCase):
             run(Target.parse("ssh://atlas/weather"), project_shell=True, program=("resume",))
         for attempt in ssh.call_args_list[1:3]:
             self.assertIn("for encoded", attempt.args[0][-1])
-        self.assertEqual(choose.call_args_list, [call(("R", "Retry project"), PLAIN)] * 2)
+        self.assertEqual(choose.call_args_list, [call(("R", "Try folder again"), PLAIN)] * 2)
         self.assertIn("Directory not found · /weather", output.getvalue())
         self.assertIn("Directory access denied · /weather", output.getvalue())
         self.assertNotIn("SSH disconnected", output.getvalue())
@@ -187,6 +187,19 @@ class Terminal(unittest.TestCase):
         for attempt in ssh.call_args_list[2:]:
             self.assertEqual(attempt.args[0][-2:], ["--", "atlas"])
             self.assertNotIn("-R", attempt.args[0])
+
+    def test_pathless_login_explains_the_zmx_fallback(self) -> None:
+        with (
+            patch("atowm_viewer.terminal.choose", return_value="enter") as choose,
+            redirect_stdout(io.StringIO()) as output,
+            patch(
+                "subprocess.run", side_effect=[subprocess.CompletedProcess([], c) for c in (41, 1, 0)]
+            ),
+        ):
+            run(Target.parse("ssh://atlas"), project_shell=False)
+        choose.assert_called_once_with(("Enter", "Log in without zmx"))
+        self.assertIn("Could not open your zmx session.", output.getvalue())
+        self.assertNotIn("project", output.getvalue())
 
     def test_logout_or_child_termination_closes_immediately(self) -> None:
         for code in (0, -15):
@@ -226,8 +239,10 @@ class Terminal(unittest.TestCase):
             name = first[-1].split("zmx attach ")[1].split()[0]
             names.add(name)
             self.assertIn(f"zmx attach {name}", second[-1])
-            self.assertIn(name, output.getvalue())
-            self.assertNotIn("new shell", output.getvalue())
+            self.assertIn("zmx will bring back your open programs", output.getvalue())
+            self.assertIn("Closing this window asks the server to end that session.", output.getvalue())
+            self.assertNotIn(name, output.getvalue())
+            self.assertNotIn("new session", output.getvalue())
             if target.path:
                 self.assertIn(f"${{XDG_RUNTIME_DIR:-$HOME}}/.{name}.reports", second[-1])
                 self.assertNotEqual(first[first.index("-R") + 1], second[second.index("-R") + 1])
@@ -324,7 +339,7 @@ class Terminal(unittest.TestCase):
                 self.assertCountEqual(script.split("; "), [f"zmx kill {name}" for name in names])
 
     def test_missing_zmx_and_unsupported_shell_give_distinct_warnings(self) -> None:
-        for status, expected in ((42, "zmx"), (127, "Plain SSH")):
+        for status, expected in ((42, "can’t find zmx"), (127, "plain SSH login")):
             with (
                 self.subTest(status=status),
                 patch("atowm_viewer.terminal.choose", return_value="q"),
@@ -337,5 +352,6 @@ class Terminal(unittest.TestCase):
                 run(Target.parse("ssh://dev"), project_shell=False)
             self.assertEqual(ssh.call_args.args[0][-2:], ["--", "dev"])
             self.assertIn("Warning", output.getvalue())
+            self.assertIn("won’t bring back your open programs", output.getvalue())
             self.assertIn(expected, output.getvalue())
-            self.assertIn("new shell", output.getvalue())
+            self.assertIn("new session", output.getvalue())

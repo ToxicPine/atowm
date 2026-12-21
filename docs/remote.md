@@ -64,7 +64,7 @@ The retry menu counts as an idle prompt and never opens a local shell.
 | --- | --- |
 | **Enter** | **Retry now** makes one attempt. During automatic retries, it skips the wait and keeps retries on. |
 | **A** | **Keep retrying** tries immediately, then counts down 2, 4, 8 and finally 15 seconds between attempts. |
-| **P** | **Pause** stops the countdown. Press **Enter** to try once or **A** to resume automatic retries. |
+| **P** | **Pause retries** stops the countdown. The terminal waits for you. Press **Enter** to try once or **A** to resume automatic retries. |
 | **Q**, **Ctrl+D** or **Ctrl+C** | Close the terminal at either retry prompt. |
 
 Each terminal owns its connection. SSH checks a quiet connection every
@@ -78,10 +78,10 @@ zmx separately. The check and the shell share one SSH login.
   directory, variables and running jobs. If the host ended the session,
   `zmx attach` starts a new one. Leave Kitty open at the retry prompt
   to keep that shell.
-- **Without zmx**, Kitty warns that reconnecting starts a new shell in
-  the project directory. The previous shell’s variables and jobs do not
-  automatically return. A failed connection before the check completes
-  leaves the host’s capabilities unknown.
+- **Without zmx**, reconnecting opens a new session in the project folder.
+  You won’t see the programs you had open in the old session. If the first
+  connection fails before Kitty can check for zmx, it shows **Couldn’t connect**
+  and waits until it reaches the server to explain what can be restored.
 
 **Closing Kitty also asks zmx to end that terminal and its jobs.** Kitty
 sends a hangup when the window closes. The local SSH wrapper uses the
@@ -103,9 +103,10 @@ desktop can clear pending requests before they reach the host.
 If you omit the path and zmx is unavailable, the terminal requests a
 normal SSH login with the host’s default shell. With a path, the local
 `atowm-ssh` command asks the host’s `sh` to enter that directory before
-starting zmx or the login shell. If the folder is unavailable, **R** retries
-the project after you fix it. **Enter** tries a plain SSH login, also available
-if the host lacks `sh`. Later reconnects in that window keep using the plain login.
+starting zmx or the login shell. If the folder is unavailable, press **R**
+to **Try folder again** after you fix it or **Enter** to **Log in without the
+project**. This opens a plain SSH login, also available if the host lacks
+`sh`. Later reconnects in that window keep using the plain login.
 Local wrappers always get the original destination and decoded
 project path, regardless of shell support.
 
