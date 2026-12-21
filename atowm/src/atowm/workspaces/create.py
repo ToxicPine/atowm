@@ -64,7 +64,7 @@ class Create(Overlay):
             projects.remove(ui.current.project)
             projects.insert(0, ui.current.project)
         self.browser: FolderBrowser | None = None
-        self.selector = Selector(ui.catalogue, projects, self.choose, self.browse)
+        self.selector = Selector(ui.catalogue, projects, ui.ssh, self.choose, self.browse)
         self.header.add(self.selector.position)
         self.pages.add_named(self.selector.page, "pick")
         details = box(True)
@@ -387,7 +387,8 @@ class Create(Overlay):
             return Task(self.task_id, "", uri, str(Path.home()), terminal_command(uri))
 
         def register(task: Task) -> None:
-            task.title = catalogue.default_title(uri, target.destination)
+            folder = (Path(target.path).name or "/") if target.path else "Home"
+            task.title = catalogue.default_title(uri, folder)
             catalogue.add(task, register=True)
 
         def open_launcher(task: Task) -> None:

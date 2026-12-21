@@ -72,7 +72,6 @@ class Shell:
         self.form: Create | None = None
         self.help: Help | None = None
         self.pool = ThreadPoolExecutor(max_workers=8)
-        self.activity = Activity(self.pool)
         self.control = Control(runtime / "control", self, GLib.idle_add)
         self.control.start()
         win = self.window = Gtk.Window(title="atowm", decorated=False)
@@ -100,7 +99,8 @@ class Shell:
             report_error=lambda title, detail: self.notifications.error(title, detail),
             options=bar_options,
         )
-        self.ssh = Connections(self.bars.refresh_servers)
+        self.ssh = Connections(self.pool, self.bars.refresh_servers)
+        self.activity = Activity(self.pool, self.ssh)
         self.bars.sync(outputs.monitors(win.get_display()))
         if os.environ.pop("ATOWM_LOGIN_ANIMATION", "") == "1" and enabled(self.catalogue):
             # Reserve the final geometry immediately, then reveal the chrome.

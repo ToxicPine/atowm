@@ -159,13 +159,14 @@ def _signal(cr: cairo.Context, *, bars: int) -> None:
         cr.paint_with_alpha(0.21)
 
 
-def _server(cr: cairo.Context) -> None:
-    # Leave two clear pixel rows between the trays at the bar's native size.
-    for y in (-4, 4):
-        cr.rectangle(-7.5, y - 2.5, 15, 5)
+def _server(cr: cairo.Context, *, compact: bool = False) -> None:
+    # Keep the trays on whole pixels at both the sidebar and top bar sizes.
+    width, height, offset = (11, 3, 3) if compact else (15, 5, 4)
+    for y in (-offset, offset):
+        cr.rectangle(-width / 2, y - height / 2, width, height)
     cr.stroke()
-    for y in (-4, 4):
-        cr.rectangle(-5, y - 1, 2, 2)
+    for y in (-offset, offset):
+        cr.rectangle(-4 if compact else -5, y - 1, 1 if compact else 2, 2)
     cr.fill()
 
 
@@ -243,6 +244,7 @@ def draw_status_slash(cr: cairo.Context) -> None:
 CLOSE = Glyph(lambda cr: cross(cr, 5.5), 2.2, 16, cairo.LineCap.BUTT)
 PIN = Glyph(_pin, 1.4, 16)
 RECOVER = Glyph(_recover, 1.4, 16)
+DEVICE = Glyph(partial(_server, compact=True), 1, 14)
 BRANCH = Glyph(_branch, 1.25, 14, cairo.LineCap.BUTT)
 WORK = {
     "complete": Glyph(lambda cr: path(cr, ((-4.5, 0), (-1.5, 3), (4.5, -3.5))), 2.25, 14),

@@ -62,7 +62,7 @@
 .rail .selected button.menuTrigger > label { color: @glassText; }
 .taskTitle { font-weight: 700; color: @text; }
 .rail button .taskTitle { margin-right: 29px; }
-.muted, .project, .branch { color: @textMuted; }
+.muted, .project, .workspaceDetail { color: @textMuted; }
 .running, .elapsed { color: @info; }
 .elapsed { margin-left: 4px; }
 .complete { color: @success; }
@@ -152,7 +152,7 @@ button.grip, button.grip:hover, button.grip:active {
   box-shadow: inset 0 1px @borderSubtle, 0 2px 6px alpha(@scrim, .48);
   padding: 8px 13px;
 }
-.guideTitle .project, .guideTitle .branch, .guideTitle .stopped { color: @steelSecondary; }
+.guideTitle .project, .guideTitle .workspaceDetail, .guideTitle .stopped { color: @steelSecondary; }
 .guideTitle .workspaceNumber {
   font-weight: bold;
   color: @focus;

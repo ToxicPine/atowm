@@ -5,8 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from atowm.model import Catalogue
+from atowm.model import Catalogue, remote_project
 from atowm.projects import matches
+from atowm.session.ssh import Connections
 from atowm.ui.bindings import Gtk, Pango
 from atowm.ui.overlay import Results
 from atowm.ui.picker import PickerRows
@@ -21,6 +22,7 @@ from atowm.ui.widgets import (
     search_entry,
     selection_index,
 )
+from atowm.workspaces.activity import RemoteLocation
 
 
 def short_path(path: str) -> str:
@@ -35,10 +37,12 @@ class Selector:
         self,
         catalogue: Catalogue,
         projects: list[str],
+        ssh: Connections,
         choose: Callable[[str | None], None],
         browse: Callable[[Gtk.Button], None],
     ) -> None:
         self.projects = projects
+        self.ssh = ssh
         self.choose = choose
         self.index = 0
         self.options: list[str | None] = []
@@ -86,6 +90,8 @@ class Selector:
         self.rows.select(0)
 
     def content(self, path: str | None) -> Gtk.Widget:
+        if path and (remote := remote_project(path)):
+            return RemoteLocation(remote, self.ssh if path in self.projects else None)
         inner = box(spacing=10)
         name = "Home" if path is None else Path(path).name or path
         detail = "Terminal in ~   ·   Super+Shift+N" if path is None else short_path(path)

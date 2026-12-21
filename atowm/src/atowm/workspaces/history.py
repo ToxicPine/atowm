@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from atowm.model import Launch, Task
+from atowm.model import Launch, Task, remote_project
 from atowm.ui.bindings import Gdk, Gtk, Pango
 from atowm.ui.overlay import Overlay
 from atowm.ui.picker import Picker
@@ -63,6 +63,8 @@ class History(Picker[Launch]):
                 matches.append(entry)
                 continue
             locations = f"{short_path(entry.project or entry.cwd)} {short_path(entry.cwd)}".casefold()
+            if remote := remote_project(entry.project):
+                locations += f" {remote.path} {self.ui.ssh.name(remote)}".casefold()
             if all(
                 word in name
                 or word in locations
@@ -76,7 +78,8 @@ class History(Picker[Launch]):
         self.replace(matches, empty, index)
 
     def content(self, entry: Launch) -> WorkspaceRow:
-        return WorkspaceRow.saved(entry, time.strftime("%d %b  %H:%M", time.localtime(entry.saved)))
+        timestamp = time.strftime("%d %b  %H:%M", time.localtime(entry.saved))
+        return WorkspaceRow.saved(entry, timestamp, self.ui.ssh)
 
     def selected(self, listing: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
         super().selected(listing, row)

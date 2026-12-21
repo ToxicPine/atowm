@@ -21,6 +21,12 @@ hosts and identity files in `~/.ssh/config`. Use a bracketed IPv6 address.
 Keep passwords out of the address. The address is saved with the workspace
 and in recent projects.
 
+The sidebar shows the directory above the workspace title. A server icon and
+`ssh sam@atlas` sit below it, where a local worktree shows its branch. An
+explicit port appears as `ssh -p 2222 sam@atlas`. New workspaces start with
+the folder name as their title, or **Home** when the directory is omitted.
+Use **Super+Space** to search by title, path or SSH login.
+
 ## If a project won't open
 
 For both local and SSH folders, **Cannot open project** tells you whether

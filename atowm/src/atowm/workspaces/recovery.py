@@ -11,6 +11,7 @@ from atowm.model import Task
 from atowm.ui.bindings import GLib, Gtk
 from atowm.ui.picker import Picker
 from atowm.ui.widgets import box, clipped_label, label
+from atowm.workspaces.activity import RemoteLocation
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -27,7 +28,7 @@ class Recovery(Picker[RemoteSession]):
         self.windows: list[RemoteSession] = []
         self.message = "Checking for running windows…"
         self.details.get_style_context().add_class("summary")
-        self.details.add(clipped_label(task.project, "appDetail", 54))
+        self.details.pack_start(RemoteLocation(target, ui.ssh), True, True, 0)
         self.rows.set_activate_on_single_click(True)
         self.present()
         future = ui.pool.submit(sessions, target, ui.ssh.control_path(target))

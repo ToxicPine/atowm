@@ -37,7 +37,7 @@ from atowm.ui.guide_surface import GuideSurface, application_icon
 from atowm.ui.overlay import Overlay
 from atowm.ui.widgets import Wheel
 from atowm.workspaces import rail
-from atowm.workspaces.activity import Branch, StatusIcon, WorkspaceRow
+from atowm.workspaces.activity import Branch, Device, RemoteLocation, StatusIcon, WorkspaceRow
 from atowm.workspaces.create import Create
 from atowm.workspaces.history import ConfirmClose, History
 from atowm.workspaces.recovery import Recovery
@@ -1983,9 +1983,17 @@ def exercise_remote() -> None:
     config = subprocess.CompletedProcess([], 0, b"host lab\nuser sam\n")
     with patch("subprocess.run", return_value=config):
         assert login(alias) == "sam@lab"
+    with patch("atowm.session.ssh.login", return_value="sam@lab") as resolve:
+        first = Device(alias, shell.ssh)
+        other = Device(Target.parse("ssh://lab:2222/other"), shell.ssh)
+        pump(lambda: first.name.get_text() == "ssh -p 2222 sam@lab", "SSH alias did not resolve")
+        assert other.name.get_text() == first.name.get_text()
+        resolve.assert_called_once_with(alias)
+        first.destroy()
+        other.destroy()
     previous = shell.current
     assert "backend.desktop" not in {a["desktop"] for a in remote_catalogue()}
-    uri = "ssh://user@lab:2222/remote only"
+    uri = "ssh://user@lab:2222/remote%20only"
     row = RemoteApp("editor.desktop", "A remote editor", "Remote", "editor")
     resume = RemoteSession(row.desktop, row.name, "a" * 32)
     visible = RemoteSession(row.desktop, row.name, "b" * 32)
@@ -2002,6 +2010,14 @@ def exercise_remote() -> None:
         patch("atowm.workspaces.create.check_project") as check,
     ):
         form = Create(shell)
+        with patch.object(shell.ssh, "resolve") as resolve_name:
+            form.selector.entry.set_text("ssh://example")
+            preview = form.selector.rows.entries[0][1].get_child()
+            assert isinstance(preview, RemoteLocation)
+            path, device = preview.get_children()
+            assert isinstance(path, Gtk.Label) and path.get_text() == "~"
+            assert isinstance(device, Device) and device.name.get_text() == "ssh example"
+            resolve_name.assert_not_called()
         missing = "ssh://user@lab:2222/missing"
         form.selector.entry.set_text(missing)
         check.side_effect = DirectoryError(DirectoryIssue.MISSING, "user@lab · /missing")
@@ -2014,21 +2030,31 @@ def exercise_remote() -> None:
         assert shell.current is previous and missing not in shell.catalogue.projects
         check.side_effect = None
         form.selector.entry.set_text(uri)
+        preview = form.selector.rows.entries[0][1].get_child()
+        assert isinstance(preview, RemoteLocation)
+        path, device = preview.get_children()
+        assert isinstance(path, Gtk.Label) and path.get_text() == "/remote only"
+        assert isinstance(device, Device) and device.name.get_text() == "ssh -p 2222 user@lab"
         form.selector.accept()
         pump(lambda: isinstance(shell.prompt, Launcher), "Remote creation did not open the launcher")
         picker = shell.prompt
         assert isinstance(picker, Launcher)
         task = shell.current
         assert task.project == uri and task.cwd == str(Path.home())
+        assert task.title == "remote only"
+        content = shell.sections[task.section].members[sway.workspace(task)].open_button.get_child()
+        assert isinstance(content, WorkspaceRow) and content.project.get_text() == "/remote only"
+        device = content.get_children()[2]
+        assert isinstance(device, Device) and device.name.get_text() == "ssh -p 2222 user@lab"
         server = next(bar.server for bar in shell.bars.views.values() if bar.server.get_visible())
         assert server.name.get_text() == "user@lab"
         connection = next(iter(shell.ssh.links.values()))
         assert connection.target.port == 2222 and connection.state() == "retrying"
-        connection.update("user@lab", "/test/master")
+        connection.update("/test/master")
         assert server.icon.get_style_context().has_class("ssh-connected")
         assert shell.ssh.control_path(Target.parse("ssh://user@lab:2222/elsewhere")) == "/test/master"
         assert shell.ssh.control_path(Target.parse("ssh://user@lab:2223")) == "none"
-        connection.update("user@lab")
+        connection.update()
         assert server.icon.get_style_context().has_class("ssh-retrying")
         assert connection.lost is not None
         connection.lost -= 16
@@ -2106,7 +2132,7 @@ def exercise_remote() -> None:
         GLib.source_remove(shell.ssh.idle[endpoint])
         shell.ssh.expire(endpoint)
         assert connection.stopped.is_set()
-        connection.update("user@lab", "/test/master")
+        connection.update("/test/master")
         assert not server.get_visible() and not shell.ssh.links
     print("Remote workspace, SSH status, asynchronous discovery, wrapper and viewer routing passed")
 

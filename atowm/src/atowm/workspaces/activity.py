@@ -7,8 +7,11 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from math import ceil
 from pathlib import Path
 
-from atowm.model import Launch, Task
+from atowm_viewer import Target
+
+from atowm.model import Launch, Task, remote_project
 from atowm.projects import linked_head
+from atowm.session.ssh import Connections
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gio, GLib, Gtk, Pango
 from atowm.ui.widgets import TextLines, box, label
@@ -30,20 +33,55 @@ class StatusIcon(glyphs.Icon):
         self.get_accessible().set_name(STATUS_NAMES[kind])
 
 
-class Branch(Gtk.Box):
-    def __init__(self, cwd: str) -> None:
+class Detail(Gtk.Box):
+    """A compact icon and a single, middle-ellipsized line under the title."""
+
+    def __init__(self, glyph: glyphs.Glyph) -> None:
         super().__init__(spacing=5)
-        self.cwd = cwd
-        self.set_no_show_all(True)
-        icon = glyphs.Icon(glyphs.BRANCH)
-        icon.get_style_context().add_class("branch")
+        icon = glyphs.Icon(glyph)
+        icon.get_style_context().add_class("workspaceDetail")
         icon.set_size_request(12, 14)
         self.add(icon)
-        self.name = label("", "branch", 32)
+        self.name = label("", "workspaceDetail", 32)
         self.name.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         self.pack_start(self.name, True, True, 0)
         icon.show()
         self.name.show()
+
+
+class Device(Detail):
+    def __init__(self, target: Target, ssh: Connections | None) -> None:
+        super().__init__(glyphs.DEVICE)
+        self.prefix = f"ssh -p {target.port} " if target.port else "ssh "
+        if ssh:
+            ssh.resolve(target, self.display)
+        else:
+            # The address is still being typed. Never run ssh -G on partial hostnames.
+            self.display(target.destination)
+
+    def display(self, name: str) -> None:
+        self.name.set_text(self.prefix + name)
+        self.name.set_tooltip_text(self.name.get_text())
+
+
+def remote_path(target: Target, style: str, limit: int) -> Gtk.Label:
+    path = label(target.path or "~", style, limit)
+    path.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+    return path
+
+
+class RemoteLocation(TextLines):
+    def __init__(self, target: Target, ssh: Connections | None) -> None:
+        super().__init__()
+        self.add(remote_path(target, "taskTitle", 48))
+        self.add(Device(target, ssh))
+
+
+class Branch(Detail):
+    def __init__(self, cwd: str) -> None:
+        super().__init__(glyphs.BRANCH)
+        self.cwd = cwd
+        self.set_no_show_all(True)
 
     def display(self, branch: str) -> None:
         self.name.set_text(branch)
@@ -121,24 +159,28 @@ class Worktrees:
 class WorkspaceRow(TextLines):
     """Project and status share a baseline. Only extra details extend the row."""
 
-    def __init__(self, project: str, title: str) -> None:
+    def __init__(self, project: str, title: str, ssh: Connections) -> None:
         super().__init__("workspaceRow")
         self.metadata = box(spacing=8)
-        name = (Path(project).name or "/") if project else "~"
-        if project.startswith("ssh://"):
-            name = project
-        self.project = label(name, "project", 32)
-        self.project.set_tooltip_text(project or str(Path.home()))
+        remote = remote_project(project)
+        if remote:
+            self.project = remote_path(remote, "project", 32)
+        else:
+            name = (Path(project).name or "/") if project else "~"
+            self.project = label(name, "project", 32)
+            self.project.set_tooltip_text(project or str(Path.home()))
         self.metadata.pack_start(self.project, True, True, 0)
         self.add(self.metadata)
         self.headline = box(spacing=10)
         self.title = label(title, "taskTitle", 42)
         self.headline.pack_start(self.title, True, True, 0)
         self.add(self.headline)
+        if remote:
+            self.add(Device(remote, ssh))
 
     @classmethod
-    def saved(cls, entry: Launch, timestamp: str) -> WorkspaceRow:
-        row = cls(entry.project, entry.title)
+    def saved(cls, entry: Launch, timestamp: str, ssh: Connections) -> WorkspaceRow:
+        row = cls(entry.project, entry.title, ssh)
         row.metadata.add(label(timestamp, "savedTime"))
         if entry.branch:
             branch = Branch(entry.cwd)
@@ -148,7 +190,8 @@ class WorkspaceRow(TextLines):
 
 
 class Activity:
-    def __init__(self, pool: ThreadPoolExecutor) -> None:
+    def __init__(self, pool: ThreadPoolExecutor, ssh: Connections) -> None:
+        self.ssh = ssh
         self.worktrees = Worktrees(pool)
         self.clocks: dict[Gtk.Label, Task] = {}
         self.timer: int | None = None
@@ -221,7 +264,7 @@ class Activity:
             self.cancel_timer()
 
     def content(self, task: Task) -> WorkspaceRow:
-        row = WorkspaceRow(task.project, task.title)
+        row = WorkspaceRow(task.project, task.title, self.ssh)
         if task.attention or task.working or task.outcome:
             row.metadata.add(self.status(task))
         if not task.remote:
