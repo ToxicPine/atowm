@@ -337,6 +337,7 @@ def exercise_battery() -> None:
             check_dividers(bar)
             if percent is not None:
                 assert not view.percent.get_visible()
+                assert view.get_preferred_width() == bar.inbox.get_preferred_width()
                 assert view.get_style_context().has_class("low") == low
                 assert percent in (view.get_tooltip_text() or "")
 
@@ -449,7 +450,12 @@ def exercise_topbar() -> None:
         inset is not None
         and inset[0] * 2 + bar.bell.get_allocated_width() == bar.inbox.get_allocated_width()
     )
-    assert bar.inbox.get_allocated_width() == bar.lamps[Source.SCREEN].get_allocated_width()
+    buttons = (bar.inbox, bar.controls, bar.lamps[Source.MIC].button, bar.lamps[Source.CAMERA].button)
+    for button in buttons:
+        assert button is not None
+        assert button.get_allocated_width() == bar.lamps[Source.SCREEN].get_allocated_width()
+        margin = button.get_style_context().get_margin(button.get_state_flags())
+        assert margin.top == margin.bottom == 3
     assert bar.clock is not None and time.strptime(bar.clock.get_text(), "%H:%M")
     rect = sway.query("get_workspaces")[0]["rect"]
     assert rect["x"] == rail.WIDTH + 5 and rect["y"] == height + 5
