@@ -3606,7 +3606,10 @@ def exercise_live_batches() -> None:
     # No main-loop turn between edits. Exercise jumps, filtering, replacement
     # and immediate dismissal while the first frame is still pending.
     saved = [
-        Launch(uid(), f"Saved {i}", "", f"/tmp/collection/{i}", ["kitty"]) for i in range(48)
+        Launch(
+            uid(), f"Saved {i}", "", f"/tmp/collection/{i}", ["kitty"], branch="main" if i % 2 else ""
+        )
+        for i in range(48)
     ]
     with patch.object(shell.catalogue, "history", saved):
         shell.action("history")
@@ -3616,6 +3619,8 @@ def exercise_live_batches() -> None:
         first = history.rows.entries[0][1]
         history.select(-1)
         assert history.matches[history.index] is saved[-1]
+        assert isinstance(history.rows.entries[-1][1].get_child(), WorkspaceRow)
+        assert history.rows.entries[24][1].get_child() is None
         history.entry.set_text("/tmp/collection/47")
         assert history.matches == [saved[-1]]
         history.entry.set_text("")
@@ -3634,6 +3639,29 @@ def exercise_live_batches() -> None:
     del history, first
     gc.collect()
     pump(lambda: owner() is None, "An unfinished row callback retained History")
+
+    with patch.object(shell.catalogue, "history", saved):
+        shell.action("history")
+        history = shell.prompt
+        assert isinstance(history, History)
+        view = history.scroll.get_vadjustment()
+        pump(
+            lambda: not history.filling and history.rows.entries[-1][1].get_allocated_height() > 1,
+            "History did not fill",
+        )
+        middle = history.rows.entries[24][1]
+        assert middle.get_child() is None
+        height = view.get_upper()
+        view.set_value(middle.get_allocation().y)
+        pump(lambda: isinstance(middle.get_child(), WorkspaceRow), "Scrolled row was empty")
+        assert history.index == 0 and view.get_upper() == height
+        assert middle.get_preferred_height()[1] == middle.get_allocated_height()
+        branch = history.rows.entries[25][1]
+        assert branch.get_preferred_height()[1] == branch.get_allocated_height()
+        history.entry.set_text("/tmp/collection/46")
+        assert history.matches == [saved[46]]
+        assert isinstance(history.rows.entries[0][1].get_child(), WorkspaceRow)
+        history.dismiss()
 
     task = Task(uid(), "Batch candidate", "", str(Path.home()), ["kitty"])
     with patch.object(shell.catalogue, "tasks", [*shell.catalogue.tasks, task]):

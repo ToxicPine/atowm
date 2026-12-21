@@ -329,8 +329,12 @@ class SearchOverlay(Overlay):
             if opening:
                 opening = False
                 return True
-            self.filling = not self.closing and append_batch()
-            return self.filling
+            more = False
+            try:
+                more = not self.closing and append_batch()
+                return more
+            finally:
+                self.filling = more
 
         # The window owns the callback. Its viewport can detach a list on
         # close without destroying it, leaving a list-owned tick alive.

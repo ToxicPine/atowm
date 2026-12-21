@@ -86,18 +86,23 @@ class PickerRows(Gtk.ListBox):
                 self.insert(row, index)
             self.entries.append((item, row))
 
-    def insert_item[T](self, index: int, item: T, content: Callable[[T], Gtk.Widget]) -> Gtk.ListBoxRow:
+    def insert_item[T](
+        self, index: int, item: T, content: Callable[[T], Gtk.Widget] | None
+    ) -> Gtk.ListBoxRow:
         if self.filtered and id(item) in self.filtered:
             _, row = self.filtered.pop(id(item))
         else:
             row = Gtk.ListBoxRow()
             row.set_can_focus(False)
-            row.add(content(item))
+            if content is not None:
+                row.add(content(item))
             row.show_all()
         self.insert(row, index)
         return row
 
-    def extend_to[T](self, items: Sequence[T], end: int, content: Callable[[T], Gtk.Widget]) -> None:
+    def extend_to[T](
+        self, items: Sequence[T], end: int, content: Callable[[T], Gtk.Widget] | None
+    ) -> None:
         for index in range(len(self.entries), min(end, len(items))):
             item = items[index]
             self.entries.append((item, self.insert_item(index, item, content)))
@@ -185,15 +190,18 @@ class Picker[T](SearchOverlay):
         self.select(index)
         self.page_size = self.rows.fit(self.limit)
 
+    def extend_to(self, end: int) -> None:
+        self.rows.extend_to(self.matches, end, self.content)
+
     def fill_rows(self) -> bool:
         assert self.batch_size
-        self.rows.extend_to(self.matches, len(self.rows.entries) + self.batch_size, self.content)
+        self.extend_to(len(self.rows.entries) + self.batch_size)
         return len(self.rows.entries) < len(self.matches)
 
     def select(self, index: int) -> None:
         if self.matches:
             index %= len(self.matches)
-            self.rows.extend_to(self.matches, index + 1, self.content)
+            self.extend_to(index + 1)
             self.rows.select(index)
         else:
             self.selected(self.rows, None)
