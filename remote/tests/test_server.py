@@ -47,8 +47,13 @@ class Server(unittest.TestCase):
                 patch("atowm_common.sway.query", return_value=tree),
                 patch("atowm_common.sway.command") as command,
             ):
-                handle(dict(op="close", session=SESSION))
+                reply = handle(dict(op="close", session=SESSION))
                 command.assert_called_once_with("[con_id=3] kill")
+                self.assertEqual(reply, dict(status="ok", last_window=False))
+                tree["nodes"].pop(0)
+                self.assertEqual(
+                    handle(dict(op="close", session=SESSION)), dict(status="ok", last_window=True)
+                )
 
     def test_attach_offers_a_stable_session_socket_only_to_supporting_viewers(self) -> None:
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, XDG_RUNTIME_DIR=folder):

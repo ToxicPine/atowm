@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import gi
 
@@ -37,12 +37,10 @@ class Viewer:
         self.probed = False
         self.resize_timer = 0
         self.last_size: tuple[int, int] | None = None
-        self.quiet_until = 0.0
         self.ended = False
         self.tunnel: Tunnel | None = None
         self.online = False
-        self.closing = False
-        self.pending_close = False
+        self.close_state: Literal["none", "queued", "sending", "accepted", "awaiting_reply"] = "none"
         self.close_error = ""
         self.start_error = ""
         self.opening = f"Opening {name}"
@@ -123,18 +121,13 @@ class Viewer:
                 tunnel.stop()
             return
         if tunnel is None:
-            # A confirmed end is final even if we lost the very first frame.
-            # Never leave a dead viewer waiting for acknowledgement.
-            self.window.destroy()
-            if self.pending_close or time.monotonic() < self.quiet_until:
-                return
-            if self.start_error:
-                notify(f"Could not open {self.name} on {self.target.destination}", self.start_error)
+            # Attach and close use separate SSH connections. Remove the window
+            # immediately, but let the bounded close request settle before notifying.
+            if self.close_state == "sending":
+                self.close_state = "awaiting_reply"
+                self.window.hide()
             else:
-                notify(
-                    "Remote window closed",
-                    f"{self.name} on {self.target.destination} is no longer running.",
-                )
+                self.finish(self.close_state in ("queued", "accepted"))
             return
         self.start_error = ""
         self.tunnel = tunnel
@@ -144,6 +137,18 @@ class Viewer:
             return
         tunnel.stream.detach()  # GtkVnc now owns the descriptor.
         GLib.timeout_add_seconds(15, self.handshake_timeout, tunnel)
+
+    def finish(self, expected: bool) -> None:
+        self.window.destroy()
+        if expected:
+            return
+        if self.start_error:
+            notify(f"Could not open {self.name} on {self.target.destination}", self.start_error)
+        else:
+            notify(
+                "Remote window closed",
+                f"{self.name} on {self.target.destination} is no longer running.",
+            )
 
     def handshake_timeout(self, tunnel: Tunnel) -> None:
         if self.tunnel is tunnel and not self.last_frame:
@@ -164,7 +169,7 @@ class Viewer:
         self.delay = 1
         self.resume()
         self.schedule_resize()
-        if self.pending_close:
+        if self.close_state == "queued":
             self.close_remote()
         elif self.close_error:
             self.show_error()
@@ -222,7 +227,7 @@ class Viewer:
         self.show_wait()
 
     def show_wait(self) -> None:
-        if self.pending_close:
+        if self.close_state == "queued":
             self.pause.present(
                 "Waiting to close",
                 f"The window will close when {self.target.destination} responds.",
@@ -234,20 +239,14 @@ class Viewer:
     def disconnected(self, *_: object) -> None:
         if not self.tunnel:
             return
-        # An immediate exit in the focused viewer (including File → Quit)
-        # is visible already. A freeze or a failed probe needs a notice.
-        if self.online and self.window.is_active():
-            self.quiet_until = time.monotonic() + 4
         self.tunnel.stop()
         self.tunnel = None
         self.last_frame = 0.0
-        self.retry("Connection lost", interrupted=True)
+        self.retry("Connection lost")
 
-    def retry(self, reason: str, interrupted: bool = False) -> None:
+    def retry(self, reason: str) -> None:
         if self.ended:
             return
-        if not interrupted:
-            self.quiet_until = 0.0
         if self.starting and reason == "Waiting for remote display":
             self.delay = 1
             self.freeze(self.opening)
@@ -281,41 +280,42 @@ class Viewer:
     def close_remote(self, *_: object) -> bool:
         # One local delete means one ordinary guest close. Keep showing the
         # guest until it exits, since it can open a save dialog or veto closing.
-        if self.closing or self.ended:
+        if self.ended or self.close_state in ("sending", "awaiting_reply"):
             return True
         self.close_error = ""
         if not self.online:
-            self.pending_close = True
+            self.close_state = "queued"
             self.show_wait()
             return True
-        self.pending_close = False
-        self.closing = True
-        self.quiet_until = time.monotonic() + 10
+        self.close_state = "sending"
         self.resume()
 
-        def done(error: str = "", gone: bool = False) -> None:
-            self.closing = False
+        def done(error: str = "", gone: bool = False, last_window: bool = True) -> None:
             if self.ended:
                 return
-            if gone:
-                self.window.destroy()
+            # Closing one of several windows doesn't explain a later loss of
+            # the whole display. An accepted last-window close has no deadline.
+            expected = not error and last_window
+            if gone or self.close_state == "awaiting_reply":
+                self.finish(gone or expected)
                 return
-            if not error:
-                return
-            # A lost reply might mean the app already received the request.
-            # Never replay it into a save dialog on the next connection.
-            self.quiet_until = 0
-            self.close_error = error
-            if self.online:
-                self.show_error()
+            self.close_state = "accepted" if expected else "none"
+            if error:
+                # A lost reply might mean the app already received the request.
+                # Never replay it into a save dialog on the next connection.
+                self.close_error = error
+                if self.online:
+                    self.show_error()
 
         def worker() -> None:
             try:
                 reply = request(self.target, "close", session=self.session)
+                if reply["status"] not in ("ok", "gone"):
+                    raise ValueError("Unexpected close response")
             except Exception as exc:
-                GLib.idle_add(done, str(exc))
+                GLib.idle_add(done, str(exc) or "The server did not confirm the close.")
                 return
-            GLib.idle_add(done, "", reply["status"] == "gone")
+            GLib.idle_add(done, "", reply["status"] == "gone", reply.get("last_window", True))
 
         threading.Thread(target=worker, daemon=True).start()
         return True

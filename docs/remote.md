@@ -207,12 +207,17 @@ a resume command, inspect windows, inject input or close the workspace.
   even if you tried closing several times. A lost reply
   shows **Close unconfirmed**. Check the app before trying again, since the
   first request might already have reached it.
-- If the app exited while you were offline, the viewer disappears as soon
-  as the host confirms the display is gone. A desktop notification names
-  the app and host. There’s nothing to dismiss, even if the app ended
-  before its first frame arrived. Launch errors also appear as notifications.
-  A prompt exit in the focused viewer or after a close request is normally
-  silent. The host cannot reliably tell a normal exit from a crash.
+- A requested close is silent. If the host accepts a close on the last
+  window, the viewer remembers it through save prompts, delays and reconnects.
+  It also stays quiet if the app is already gone when a queued close can
+  be delivered. Closing one of several windows leaves notifications enabled
+  for the remaining windows.
+- Once the host confirms the display is gone, the viewer disappears.
+  If the exit was unexpected or the close reply was lost, a notification
+  names the app and host. Losing the connection alone never triggers it.
+  The viewer can’t tell **File → Quit** inside the app from a crash, or
+  detect a cancelled save prompt after the host accepted a close.
+  Launch failures still report the error, even before the first frame.
 - If the viewer crashes or the desktop restarts, the remote user manager
   may still be running the app. Open the workspace’s **⋯** menu in the
   sidebar and choose **Recover remote windows…**. Search by name or short

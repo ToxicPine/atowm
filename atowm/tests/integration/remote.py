@@ -7,7 +7,7 @@ import subprocess
 import time
 from collections.abc import Callable
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from atowm.notifications.bus import NotificationBus
 from atowm.notifications.feed import Notice
@@ -67,6 +67,47 @@ def send(target: Target, op: str, **fields: str) -> object:
     return request(target, op, **fields)
 
 
+def check_close_notifications() -> None:
+    # Control the order of the two SSH replies without sleeping or waiting
+    # for network timeouts. The close worker posts its result to GTK.
+    with (
+        patch.object(Viewer, "connect", return_value=None),
+        patch("atowm_viewer.viewer.notify") as notify,
+        patch("atowm_viewer.viewer.request") as close,
+    ):
+        active = Viewer(target, session, "Editor", None)
+        active.online = True
+        active.tunnel = Mock()
+        with patch.object(Gtk.Window, "is_active", return_value=True):
+            active.disconnected()
+            notify.assert_not_called()
+            active.attached(None)
+        notify.assert_called_once()
+        notify.reset_mock()
+
+        queued = Viewer(target, session, "Editor", None)
+        queued.close_remote()
+        queued.attached(None)
+        assert queued.ended
+        close.assert_not_called()
+        notify.assert_not_called()
+
+        for error in (None, TimeoutError()):
+            close.return_value = {"status": "ok", "last_window": True}
+            close.side_effect = error
+            closing = Viewer(target, session, "Editor", None)
+            closing.online = True
+            closing.close_remote()
+            closing.attached(None)
+            assert not closing.window.get_visible()
+            notify.assert_not_called()
+            pump(lambda: closing.ended)
+            if error:
+                notify.assert_called_once()
+            else:
+                notify.assert_not_called()
+
+
 bus = NotificationBus(push, lambda _: False)
 devices = subprocess.Popen(["test-devices"], stdout=subprocess.PIPE, text=True)
 try:
@@ -108,7 +149,7 @@ try:
         click(1050)
         pump(lambda: viewer.window.get_title() == "other-window")
         viewer.window.close()
-        pump(lambda: viewer.window.get_title() != "other-window" and not viewer.closing)
+        pump(lambda: viewer.window.get_title() != "other-window" and viewer.close_state == "none")
         assert operations == ["start", "close"] and viewer.online
         # Simulate another viewer resizing the same guest. A remote configure
         # must not trigger a feedback loop that overrides the other viewer.
@@ -155,21 +196,24 @@ try:
         viewer.tunnel.process.send_signal(signal.SIGSTOP)
         pump(lambda: not viewer.online)
         viewer.window.close()
-        pump(lambda: viewer.pending_close)
+        pump(lambda: viewer.close_state == "queued")
         assert viewer.pause.heading.get_text() == "Waiting to close"
         assert viewer.pause.detail.get_visible()
         assert not viewer.pause.buttons.get_children() and not viewer.pause.buttons.get_visible()
         with subprocess.Popen(["wtype", "-s", "100", "-k", "Escape", "-s", "120"]) as keyboard:
             pump(lambda: keyboard.poll() is not None)
             assert keyboard.wait() == 0
-        assert viewer.pending_close
+        assert viewer.close_state == "queued"
         viewer.close_remote()
         assert operations == ["start", "close"]
-        viewer.tunnel.process.send_signal(signal.SIGCONT)
-        pump(lambda: host.poll() is not None)
-        # Simulate systemd's RuntimeDirectory cleanup before the next attach.
-        directory.rename(directory.with_name("ended"))
-        pump(lambda: not viewer.window.get_realized())
+        # Even a second outage after delivery must not turn the requested
+        # close into a loss notification or replay it on the next attach.
+        with patch("atowm_viewer.viewer.attach", side_effect=OSError("Offline")):
+            viewer.tunnel.process.send_signal(signal.SIGCONT)
+            pump(lambda: host.poll() is not None)
+            directory.rename(directory.with_name("ended"))
+            pump(lambda: viewer.delay >= 4 and viewer.close_state == "accepted")
+        pump(lambda: viewer.ended)
         assert operations == ["start", "close", "close"]
         assert not notices
         # The same authoritative "gone" reply without a local close request
@@ -195,6 +239,7 @@ try:
             pump(lambda: failed.ended and len(notices) == 3)
             assert "Could not open Editor" in notices[-1].title
             assert notices[-1].body == "Missing application"
+        check_close_notifications()
         print("Guest resize, stall recovery, reattach, intentional close and window loss passed")
 finally:
     devices.terminate()

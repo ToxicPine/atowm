@@ -115,11 +115,12 @@ def handle(message: dict[str, str]) -> dict[str, object]:
     if op == "close":
         # Target the current leaf once, never the compositor or a whole subtree.
         os.environ["SWAYSOCK"] = str(directory / "ipc")
-        focused = next((w for w in sway.windows(sway.query("get_tree")) if w.get("focused")), None)
+        windows = sway.windows(sway.query("get_tree"))
+        focused = next((w for w in windows if w.get("focused")), None)
         if not focused:
             raise ValueError("No focused remote window")
         sway.command(f"[con_id={focused['id']}] kill")
-        return dict(status="ok")
+        return dict(status="ok", last_window=len(windows) == 1)
     if op == "attach":
         if message.get("reports") == "1":
             # sshd leaves a stale socket when a connection dies. Rebind the
