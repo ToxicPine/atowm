@@ -39,8 +39,12 @@ def catalogue(runtime: Path, path: str) -> list[dict[str, str]]:
     for file in runtime.glob("atowm-vnc-*/app.json"):
         try:
             saved = json.loads(file.read_bytes())
-        except FileNotFoundError:
-            continue  # The app exited while we were enumerating.
+        except (OSError, ValueError):
+            continue  # A disappeared or damaged record must not hide other apps.
+        if not isinstance(saved, dict) or not all(
+            isinstance(saved.get(key), str) for key in ("name", "desktop", "path")
+        ):
+            continue
         if saved["path"] == path:
             session = file.parent.name.removeprefix("atowm-vnc-")
             apps.append(

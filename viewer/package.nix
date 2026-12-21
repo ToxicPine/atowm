@@ -1,5 +1,5 @@
 { lib, stdenvNoCC, makeWrapper, gobject-introspection, gtk3, gtk-vnc
-, gsettings-desktop-schemas, wrapGAppsHook3, openssh, pythonSet }:
+, gsettings-desktop-schemas, wrapGAppsHook3, openssh, libnotify, pythonSet }:
 let
   env = pythonSet.mkVirtualEnv "atowm-viewer-env" { atowm-viewer = [ ]; };
 in stdenvNoCC.mkDerivation {
@@ -18,7 +18,7 @@ in stdenvNoCC.mkDerivation {
   '';
   preFixup = ''
     makeWrapper ${env}/bin/atowm-viewer "$out/bin/atowm-viewer" \
-      "''${gappsWrapperArgs[@]}" --prefix PATH : "${lib.makeBinPath [ openssh ]}"
+      "''${gappsWrapperArgs[@]}" --prefix PATH : "${lib.makeBinPath [ openssh libnotify ]}"
   '';
   meta = {
     mainProgram = "atowm-viewer";

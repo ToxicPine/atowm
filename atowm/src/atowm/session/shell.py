@@ -12,6 +12,9 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from atowm_viewer import Target
+from atowm_viewer.client import RemoteApp
+
 from atowm.model import DEFAULT_TERMINAL, LAST_WORKSPACE, SECTIONS, Catalogue, Task
 from atowm.notifications.center import Notifications
 from atowm.notifications.feed import Policy
@@ -55,6 +58,7 @@ class Shell:
         self.catalogue = Catalogue()
         self.controllers = controllers
         self.pending: dict[int, tuple[Task, int | None, subprocess.Popen[bytes]]] = {}
+        self.viewers: dict[tuple[Target, str], tuple[RemoteApp, subprocess.Popen[bytes]]] = {}
         self.placements: set[Placement] = set()
         self.closing: dict[str, Closing] = {}
         self.prompt: Overlay | None = None
@@ -517,16 +521,28 @@ class Shell:
         controller: bool = False,
         cwd: str | None = None,
         placement: Placement | None = None,
+        viewer: RemoteApp | None = None,
     ) -> int | None:
         if task.id in self.closing:
             return None
+        # Two viewers would compete to set the size of one remote display.
+        remote = task.remote
+        key = (remote, viewer.session) if remote and viewer else None
+        if key and (entry := self.viewers.get(key)) and entry[1].poll() is None:
+            _, existing = entry
+            if existing.pid not in self.pending:
+                try:
+                    sway.command(f"[pid={existing.pid}] focus")
+                except (OSError, ValueError) as error:
+                    self.notifications.error("Could not focus remote window", str(error))
+            return existing.pid
         anchor = sway.prepare_tab() if tab else None
         cwd = cwd or task.cwd
         variables: dict[str, str] = {}
         try:
             variables = self.control.grant(task, controller=controller)
             env = {**os.environ, **variables, "PWD": cwd}
-            if remote := task.remote:
+            if remote:
                 env.update(remote.environment())
             process = (
                 placement.spawn(argv, env)
@@ -541,12 +557,16 @@ class Shell:
                 raise
             self.notifications.error("Could not launch application", str(e))
             return
+        if key and viewer:
+            self.viewers[key] = (viewer, process)
         if placement:
             self.placements.add(placement)
         else:
             self.pending[process.pid] = (task, anchor, process)
 
         def finished() -> None:
+            if key and self.viewers.get(key) == (viewer, process):
+                del self.viewers[key]
             if not placement:
                 self.pending.pop(process.pid, None)
             self.control.ended(task, variables["ATOWM_TOKEN"])

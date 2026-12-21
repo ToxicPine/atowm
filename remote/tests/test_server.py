@@ -37,6 +37,10 @@ class Server(unittest.TestCase):
             self.assertEqual(handle(dict(op="attach", session=SESSION)), dict(status="gone"))
             directory.mkdir()
             (directory / "app.json").write_text(json.dumps(dict(path="/x", desktop="a", name="A")))
+            for i, invalid in enumerate(("bad json", "null", "{}", '{"path":"/x","name":false}')):
+                other = runtime / f"atowm-vnc-{i:032x}"
+                other.mkdir()
+                (other / "app.json").write_text(invalid)
             with patch("atowm_remote.server.installed", return_value=[]) as installed:
                 self.assertFalse(catalogue(runtime, "/elsewhere"))
                 self.assertEqual(catalogue(runtime, "/x")[0]["session"], SESSION)

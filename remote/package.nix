@@ -1,8 +1,14 @@
 { lib, stdenvNoCC, makeWrapper, gobject-introspection, glib, wrapGAppsHook3
-, sway-unwrapped, systemd, wayvnc, socat, dbus, xwayland, kitty, mesa, pythonSet }:
+, sway-unwrapped, systemd, wayvnc, neatvnc, socat, dbus, xwayland, kitty, mesa, pythonSet }:
 let
   env = pythonSet.mkVirtualEnv "atowm-remote-env" { atowm-remote = [ ]; };
-  tools = [ sway-unwrapped systemd wayvnc socat dbus xwayland kitty ];
+  # Neat VNC 1.0.4 otherwise redraws the entire desktop after a 1x1 idle probe.
+  server = wayvnc.override {
+    neatvnc = neatvnc.overrideAttrs (old: {
+      patches = (old.patches or [ ]) ++ lib.optional (old.version == "1.0.4") ./neatvnc-layout.patch;
+    });
+  };
+  tools = [ sway-unwrapped systemd server socat dbus xwayland kitty ];
 in stdenvNoCC.mkDerivation {
   pname = "atowm-remote";
   version = (builtins.fromTOML (builtins.readFile ./pyproject.toml)).project.version;

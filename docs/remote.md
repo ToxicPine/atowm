@@ -35,11 +35,13 @@ and in recent projects.
 | --- | --- |
 | Local · SSH backend | A local wrapper opens the UI on your computer and gets the SSH destination in its environment. These entries remain available offline. |
 | Remote · VNC | The remote computer starts a new copy of an app from its own desktop menu. A local window shows the app and its dialogs. |
-| Reconnect | Open another view of an existing display. The short ID distinguishes copies of the same app. |
+| Reconnect | Return to an existing display. The short ID distinguishes copies of the same app. |
+| Show window | Focus the viewer that is already open in this desktop session. |
 
 The launcher checks the remote menu on opening and every ten seconds while
-open. If a check fails it removes the remote rows and keeps trying. Local
-workspaces still show all visible local desktop entries.
+open. If a check fails it keeps local wrappers and open viewers available,
+removes the other remote rows and keeps trying. Local workspaces still show
+all visible local desktop entries.
 
 ## Disconnect, close and recover
 
@@ -55,7 +57,33 @@ workspaces still show all visible local desktop entries.
 - During a network outage, leave the viewer open to retry automatically or
   disconnect. atowm never queues an offline quit. If a close reply was lost,
   check the app before trying again. If the app exited while you were offline,
-  the viewer closes once the host confirms the display is gone.
+  the viewer closes once the host confirms the display is gone. A desktop
+  notification names the app and host. A prompt exit in the focused viewer
+  or just after a close request is normally silent. The host cannot reliably
+  tell a normal exit from a crash.
+
+## Picture quality and interruptions
+
+The viewer requests full color and lossless compression to keep text sharp.
+This can use more bandwidth for fast-moving images. When you finish resizing
+the window, the guest gets the size of the area below the toolbar in logical
+pixels. This keeps text readable on HiDPI screens, though it can look softer
+than native text. The viewer sends that size again after reconnecting, so
+changes made offline count too.
+While waiting, or if the guest declines, it scales the picture to fit without
+stretching it.
+
+A still picture can be normal. After two quiet seconds the viewer asks for
+one pixel over the same connection. If five seconds pass without any picture
+update, a **Picture frozen** message appears over the dimmed display. Input
+pauses while the message is visible. Input sent before the pause may still
+reach the app. A fresh frame restores control.
+
+After twelve seconds of silence the viewer
+reconnects automatically. A broken connection goes straight to **Reconnecting**.
+You can still use **Disconnect** in either state.
+
+## What runs on the server
 
 SSH starts `atowm-remote` on demand. It handles one request at a time. For
 a new app it asks systemd to start a private headless Sway display with a
@@ -65,7 +93,7 @@ It exits after the last window closes, and systemd cleans up the display.
 There is no permanent atowm service to enable.
 
 VNC runs through SSH over a user-private Unix socket. No VNC network port is
-needed. The viewer requests a resize and can scale the image to fit.
+needed.
 
 Apps run with your remote account’s permissions. A separate display provides
 no additional security boundary. Apps that reuse a process on a different

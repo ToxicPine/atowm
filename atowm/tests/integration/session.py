@@ -1993,6 +1993,21 @@ def exercise_remote() -> None:
             assert len(args[3]) == 32 and args[4:] == [row.name, row.desktop]
             picker.launch(resume)
             assert spawn.call_args.args[1] == ["atowm-viewer", "--", uri, resume.session, row.name]
+            assert spawn.call_args.kwargs["viewer"] == resume
+        assert task.remote
+        existing = subprocess.Popen(["sleep", "30"])
+        key = (task.remote, resume.session)
+        shell.viewers[key] = (resume, existing)
+        try:
+            assert [app.get_id() for _, _, app in picker.entries([])] == ["editor.desktop", "backend.desktop"]
+            assert len(picker.entries([row, resume])) == 3
+            with patch.object(sway, "command") as focus:
+                picker.launch(resume)
+                focus.assert_called_once_with(f"[pid={existing.pid}] focus")
+        finally:
+            del shell.viewers[key]
+            existing.terminate()
+            existing.wait()
         offline: concurrent.futures.Future[list[RemoteApp]] = concurrent.futures.Future()
         offline.set_exception(OSError("No route"))
         picker.loaded(offline)

@@ -1,0 +1,33 @@
+--- a/include/client.h
++++ b/include/client.h
+@@ -87,1 +87,2 @@ struct nvnc_client {
+-	struct nvnc_desktop_layout* known_layout;
++	struct nvnc_desktop_layout* known_layout;
++	bool resend_layout;
+--- a/src/server.c
++++ b/src/server.c
+@@ -897,1 +897,3 @@ static int on_client_set_encodings(struct nvnc_client* client)
+-	client->n_encodings = n;
++	client->n_encodings = n;
++	if (!client_has_encoding(client, RFB_ENCODING_EXTENDEDDESKTOPSIZE))
++		client->resend_layout = false;
+@@ -1285,4 +1287,2 @@ static int on_client_fb_update_request(struct nvnc_client* client)
+-	    client_has_encoding(client, RFB_ENCODING_EXTENDEDDESKTOPSIZE)) {
+-		free(client->known_layout);
+-		client->known_layout = NULL;
+-	}
++	    client_has_encoding(client, RFB_ENCODING_EXTENDEDDESKTOPSIZE))
++		client->resend_layout = true;
+@@ -2850,1 +2850,1 @@ static void finish_fb_update(struct nvnc_client* client,
+-	if (is_resized) {
++	if (is_resized || client->resend_layout) {
+@@ -2872,1 +2872,8 @@ static void finish_fb_update(struct nvnc_client* client,
+-	if (send_pts_rect(client, frame->pts) < 0)
++	/* A non-incremental request requires a layout announcement, but
++	 * only a real layout change invalidates the rest of the screen. */
++	if (!is_resized && client->resend_layout)
++		send_extended_desktop_size_rect(client, frame->metadata->desktop_layout,
++				RFB_RESIZE_INITIATOR_SERVER, RFB_RESIZE_STATUS_SUCCESS);
++	client->resend_layout = false;
++
++	if (send_pts_rect(client, frame->pts) < 0)

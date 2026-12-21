@@ -118,11 +118,15 @@ name = "atowm-viewer"
 version = "0.1.0"
 source = { editable = "viewer" }
 dependencies = [
+    { name = "atowm-common" },
     { name = "pygobject", marker = "sys_platform == 'linux'" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pygobject", marker = "sys_platform == 'linux'", specifier = "==3.56.3" }]
+requires-dist = [
+    { name = "atowm-common", editable = "common" },
+    { name = "pygobject", marker = "sys_platform == 'linux'", specifier = "==3.56.3" },
+]
 
 [[package]]
 name = "netifaces"
