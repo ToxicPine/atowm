@@ -42,18 +42,38 @@ class Reply(TypedDict, total=False):
 
 # Sway uses the i3 IPC header with native byte order and no alignment.
 _HEADER = struct.Struct("=6sII")
-_READS = {"get_workspaces": 1, "get_tree": 4}
+_TYPES = {"command": 0, "get_workspaces": 1, "get_tree": 4}
 _MAX_REPLY = 32 * 1024 * 1024
+
+
+class _NotSent(OSError):
+    """The compositor could not have received the request."""
+
+
+def _remaining(deadline: float) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("Sway IPC timed out")
+    return remaining
+
+
+def _connect(channel: socket.socket, path: str, deadline: float) -> None:
+    # A full Linux AF_UNIX listen queue returns EAGAIN even in timeout mode.
+    # Only connection setup can be retried safely.
+    while True:
+        channel.settimeout(_remaining(deadline))
+        try:
+            channel.connect(path)
+            return
+        except BlockingIOError:
+            time.sleep(min(0.005, _remaining(deadline)))
 
 
 def _receive(channel: socket.socket, size: int, deadline: float) -> bytearray:
     data = bytearray(size)
     view = memoryview(data)
     while view:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise TimeoutError("Sway IPC timed out")
-        channel.settimeout(remaining)
+        channel.settimeout(_remaining(deadline))
         count = channel.recv_into(view)
         if not count:
             raise ValueError("Truncated Sway IPC reply")
@@ -61,24 +81,31 @@ def _receive(channel: socket.socket, size: int, deadline: float) -> bytearray:
     return data
 
 
-def _read(path: str, kind: int) -> Node | list[Node]:
-    # One socket per read avoids sharing frames between GTK and worker threads.
+def _request(path: str, kind: int, payload: bytes) -> Node | list[Node] | list[Reply]:
+    # One socket per request avoids sharing frames between GTK and worker threads.
     # Fragments of a large tree share one deadline, even on a stalled compositor.
     deadline = time.monotonic() + 3
     with socket.socket(socket.AF_UNIX) as channel:
-        channel.settimeout(3)
-        channel.connect(path)
-        channel.sendall(_HEADER.pack(b"i3-ipc", 0, kind))
+        try:
+            _connect(channel, path, deadline)
+            channel.settimeout(_remaining(deadline))
+        except OSError as error:
+            raise _NotSent(str(error)) from error
+        channel.sendall(_HEADER.pack(b"i3-ipc", len(payload), kind) + payload)
         header = _receive(channel, _HEADER.size, deadline)
         magic, length, reply = _HEADER.unpack(header)
         if magic != b"i3-ipc" or reply != kind or length > _MAX_REPLY:
             raise ValueError("Invalid Sway IPC header")
         data = json.loads(_receive(channel, length, deadline))
-    if kind == _READS["get_tree"]:
+    if kind == _TYPES["get_tree"]:
         if not isinstance(data, dict):
             raise ValueError("Invalid Sway tree")
     elif not isinstance(data, list) or not all(isinstance(node, dict) for node in data):
-        raise ValueError("Invalid Sway workspaces")
+        raise ValueError("Invalid Sway response")
+    elif kind == _TYPES["command"] and (
+        not data or any(type(result.get("success")) is not bool for result in data)
+    ):
+        raise ValueError("Invalid Sway acknowledgement")
     return data
 
 
@@ -91,9 +118,12 @@ def query(kind: Literal["command"], *args: str) -> list[Reply]: ...
 
 
 def query(kind: str, *args: str) -> Node | list[Node] | list[Reply]:
-    if kind in _READS and (path := os.getenv("SWAYSOCK")):
-        return _read(path, _READS[kind])
-    # Keep swaymsg's socket discovery and command acknowledgement semantics.
+    if path := os.getenv("SWAYSOCK"):
+        payload = " ".join(args).encode()
+        if b"\0" in payload:
+            raise ValueError("Embedded NUL in Sway command")
+        return _request(path, _TYPES[kind], payload)
+    # Only use swaymsg for discovery. Never replay a command after a lost reply.
     try:
         result = subprocess.run(["swaymsg", "-r", "-t", kind, *args], capture_output=True, timeout=3)
     except subprocess.TimeoutExpired as error:
@@ -114,6 +144,8 @@ def edit(text: str) -> None:
     """One scoped command must yield one explicit acknowledgement."""
     try:
         replies = query("command", text)
+    except _NotSent:
+        raise
     except (OSError, ValueError) as error:
         raise OutcomeUnknown("Lost Sway reply. Inspect the tree before retrying.") from error
     match replies:
