@@ -13,7 +13,7 @@ from atowm.notifications.bus import NotificationBus
 from atowm.notifications.feed import Notice
 from atowm_remote import server
 from atowm_viewer import Target
-from atowm_viewer.client import discover, request, sessions
+from atowm_viewer.client import DisplayPending, discover, request, sessions
 from atowm_viewer.viewer import Viewer
 from gi.repository import Gtk
 
@@ -60,7 +60,8 @@ def guest_matches() -> bool:
 
 
 def send(target: Target, op: str, **fields: str) -> object:
-    operations.append(op)
+    if op in ("start", "close"):
+        operations.append(op)
     if op == "start":
         # Simulate an accepted launch whose reply never reached the client.
         raise TimeoutError
@@ -73,10 +74,10 @@ def check_close_notifications() -> None:
     with (
         patch.object(Viewer, "connect", return_value=None),
         patch("atowm_viewer.viewer.notify") as notify,
-        patch("atowm_viewer.viewer.request") as close,
+        patch("atowm_viewer.client.request") as close,
     ):
         active = Viewer(target, session, "Editor", None)
-        active.online = True
+        active.state.live()
         active.tunnel = Mock()
         with patch.object(Gtk.Window, "is_active", return_value=True):
             active.disconnected()
@@ -96,7 +97,7 @@ def check_close_notifications() -> None:
             close.return_value = {"status": "ok", "last_window": True}
             close.side_effect = error
             closing = Viewer(target, session, "Editor", None)
-            closing.online = True
+            closing.state.live()
             closing.close_remote()
             closing.attached(None)
             assert not closing.window.get_visible()
@@ -114,16 +115,16 @@ try:
     assert devices.stdout and devices.stdout.readline().strip() == "ready"
     with (
         patch.object(Target, "ssh", return_value=["atowm-remote"]),
-        patch("atowm_viewer.viewer.request", send),
+        patch("atowm_viewer.client.request", send),
         patch("atowm_viewer.viewer.PROBE_AFTER", 0.5),
         patch("atowm_viewer.viewer.FREEZE_AFTER", 2),
         patch("atowm_viewer.viewer.RECONNECT_AFTER", 5),
     ):
-        with patch("atowm_viewer.viewer.attach", side_effect=ValueError("Waiting for remote display")):
+        with patch("atowm_viewer.client.attach", side_effect=DisplayPending()):
             viewer = Viewer(target, session, "Kitty", "kitty.desktop")
             assert viewer.pause.heading.get_text() == "Opening Kitty"
             assert viewer.pause.spinner.get_property("active") and not viewer.pause.detail.get_visible()
-            pump(lambda: viewer.delay == 2)
+            pump(lambda: viewer.state.delay == 2)
             assert viewer.pause.heading.get_text() == "Opening Kitty"
             assert viewer.pause.spinner.get_property("active") and not viewer.pause.detail.get_visible()
         pump(lambda: viewer.online)
@@ -149,7 +150,7 @@ try:
         click(1050)
         pump(lambda: viewer.window.get_title() == "other-window")
         viewer.window.close()
-        pump(lambda: viewer.window.get_title() != "other-window" and viewer.close_state == "none")
+        pump(lambda: viewer.window.get_title() != "other-window" and viewer.state.close is None)
         assert operations == ["start", "close"] and viewer.online
         # Simulate another viewer resizing the same guest. A remote configure
         # must not trigger a feedback loop that overrides the other viewer.
@@ -196,23 +197,23 @@ try:
         viewer.tunnel.process.send_signal(signal.SIGSTOP)
         pump(lambda: not viewer.online)
         viewer.window.close()
-        pump(lambda: viewer.close_state == "queued")
+        pump(lambda: viewer.state.close == "queued")
         assert viewer.pause.heading.get_text() == "Waiting to close"
         assert viewer.pause.detail.get_visible()
         assert not viewer.pause.buttons.get_children() and not viewer.pause.buttons.get_visible()
         with subprocess.Popen(["wtype", "-s", "100", "-k", "Escape", "-s", "120"]) as keyboard:
             pump(lambda: keyboard.poll() is not None)
             assert keyboard.wait() == 0
-        assert viewer.close_state == "queued"
+        assert viewer.state.close == "queued"
         viewer.close_remote()
         assert operations == ["start", "close"]
         # Even a second outage after delivery must not turn the requested
         # close into a loss notification or replay it on the next attach.
-        with patch("atowm_viewer.viewer.attach", side_effect=OSError("Offline")):
+        with patch("atowm_viewer.client.attach", side_effect=OSError("Offline")):
             viewer.tunnel.process.send_signal(signal.SIGCONT)
             pump(lambda: host.poll() is not None)
             directory.rename(directory.with_name("ended"))
-            pump(lambda: viewer.delay >= 4 and viewer.close_state == "accepted")
+            pump(lambda: viewer.state.delay >= 4 and viewer.state.close == "accepted")
         pump(lambda: viewer.ended)
         assert operations == ["start", "close", "close"]
         assert not notices
@@ -225,8 +226,8 @@ try:
         # Even if the connection drops before the first frame, the viewer
         # should disappear when the next probe confirms that the app ended.
         with (
-            patch("atowm_viewer.viewer.request", return_value={"status": "ok"}),
-            patch("atowm_viewer.viewer.attach", side_effect=[OSError("Offline"), None]),
+            patch("atowm_viewer.client.request", return_value={"status": "ok"}),
+            patch("atowm_viewer.client.attach", side_effect=[OSError("Offline"), None]),
         ):
             interrupted = Viewer(target, session, "Editor", "editor.desktop")
             pump(lambda: interrupted.pause.heading.get_text() == "Reconnecting")
@@ -234,7 +235,7 @@ try:
             pump(lambda: interrupted.ended and len(notices) == 2)
             assert notices[-1].title == "Remote window closed" and "Editor" in notices[-1].body
         # A launch error is actionable, but it must not leave a dead window either.
-        with patch("atowm_viewer.viewer.request", side_effect=ValueError("Missing application")):
+        with patch("atowm_viewer.client.request", side_effect=ValueError("Missing application")):
             failed = Viewer(target, session, "Editor", "missing.desktop")
             pump(lambda: failed.ended and len(notices) == 3)
             assert "Could not open Editor" in notices[-1].title

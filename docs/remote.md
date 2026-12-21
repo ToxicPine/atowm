@@ -25,8 +25,10 @@ and in recent projects.
 
 **Super+Return**, **Super+T** and both split shortcuts start Kitty on your
 computer. Kitty immediately runs SSH for this workspace. It uses your SSH
-configuration and can prompt for a password. Terminal shortcuts work
-independently of the remote app list and VNC.
+configuration and can prompt for a password. A plain login honors a configured
+`RemoteCommand`. When atowm supplies its own command, such as opening a project
+directory or attaching zmx, it overrides that setting for this connection.
+Terminal shortcuts work independently of the remote app list and VNC.
 
 Logging out or typing `exit` ends the shell and closes Kitty. Closing the
 window ends the SSH connection. Kitty may ask for confirmation. If the
@@ -38,7 +40,7 @@ The retry menu counts as an idle prompt and never opens a local shell.
 | **Enter** | Reconnect once, or skip the current retry delay. |
 | **A** | Try now and keep reconnecting after failures. The delay grows from 2 seconds to 4, 8 and then 15 seconds. |
 | **P** | Pause automatic retries during the wait and return to the choices. |
-| **Q** or **Ctrl+D** | Close the terminal at either prompt. |
+| **Q**, **Ctrl+D** or **Ctrl+C** | Close the terminal at either retry prompt. |
 
 Each terminal owns its connection. SSH checks a quiet connection every
 five seconds and allows two missed replies. On the first login, atowm
@@ -62,10 +64,10 @@ session. A terminal crash can send the same hangup. A network failure
 alone leaves the session running.
 
 If delivery fails, or you close the disconnected terminal with **Q**,
-**Ctrl+D** or the window close shortcut, Kitty can disappear immediately.
-The request stays in your local runtime directory. The top bar checks for
-pending closes while connected and sends them when SSH comes back. A new
-Kitty login with zmx also checks, so password-only hosts work. The SSH
+**Ctrl+D**, **Ctrl+C** or the window close shortcut, Kitty can disappear immediately.
+The request stays in your local runtime directory. The desktop checks for
+pending closes once a second while connected and sends them when SSH comes
+back. A new Kitty login with zmx also checks, so password-only hosts work. The SSH
 destination and port must match. The project directory can differ.
 An SSH failure keeps the request pending. A remote reply ends the attempt,
 including when the session is already gone. Logging out of the local
@@ -251,8 +253,10 @@ in the background until the picture returns or the host confirms the app ended.
 SSH starts `atowm-remote` on demand. It handles one request at a time. For
 a new app it asks systemd to start a private headless Sway display with a
 separate session bus. Sway runs `atowm-remote-host` from the same package.
-This helper watches the app's windows even while the viewer is disconnected.
-It exits after the last window closes, and systemd cleans up the display.
+This helper watches the app’s windows even while the viewer is disconnected.
+If WayVNC exits, the helper restarts it and restores the current window title.
+The app keeps running. After the last window closes, the helper exits and
+systemd cleans up the display.
 There is no permanent atowm service to enable.
 
 VNC runs through SSH over a user-private Unix socket. No VNC network port is

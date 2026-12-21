@@ -5,7 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from atowm_remote.server import application, caption, handle
+from atowm_remote.host import WayVNC, caption
+from atowm_remote.server import application, handle
 
 SESSION = "a" * 32
 
@@ -16,6 +17,28 @@ class Server(unittest.TestCase):
         self.assertEqual(caption([{"focused": True, "name": "  a\nb  "}], "Editor"), "a b")
         title = caption([{"focused": True, "name": "é" * 150}], "Editor")
         self.assertEqual(title, "é" * 127)
+
+    def test_server_restart_republishes_the_title_and_throttles_failures(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("atowm_remote.host.time.monotonic", return_value=10.0) as now,
+            patch("atowm_remote.host.subprocess.Popen") as start,
+            patch("atowm_remote.host.rename", side_effect=[False, True, True]) as rename,
+        ):
+            server = WayVNC(Path(directory), "Editor")
+            start.return_value.poll.return_value = None
+            server.sync("Notes")
+            server.sync("Notes")
+            server.sync("Notes")
+            self.assertEqual(rename.call_count, 2)
+            start.return_value.poll.return_value = 1
+            server.sync("Notes")
+            start.assert_called_once()
+            now.return_value += 1
+            server.sync("Notes")
+            self.assertEqual(start.call_count, 2)
+            self.assertEqual(rename.call_count, 3)
+            rename.assert_called_with(Path(directory) / "control", "Notes")
 
     def test_reconnect_is_scoped_to_project_and_close_targets_one_leaf(self) -> None:
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, XDG_RUNTIME_DIR=folder):
@@ -54,6 +77,15 @@ class Server(unittest.TestCase):
                 self.assertEqual(
                     handle(dict(op="close", session=SESSION)), dict(status="ok", last_window=True)
                 )
+
+    def test_attachment_distinguishes_startup_from_a_missing_session(self) -> None:
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, XDG_RUNTIME_DIR=folder):
+            directory = Path(folder) / f"atowm-vnc-{SESSION}"
+            directory.mkdir()
+            with patch("time.sleep"):
+                self.assertEqual(handle(dict(op="attach", session=SESSION))["status"], "pending")
+            directory.rmdir()
+            self.assertEqual(handle(dict(op="attach", session=SESSION))["status"], "gone")
 
     def test_attach_offers_a_stable_session_socket_only_to_supporting_viewers(self) -> None:
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, XDG_RUNTIME_DIR=folder):

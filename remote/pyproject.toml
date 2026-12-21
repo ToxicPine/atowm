@@ -7,7 +7,7 @@ dependencies = ["atowm-common[desktop]"]
 
 [project.scripts]
 atowm-remote = "atowm_remote.__main__:main"
-atowm-remote-host = "atowm_remote.server:host"
+atowm-remote-host = "atowm_remote.host:host"
 
 [build-system]
 requires = ["uv_build>=0.10,<0.12"]

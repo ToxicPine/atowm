@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import threading
 import time
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 import gi
 
-from atowm_viewer import Target
-from atowm_viewer.client import Tunnel, attach, request
+from atowm_viewer import Target, client
+from atowm_viewer.client import CloseResult, DisplayPending, Tunnel
+from atowm_viewer.lifecycle import Lifecycle, Unconfirmed
 from atowm_viewer.reports import reports
 from atowm_viewer.status import Pause, notify, style
 
@@ -37,23 +38,16 @@ class Viewer:
         self.probed = False
         self.resize_timer = 0
         self.last_size: tuple[int, int] | None = None
-        self.ended = False
         self.tunnel: Tunnel | None = None
-        self.online = False
-        self.close_state: Literal["none", "queued", "sending", "accepted", "awaiting_reply"] = "none"
-        self.close_error = ""
+        self.state = Lifecycle(starting=desktop is not None)
         self.start_error = ""
-        self.opening = f"Opening {name}"
-        self.waiting = (self.opening, "")
-        self.delay = 1
-        self.starting = desktop is not None
         self.window = Gtk.Window(title=name, decorated=False)
         style(self.window)
         self.window.connect("destroy", self.destroyed)
         self.window.set_default_size(1024, 720)
         self.window.connect("delete-event", self.close_remote)
         self.window.connect("key-press-event", self.key)
-        self.back = Gtk.Button()
+        self.back = Gtk.Button(label="Back")
         self.back.connect("clicked", self.dismiss_error)
         self.display = GtkVnc.Display()
         self.display.set_shared_flag(True)
@@ -75,12 +69,19 @@ class Viewer:
         overlay.add_overlay(self.pause)
         self.window.add(overlay)
         self.window.show_all()
-        self.show_wait()
+        self.sync()
         self.connect(desktop)
 
+    @property
+    def online(self) -> bool:
+        return self.state.phase == "live"
+
+    @property
+    def ended(self) -> bool:
+        return self.state.phase == "ended"
+
     def destroyed(self, *_: object) -> None:
-        self.ended = True
-        self.online = False
+        self.state.phase = "ended"
         if self.tunnel:
             self.tunnel.stop()
             self.tunnel = None
@@ -95,9 +96,10 @@ class Viewer:
         def worker() -> None:
             # A lost start reply can mean success. Always probe the original ID,
             # never issue a second start, even if the first attempt timed out.
+            error = ""
             if desktop:
                 try:
-                    request(
+                    client.request(
                         self.target,
                         "start",
                         session=self.session,
@@ -105,29 +107,25 @@ class Viewer:
                         path=self.target.path,
                     )
                 except Exception as exc:
-                    self.start_error = str(exc)
+                    error = str(exc) or "The server did not confirm the launch."
             try:
-                tunnel = attach(self.target, self.session, self.local)
+                tunnel = client.attach(self.target, self.session, self.local)
             except Exception as exc:
-                GLib.idle_add(self.retry, str(exc))
+                GLib.idle_add(self.retry, isinstance(exc, DisplayPending), error)
                 return
-            GLib.idle_add(self.attached, tunnel)
+            GLib.idle_add(self.attached, tunnel, error)
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def attached(self, tunnel: Tunnel | None) -> None:
+    def attached(self, tunnel: Tunnel | None, error: str = "") -> None:
         if self.ended:
             if tunnel:
                 tunnel.stop()
             return
         if tunnel is None:
-            # Attach and close use separate SSH connections. Remove the window
-            # immediately, but let the bounded close request settle before notifying.
-            if self.close_state == "sending":
-                self.close_state = "awaiting_reply"
-                self.window.hide()
-            else:
-                self.finish(self.close_state in ("queued", "accepted"))
+            self.start_error = error or self.start_error
+            self.state.phase = "gone"
+            self.sync()
             return
         self.start_error = ""
         self.tunnel = tunnel
@@ -138,9 +136,9 @@ class Viewer:
         tunnel.stream.detach()  # GtkVnc now owns the descriptor.
         GLib.timeout_add_seconds(15, self.handshake_timeout, tunnel)
 
-    def finish(self, expected: bool) -> None:
+    def finish(self) -> None:
         self.window.destroy()
-        if expected:
+        if self.state.expected:
             return
         if self.start_error:
             notify(f"Could not open {self.name} on {self.target.destination}", self.start_error)
@@ -157,22 +155,18 @@ class Viewer:
     def connected(self, *_: object) -> None:
         # A successful handshake may still be followed by a stalled first frame.
         self.rename()
-        GLib.timeout_add(500, self.watch, self.tunnel)
+        if self.tunnel:
+            GLib.timeout_add(500, self.watch, self.tunnel)
 
     def frame(self, *_: object) -> None:
+        if not self.tunnel:
+            return
         self.last_frame = time.monotonic()
         self.probed = False
-        if self.online or not self.tunnel:
-            return
-        self.online = True
-        self.starting = False
-        self.delay = 1
-        self.resume()
-        self.schedule_resize()
-        if self.close_state == "queued":
-            self.close_remote()
-        elif self.close_error:
-            self.show_error()
+        if not self.online:
+            self.state.live()
+            self.schedule_resize()
+            self.sync()
 
     def schedule_resize(self, *_: object) -> None:
         # The widget may already be allocated when VNC connects. Coalesce drag
@@ -210,7 +204,8 @@ class Viewer:
             self.display.close()
             return False
         elif idle >= FREEZE_AFTER and self.online:
-            self.freeze("Connection lost", "Input paused until the picture returns.")
+            self.state.phase = "frozen"
+            self.sync()
         return True
 
     def pause_input(self) -> None:
@@ -220,105 +215,88 @@ class Viewer:
             self.window.set_focus(None)
         self.display.set_read_only(True)
 
-    def freeze(self, heading: str, detail: str = "") -> None:
-        self.online = False
-        self.pause_input()
-        self.waiting = heading, detail
-        self.show_wait()
-
-    def show_wait(self) -> None:
-        if self.close_state == "queued":
-            self.pause.present(
-                "Waiting to close",
-                f"The window will close when {self.target.destination} responds.",
-                busy=True,
-            )
-        else:
-            self.pause.present(*self.waiting, busy=True)
-
     def disconnected(self, *_: object) -> None:
         if not self.tunnel:
             return
         self.tunnel.stop()
         self.tunnel = None
         self.last_frame = 0.0
-        self.retry("Connection lost")
+        self.retry()
 
-    def retry(self, reason: str) -> None:
+    def retry(self, pending: bool = False, error: str = "") -> None:
         if self.ended:
             return
-        if self.starting and reason == "Waiting for remote display":
-            self.delay = 1
-            self.freeze(self.opening)
-        else:
-            self.freeze("Reconnecting")
-        GLib.timeout_add_seconds(self.delay, self.connect)
-        self.delay = min(15, self.delay * 2)
+        self.start_error = error or self.start_error
+        delay = self.state.retry(pending)
+        GLib.timeout_add_seconds(delay, self.connect)
+        self.sync()
 
     def key(self, _: Gtk.Window, event: Gdk.EventKey) -> bool:
-        if self.close_error and event.keyval == Gdk.KEY_Escape:
+        if self.online and isinstance(self.state.close, Unconfirmed) and event.keyval == Gdk.KEY_Escape:
             self.dismiss_error()
             return True
         return False
 
-    def resume(self) -> None:
-        self.pause.clear()
-        self.display.set_read_only(False)
-        self.display.grab_focus()
-
     def dismiss_error(self, *_: object) -> None:
-        self.close_error = ""
-        if self.online:
-            self.resume()
+        if isinstance(self.state.close, Unconfirmed):
+            self.state.close = None
+            self.sync()
 
-    def show_error(self) -> None:
+    def sync(self) -> None:
+        """Resolve the visible state once, including when two SSH replies cross."""
+        state = self.state
+        if self.ended:
+            return
+        if state.phase == "gone":
+            if state.close == "sending":
+                # Remove the window immediately. The bounded close request
+                # determines whether the exit warrants a notification.
+                self.window.hide()
+            else:
+                self.finish()
+            return
+        if self.online:
+            if isinstance(state.close, Unconfirmed):
+                self.pause_input()
+                self.pause.present("Close unconfirmed", state.close.detail, self.back)
+                self.back.grab_focus()
+                return
+            self.pause.clear()
+            self.display.set_read_only(False)
+            self.display.grab_focus()
+            if state.take_close():
+                threading.Thread(target=self.send_close, daemon=True).start()
+            return
         self.pause_input()
-        self.back.set_label("Back")
-        self.pause.present("Close unconfirmed", self.close_error, self.back)
-        self.back.grab_focus()
+        if state.close == "queued":
+            self.pause.present(
+                "Waiting to close",
+                f"The window will close when {self.target.destination} responds.",
+                busy=True,
+            )
+        elif state.phase == "opening":
+            self.pause.present(f"Opening {self.name}", "", busy=True)
+        elif state.phase == "frozen":
+            self.pause.present("Connection lost", "Input paused until the picture returns.", busy=True)
+        else:
+            self.pause.present("Reconnecting", "", busy=True)
 
     def close_remote(self, *_: object) -> bool:
-        # One local delete means one ordinary guest close. Keep showing the
-        # guest until it exits, since it can open a save dialog or veto closing.
-        if self.ended or self.close_state in ("sending", "awaiting_reply"):
-            return True
-        self.close_error = ""
-        if not self.online:
-            self.close_state = "queued"
-            self.show_wait()
-            return True
-        self.close_state = "sending"
-        self.resume()
-
-        def done(error: str = "", gone: bool = False, last_window: bool = True) -> None:
-            if self.ended:
-                return
-            # Closing one of several windows doesn't explain a later loss of
-            # the whole display. An accepted last-window close has no deadline.
-            expected = not error and last_window
-            if gone or self.close_state == "awaiting_reply":
-                self.finish(gone or expected)
-                return
-            self.close_state = "accepted" if expected else "none"
-            if error:
-                # A lost reply might mean the app already received the request.
-                # Never replay it into a save dialog on the next connection.
-                self.close_error = error
-                if self.online:
-                    self.show_error()
-
-        def worker() -> None:
-            try:
-                reply = request(self.target, "close", session=self.session)
-                if reply["status"] not in ("ok", "gone"):
-                    raise ValueError("Unexpected close response")
-            except Exception as exc:
-                GLib.idle_add(done, str(exc) or "The server did not confirm the close.")
-                return
-            GLib.idle_add(done, "", reply["status"] == "gone", reply.get("last_window", True))
-
-        threading.Thread(target=worker, daemon=True).start()
+        self.state.request_close()
+        self.sync()
         return True
+
+    def send_close(self) -> None:
+        try:
+            result = client.close_window(self.target, self.session)
+        except Exception as exc:
+            result = Unconfirmed(str(exc) or "The server did not confirm the close.")
+        GLib.idle_add(self.closed, result)
+
+    def closed(self, result: CloseResult | Unconfirmed) -> None:
+        if not self.ended:
+            self.state.replied(result)
+            self.sync()
 
 
 def view(uri: str, session: str, name: str, desktop: str | None) -> None:

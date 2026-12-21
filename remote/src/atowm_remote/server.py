@@ -5,16 +5,14 @@ from __future__ import annotations
 import json
 import os
 import re
-import select
 import shutil
-import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
 
 from atowm_common import sway
-from atowm_common.desktop import GioUnix, command, description, installed, keywords
+from atowm_common.desktop import GioUnix, description, installed, keywords
 
 
 def application(desktop: str) -> GioUnix.DesktopAppInfo:
@@ -136,7 +134,7 @@ def handle(message: dict[str, str]) -> dict[str, object]:
                 return dict(status="gone")
             time.sleep(0.1)
         else:
-            raise ValueError("Waiting for remote display")
+            return dict(status="pending", error="Waiting for remote display")
         print(json.dumps(dict(status="ready")), flush=True)
         os.execlp("socat", "socat", "STDIO", f"UNIX-CONNECT:{endpoint}")
     raise ValueError("Unknown remote operation")
@@ -151,96 +149,3 @@ def serve() -> None:
     except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
         reply = dict(status="error", error=str(error))
     print(json.dumps(reply), flush=True)
-
-
-def caption(windows: list[sway.Node], fallback: str) -> str:
-    name = next((w.get("name") for w in windows if w.get("focused")), None)
-    # WayVNC's desktop-name control field holds 256 bytes including the NUL.
-    title = " ".join((name or "").split()) or fallback
-    return title.encode()[:255].decode(errors="ignore")
-
-
-def rename(control: Path, title: str) -> bool:
-    # Use WayVNC's local JSON control socket so frequent title changes don't
-    # spawn a CLI process or put arbitrary window titles on a command line.
-    change = dict(method="set-desktop-name", params={"desktop-name": title}, id=1)
-    try:
-        with socket.socket(socket.AF_UNIX) as client:
-            client.settimeout(0.5)
-            client.connect(str(control))
-            client.sendall(json.dumps(change).encode())
-            return json.loads(client.recv(1024))["code"] == 0
-    except (OSError, ValueError, KeyError):
-        return False  # Retry after startup or a server restart.
-
-
-def host() -> None:
-    """Run inside the new Sway. Track its actual windows, including forked apps."""
-    directory = Path(os.environ["RUNTIME_DIRECTORY"])
-    desktop = os.environ["ATOWM_DESKTOP"]
-    app = application(desktop)
-    (directory / "ipc").symlink_to(os.environ["SWAYSOCK"])
-    info = dict(desktop=desktop, name=app.get_display_name(), path=os.environ["ATOWM_PROJECT"])
-    pending = directory / "pending"
-    pending.write_text(json.dumps(info))
-    pending.rename(directory / "app.json")
-    events = subprocess.Popen(
-        ["swaymsg", "-m", "-r", "-t", "subscribe", '["window"]'], stdout=subprocess.PIPE
-    )
-    assert events.stdout
-    child = None
-    if app.get_commandline():
-        child = subprocess.Popen(command(app), cwd=app.get_string("Path") or None)
-    else:
-        app.launch([], None)
-
-    # Allow slow starts and short gaps between a splash screen and the main
-    # window. Re-check the tree on events instead of relying on a launcher PID.
-    deadline = time.monotonic() + 45
-    server = None
-    title = info["name"]
-    sent = None
-    next_query = restart = 0.0
-    while True:
-        if child and child.poll() and server is None:
-            return
-        if (
-            not deadline
-            and time.monotonic() >= restart
-            and (server is None or server.poll() is not None)
-        ):
-            (directory / "vnc").unlink(missing_ok=True)
-            (directory / "control").unlink(missing_ok=True)
-            server = subprocess.Popen(
-                [
-                    "wayvnc",
-                    "-n",
-                    info["name"],
-                    "-C",
-                    "/dev/null",
-                    "-S",
-                    str(directory / "control"),
-                    f"unix:{directory / 'vnc'}",
-                ]
-            )
-            restart = time.monotonic() + 1
-            sent = info["name"]
-        if server and title != sent and rename(directory / "control", title):
-            sent = title
-        if select.select([events.stdout], [], [], 1)[0]:
-            # Coalesce animated titles before forking to read the current tree.
-            if (delay := next_query - time.monotonic()) > 0:
-                time.sleep(delay)
-            if not os.read(events.stdout.fileno(), 65536):
-                return
-        elif not deadline:
-            continue
-        next_query = time.monotonic() + 0.15
-        windows = sway.windows(sway.query("get_tree"))
-        if windows:
-            title = caption(windows, info["name"])
-            deadline = 0
-        elif not deadline:
-            deadline = time.monotonic() + 1.5
-        elif time.monotonic() >= deadline:
-            return
