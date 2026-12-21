@@ -10,6 +10,8 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gio, GLib, Gtk, Pango
 
+MIN_MESSAGE_WIDTH = 288
+
 
 def style(window: Gtk.Window) -> None:
     window.set_name("viewer")
@@ -18,9 +20,9 @@ def style(window: Gtk.Window) -> None:
 
 class Message(Gtk.Box):
     def do_get_preferred_width(self) -> tuple[int, int]:
-        # Cap the whole card, including the spinner, at the notification width.
+        # Clamp the whole card's natural width so it can still shrink in a narrow tile.
         minimum, natural = Gtk.Box.do_get_preferred_width(self)
-        return minimum, max(minimum, min(natural, NOTICE.width))
+        return minimum, max(minimum, MIN_MESSAGE_WIDTH, min(natural, NOTICE.width))
 
 
 class Pause(Gtk.Revealer):

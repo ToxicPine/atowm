@@ -16,6 +16,7 @@ from atowm_common.gtk import BODY_LINE, NOTICE
 from atowm_remote import server
 from atowm_viewer import Target
 from atowm_viewer.client import DisplayPending, Rejected, discover, fetch_icons, request, sessions
+from atowm_viewer.status import MIN_MESSAGE_WIDTH
 from atowm_viewer.viewer import Viewer
 from gi.repository import Gtk, Pango
 
@@ -127,7 +128,8 @@ try:
             assert viewer.pause.heading.get_text() == "Opening Kitty"
             assert viewer.pause.spinner.get_property("active") and not viewer.pause.detail.get_visible()
             card = viewer.pause.message
-            assert card.get_preferred_width()[1] < NOTICE.width
+            minimum, natural = card.get_preferred_width()
+            assert minimum < natural == MIN_MESSAGE_WIDTH < NOTICE.width
             viewer.pause.heading.set_text("Opening " + "W" * 100)
             assert card.get_preferred_width()[1] == NOTICE.width
             pump(lambda: viewer.state.delay == 2)
@@ -180,6 +182,7 @@ try:
             assert not viewer.pause.get_mapped()
             pump(lambda: viewer.pause.back.get_mapped() and viewer.pause.get_child_revealed())
             assert viewer.pause.heading.get_text() == "Close unconfirmed"
+            assert card.get_allocated_width() == MIN_MESSAGE_WIDTH
             viewer.pause.back.clicked()
             pump(lambda: not viewer.pause.get_mapped())
         click(240)
