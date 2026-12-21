@@ -5,6 +5,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import secrets
 import signal
 import subprocess
 import tempfile
@@ -13,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from atowm_viewer import Target
-from atowm_viewer.client import RemoteSession
+from atowm_viewer.client import RemoteApp, RemoteSession
 
 from atowm.model import DEFAULT_TERMINAL, LAST_WORKSPACE, SECTIONS, Catalogue, Task, terminal_command
 from atowm.notifications.center import Notifications
@@ -26,6 +27,7 @@ from atowm.session import outputs, sway
 from atowm.session.closing import Closing
 from atowm.session.launcher import Launcher
 from atowm.session.placement import Placement
+from atowm.session.ssh import Connections
 from atowm.session.targets import select_tab, tabs
 from atowm.status.capture import Source
 from atowm.status.controls import Controls
@@ -98,6 +100,7 @@ class Shell:
             report_error=lambda title, detail: self.notifications.error(title, detail),
             options=bar_options,
         )
+        self.ssh = Connections(self.bars.refresh_servers)
         self.bars.sync(outputs.monitors(win.get_display()))
         if os.environ.pop("ATOWM_LOGIN_ANIMATION", "") == "1" and enabled(self.catalogue):
             # Reserve the final geometry immediately, then reveal the chrome.
@@ -234,10 +237,10 @@ class Shell:
                 if remote := task.remote:
                     monitor = outputs.for_workspace(self.window.get_display(), desktop)
                     if monitor:
-                        remotes[monitor] = remote.endpoint
+                        remotes[monitor] = remote
             if desktop["focused"]:
                 current = task
-        self.bars.workspaces(remotes)
+        self.bars.workspaces(self.ssh.sync(remotes))
         if current is None:
             # During output changes Sway may briefly report no keyboard focus.
             if not self.catalogue.tasks:
@@ -524,6 +527,20 @@ class Shell:
             if placement.task is task:
                 placement.cancel()
 
+    def view_remote(self, task: Task, item: RemoteApp | RemoteSession) -> None:
+        if task not in self.catalogue.tasks or not task.remote:
+            return
+        # Only a new launch supplies a desktop ID. Recovery must never start a
+        # replacement if the original session ends while the picker is open.
+        if isinstance(item, RemoteApp):
+            window = RemoteSession(item.desktop, item.name, secrets.token_hex(16))
+            start = [item.desktop]
+        else:
+            window = item
+            start = []
+        argv = ["atowm-viewer", "--", task.project, window.session, window.name, *start]
+        self.spawn(task, argv, viewer=window)
+
     def spawn(
         self,
         task: Task,
@@ -622,6 +639,7 @@ class Shell:
             GLib.source_remove(job.timer)
         self.window.get_screen().disconnect(self.monitor_signal)
         self.notifications.stop()
+        self.ssh.stop()
         self.bars.stop()
         self.activity.stop()
         self.events.close()

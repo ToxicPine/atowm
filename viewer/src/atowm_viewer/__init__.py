@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import ipaddress
+import os
 import re
-import secrets
 from dataclasses import dataclass
+from typing import Literal
 from urllib.parse import unquote, urlsplit
 
-TERMINAL_SESSION = re.compile("atowm-[0-9a-f]{16}")
+
+def ssh_environment() -> dict[str, str]:
+    # Even an overbroad SendEnv must not forward the viewer's controller grant.
+    return {k: v for k, v in os.environ.items() if not k.startswith("ATOWM_")}
 
 
 @dataclass(frozen=True)
@@ -49,76 +53,34 @@ class Target:
         }
 
     def ssh_args(
-        self, *, terminal: bool = False, control: str = "none", probe: bool = False
+        self,
+        *options: str,
+        control: str = "none",
+        command: str | None = None,
+        mode: Literal["batch", "probe", "interactive"] = "batch",
     ) -> list[str]:
-        args = ["ssh"]
+        """Background jobs are noninteractive. A terminal probe can still authenticate."""
+        args = ["ssh", *options]
         if self.port:
             args.extend(["-p", str(self.port)])
-        if terminal:
-            # Never share an interactive transport with the status indicator.
-            return [
-                *args,
-                "-T" if probe else "-t",
-                f"-oControlPath={control}",
-                "-oConnectTimeout=10",
-                "-oServerAliveInterval=5",
-                "-oServerAliveCountMax=2",
-                "--",
-                self.destination,
-            ]
+        args.append("-t" if mode == "interactive" else "-T")
+        # A configured RemoteCommand conflicts with any explicit command.
+        # Keep it for a plain interactive login only.
+        if command is not None or mode != "interactive":
+            args.append("-oRemoteCommand=none")
+        if mode == "batch":
+            args.extend(["-a", "-x", "-oBatchMode=yes", "-oClearAllForwardings=yes"])
         return [
             *args,
-            "-T",
-            "-a",
-            "-x",
-            "-oBatchMode=yes",
             f"-oControlPath={control}",
-            "-oClearAllForwardings=yes",
-            "-oConnectTimeout=6",
-            "-oServerAliveInterval=3",
+            "-oConnectTimeout=6" if mode == "batch" else "-oConnectTimeout=10",
+            "-oServerAliveInterval=3" if mode == "batch" else "-oServerAliveInterval=5",
             "-oServerAliveCountMax=2",
             "--",
             self.destination,
+            *([command] if command is not None else []),
         ]
 
     def ssh(self, *, control: str = "none", master: bool = False) -> list[str]:
-        args = self.ssh_args(control=control)
-        if master:
-            args[1:1] = ["-M", "-oControlPersist=no"]
-        return [*args, "atowm-remote"]
-
-    def terminal(self, reports: str = "", *, control: str = "none", session: str = "") -> list[str]:
-        args = self.ssh_args(terminal=True, control=control)
-        if not self.path and not reports and not session:
-            return args
-        if session and not TERMINAL_SESSION.fullmatch(session):
-            raise ValueError("Invalid terminal session")
-        # A remote command passes through the user's shell before sh.
-        # Encode every byte, including quotes and shell metacharacters.
-        encoded = "".join(f"\\0{byte:03o}" for byte in self.path.encode())
-        script = 'if [ -n "$1" ]; then cd "$(printf "%b" "$1")" || exit 1; fi; '
-        if reports:
-            remote = "/tmp/atowm-" + secrets.token_hex(16)
-            args[1:1] = ["-oExitOnForwardFailure=no", "-R", f"{remote}:{reports}"]
-            # A resumed shell still has its original environment. Point that
-            # address at this login's socket, even if the old sshd is alive.
-            endpoint = remote
-            link = cleanup = ""
-            if session:
-                endpoint = f"/tmp/{session}.reports"
-                link = f" && ln -sfn {remote} {endpoint}"
-                # An old attachment can finish after the next one has begun.
-                cleanup = f'if [ "$(readlink {endpoint})" = {remote} ]; then rm -f {endpoint}; fi; '
-            script = (
-                f"cleanup() {{ {cleanup}rm -f {remote}; }}; trap cleanup EXIT; "
-                f"if [ -S {remote} ] && chmod 600 {remote}{link}; then "
-                f"export ATOWM_SOCKET={endpoint} ATOWM_TOKEN=remote; fi; " + script
-            )
-        if session:
-            script += f"zmx attach {session}"
-        else:
-            # Logging out can return the last command's failure status. Only a
-            # failed shell invocation should offer a fallback after a successful cd.
-            script += '"${SHELL:-sh}" -l; case $? in 126|127) exit 126;; esac'
-        args.append(f"sh -c '{script}' sh '{encoded}'")
-        return args
+        options = ["-M", "-oControlPersist=no"] if master else []
+        return self.ssh_args(*options, control=control, command="atowm-remote")

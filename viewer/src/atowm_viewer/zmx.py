@@ -2,11 +2,13 @@
 
 import hashlib
 import os
+import re
 import subprocess
 from pathlib import Path
 
-from atowm_viewer import TERMINAL_SESSION, Target
-from atowm_viewer.client import ssh_environment
+from atowm_viewer import Target, ssh_environment
+
+SESSION = re.compile("atowm-[0-9a-f]{16}")
 
 
 def pending(target: Target) -> Path | None:
@@ -19,11 +21,9 @@ def pending(target: Target) -> Path | None:
 
 
 def _send(target: Target, session: str, control: str) -> bool:
-    args = target.ssh_args(control=control)
-    args[1:1] = ["-oRemoteCommand=none"]
     try:
         result = subprocess.run(
-            [*args, f"sh -c 'zmx kill {session}'"],
+            target.ssh_args(control=control, command=f"sh -c 'zmx kill {session}'"),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -38,7 +38,7 @@ def _send(target: Target, session: str, control: str) -> bool:
 
 
 def close(target: Target, session: str, control: str = "none") -> None:
-    if not TERMINAL_SESSION.fullmatch(session):
+    if not SESSION.fullmatch(session):
         raise ValueError("Invalid terminal session")
     if control != "none" and _send(target, session, control):
         return
@@ -61,7 +61,7 @@ def flush(target: Target, control: str) -> None:
         return
     try:
         for entry in directory.iterdir():
-            if TERMINAL_SESSION.fullmatch(entry.name):
+            if SESSION.fullmatch(entry.name):
                 if not _send(target, entry.name, control):
                     break
                 entry.unlink(missing_ok=True)

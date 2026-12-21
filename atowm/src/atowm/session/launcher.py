@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import secrets
 from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
 from atowm_common.desktop import command, description, installed, keywords
-from atowm_viewer.client import RemoteApp, RemoteSession, discover
+from atowm_viewer.client import RemoteApp, discover
 
 from atowm.ui.bindings import Gio, GioUnix, GLib, Gtk
 from atowm.ui.picker import Picker
@@ -59,7 +58,7 @@ class Launcher(Picker[App]):
 
     def lookup(self) -> None:
         if self.target and not self.closing and self.window.get_realized():
-            future = self.ui.pool.submit(discover, self.target, self.ui.bars.control_path(self.target))
+            future = self.ui.pool.submit(discover, self.target, self.ui.ssh.control_path(self.target))
             future.add_done_callback(lambda f: GLib.idle_add(self.loaded, f))
 
     def loaded(self, future: Future[list[RemoteApp]]) -> None:
@@ -126,10 +125,7 @@ class Launcher(Picker[App]):
         if self.task not in self.ui.catalogue.tasks:
             return
         if isinstance(app, RemoteApp):
-            assert self.target
-            session = secrets.token_hex(16)
-            argv = ["atowm-viewer", "--", self.task.project, session, app.name, app.desktop]
-            self.ui.spawn(self.task, argv, viewer=RemoteSession(app.desktop, app.name, session))
+            self.ui.view_remote(self.task, app)
             return
         try:
             if app.get_commandline():

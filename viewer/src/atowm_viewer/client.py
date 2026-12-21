@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import secrets
 import socket
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-from atowm_viewer import Target
+from atowm_viewer import Target, ssh_environment
 
 
 @dataclass(frozen=True)
@@ -33,15 +32,19 @@ class RemoteSession:
     session: str
 
 
-def ssh_environment() -> dict[str, str]:
-    # Even an overbroad SendEnv must not forward the viewer's controller grant.
-    return {k: v for k, v in os.environ.items() if not k.startswith("ATOWM_")}
+class DisplayPending(ValueError):
+    """The host is still waiting for the first application window."""
 
 
 def response(data: bytes) -> dict[str, Any]:
     if not data:
         raise OSError("No response from atowm over SSH")
     reply = json.loads(data)
+    if isinstance(reply, dict) and (
+        reply.get("status") == "pending" or reply.get("error") == "Waiting for remote display"
+    ):
+        # Older helpers only sent the error text.
+        raise DisplayPending("Waiting for remote display")
     if not isinstance(reply, dict) or reply.get("status") not in ("ok", "gone", "ready", "reports"):
         message = reply.get("error") if isinstance(reply, dict) else None
         raise ValueError(message if isinstance(message, str) else "Invalid remote response")
@@ -61,6 +64,26 @@ def request(target: Target, op: str, *, control: str = "none", **fields: str) ->
     return response(result.stdout)
 
 
+type CloseResult = Literal["gone", "last", "other"]
+
+
+def close_window(target: Target, session: str) -> CloseResult:
+    """An acknowledgement concerns one window. Only 'gone' confirms the display ended."""
+    reply = request(target, "close", session=session)
+    if reply["status"] == "gone":
+        return "gone"
+    # Older hosts acknowledged the request without reporting the window count.
+    last = reply.get("last_window", True)
+    if reply["status"] != "ok" or not isinstance(last, bool):
+        raise ValueError("Unexpected close response")
+    return "last" if last else "other"
+
+
+def _valid_text(value: object) -> bool:
+    # A remote entry may become a label or a process argument.
+    return isinstance(value, str) and "\0" not in value and len(value) < 8192
+
+
 def discover(target: Target, control: str = "none") -> list[RemoteApp]:
     rows = request(target, "list", control=control, path=target.path).get("apps")
     if not isinstance(rows, list):
@@ -71,7 +94,7 @@ def discover(target: Target, control: str = "none") -> list[RemoteApp]:
         if not isinstance(row, dict) or "session" in row:
             continue
         values = [row.get(key, "") for key in ("desktop", "name", "detail", "search")]
-        if not all(isinstance(v, str) and "\0" not in v and len(v) < 8192 for v in values):
+        if not all(_valid_text(v) for v in values):
             continue
         desktop, name, detail, search = values
         if desktop and name:
@@ -88,7 +111,7 @@ def sessions(target: Target, control: str = "none") -> list[RemoteSession]:
         if not isinstance(row, dict):
             continue
         values = [row.get(key) for key in ("desktop", "name", "session")]
-        if not all(isinstance(v, str) and v and "\0" not in v and len(v) < 8192 for v in values):
+        if not all(v and _valid_text(v) for v in values):
             continue
         desktop, name, session = values
         if re.fullmatch("[0-9a-f]{32}", session):

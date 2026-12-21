@@ -8,8 +8,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from atowm_viewer import Target
-from atowm_viewer.client import attach, discover, ssh_environment
+from atowm_viewer import Target, ssh_environment, terminal
+from atowm_viewer.client import DisplayPending, attach, close_window, discover, response
 
 SESSION = "a" * 32
 
@@ -31,6 +31,32 @@ class Client(unittest.TestCase):
         self.assertEqual(Target.parse("ssh://lab/a%20b%23").path, "/a b#")
         self.assertEqual(Target.parse("ssh://lab").environment()["ATOWM_SSH_PORT"], "")
 
+    def test_ssh_modes_keep_their_authentication_and_forwarding_rules(self) -> None:
+        target = Target.parse("ssh://user@lab:2200")
+        for mode in ("batch", "probe", "interactive"):
+            with self.subTest(mode=mode):
+                args = target.ssh_args("-M", mode=mode, control="/socket")
+                self.assertEqual(args[-2:], ["--", "user@lab"])
+                self.assertEqual(args[args.index("-p") + 1], "2200")
+                self.assertIn("-oControlPath=/socket", args)
+                self.assertIn("-t" if mode == "interactive" else "-T", args)
+                for option in ("-a", "-x", "-oBatchMode=yes", "-oClearAllForwardings=yes"):
+                    self.assertEqual(option in args, mode == "batch")
+
+    def test_only_a_plain_login_inherits_remote_command(self) -> None:
+        target = Target.parse("ssh://lab")
+        override = "-oRemoteCommand=none"
+        self.assertNotIn(override, terminal.command(target))
+        for args in (
+            target.ssh(),
+            target.ssh_args("-N"),
+            target.ssh_args(mode="probe"),
+            terminal.command(Target.parse("ssh://lab/project")),
+            terminal.command(target, session="atowm-" + "1" * 16),
+        ):
+            self.assertEqual(args.count(override), 1)
+            self.assertLess(args.index(override), args.index("--"))
+
     def test_reject_password_options_and_ambiguous_hosts(self) -> None:
         for invalid in (
             "",
@@ -51,7 +77,7 @@ class Client(unittest.TestCase):
                 Target.parse("ssh://" + invalid)
 
     def test_ordinary_login_and_project_directory_need_no_remote_helper(self) -> None:
-        login = Target.parse("ssh://me@lab").terminal()
+        login = terminal.command(Target.parse("ssh://me@lab"))
         self.assertEqual(login[:2], ["ssh", "-t"])
         self.assertEqual(login[-2:], ["--", "me@lab"])
         self.assertIn("-oControlPath=none", login)
@@ -64,7 +90,7 @@ class Client(unittest.TestCase):
             shell.write_text(f"#!{sys.executable}\nimport os, sys\nprint(sys.argv[1], os.getcwd())\n")
             shell.chmod(0o700)
             target = Target.parse(f"ssh://lab{path}")
-            command = target.terminal()[-1]
+            command = terminal.command(target)[-1]
             self.assertNotIn("atowm-remote", command)
             result = subprocess.check_output(
                 ["sh", "-c", command], env={**os.environ, "SHELL": str(shell)}, text=True
@@ -73,7 +99,7 @@ class Client(unittest.TestCase):
 
     def test_only_data_goes_over_stdin(self) -> None:
         target = Target.parse("ssh://box/dir with ' $(touch x)")
-        self.assertNotIn(target.path, target.terminal()[-1])
+        self.assertNotIn(target.path, terminal.command(target)[-1])
         rows = [
             dict(desktop="id", name="App", command="untrusted"),
             dict(desktop="bad", name="Broken", session=".."),
@@ -90,6 +116,28 @@ class Client(unittest.TestCase):
         self.assertNotIn(target.path, " ".join(run.call_args.args[0]))
         self.assertNotIn("ATOWM_TOKEN", run.call_args.kwargs["env"])
         self.assertEqual(json.loads(run.call_args.kwargs["input"]), dict(op="list", path=target.path))
+
+    def test_display_pending_is_distinct_from_a_transport_error(self) -> None:
+        for reply in ({"status": "pending"}, {"status": "error", "error": "Waiting for remote display"}):
+            with self.assertRaises(DisplayPending):
+                response(json.dumps(reply).encode())
+
+    def test_close_acknowledgement_is_scoped_to_the_window(self) -> None:
+        target = Target.parse("ssh://box")
+        for reply, expected in (
+            ({"status": "ok"}, "last"),
+            ({"status": "ok", "last_window": True}, "last"),
+            ({"status": "ok", "last_window": False}, "other"),
+            ({"status": "gone"}, "gone"),
+        ):
+            with self.subTest(reply=reply), patch("atowm_viewer.client.request", return_value=reply):
+                self.assertEqual(close_window(target, SESSION), expected)
+        for invalid in ({"status": "ready"}, {"status": "ok", "last_window": "false"}):
+            with (
+                patch("atowm_viewer.client.request", return_value=invalid),
+                self.assertRaises(ValueError),
+            ):
+                close_window(target, SESSION)
 
     def test_only_confirmed_end_is_terminal_and_vnc_greeting_survives(self) -> None:
         target = Target.parse("ssh://box")
@@ -126,7 +174,7 @@ class Client(unittest.TestCase):
             )
             shell.chmod(0o700)
             target = Target.parse(f"ssh://lab{path}")
-            args = target.terminal("/private/relay")
+            args = terminal.command(target, "/private/relay")
             remote, local = args[args.index("-R") + 1].split(":")
             self.assertEqual(local, "/private/relay")
             self.assertNotIn(local, args[-1])
@@ -149,7 +197,7 @@ class Client(unittest.TestCase):
             path = Path(folder).resolve()
             target = Target.parse(f"ssh://lab{path}")
             session = "atowm-" + "c" * 16
-            args = target.terminal("/private/relay", session=session)
+            args = terminal.command(target, "/private/relay", session=session)
             remote = args[args.index("-R") + 1].split(":")[0]
             forward = path / "forward"
             stable = path / "reports"

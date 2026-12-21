@@ -156,6 +156,21 @@ class Terminal(unittest.TestCase):
         self.assertNotIn("-R", close.args[0])
         self.assertNotIn("ATOWM_TOKEN", close.kwargs["env"])
 
+    def test_ctrl_c_at_the_retry_prompt_closes_the_persistent_session(self) -> None:
+        target = Target.parse("ssh://dev/project")
+        with (
+            patch("builtins.print"),
+            patch("atowm_viewer.terminal.choose", side_effect=KeyboardInterrupt),
+            patch("atowm_viewer.zmx.close") as close,
+            patch(
+                "subprocess.run",
+                side_effect=[subprocess.CompletedProcess([], code) for code in (41, 255)],
+            ) as ssh,
+        ):
+            run(target, project_shell=True)
+        name = ssh.call_args.args[0][-1].split("zmx attach ")[1].split("'")[0]
+        close.assert_called_once_with(target, name, "none")
+
     def test_offline_close_survives_transport_failure_until_the_same_login_returns(self) -> None:
         target = Target.parse("ssh://sam@dev:2222/project")
         with (

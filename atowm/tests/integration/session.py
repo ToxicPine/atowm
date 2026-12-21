@@ -23,12 +23,12 @@ from atowm.projects import Project
 from atowm.session import sway
 from atowm.session.launcher import Launcher
 from atowm.session.shell import Shell
+from atowm.session.ssh import login
 from atowm.session.targets import Pane, Tab, panes
 from atowm.status import battery, displays, power, system
 from atowm.status import network as links
 from atowm.status.capture import Sink, Source
 from atowm.status.controls import Controls, tile_row_sizes
-from atowm.status.remote import login
 from atowm.status.topbar import BarOptions, TopBar
 from atowm.theme import COLORS, NOTICE, chrome, load_theme
 from atowm.ui import glyphs
@@ -1997,7 +1997,7 @@ def exercise_remote() -> None:
 
     with (
         patch("atowm.session.launcher.discover", discover),
-        patch("atowm.status.remote.Connection.run"),
+        patch("atowm.session.ssh.Connection.run"),
     ):
         form = Create(shell)
         form.selector.entry.set_text(uri)
@@ -2009,11 +2009,13 @@ def exercise_remote() -> None:
         assert task.project == uri and task.cwd == str(Path.home())
         server = next(bar.server for bar in shell.bars.views.values() if bar.server.get_visible())
         assert server.name.get_text() == "user@lab"
-        connection = next(iter(shell.bars.connections.values()))
+        connection = next(iter(shell.ssh.links.values()))
         assert connection.target.port == 2222 and connection.state() == "retrying"
-        connection.update("user@lab", True)
+        connection.update("user@lab", "/test/master")
         assert server.icon.get_style_context().has_class("ssh-connected")
-        connection.update("user@lab", False)
+        assert shell.ssh.control_path(Target.parse("ssh://user@lab:2222/elsewhere")) == "/test/master"
+        assert shell.ssh.control_path(Target.parse("ssh://user@lab:2223")) == "none"
+        connection.update("user@lab")
         assert server.icon.get_style_context().has_class("ssh-retrying")
         assert connection.lost is not None
         connection.lost -= 16
@@ -2076,15 +2078,16 @@ def exercise_remote() -> None:
                 assert spawn.call_args.args == (task, terminal)
                 assert spawn.call_args.kwargs["tab"] == (action == "tab")
         shell.open(previous)
-        assert not server.get_visible() and connection.expires
+        endpoint = connection.target
+        assert not server.get_visible() and endpoint in shell.ssh.idle
         shell.open(task)
-        assert next(iter(shell.bars.connections.values())) is connection and not connection.expires
+        assert shell.ssh.links[endpoint] is connection and not shell.ssh.idle
         shell.open(previous)
-        connection.expires = time.monotonic() - 1
-        shell.bars.refresh_servers()
+        GLib.source_remove(shell.ssh.idle[endpoint])
+        shell.ssh.expire(endpoint)
         assert connection.stopped.is_set()
-        connection.update("user@lab", True)
-        assert not server.get_visible() and not shell.bars.connections
+        connection.update("user@lab", "/test/master")
+        assert not server.get_visible() and not shell.ssh.links
     print("Remote workspace, SSH status, asynchronous discovery, wrapper and viewer routing passed")
 
 

@@ -10,17 +10,17 @@ from math import tau
 
 import cairo
 from atowm_common.colors import rgb
-from atowm_viewer import Target
 
 from atowm import integrations
 from atowm.model import Catalogue
 from atowm.session import outputs
+from atowm.session.ssh import Connection
 from atowm.status.battery import Battery, BatteryIndicator, BatteryMonitor
 from atowm.status.capture import PipeWire, Source, direct_recorder
 from atowm.status.indicators import CaptureControl, Lamp
 from atowm.status.item import StatusButton, StatusItem
 from atowm.status.network import Link, connection
-from atowm.status.remote import Connection, Server
+from atowm.status.remote import Server
 from atowm.theme import BAR_HEIGHT, chrome
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, GLib, GObject, Gtk, Layer
@@ -197,8 +197,7 @@ class TopBars:
         self.action = action
         self.quiet = False
         self.views: dict[Gdk.Monitor, TopBar] = {}
-        self.remotes: dict[Gdk.Monitor, Target] = {}
-        self.connections: dict[Target, Connection] = {}
+        self.servers: dict[Gdk.Monitor, Connection] = {}
         self.count = 0
         self.next_link = 0.0
         self.next_controls = 0.0
@@ -236,36 +235,19 @@ class TopBars:
             bar.set_capture(self.sources, self.additional_sources())
             if self.link is not None:
                 bar.network.display(*self.link)
+            bar.server.display(self.servers.get(monitor))
             bar.window.show_all()
         # A hotplug can straddle a minute boundary between timer ticks.
         self.refresh_clocks()
 
-    def workspaces(self, remotes: dict[Gdk.Monitor, Target]) -> None:
-        if remotes == self.remotes:
-            return
-        self.remotes = remotes
-        targets = set(remotes.values())
-        for target, link in self.connections.items():
-            if target in targets:
-                link.expires = 0
-            elif not link.expires:
-                # Keep the authenticated link warm through short workspace visits.
-                link.expires = time.monotonic() + 30
-        for target in targets - self.connections.keys():
-            self.connections[target] = Connection(target, self.refresh_servers)
-        self.refresh_servers()
-
-    def control_path(self, target: Target) -> str:
-        link = self.connections.get(target.endpoint)
-        return link.control if link else "none"
+    def workspaces(self, servers: dict[Gdk.Monitor, Connection]) -> None:
+        if servers != self.servers:
+            self.servers = servers
+            self.refresh_servers()
 
     def refresh_servers(self) -> None:
-        for target, link in list(self.connections.items()):
-            if link.expires and time.monotonic() >= link.expires:
-                self.connections.pop(target).stop()
         for monitor, bar in self.views.items():
-            target = self.remotes.get(monitor)
-            bar.server.display(self.connections.get(target) if target else None)
+            bar.server.display(self.servers.get(monitor))
 
     def unread(self, count: int) -> None:
         self.count = count
@@ -308,7 +290,7 @@ class TopBars:
 
     def refresh(self) -> bool:
         self.refresh_clocks()
-        if self.connections:
+        if self.servers:
             self.refresh_servers()
         if time.monotonic() >= self.next_link:
             self.next_link = time.monotonic() + 5
@@ -344,7 +326,5 @@ class TopBars:
         self.monitor.stop()
         for item in self.items.values():
             item.stop()
-        for link in self.connections.values():
-            link.stop()
-        self.connections.clear()
+        self.servers.clear()
         self.sync(set())

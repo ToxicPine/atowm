@@ -11,12 +11,11 @@ import termios
 import time
 import tty
 from contextlib import nullcontext, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import FrameType
 from typing import Literal
 
-from atowm_viewer import Target, zmx
-from atowm_viewer.client import ssh_environment
+from atowm_viewer import Target, ssh_environment, zmx
 from atowm_viewer.reports import reports
 
 
@@ -58,12 +57,72 @@ def choose(keys: str, delay: int = 0) -> str:
             termios.tcsetattr(fd, termios.TCSAFLUSH, saved)
 
 
+def command(
+    target: Target, local: str = "", *, control: str = "none", session: str = "", master: bool = False
+) -> list[str]:
+    options = ["-M", "-oControlPersist=5"] if master else []
+    if control != "none":
+        # Suppress the mux client's routine "Shared connection closed".
+        options.append("-oLogLevel=ERROR")
+    remote = ""
+    if local:
+        remote = "/tmp/atowm-" + secrets.token_hex(16)
+        options.extend(["-oExitOnForwardFailure=no", "-R", f"{remote}:{local}"])
+    script = _shell_script(target.path, remote, session) if target.path or remote or session else None
+    return target.ssh_args(*options, mode="interactive", control=control, command=script)
+
+
+def _shell_script(path: str, remote: str, session: str) -> str:
+    if session and not zmx.SESSION.fullmatch(session):
+        raise ValueError("Invalid terminal session")
+    # A remote command passes through the user's shell before sh.
+    # Encode every byte, including quotes and shell metacharacters.
+    encoded = "".join(f"\\0{byte:03o}" for byte in path.encode())
+    script = 'if [ -n "$1" ]; then cd "$(printf "%b" "$1")" || exit 1; fi; '
+    if remote:
+        # A resumed shell still has its original environment. Point that
+        # address at this login's socket, even if the old sshd is alive.
+        endpoint = remote
+        link = cleanup = ""
+        if session:
+            endpoint = f"/tmp/{session}.reports"
+            link = f" && ln -sfn {remote} {endpoint}"
+            # An old attachment can finish after the next one has begun.
+            cleanup = f'if [ "$(readlink {endpoint})" = {remote} ]; then rm -f {endpoint}; fi; '
+        script = (
+            f"cleanup() {{ {cleanup}rm -f {remote}; }}; trap cleanup EXIT; "
+            f"if [ -S {remote} ] && chmod 600 {remote}{link}; then "
+            f"export ATOWM_SOCKET={endpoint} ATOWM_TOKEN=remote; fi; " + script
+        )
+    if session:
+        script += f"zmx attach {session}"
+    else:
+        # Logging out can return the last command's failure status. Only a
+        # failed shell invocation should offer a fallback after a successful cd.
+        script += '"${SHELL:-sh}" -l; case $? in 126|127) exit 126;; esac'
+    return f"sh -c '{script}' sh '{encoded}'"
+
+
+@dataclass(frozen=True)
+class Persistent:
+    """One zmx session for this terminal, independent of its SSH connections."""
+
+    name: str = field(default_factory=lambda: "atowm-" + secrets.token_hex(8))
+
+
 @dataclass
 class Login:
     target: Target
     project: bool
-    session: str = ""
-    mode: Literal["unknown", "zmx", "missing", "plain"] = "unknown"
+    mode: Literal["unknown", "missing", "plain"] | Persistent = "unknown"
+
+    def close(self, control: str = "none") -> None:
+        if isinstance(self.mode, Persistent):
+            zmx.close(self.target, self.mode.name, control)
+
+    def fallback(self) -> None:
+        self.project = False
+        self.mode = "plain"
 
     def connect(self, local: str) -> int:
         if self.mode in ("missing", "plain"):
@@ -79,16 +138,14 @@ class Login:
                     if status < 0 or status == 255:
                         return status
                     if status == 41:
-                        self.mode = "zmx"
                         zmx.flush(self.target, control)
-                        self.session = "atowm-" + secrets.token_hex(8)
+                        self.mode = Persistent()
                     else:
                         self.mode = "missing" if status == 42 else "plain"
                     return self.interactive(local, control)
                 return self.interactive(local, control, master=True)
-            except Closed:
-                if self.session:
-                    zmx.close(self.target, self.session, control)
+            except (Closed, KeyboardInterrupt):
+                self.close(control)
                 return 0
             finally:
                 if os.path.exists(control):
@@ -99,27 +156,29 @@ class Login:
                     )
 
     def probe(self, control: str) -> int:
-        args = self.target.ssh_args(terminal=True, control=control, probe=True)
-        args[1:1] = ["-n", "-M", "-oControlPersist=5", "-oRemoteCommand=none"]
-        args.append("sh -c 'if command -v zmx >/dev/null; then exit 41; else exit 42; fi'")
+        args = self.target.ssh_args(
+            "-n",
+            "-M",
+            "-oControlPersist=5",
+            mode="probe",
+            control=control,
+            command="sh -c 'if command -v zmx >/dev/null; then exit 41; else exit 42; fi'",
+        )
         return subprocess.run(args, stdout=subprocess.DEVNULL, env=ssh_environment()).returncode
 
     def interactive(self, local: str, control: str = "none", *, master: bool = False) -> int:
-        if self.project or self.session:
-            argv = self.target.terminal(local, control=control, session=self.session)
-        else:
-            argv = self.target.ssh_args(terminal=True, control=control)
-        if master:
-            argv[1:1] = ["-M", "-oControlPersist=5"]
-        if control != "none":
-            # Avoid printing the mux client's routine "Shared connection
-            # closed" on top of the last prompt when a transport drops.
-            argv[1:1] = ["-oLogLevel=ERROR"]
+        argv = command(
+            self.target if self.project else self.target.endpoint,
+            local if self.project else "",
+            session=self.mode.name if isinstance(self.mode, Persistent) else "",
+            control=control,
+            master=master,
+        )
         return subprocess.run(argv, env=ssh_environment()).returncode
 
     def explain(self) -> None:
-        if self.session:
-            print(f"Reconnecting resumes zmx session {self.session} if it’s still running.")
+        if isinstance(self.mode, Persistent):
+            print(f"Reconnecting resumes zmx session {self.mode.name} if it’s still running.")
         elif self.mode == "missing":
             print(
                 "\033[1;33mWarning\033[0m  zmx wasn’t found on the server. Reconnecting opens a new shell."
@@ -134,9 +193,8 @@ def run(target: Target, *, project_shell: bool) -> None:
     try:
         with reports() if project_shell else nullcontext("") as local:
             interact(login, local)
-    except Closed:
-        if login.session:
-            zmx.close(target, login.session)
+    except (Closed, KeyboardInterrupt):
+        login.close()
     finally:
         signal.signal(signal.SIGHUP, previous)
 
@@ -153,14 +211,12 @@ def interact(login: Login, local: str) -> None:
         if status <= 0:
             return
         if status != 255:
-            if not login.project and not login.session:
+            if not login.project and not isinstance(login.mode, Persistent):
                 return
             print("\nProject shell exited.  [Enter] Plain SSH login   [Q] Close", flush=True)
             if choose("") == "q":
                 raise Closed
-            login.project = False
-            login.session = ""
-            login.mode = "plain"
+            login.fallback()
             delay = 0
             continue
         # A lost full-screen program can leave the alternate screen active

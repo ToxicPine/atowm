@@ -12,10 +12,7 @@ def terminal() -> None:
     )
     args = parser.parse_args()
     target = Target.parse(args.uri)
-    try:
-        run(target, project_shell=bool(target.path or args.reports))
-    except KeyboardInterrupt:
-        pass
+    run(target, project_shell=bool(target.path or args.reports))
 
 
 def main() -> None:

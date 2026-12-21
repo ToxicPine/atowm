@@ -1,0 +1,153 @@
+"""Check SSH itself, even when the host has no shell tools or desktop support."""
+
+from __future__ import annotations
+
+import getpass
+import subprocess
+import tempfile
+import threading
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+from atowm_viewer import Target, ssh_environment, zmx
+
+from atowm.ui.bindings import Gdk, GLib
+
+
+def login(target: Target) -> str:
+    if "@" in target.destination:
+        return target.destination
+    # Resolve User directives even when the server is down. Keep the host alias.
+    try:
+        config = subprocess.run(
+            target.ssh_args("-G"),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            env=ssh_environment(),
+            timeout=3,
+        )
+        for line in config.stdout.decode(errors="replace").splitlines():
+            if line.startswith("user "):
+                return f"{line[5:]}@{target.destination}"
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return f"{getpass.getuser()}@{target.destination}"
+
+
+class Connection:
+    def __init__(self, target: Target, changed: Callable[[], None]) -> None:
+        self.target = target
+        self.name = target.destination
+        self.changed = changed
+        self.stopped = threading.Event()
+        self.process: subprocess.Popen[bytes] | None = None
+        self.control = "none"
+        self.lost: float | None = time.monotonic()
+        threading.Thread(target=self.run, daemon=True).start()
+
+    def state(self) -> str:
+        if self.lost is None:
+            return "connected"
+        return "retrying" if time.monotonic() - self.lost < 15 else "unreachable"
+
+    def update(self, name: str, control: str | None = None) -> None:
+        if self.stopped.is_set():
+            return
+        self.name = name
+        self.control = control or "none"
+        if control:
+            self.lost = None
+        elif self.lost is None:
+            self.lost = time.monotonic()
+        self.changed()
+
+    def stop(self) -> None:
+        self.stopped.set()
+        if process := self.process:
+            process.terminate()
+
+    def watch(self, name: str, control: Path) -> bool:
+        # OpenSSH publishes the control socket only after login. -N runs no
+        # remote command. Protocol keepalives catch a stalled TCP connection.
+        args = self.target.ssh_args(
+            "-M", "-N", "-oControlPersist=no", "-oForkAfterAuthentication=no", control=str(control)
+        )
+        with subprocess.Popen(
+            args,
+            env=ssh_environment(),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ) as ssh:
+            self.process = ssh
+            try:
+                deadline = time.monotonic() + 10
+                while not self.stopped.is_set() and ssh.poll() is None:
+                    if control.is_socket():
+                        GLib.idle_add(self.update, name, str(control))
+                        # Kitty can close while its own connection is down
+                        # even if this independent master never went away.
+                        while ssh.poll() is None and not self.stopped.is_set():
+                            zmx.flush(self.target, str(control))
+                            self.stopped.wait(1)
+                        return True
+                    if time.monotonic() >= deadline:
+                        break
+                    self.stopped.wait(0.1)
+                return False
+            finally:
+                ssh.kill()
+                self.process = None
+
+    def run(self) -> None:
+        name = login(self.target)
+        GLib.idle_add(self.update, name)
+        delay = 1
+        while not self.stopped.is_set():
+            try:
+                with tempfile.TemporaryDirectory(prefix="atowm-ssh-") as directory:
+                    if self.watch(name, Path(directory) / "master"):
+                        delay = 1
+            except OSError:
+                pass
+            GLib.idle_add(self.update, name)
+            self.stopped.wait(delay)
+            delay = min(15, delay * 2)
+
+
+class Connections:
+    """Share one SSH login per endpoint across visible workspaces and short visits away."""
+
+    def __init__(self, changed: Callable[[], None]) -> None:
+        self.changed = changed
+        self.links: dict[Target, Connection] = {}
+        self.idle: dict[Target, int] = {}
+
+    def sync(self, remotes: dict[Gdk.Monitor, Target]) -> dict[Gdk.Monitor, Connection]:
+        endpoints = {monitor: target.endpoint for monitor, target in remotes.items()}
+        active = set(endpoints.values())
+        for target in active:
+            if timer := self.idle.pop(target, None):
+                GLib.source_remove(timer)
+            if target not in self.links:
+                self.links[target] = Connection(target, self.changed)
+        for target in self.links.keys() - active - self.idle.keys():
+            self.idle[target] = GLib.timeout_add_seconds(30, self.expire, target)
+        return {monitor: self.links[target] for monitor, target in endpoints.items()}
+
+    def control_path(self, target: Target) -> str:
+        link = self.links.get(target.endpoint)
+        return link.control if link else "none"
+
+    def expire(self, target: Target) -> None:
+        del self.idle[target]
+        self.links.pop(target).stop()
+
+    def stop(self) -> None:
+        for timer in self.idle.values():
+            GLib.source_remove(timer)
+        self.idle.clear()
+        for link in self.links.values():
+            link.stop()
+        self.links.clear()

@@ -30,7 +30,7 @@ class Recovery(Picker[RemoteSession]):
         self.details.add(clipped_label(task.project, "appDetail", 54))
         self.rows.set_activate_on_single_click(True)
         self.present()
-        future = ui.pool.submit(sessions, target, ui.bars.control_path(target))
+        future = ui.pool.submit(sessions, target, ui.ssh.control_path(target))
         future.add_done_callback(lambda f: GLib.idle_add(self.loaded, f))
 
     def loaded(self, future: Future[list[RemoteSession]]) -> None:
@@ -62,10 +62,4 @@ class Recovery(Picker[RemoteSession]):
         if not self.matches or self.closing:
             return
         window = self.matches[self.index]
-
-        def attach() -> None:
-            if self.task in self.ui.catalogue.tasks:
-                argv = ["atowm-viewer", "--", self.task.project, window.session, window.name]
-                self.ui.spawn(self.task, argv, viewer=window)
-
-        self.dismiss(after=attach)
+        self.dismiss(after=lambda: self.ui.view_remote(self.task, window))
