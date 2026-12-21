@@ -67,25 +67,17 @@ def cross(cr: cairo.Context, radius: float) -> None:
         path(cr, ((-radius, y), (radius, -y)))
 
 
-def _server_rack(cr: cairo.Context) -> None:
+def _server(cr: cairo.Context) -> None:
     # Leave two clear pixel rows between the trays at the bar's native size.
-    for y in (-6.5, 1.5):
-        cr.rectangle(-7.5, y, 15, 5)
-
-
-def _server(cr: cairo.Context, *, retrying: bool = False) -> None:
-    _server_rack(cr)
+    for y in (-4, 4):
+        cr.rectangle(-7.5, y - 2.5, 15, 5)
     cr.stroke()
-    cr.rectangle(-5, -5, 2, 2)
-    # The lower light becomes an ellipsis while SSH is connecting.
-    for x in (-5, -1, 3) if retrying else (-5,):
-        cr.rectangle(x, 3, 2, 2)
+    for y in (-4, 4):
+        cr.rectangle(-5, y - 1, 2, 2)
     cr.fill()
 
 
 SERVER = Glyph(_server, stroke=1.25, grid=20)
-SERVER_RETRY = Glyph(lambda cr: _server(cr, retrying=True), stroke=1.25, grid=20)
-SERVER_OFFLINE = Glyph(_server_rack, stroke=1.25, grid=20)
 
 
 def _activity(cr: cairo.Context) -> None:

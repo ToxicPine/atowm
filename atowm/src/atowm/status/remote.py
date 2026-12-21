@@ -141,13 +141,6 @@ class Server(Gtk.Box):
             return
         self.previous = current
         labels = {"connected": "Connected", "retrying": "Connecting", "unreachable": "Unreachable"}
-        self.icon.display(
-            {
-                "connected": glyphs.SERVER,
-                "retrying": glyphs.SERVER_RETRY,
-                "unreachable": glyphs.SERVER_OFFLINE,
-            }[state]
-        )
         for key in labels:
             set_class(self.icon, "ssh-" + key, state == key)
         self.name.set_text(connection.name)
