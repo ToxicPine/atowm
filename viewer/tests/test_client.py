@@ -128,6 +128,34 @@ class Client(unittest.TestCase):
                 path.mkdir()
                 check_project(target, "none")
 
+    def test_history_checks_and_runs_literal_arguments_in_the_saved_remote_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            target = Target.parse(f"ssh://lab{root}")
+            cwd = root / "space ' $(false) é"
+            exe = "./saved command"
+            program = (exe, "", "a ; touch injected", "a $(false)", "a' b", "--", "last\n")
+
+            def shell(*_: str, command: str, **kwargs: str) -> list[str]:
+                return ["sh", "-c", command]
+
+            with patch.object(Target, "ssh_args", side_effect=shell):
+                with self.assertRaisesRegex(DirectoryError, "Directory not found") as error:
+                    check_project(target, "none", cwd=str(cwd), executable=exe)
+                self.assertIn(str(cwd), str(error.exception))
+                cwd.mkdir()
+                with self.assertRaisesRegex(ValueError, "Command unavailable"):
+                    check_project(target, "none", cwd=str(cwd), executable=exe)
+                script = cwd / exe
+                script.write_text(f"#!{sys.executable}\nimport json,sys\nprint(json.dumps(sys.argv[1:]))")
+                script.chmod(0o700)
+                check_project(target, "none", cwd=str(cwd), executable=exe)
+                self.assertFalse((cwd / "injected").exists())
+                argv = terminal.command(Target.parse(f"ssh://lab{cwd}"), program=program)
+                self.assertNotIn("touch injected", argv[-1])
+                self.assertEqual(json.loads(subprocess.check_output(argv)), list(program[1:]))
+                self.assertFalse((cwd / "injected").exists())
+
     def test_unverified_paths_and_pathless_logins_never_block_creation(self) -> None:
         with patch("subprocess.run") as ssh:
             check_project(Target.parse("ssh://dev"), "none")

@@ -7,6 +7,7 @@ from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
 import cairo
+from atowm_common.projects import DirectoryError
 
 from atowm.session import outputs
 from atowm.theme.paint import bevel, fill
@@ -131,7 +132,8 @@ class Overlay:
                 focus.grab_focus_without_selecting()
             elif focus:
                 focus.grab_focus()
-            self.notify_error(error_title, detail)
+            title = "Cannot open project" if isinstance(error, DirectoryError) else error_title
+            self.notify_error(title, detail)
 
         def complete(result: Future[T]) -> None:
             if not self.window.get_realized():  # Output disconnected during a lookup.

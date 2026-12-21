@@ -2,13 +2,16 @@
 
 import argparse
 import json
+import os
 import sys
 from collections.abc import Callable
+from pathlib import Path
 from typing import Literal, Never
 
 from atowm_common.protocol import OutcomeUnknown
 
 from . import RUN_ACTIONS, Report, ack, attention, lock, status, title, unlock
+from .ipc import request
 
 TEXT_HELP = "use -- before text that starts with a dash"
 
@@ -27,11 +30,15 @@ class Parser(argparse.ArgumentParser):
 
 
 class Arguments(argparse.Namespace):
-    op: Report | Literal["lock", "unlock"]
+    op: Report | Literal["lock", "unlock", "remember"]
     value: str
 
 
-def add_reports(add: Callable[[str], argparse.ArgumentParser]) -> None:
+def add_reports(add: Callable[..., argparse.ArgumentParser]) -> None:
+    remember = add("remember", help="save a launch command in workspace history")
+    remember.add_argument("--cwd", help="resume directory (defaults to the current directory)")
+    remember.add_argument("--title", default="", help="suggest a workspace title")
+    remember.add_argument("command", nargs=argparse.REMAINDER, help="-- executable [arguments...]")
     add("lock")
     add("unlock")
     add("title").add_argument("value", metavar="TITLE", help=TEXT_HELP)
@@ -41,12 +48,26 @@ def add_reports(add: Callable[[str], argparse.ArgumentParser]) -> None:
     add("ack")
 
 
+def prepare_remember(args: argparse.Namespace) -> None:
+    if args.command[:1] == ["--"]:
+        args.command.pop(0)
+    if "ATOWM_REMOTE_PATH" in os.environ and os.getenv("ATOWM_TOKEN") != "remote":
+        # A local SSH frontend cannot resolve a path on the other computer.
+        if args.cwd is None:
+            del args.cwd
+    else:
+        args.cwd = str(Path(args.cwd or ".").expanduser().resolve())
+
+
 def main() -> None:
     parser = Parser(description="Claim a workspace controller lock and report task activity.")
     add_reports(parser.add_subparsers(dest="op", required=True).add_parser)
     args = parser.parse_args(namespace=Arguments())
     try:
         match args.op:
+            case "remember":
+                prepare_remember(args)
+                request(vars(args), timeout=3)
             case "lock":
                 lock()
             case "unlock":

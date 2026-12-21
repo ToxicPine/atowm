@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from atowm.model import Catalogue, Launch, Task
+from atowm.model import Catalogue, Launch, Task, terminal_command
 from atowm.scopes.control import Control
 from atowm_viewer import Target
 from atowm_viewer.reports import reports
@@ -26,6 +26,25 @@ class Remote(unittest.TestCase):
             self.assertEqual(Launch.from_task(restored).recreate().remote, target)
             self.assertIsNone(state.new_home().remote)
 
+    def test_remote_history_never_falls_back_to_local_execution(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            ui = Mock()
+            control = Control(Path(folder) / "broker", ui, lambda f: f())
+            token = control.grant(Task("l", "Home", "", folder, ["kitty"]), controller=True)
+            with self.assertRaisesRegex(ValueError, "remote launch"):
+                control.prepare(dict(op="remember", remote=True, token=token["ATOWM_TOKEN"]))
+            ui.catalogue.remember.assert_not_called()
+            with self.assertRaises(ValueError):
+                Launch("a", "Bad", "ssh://-invalid", folder, ["false"]).recreate()
+            uri = "ssh://lab/work"
+            task = Task("r", "Lab", uri, folder, terminal_command(uri))
+            saved = Catalogue(Path(folder))
+            saved.remember(Launch.from_task(task))
+            saved.remember(Launch("old", "Lab", uri, folder, terminal_command(uri)))
+            for entry in Catalogue(Path(folder)).history:
+                self.assertEqual((entry.cwd, entry.command), ("/work", []))
+                self.assertEqual(entry.recreate().command, terminal_command(uri))
+
     def test_remote_reports_share_one_local_lock_without_exporting_full_control(self) -> None:
         ui = Mock()
         ui.change.side_effect = Task.update
@@ -38,7 +57,7 @@ class Remote(unittest.TestCase):
             grant = control.grant(task)
             with patch.dict(os.environ, grant, XDG_RUNTIME_DIR=root), reports() as path:
 
-                def send(op: str, **fields: str) -> dict[str, object]:
+                def send(op: str, **fields: object) -> dict[str, object]:
                     # Even a supplied token cannot select a different controller.
                     with socket.socket(socket.AF_UNIX) as client:
                         client.settimeout(3)
@@ -49,10 +68,40 @@ class Remote(unittest.TestCase):
 
                 self.assertIn("error", send("lock"))
                 self.assertIn("error", send("title", value="hijack"))
+                self.assertIn("error", send("remember", command=["false"]))
                 control.ended(task, first)
                 self.assertEqual(send("lock"), {"result": None})
                 self.assertEqual(control.owners[task.id], grant["ATOWM_TOKEN"])
-                for op in ("close", "tab", "remember", "capture", "windows", "key", "status"):
+                argv = ["remote-only", "resume", "--", "id; $PATH", ""]
+                self.assertIn("error", send("remember", cwd="relative", command=argv))
+                self.assertIn("error", send("remember", command=[""]))
+                self.assertIn(
+                    "result",
+                    send(
+                        "remember", cwd="/srv/sub", command=argv, project="ssh://another", remote=False
+                    ),
+                )
+                entry = ui.catalogue.remember.call_args.args[0]
+                self.assertEqual(
+                    (entry.project, entry.cwd, entry.command), ("ssh://lab", "/srv/sub", argv)
+                )
+                resumed = entry.recreate()
+                self.assertEqual(resumed.cwd, str(Path.home()))
+                self.assertEqual(
+                    resumed.command,
+                    [
+                        "kitty",
+                        "-o",
+                        "close_on_child_death=yes",
+                        "atowm-ssh",
+                        "--cwd",
+                        "/srv/sub",
+                        "ssh://lab",
+                        "--",
+                        *argv,
+                    ],
+                )
+                for op in ("close", "tab", "capture", "windows", "key", "status"):
                     self.assertIn("error", send(op))
                 ui.close_workspace.assert_not_called()
                 ui.window_request.assert_not_called()

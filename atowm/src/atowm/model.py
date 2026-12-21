@@ -31,10 +31,16 @@ def remote_project(uri: str) -> Target | None:
         return None  # A malformed saved address must not prevent shell startup.
 
 
-def terminal_command(project: str) -> list[str]:
+def terminal_command(project: str, cwd: str = "", command: list[str] | None = None) -> list[str]:
     if remote_project(project):
         # Kitty owns a local SSH session, even if the guest also offers Kitty.
-        return [DEFAULT_TERMINAL, "-o", "close_on_child_death=yes", "atowm-ssh", project]
+        argv = [DEFAULT_TERMINAL, "-o", "close_on_child_death=yes", "atowm-ssh"]
+        if cwd:
+            argv.extend(["--cwd", cwd])
+        argv.append(project)
+        if command:
+            argv.extend(["--", *command])
+        return argv
     return [DEFAULT_TERMINAL]
 
 
@@ -185,16 +191,27 @@ class Launch:
         *,
         branch: str = "",
     ) -> Launch:
+        # History records the program and directory on the computer where
+        # they run. The local Kitty wrapper belongs only to a live task.
+        remote = task.remote
         return cls(
             task.id,
             title.strip()[:160] or task.title,
             task.project,
-            cwd or task.cwd,
-            list(command or task.command),
+            cwd or (remote.path if remote else task.cwd),
+            list(command or ([] if remote else task.command)),
             branch=branch,
         )
 
     def recreate(self) -> Task:
+        if self.project.startswith("ssh://"):
+            # Fail closed on a corrupt saved address. Never treat its argv as local.
+            target = Target.parse(self.project)
+            cwd = self.cwd if self.cwd != target.path else ""
+            if cwd and (not cwd.startswith("/") or not cwd.isprintable()):
+                raise ValueError("Invalid remote directory")
+            argv = terminal_command(self.project, cwd, self.command)
+            return Task(uid(), self.title, self.project, str(Path.home()), argv)
         return Task(uid(), self.title, self.project, self.cwd, self.command.copy())
 
 
@@ -207,6 +224,11 @@ class Catalogue:
         # controller commands alone, including terminal-specific options.
         for group in ("tasks", "history"):
             for entry in data.get(group, []):
+                if remote := remote_project(entry.get("project", "")):
+                    # Early SSH entries saved Kitty and its local working directory.
+                    if group == "history" and entry.get("command") == terminal_command(entry["project"]):
+                        entry.update(command=[], cwd=remote.path)
+                    continue
                 match entry.get("command"):
                     case ["foot"] | ["foot", "opencode", "--session", _]:
                         entry["command"][0] = DEFAULT_TERMINAL

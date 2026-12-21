@@ -201,7 +201,7 @@ Right-click a title bar to add a terminal tab. Scroll over the strip to switch t
 
 If a window remains open, finish saving and try again. Branches and worktrees stay on disk.
 
-**Super+R** opens history. Only the controller or its hook can save an entry with `atowm remember`. Closing a workspace alone leaves history unchanged. Search by title, project, branch or path, check the saved command and press **Enter**. This creates a fresh workspace and runs the saved command in the recorded directory. Other windows and layouts last only for the session. A [resume hook](controllers.md#resume-a-session) can restore a specific editor or agent session.
+**Super+R** opens history. Only the controller or its hook can save an entry with `atowm remember` or `atowmctl remember`. Closing a workspace alone leaves history unchanged. Search by title, project, branch or path, check the saved command and press **Enter**. This creates a fresh workspace and runs the command in the recorded directory. [SSH entries](remote.md#resume-from-history) run on the original host through a local Kitty terminal. Other windows and layouts last only for the session. A [resume hook](controllers.md#resume-a-session) can restore a specific editor or agent session.
 
 Projects, tasks and history live in `$XDG_STATE_HOME/atowm/tasks.json`. The default state directory is `~/.local/state`.
 

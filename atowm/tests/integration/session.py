@@ -2163,7 +2163,40 @@ def exercise_remote() -> None:
         assert connection.stopped.is_set()
         connection.update("/test/master")
         assert not server.get_visible() and not shell.ssh.links
-    print("Remote workspace, SSH status, asynchronous discovery, wrapper and viewer routing passed")
+
+        argv = ["remote-only", "--resume", "two words"]
+        saved = Launch.from_task(task, "/remote only/sub", "Saved SSH session", argv)
+        shell.catalogue.remember(saved)
+        shell.action("history")
+        history = shell.prompt
+        assert isinstance(history, History)
+        history.entry.set_text(saved.title)
+        assert history.matches == [saved] and history.location.get_text() == saved.cwd
+        before = shell.catalogue.tasks.copy()
+        with patch("atowm.workspaces.history.check_project") as probe:
+            probe.side_effect = DirectoryError(DirectoryIssue.MISSING, f"user@lab · {saved.cwd}")
+            history.accept()
+            check_error(history, "Cannot open project")
+            probe.assert_called_once_with(task.remote, "none", cwd=saved.cwd, executable=argv[0])
+            assert saved.cwd in shell.notifications.feed.history[history.error_id].body
+            assert shell.catalogue.tasks == before and shell.current is previous
+            assert history.entry.get_text() == saved.title and history.matches == [saved]
+            probe.side_effect = ValueError("Command unavailable · user@lab · remote-only")
+            history.accept()
+            check_error(history, "Could not resume workspace")
+            assert shell.catalogue.tasks == before and shell.current is previous
+            probe.side_effect = None
+            with patch.object(shell, "spawn") as spawn:
+                history.accept()
+                pump(lambda: spawn.called, "History did not start the SSH terminal")
+                resumed = shell.current
+                assert resumed.remote == task.remote and resumed.cwd == str(Path.home())
+                assert resumed.id != task.id and resumed.title == saved.title
+                spawn.assert_called_once_with(
+                    resumed, [*terminal[:-1], "--cwd", saved.cwd, uri, "--", *argv], controller=True
+                )
+        assert history.error_id not in shell.notifications.feed.history
+    print("Remote workspace, SSH status, discovery, viewer and history routing passed")
 
 
 def exercise_launcher(task: Task) -> None:
@@ -3036,7 +3069,8 @@ def exercise_pickers() -> None:
             assert layout.get_line_count() == 1 and layout.is_ellipsized()
             command = picker.command.get_text()
             picker.accept()
-            check_error(picker, "Could not resume workspace")
+            check_error(picker, "Cannot open project")
+            assert "Directory not found" in shell.notifications.feed.history[picker.error_id].body
             assert picker.command.get_text() == command
         pump(
             lambda: (

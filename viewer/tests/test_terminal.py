@@ -2,6 +2,7 @@ import io
 import os
 import signal
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import nullcontext, redirect_stdout
@@ -9,7 +10,8 @@ from unittest.mock import call, patch
 
 from atowm_common.projects import DirectoryIssue
 from atowm_viewer import Target, zmx
-from atowm_viewer.terminal import choose, run
+from atowm_viewer.__main__ import terminal
+from atowm_viewer.terminal import SAVED_COMMAND, choose, run
 
 RETRY = ("Enter", "Retry now")
 AUTO = ("A", "Keep retrying")
@@ -18,6 +20,45 @@ PLAIN = ("Enter", "Plain SSH login")
 
 
 class Terminal(unittest.TestCase):
+    def test_resumed_ssh_command_and_exit_status(self) -> None:
+        args = ["atowm-ssh", "--cwd", "/work/sub", "ssh://dev:2222/work", "--", "tool", "--", ""]
+        with patch.object(sys, "argv", args), patch("atowm_viewer.__main__.run") as start:
+            terminal()
+            start.assert_called_once_with(
+                Target("dev", 2222, "/work/sub"), project_shell=True, program=("tool", "--", "")
+            )
+        result = subprocess.run(
+            ["sh", "-c", SAVED_COMMAND, "sh", "sh", "-c", "exit 7"],
+            input="\n",
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertIn("status 7", result.stdout)
+
+    def test_history_does_not_replay_the_command_after_a_lost_connection(self) -> None:
+        for probe in (41, 42):
+            with (
+                self.subTest(probe=probe),
+                patch("atowm_viewer.terminal.choose", side_effect=["enter", "r"]),
+                patch("builtins.print"),
+                patch(
+                    "subprocess.run",
+                    side_effect=[
+                        subprocess.CompletedProcess([], code)
+                        for code in (probe, 255, DirectoryIssue.MISSING, 0)
+                    ],
+                ) as ssh,
+            ):
+                run(Target.parse("ssh://dev/project"), project_shell=True, program=("resume",))
+                _, first, second, third = ssh.call_args_list
+                self.assertIn("for encoded", first.args[0][-1])
+                self.assertNotIn("for encoded", second.args[0][-1])
+                self.assertNotIn("for encoded", third.args[0][-1])
+                if probe == 41:
+                    name = first.args[0][-1].split("zmx attach ")[1].split()[0]
+                    self.assertIn(f"zmx attach {name}", second.args[0][-1])
+
     def test_countdown_in_a_narrow_terminal(self) -> None:
         master, slave = os.openpty()
         with (
@@ -122,7 +163,9 @@ class Terminal(unittest.TestCase):
                 ],
             ) as ssh,
         ):
-            run(Target.parse("ssh://atlas/weather"), project_shell=True)
+            run(Target.parse("ssh://atlas/weather"), project_shell=True, program=("resume",))
+        for attempt in ssh.call_args_list[1:3]:
+            self.assertIn("for encoded", attempt.args[0][-1])
         self.assertEqual(choose.call_args_list, [call(("R", "Retry project"), PLAIN)] * 2)
         self.assertIn("Directory not found · /weather", output.getvalue())
         self.assertIn("Directory access denied · /weather", output.getvalue())

@@ -220,10 +220,52 @@ gets a fresh socket. With zmx, a stable link points the running shell at
 the new socket after each reconnect. A VNC app keeps one address in its private runtime
 directory and each new attachment reconnects it. The most recent attachment
 receives reports. Processes with access to that remote account can send
-them, so use a trusted account. The local relay accepts only lock, unlock,
-title, run state, attention and acknowledgement. The real controller token
-stays local. The remote end cannot use this channel to launch commands, save
-a resume command, inspect windows, inject input or close the workspace.
+them, so use a trusted account. The local relay accepts lock, unlock,
+title, run state, attention, acknowledgement and a saved SSH launch.
+The real controller token stays local. The remote end cannot inspect windows,
+inject input, close the workspace or run a command on your computer.
+
+## Resume from History
+
+Run this in the remote terminal that controls the workspace, in the folder
+where you want the editor to start.
+
+```sh
+atowmctl remember --title "Review forecast" -- vim forecast.py
+```
+
+This saves one entry for the workspace. It runs nothing yet. Press **Super+R**
+on your computer to review the SSH login, folder and command. **Resume** opens
+a fresh local Kitty and runs `vim forecast.py` over SSH in the saved folder.
+Other terminal shortcuts still open at the workspace's project root.
+Omitting the command saves an SSH login. Keep secrets out of arguments
+because History stores them in plain text.
+
+The controller can also save a launch from a local SSH frontend with
+`atowm remember -- vim forecast.py`. The default directory in that case
+is the remote project. Use `--cwd /absolute/remote/path` to override it.
+Only the workspace supplies the SSH host, user and port. A hook on the
+other computer can use the forwarded socket without installing the tools.
+
+```sh
+printf '%s\n' '{"op":"remember","cwd":"/srv/weather","command":["vim","forecast.py"]}' | nc -U "$ATOWM_SOCKET"
+```
+
+Saving uses the same connection and failure rules as setting the title.
+If the reply was lost, check **Super+R** before trying again.
+
+Resume checks the project and saved folder like a new workspace. It also
+looks for the executable on the host. A confirmed failure leaves History
+open with the same selection and an error notification. If the check
+cannot reach the host, Kitty can still authenticate or retry. Running a
+saved command requires a POSIX shell on the host. If the program starts
+and fails, Kitty keeps the output and exit status visible until you press
+**Enter**.
+
+Once SSH may have started the command, reconnecting never submits it again.
+With zmx, Kitty can reattach to the running program. Without a surviving
+session, reconnecting opens a shell. Choose Resume again only if you want
+another run.
 
 ## Close and recover
 

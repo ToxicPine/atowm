@@ -23,6 +23,18 @@ from atowm_viewer import Target, ssh_environment, zmx
 from atowm_viewer.project import ENTER_DIRECTORY
 from atowm_viewer.reports import reports
 
+# Show the program's exit status inside the PTY. zmx only reports whether
+# attach succeeded, and SSH reserves 255 for connection failures.
+SAVED_COMMAND = r"""
+env -- "$@"
+status=$?
+if [ "$status" -ne 0 ]; then
+    printf "\nSaved command exited with status %s.\n\033[7;36m Enter \033[0m Close" "$status"
+    IFS= read -r reply
+fi
+exit 0
+"""
+
 
 class Closed(BaseException):
     """Kitty closed the PTY, or the user chose Close at the retry prompt."""
@@ -80,7 +92,13 @@ def choose(*items: tuple[str, str], delay: int = 0) -> str:
 
 
 def command(
-    target: Target, local: str = "", *, control: str = "none", session: str = "", master: bool = False
+    target: Target,
+    local: str = "",
+    *,
+    control: str = "none",
+    session: str = "",
+    master: bool = False,
+    program: tuple[str, ...] = (),
 ) -> list[str]:
     options = ["-M", "-oControlPersist=5"] if master else []
     if control != "none":
@@ -90,16 +108,25 @@ def command(
     if local:
         remote = "/tmp/atowm-" + secrets.token_hex(16)
         options.extend(["-oExitOnForwardFailure=no", "-R", f"{remote}:{local}"])
-    script = _shell_script(target.path, remote, session) if target.path or remote or session else None
+    script = None
+    if target.path or remote or session or program:
+        script = _shell_script(target.path, remote, session, program)
     return target.ssh_args(*options, mode="interactive", control=control, command=script)
 
 
-def _shell_script(path: str, remote: str, session: str) -> str:
+def _shell_script(path: str, remote: str, session: str, program: tuple[str, ...]) -> str:
     if session and not zmx.SESSION.fullmatch(session):
         raise ValueError("Invalid terminal session")
     # A remote command passes through the user's shell before sh.
     # Encode every byte, including quotes and shell metacharacters.
-    encoded = "".join(f"\\0{byte:03o}" for byte in path.encode())
+    def encode(value: str) -> str:
+        return "'" + "".join(f"\\0{byte:03o}" for byte in value.encode()) + "'"
+
+    if session and program:
+        # A quick command can finish before zmx 1.0.2 attaches, which
+        # makes a successful run look like a missing session.
+        program = ("sh", "-c", "sleep 0.1\n" + SAVED_COMMAND, "sh", *program)
+    encoded = " ".join(encode(value) for value in (path, *program))
     script = 'dir=$(printf "%b" "$1")\n' + ENTER_DIRECTORY if path else ""
     if remote:
         # A resumed shell still has its original environment. Point that
@@ -116,14 +143,26 @@ def _shell_script(path: str, remote: str, session: str) -> str:
             f"if [ -S {remote} ] && chmod 600 {remote}{link}; then "
             f"export ATOWM_SOCKET={endpoint} ATOWM_TOKEN=remote; fi; " + script
         )
+    if program:
+        # Rebuild argv without eval. The trailing dot preserves final newlines
+        # that command substitution would otherwise strip from each argument.
+        script += """shift
+for encoded do
+    arg=$(printf "%b." "$encoded")
+    shift
+    set -- "$@" "${arg%.}"
+done
+"""
     if session:
         # Keep zmx failures separate from the directory check's exit codes.
-        script += f"zmx attach {session} || exit 1"
+        script += f"zmx attach {session}" + (' "$@"' if program else "") + " || exit 1"
+    elif program:
+        script += SAVED_COMMAND
     else:
         # Logging out can return the last command's failure status. Only a
         # failed shell invocation should offer a fallback after a successful cd.
         script += '"${SHELL:-sh}" -l; case $? in 126|127) exit 126;; esac'
-    return f"sh -c '{script}' sh '{encoded}'"
+    return f"sh -c '{script}' sh {encoded}"
 
 
 @dataclass(frozen=True)
@@ -137,7 +176,9 @@ class Persistent:
 class Login:
     target: Target
     project: bool
+    program: tuple[str, ...] = ()
     mode: Literal["unknown", "missing", "plain"] | Persistent = "unknown"
+    submitted: bool = False
 
     def close(self, control: str = "none") -> None:
         if isinstance(self.mode, Persistent):
@@ -145,6 +186,8 @@ class Login:
 
     def fallback(self) -> None:
         self.project = False
+        self.program = ()
+        self.submitted = False
         self.mode = "plain"
 
     def connect(self, local: str) -> int:
@@ -196,8 +239,14 @@ class Login:
             session=self.mode.name if isinstance(self.mode, Persistent) else "",
             control=control,
             master=master,
+            program=() if self.submitted else self.program,
         )
-        return subprocess.run(argv, env=ssh_environment()).returncode
+        # A disconnect can lose the reply after the program has started. A
+        # retry may attach to zmx or open a shell, but must never run it twice.
+        status = subprocess.run(argv, env=ssh_environment()).returncode
+        if self.program and status not in DirectoryIssue:
+            self.submitted = True
+        return status
 
     def explain(self) -> None:
         if isinstance(self.mode, Persistent):
@@ -208,8 +257,8 @@ class Login:
             print("\033[1;33mWarning\033[0m  Plain SSH login. Retrying starts a new shell.")
 
 
-def run(target: Target, *, project_shell: bool) -> None:
-    login = Login(target, project_shell)
+def run(target: Target, *, project_shell: bool, program: tuple[str, ...] = ()) -> None:
+    login = Login(target, project_shell, program)
     previous = signal.signal(signal.SIGHUP, hangup)
     try:
         with reports() if project_shell else nullcontext("") as local:
@@ -241,7 +290,7 @@ def interact(login: Login, local: str) -> None:
                     delay = 0
                     continue
             else:
-                print("\nProject shell exited.")
+                print("\nCould not start the saved session." if login.submitted else "\nProject shell exited.")
                 action = choose(("Enter", "Plain SSH login"))
             if action == "q":
                 raise Closed
@@ -255,6 +304,8 @@ def interact(login: Login, local: str) -> None:
         if not delay or login.mode != previous_mode or time.monotonic() - started >= 30:
             print(f"\033[1mSSH disconnected\033[0m  ·  {host}")
             login.explain()
+            if login.submitted:
+                print("Reconnecting won’t run the saved command again.")
             print()
             if delay:
                 delay = 2

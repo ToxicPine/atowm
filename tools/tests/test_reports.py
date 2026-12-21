@@ -31,6 +31,18 @@ class Reports(unittest.TestCase):
                         {"op": op, "value": args[-1] if args else ""}, timeout=3
                     )
 
+    def test_remember_preserves_remote_argv_and_directory(self) -> None:
+        argv = ["agent", "--", "id with spaces", ""]
+        with (
+            patch.object(sys, "argv", ["atowmctl", "remember", "--title", "Review", "--", *argv]),
+            patch.dict(os.environ, ATOWM_TOKEN="remote"),
+            patch("atowm_tools.cli.request") as send,
+        ):
+            main()
+            send.assert_called_once_with(
+                {"op": "remember", "title": "Review", "cwd": os.getcwd(), "command": argv}, timeout=3
+            )
+
     def test_controller_commands(self) -> None:
         for op in ("lock", "unlock"):
             with (

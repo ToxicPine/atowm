@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import sys
 import unittest
 from unittest.mock import patch
@@ -69,6 +70,12 @@ class Separators(unittest.TestCase):
                 self.assertEqual(parse(*prefix, "--", *command)["command"], command)
                 self.assertEqual(parse(*prefix, *command)["command"], command)
                 self.assertEqual(parse(*prefix, "--", "--", "--help")["command"], ["--", "--help"])
+
+    def test_remember_from_a_local_ssh_frontend_leaves_paths_to_the_host(self) -> None:
+        with patch.dict(os.environ, ATOWM_REMOTE_PATH="/work", ATOWM_TOKEN="local"):
+            self.assertNotIn("cwd", parse("remember", "--", "agent"))
+            saved = parse("remember", "--cwd", "/work/link", "--", "agent")
+            self.assertEqual(saved["cwd"], "/work/link")
 
     def test_text(self) -> None:
         for prefix in (("title",), ("attention",), ("type", "42")):

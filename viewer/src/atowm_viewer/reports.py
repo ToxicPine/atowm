@@ -24,6 +24,7 @@ class Reports(socketserver.StreamRequestHandler):
                 raise ValueError("Invalid report length")
             data = json.loads(line)
             if not isinstance(data, dict) or data.get("op") not in (
+                "remember",
                 "lock",
                 "unlock",
                 "title",
@@ -34,7 +35,13 @@ class Reports(socketserver.StreamRequestHandler):
                 raise ValueError("Only controller reports are allowed over SSH")
             # Reconstruct the request. The local IPC client supplies its own
             # credential and the broker checks ownership on every operation.
-            report = {k: data[k] for k in ("op", "value") if k in data}
+            if data["op"] == "remember":
+                # The broker binds this to the existing SSH workspace. The peer
+                # cannot choose another host or register a local executable.
+                report = {k: data[k] for k in ("op", "cwd", "title", "command") if k in data}
+                report["remote"] = True
+            else:
+                report = {k: data[k] for k in ("op", "value") if k in data}
             reply = {"result": request(report, timeout=3)}
         except OutcomeUnknown as error:
             reply = {"error": str(error), "outcome": "unknown"}

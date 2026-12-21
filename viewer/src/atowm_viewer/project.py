@@ -23,20 +23,41 @@ fi
 """
 
 
-def check_project(target: Target, control: str) -> None:
-    """Reject a known bad project. Offline and non-POSIX hosts are still usable."""
-    if not target.path:
+COMMAND_MISSING = 47
+
+
+def check_project(target: Target, control: str, *, cwd: str = "", executable: str = "") -> None:
+    """Reject known failures. Offline and non-POSIX hosts are still usable."""
+    paths = list(dict.fromkeys(path for path in (target.path, cwd) if path))
+    if not paths and not executable:
         return
-    script = f"sh -c 'IFS= read -r dir || exit 1; echo atowm-check; {ENTER_DIRECTORY}'"
+    # One round trip even when a controller saved a subdirectory. Only trust
+    # results from our script, never an SSH failure with a similar exit code.
+    script = f"""
+IFS= read -r exe || exit 1
+echo atowm-check
+while IFS= read -r dir; do
+    printf "%s\\n" "$dir"
+    {ENTER_DIRECTORY}
+done
+[ -z "$exe" ] || command -v -- "$exe" >/dev/null 2>&1 || exit {COMMAND_MISSING}
+"""
     try:
         result = subprocess.run(
-            target.ssh_args(command=script, control=control),
-            input=target.path.encode() + b"\n",
+            target.ssh_args(command=f"sh -c '{script}'", control=control),
+            input="".join(f"{value}\n" for value in [executable, *paths]).encode(),
             capture_output=True,
             env=ssh_environment(),
             timeout=2,
         )
     except (OSError, subprocess.TimeoutExpired):
         return
-    if result.stdout.strip() == b"atowm-check" and result.returncode in DirectoryIssue:
-        raise DirectoryError(DirectoryIssue(result.returncode), f"{target.destination} · {target.path}")
+    lines = result.stdout.splitlines()
+    if not lines or lines[0] != b"atowm-check":
+        return
+    if result.returncode in DirectoryIssue:
+        path = lines[-1].decode(errors="replace")
+        if path in paths:
+            raise DirectoryError(DirectoryIssue(result.returncode), f"{target.destination} · {path}")
+    if result.returncode == COMMAND_MISSING and executable:
+        raise ValueError(f"Command unavailable · {target.destination} · {executable}")
