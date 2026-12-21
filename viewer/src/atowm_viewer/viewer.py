@@ -10,7 +10,7 @@ import gi
 
 from atowm_viewer import Target, client
 from atowm_viewer.client import CloseResult, DisplayPending, Lookup, Tunnel
-from atowm_viewer.lifecycle import CloseError, Lifecycle
+from atowm_viewer.lifecycle import CloseError, CloseRequest, Lifecycle
 from atowm_viewer.reports import reports
 from atowm_viewer.status import Pause, notify, style
 
@@ -26,7 +26,9 @@ else:
 PROBE_AFTER = 2
 FREEZE_AFTER = 5
 RECONNECT_AFTER = 12
-CHECK_AFTER = 2  # Let a closing display reconnect with its receipt first.
+# A vanished window can outlive its close reply. Allow the helper's 30s
+# reservation to settle, but never keep a hidden viewer alive indefinitely.
+FINAL_CHECK_MS = 45_000
 
 
 class Viewer:
@@ -42,8 +44,6 @@ class Viewer:
         self.tunnel: Tunnel | None = None
         self.state = Lifecycle(starting=desktop is not None)
         self.start_error = ""
-        self.checking = ""
-        self.check_delay = CHECK_AFTER
         self.window = Gtk.Window(title=name, decorated=False)
         style(self.window)
         self.window.connect("destroy", self.destroyed)
@@ -95,40 +95,33 @@ class Viewer:
         if self.ended:
             return
 
-        close_key = self.state.key
+        pending = self.state.pending
         start_error = self.start_error
 
         def worker() -> None:
-            # A lost start reply can mean success. Probe the original ID,
-            # never issue a second start, even if the first attempt timed out.
-            error = start_error
-            if desktop:
-                try:
-                    client.request(
-                        self.target,
-                        "start",
-                        session=self.session,
-                        key=self.session,
-                        desktop=desktop,
-                        path=self.target.path,
-                    )
-                except client.Rejected as exc:
-                    # The remote explicitly declined. There is nothing to reattach.
-                    GLib.idle_add(self.attached, None, str(exc))
-                    return
-                except Exception as exc:
-                    error = str(exc) or "The server did not confirm the launch."
+            # Only the first connection carries a launch. A lost reply may
+            # mean success, even with an older helper that ignores keys.
             lookup = None
-            if close_key:
-                lookup = Lookup("close", close_key)
-            elif error:
+            if pending:
+                lookup = Lookup("close", pending.key)
+            elif start_error:
                 lookup = Lookup("start", self.session)
             try:
-                tunnel = client.attach(self.target, self.session, self.local, lookup)
-            except Exception as exc:
-                GLib.idle_add(self.retry, isinstance(exc, DisplayPending), error)
+                tunnel = client.attach(self.target, self.session, self.local, lookup, desktop=desktop)
+            except client.Rejected as exc:
+                if desktop:
+                    GLib.idle_add(self.attached, None, str(exc))
+                else:
+                    GLib.idle_add(self.retry)
                 return
-            GLib.idle_add(self.attached, tunnel, error, lookup)
+            except DisplayPending:
+                GLib.idle_add(self.retry, True)
+                return
+            except Exception as exc:
+                reason = str(exc) or "The server did not confirm the launch."
+                GLib.idle_add(self.retry, False, reason if desktop else "")
+                return
+            GLib.idle_add(self.attached, tunnel, start_error, lookup)
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -141,7 +134,7 @@ class Viewer:
             if lookup.refusal:
                 error = lookup.refusal
             elif lookup.reply and lookup.reply.get("status") == "ok":
-                error = "The application ended before opening a window."
+                error = ""
         elif lookup:
             self.state.reconcile(lookup)
         if tunnel is None:
@@ -162,8 +155,11 @@ class Viewer:
         self.window.destroy()
         if self.state.expected:
             return
-        if self.start_error:
-            notify(f"Could not open {self.name} on {self.target.destination}", self.start_error)
+        if self.state.starting:
+            notify(
+                f"Could not open {self.name} on {self.target.destination}",
+                self.start_error or "The application ended before opening a window.",
+            )
         else:
             notify(
                 "Remote window closed",
@@ -269,17 +265,16 @@ class Viewer:
         state = self.state
         if self.ended:
             return
-        if state.close == "checking" and state.phase in ("live", "gone") and self.checking != state.key:
-            self.checking = state.key
-            GLib.timeout_add(self.check_delay * 1000, self.check_close, state.key)
-            self.check_delay = min(15, self.check_delay * 2)
+        pending = state.pending
+        if pending and state.phase in ("live", "gone"):
+            if delay := pending.schedule():
+                GLib.timeout_add(delay * 1000, self.check_close, pending)
         if state.phase == "gone":
-            if state.key:
-                # Remove the window immediately. The bounded close request
-                # determines whether the exit warrants a notification.
-                self.window.hide()
-            else:
+            if not pending:
                 self.finish()
+            elif self.window.get_visible():
+                self.window.hide()
+                GLib.timeout_add(FINAL_CHECK_MS, self.finish_if_pending, pending)
             return
         if self.online:
             if isinstance(state.close, CloseError):
@@ -294,9 +289,10 @@ class Viewer:
             self.pause.clear()
             self.display.set_read_only(False)
             self.display.grab_focus()
-            if key := state.take_close():
-                self.check_delay = CHECK_AFTER
-                threading.Thread(target=self.send_close, args=(key, self.control), daemon=True).start()
+            if request := state.take_close():
+                threading.Thread(
+                    target=self.send_close, args=(request, self.control), daemon=True
+                ).start()
             return
         self.pause_input()
         if state.close == "queued":
@@ -321,51 +317,49 @@ class Viewer:
     def control(self) -> str:
         return self.tunnel.control if self.tunnel and self.tunnel.control else "none"
 
-    def send_close(self, key: str, control: str) -> None:
+    def finish_if_pending(self, request: CloseRequest) -> None:
+        if not self.ended and self.state.pending is request:
+            self.finish()
+
+    def send_close(self, request: CloseRequest, control: str) -> None:
         try:
-            result = client.close_window(self.target, self.session, key, control)
+            result = client.close_window(self.target, self.session, request.key, control)
         except client.Rejected as exc:
             result = CloseError(str(exc))
         except (ValueError, OSError):
-            result = None  # Delivery is uncertain. Only look up the original request.
-        GLib.idle_add(self.closed, key, result)
+            result = None
+        GLib.idle_add(self.closed, request, result)
 
-    def check_close(self, key: str) -> None:
-        if self.ended or key != self.state.key:
+    def check_close(self, request: CloseRequest) -> None:
+        if self.ended or self.state.pending is not request:
             return
         if self.state.phase not in ("live", "gone"):
-            self.checking = ""  # The next attach will carry the lookup.
+            request.phase = "waiting"  # The next attach will carry the lookup.
             return
         control = self.control
 
         def worker() -> None:
-            lookup = Lookup("close", key)
+            lookup = Lookup("close", request.key)
             try:
                 lookup.check(self.target, self.session, control)
             except client.Rejected:
-                # Older hosts don't implement the read-only receipt operation.
-                pass
+                pass  # Older helpers don't implement receipt queries.
             except (ValueError, OSError):
-                GLib.idle_add(self.checked, key, None)
+                GLib.idle_add(self.closed, request, None)
                 return
-            GLib.idle_add(self.checked, key, lookup)
+            GLib.idle_add(self.closed, request, lookup)
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def checked(self, key: str, lookup: Lookup | None) -> None:
-        if self.ended or key != self.state.key:
+    def closed(self, request: CloseRequest, result: CloseResult | CloseError | Lookup | None) -> None:
+        """A reply or receipt can settle the request. A transport failure cannot."""
+        if self.ended or self.state.pending is not request:
             return
-        self.checking = ""
-        if lookup:
-            self.state.reconcile(lookup)
-        elif self.state.phase == "gone":
-            self.state.replied(CloseError())
-        self.sync()
-
-    def closed(self, key: str, result: CloseResult | CloseError | None) -> None:
-        if self.ended or key != self.state.key:
-            return
-        self.state.replied(result)
+        request.phase = "waiting"
+        if isinstance(result, Lookup):
+            self.state.reconcile(result)
+        elif result is not None:
+            self.state.replied(result)
         self.sync()
 
 

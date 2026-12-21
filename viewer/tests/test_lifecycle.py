@@ -58,23 +58,26 @@ class ViewerLifecycle(unittest.TestCase):
         state = Lifecycle(starting=False)
         state.live()
         state.request_close()
-        key = state.take_close()
-        assert key
+        first = state.take_close()
+        assert first
+        key = first.key
         state.reconcile(Lookup("close", key))
-        self.assertEqual(state.close, "sending")
+        self.assertEqual(first.phase, "sending")
         result = Lookup("close", key, {"status": "ok", "last_window": True})
         state.reconcile(result)
         self.assertTrue(state.expected)
         state.request_close()
-        self.assertNotEqual(state.take_close(), key)
-        state.replied(None)
+        second = state.take_close()
+        assert second
+        self.assertNotEqual(second.key, key)
+        second.phase = "waiting"
         state.reconcile(result)
         state.request_close()
-        self.assertEqual(state.close, "checking")
+        self.assertIs(state.pending, second)
         self.assertIsNone(state.take_close())
-        state.reconcile(Lookup("close", state.key, {"status": "pending"}))
-        self.assertEqual(state.close, "checking")
-        state.reconcile(Lookup("close", state.key, {"status": "ok", "last_window": False}))
+        state.reconcile(Lookup("close", second.key, {"status": "pending"}))
+        self.assertIs(state.pending, second)
+        state.reconcile(Lookup("close", second.key, {"status": "ok", "last_window": False}))
         self.assertIsNone(state.close)
         self.assertFalse(state.expected)
 
@@ -87,13 +90,33 @@ class ViewerLifecycle(unittest.TestCase):
             state = Lifecycle(starting=False)
             state.live()
             state.request_close()
-            state.take_close()
-            state.replied(None)
+            request = state.take_close()
+            assert request
+            request.phase = "waiting"
             for _ in range(3):
                 state.retry(pending=False)
                 state.live()
-                self.assertEqual(state.close, "checking")
+                self.assertIs(state.pending, request)
                 self.assertIsNone(state.take_close())
-            state.reconcile(Lookup("close", state.key, packet))
+            state.reconcile(Lookup("close", request.key, packet))
             self.assertEqual(state.close, CloseError(reason))
             self.assertFalse(state.expected)
+
+    def test_only_one_receipt_check_at_a_time_with_backoff_per_close(self) -> None:
+        state = Lifecycle(starting=False)
+        state.live()
+        state.request_close()
+        request = state.take_close()
+        assert request
+        self.assertIsNone(request.schedule())
+        for delay in (2, 4, 8, 15, 15):
+            request.phase = "waiting"
+            self.assertEqual(request.schedule(), delay)
+            self.assertIsNone(request.schedule())
+            state.request_close()
+            self.assertIs(state.pending, request)
+        state.replied("other")
+        state.request_close()
+        next_request = state.take_close()
+        assert next_request
+        self.assertEqual(next_request.delay, 2)

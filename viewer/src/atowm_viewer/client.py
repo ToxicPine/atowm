@@ -249,10 +249,19 @@ def forward_reports(control: str, local: str, remote: object, session: str) -> N
         pass  # Reporting is optional. A restricted sshd can still serve VNC.
 
 
-def attach(target: Target, session: str, local: str = "", lookup: Lookup | None = None) -> Tunnel | None:
+def attach(
+    target: Target,
+    session: str,
+    local: str = "",
+    lookup: Lookup | None = None,
+    *,
+    desktop: str | None = None,
+) -> Tunnel | None:
     """Only an explicit 'gone' ends a viewer. EOF and SSH failures are inconclusive."""
     message = dict(op="attach", session=session)
-    if lookup:
+    if desktop:
+        message.update(op="start", key=session, desktop=desktop, path=target.path, attach="1")
+    elif lookup:
         message.update(check=lookup.op, key=lookup.key)
     control = ""
     if local:
@@ -279,7 +288,13 @@ def attach(target: Target, session: str, local: str = "", lookup: Lookup | None 
         stream.sendall(json.dumps(message).encode() + b"\n")
         # Never read ahead into the VNC greeting following the JSON line.
         with stream.makefile("rb", buffering=0) as reader:
-            reply = response(reader.readline(4096))
+            first = reader.readline(4096)
+            if not first and desktop and process.wait(timeout=1) in (126, 127):
+                raise Rejected("atowm-remote unavailable")
+            reply = response(first)
+            if desktop and reply["status"] == "ok":
+                # An older helper launched the app and expects a separate attach.
+                raise DisplayPending("Waiting for remote display")
             if local and reply["status"] == "reports":
                 forward_reports(control, local, reply.get("socket"), session)
                 reply = response(reader.readline(4096))

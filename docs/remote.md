@@ -92,8 +92,9 @@ alone leaves the session running.
 If delivery fails, or you close the disconnected terminal with **Q**,
 **Ctrl+D**, **Ctrl+C** or the window close shortcut, Kitty can disappear immediately.
 The request stays in your local runtime directory. The desktop checks for
-pending closes once a second while connected and sends them when SSH comes
-back. A new Kitty login with zmx also checks, so password-only hosts work. The SSH
+pending closes once a second while connected. It sends up to 32 session
+names per SSH command when the connection returns. A new Kitty login with
+zmx also checks, so password-only hosts work. The SSH
 destination and port must match. The project directory can differ.
 An SSH failure keeps the request pending. A remote reply ends the attempt,
 including when the session is already gone. Logging out of the local
@@ -242,9 +243,10 @@ printf '%s\n' '{"op":"title","value":"Weather tests"}' | nc -U "$ATOWM_SOCKET"
 ```
 
 SSH carries these requests back over the existing connection. Each terminal
-gets a fresh socket. With zmx, a stable link points the running shell at
-the new socket after each reconnect. A VNC app keeps one address in its private runtime
-directory and each new attachment reconnects it. The most recent attachment
+gets a fresh socket. With zmx, a stable link in the remote user's runtime
+directory (or home directory if unset) points the running shell at the new
+socket after each reconnect. A VNC app keeps one address in its private
+runtime directory and each new attachment reconnects it. The most recent attachment
 receives reports. Processes with access to that remote account can send
 them, so use a trusted account. The local relay accepts lock, unlock,
 title, run state, attention, acknowledgement and a saved SSH launch.
@@ -335,10 +337,15 @@ another run.
 
 Each new launch uses its random display ID as the request key. Each
 deliberate close gets a fresh key. The host reserves the key before asking
-systemd to launch or Sway to close, then saves the result before answering
-SSH. A duplicate with the same arguments gets the recorded answer. A close
-receipt means Sway accepted the request. The app can still ask you to save
-or decline to quit. The viewer checks separately whether the display ended.
+systemd to launch or Sway to close. A second copy of the same request gets
+the saved answer or a “pending” response while the first is running. Reusing
+the key with different arguments fails. The host releases the database lock
+before talking to systemd or Sway so a slow app can't block other requests.
+
+This gives **at most one attempt per retained key**. A request can still
+get lost before it arrives. A successful close receipt means Sway accepted
+the request. The app can still ask you to save or decline to quit. The
+viewer checks separately whether the display ended.
 
 Ordinary launches and closes need no extra round trip. If a reply is lost,
 the next attachment asks for the receipt alongside the display status.
@@ -346,20 +353,26 @@ If the picture stays live, the viewer waits two seconds, then checks the
 close separately, reusing the viewer’s SSH connection where possible.
 Pending results and transport failures back off to one check every 15
 seconds. A disconnected viewer uses its normal reconnect attempts instead.
+If the display is gone, the window disappears immediately. The viewer can
+spend up to 45 more seconds in the background checking an outstanding
+close before reporting an unexplained exit.
 
 The remote helper keeps a private SQLite file at
 `$XDG_STATE_HOME/atowm-remote/receipts.sqlite` (normally under
 `~/.local/state`). This survives removal of the display directory. New
 requests prune entries older than seven days and keep the newest 4,096,
-protecting recent requests for 30 seconds. A crash between sending the
-command and recording its result can leave an unfinished entry. After
-30 seconds the helper reports that outcome as unknown. Older helpers and
-expired receipts can also leave the outcome unknown. Install the updated
-helper on the host to enable receipts.
+protecting recent requests for 30 seconds. If the helper can't reserve a
+key, it refuses the request before doing anything. If it can't save the
+result, it still sends the answer over SSH when possible. A crash between
+reserving the key and saving the answer can leave an unfinished entry.
+After 30 seconds the helper reports that outcome as unknown. Older helpers
+and expired receipts can also leave the outcome unknown.
 
-This covers graphical launches and closes. A zmx close already targets one
-unique terminal session. Plain SSH commands and controller reports have no
-receipt store and are never replayed automatically.
+Only graphical launches and closes need these receipts. Ending the same
+uniquely named zmx session twice is safe. A resize sends the latest size
+and a menu refresh reads current state. A controller report could overwrite
+newer progress and a saved command could run a job twice, so the desktop
+never replays either after an uncertain delivery.
 
 ## Picture quality and interruptions
 
@@ -384,9 +397,14 @@ in the background until the picture returns or the host confirms the app ended.
 
 ## What runs on the server
 
-SSH starts `atowm-remote` on demand. It handles one request at a time. For
-a new app it asks systemd to start a private headless Sway display with a
-separate session bus. Sway runs `atowm-remote-host` from the same package.
+SSH starts `atowm-remote` on demand. For a new app it asks systemd to start
+a private headless Sway display with a separate session bus. The helper
+records the launch result, then hands the same SSH connection to VNC.
+If the display takes more than ten seconds to appear, or an older helper
+only acknowledges the launch, the viewer attaches separately. Only the
+first connection can start the app.
+
+Sway runs `atowm-remote-host` from the same package.
 This helper watches the app’s windows even while the viewer is disconnected.
 If WayVNC exits, the helper restarts it and restores the current window title.
 The app keeps running. After the last window closes, the helper exits and

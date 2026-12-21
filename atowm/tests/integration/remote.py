@@ -15,7 +15,7 @@ from atowm.notifications.feed import Notice
 from atowm_common.gtk import BODY_LINE, NOTICE
 from atowm_remote import server
 from atowm_viewer import Target
-from atowm_viewer.client import DisplayPending, Rejected, discover, fetch_icons, request, sessions
+from atowm_viewer.client import Rejected, attach, discover, fetch_icons, request, sessions
 from atowm_viewer.status import MIN_MESSAGE_WIDTH
 from atowm_viewer.viewer import Viewer
 from gi.repository import Gtk, Pango
@@ -41,7 +41,7 @@ for variable in ("WAYLAND_DISPLAY", "SWAYSOCK", "DISPLAY"):
     env.pop(variable, None)
 config = Path(server.__file__).with_name("remote.conf")
 host = subprocess.Popen(["sway", "-c", str(config)], env=env)
-operations = []
+closes: list[str] = []
 notices: list[Notice] = []
 
 
@@ -63,11 +63,8 @@ def guest_matches() -> bool:
 
 
 def send(target: Target, op: str, **fields: str) -> object:
-    if op in ("start", "close"):
-        operations.append(op)
-    if op == "start":
-        # Simulate an accepted launch whose reply never reached the client.
-        raise TimeoutError
+    if op == "close":
+        closes.append(fields["key"])
     return request(target, op, **fields)
 
 
@@ -96,9 +93,17 @@ def check_close_notifications() -> None:
         close.assert_not_called()
         notify.assert_not_called()
 
-        for error in (None, TimeoutError()):
-            close.return_value = {"status": "ok", "last_window": True}
-            close.side_effect = error
+        # The window disappears immediately. Even if the first read-only
+        # check fails, a later receipt can still explain the exit.
+        accepted = {"status": "ok", "last_window": True}
+        for replies, unexpected in (
+            ([accepted], False),
+            ([TimeoutError(), TimeoutError(), {"status": "ok", "receipt": accepted}], False),
+            ([TimeoutError(), {"status": "ok", "receipt": {"status": "unknown"}}], True),
+        ):
+            notify.reset_mock()
+            close.reset_mock()
+            close.side_effect = replies
             closing = Viewer(target, session, "Editor", None)
             closing.state.live()
             closing.close_remote()
@@ -106,10 +111,21 @@ def check_close_notifications() -> None:
             assert not closing.window.get_visible()
             notify.assert_not_called()
             pump(lambda: closing.ended)
-            if error:
-                notify.assert_called_once()
-            else:
-                notify.assert_not_called()
+            assert [c.args[1] for c in close.call_args_list] == ["close"] + ["receipt"] * (
+                len(replies) - 1
+            )
+            assert notify.call_count == int(unexpected)
+
+        # A second outage cannot leave a hidden viewer alive indefinitely.
+        with patch("atowm_viewer.viewer.FINAL_CHECK_MS", 100):
+            notify.reset_mock()
+            close.side_effect = TimeoutError()
+            closing = Viewer(target, session, "Editor", None)
+            closing.state.live()
+            closing.close_remote()
+            closing.attached(None)
+            pump(lambda: closing.ended)
+            notify.assert_called_once()
 
 
 bus = NotificationBus(push, lambda _: False)
@@ -123,7 +139,13 @@ try:
         patch("atowm_viewer.viewer.FREEZE_AFTER", 2),
         patch("atowm_viewer.viewer.RECONNECT_AFTER", 5),
     ):
-        with patch("atowm_viewer.client.attach", side_effect=DisplayPending()):
+        # The guest is already running in place of the user manager. Seed
+        # its launch receipt, then let the packaged helper handle a duplicate
+        # launch and hand the same connection to VNC without starting it again.
+        launch = dict(op="start", session=session, key=session, desktop="kitty.desktop", path="")
+        with patch.object(server, "start"):
+            assert server.handle(launch) == {"status": "ok"}
+        with patch.object(Target, "ssh", return_value=["atowm-remote"]) as ssh:
             viewer = Viewer(target, session, "Kitty", "kitty.desktop")
             assert viewer.pause.heading.get_text() == "Opening Kitty"
             assert viewer.pause.spinner.get_property("active") and not viewer.pause.detail.get_visible()
@@ -132,10 +154,8 @@ try:
             assert minimum < natural == MIN_MESSAGE_WIDTH < NOTICE.width
             viewer.pause.heading.set_text("Opening " + "W" * 100)
             assert card.get_preferred_width()[1] == NOTICE.width
-            pump(lambda: viewer.state.delay == 2)
-            assert viewer.pause.heading.get_text() == "Opening Kitty"
-            assert viewer.pause.spinner.get_property("active") and not viewer.pause.detail.get_visible()
-        pump(lambda: viewer.online)
+            pump(lambda: viewer.online)
+            ssh.assert_called_once()
         pump(guest_matches)
         assert viewer.display.get_allocated_height() == viewer.window.get_allocated_height()
         ipc = ["swaymsg", "-s", str(directory / "ipc")]
@@ -178,7 +198,7 @@ try:
         # no record of it may reveal the unconfirmed state.
         with patch("atowm_viewer.client.close_window", side_effect=TimeoutError):
             viewer.window.close()
-            pump(lambda: viewer.state.close == "checking")
+            pump(lambda: viewer.state.pending and viewer.state.pending.phase != "sending")
             assert not viewer.pause.get_mapped()
             pump(lambda: viewer.pause.back.get_mapped() and viewer.pause.get_child_revealed())
             assert viewer.pause.heading.get_text() == "Close unconfirmed"
@@ -204,7 +224,7 @@ try:
             assert [call.args[1] for call in attempts.call_args_list] == ["close", "receipt"]
             assert attempts.call_args_list[0].kwargs["key"] == attempts.call_args_list[1].kwargs["key"]
             assert not viewer.pause.get_mapped()
-        assert operations == ["start", "close"] and viewer.online
+        assert len(closes) == 1 and viewer.online
         # Simulate another viewer resizing the same guest. A remote configure
         # must not trigger a feedback loop that overrides the other viewer.
         subprocess.run(
@@ -272,7 +292,7 @@ try:
             assert keyboard.wait() == 0
         assert viewer.state.close == "queued"
         viewer.close_remote()
-        assert operations == ["start", "close"]
+        assert len(closes) == 1
         # Even a second outage after delivery must not turn the requested
         # close into a loss notification or replay it on the next attach.
         with (
@@ -282,15 +302,21 @@ try:
             # Withhold the acknowledgement and interrupt the picture too.
             # The next attach must recover it after the display directory is gone.
             viewer.tunnel.process.send_signal(signal.SIGCONT)
-            pump(lambda: viewer.state.close == "checking")
+            pump(lambda: viewer.state.pending and viewer.state.pending.phase != "sending")
             if viewer.tunnel:
                 viewer.tunnel.process.terminate()
             pump(lambda: host.poll() is not None)
             directory.rename(directory.with_name("ended"))
-            pump(lambda: viewer.state.delay >= 4 and viewer.state.close == "checking")
+            pump(
+                lambda: (
+                    viewer.state.delay >= 4
+                    and viewer.state.pending
+                    and viewer.state.pending.phase != "sending"
+                )
+            )
             assert [call.args[1] for call in attempts.call_args_list] == ["close"]
         pump(lambda: viewer.ended)
-        assert operations == ["start", "close", "close"]
+        assert len(closes) == len(set(closes)) == 2
         assert not notices
         # The same authoritative "gone" reply without a local close request
         # should retire the stale viewer and leave a single desktop notice.
@@ -298,35 +324,43 @@ try:
         pump(lambda: not stale.window.get_realized() and notices)
         assert len(notices) == 1 and notices[0].title == "Remote window closed"
         assert "Kitty & Tools" in notices[0].body and "example" in notices[0].body
-        # Even if the connection drops before the first frame, the viewer
-        # should disappear when the next probe confirms that the app ended.
+        # A lost launch reply only permits an attachment to the original
+        # display. Recover its receipt even after the runtime directory is gone.
         with (
-            patch("atowm_viewer.client.request", return_value={"status": "ok"}),
-            patch("atowm_viewer.client.attach", side_effect=[OSError("Offline"), None]),
+            patch.object(Target, "ssh", side_effect=[OSError("Offline"), ["atowm-remote"]]),
+            patch("atowm_viewer.client.attach", wraps=attach) as connects,
         ):
-            interrupted = Viewer(target, session, "Editor", "editor.desktop")
+            interrupted = Viewer(target, session, "Kitty", "kitty.desktop")
             pump(lambda: interrupted.pause.heading.get_text() == "Reconnecting")
             assert not interrupted.pause.detail.get_visible()
             pump(lambda: interrupted.ended and len(notices) == 2)
-            assert notices[-1].title == "Remote window closed" and "Editor" in notices[-1].body
-        # A launch error is actionable, but it must not leave a dead window either.
-        with patch("atowm_viewer.client.request", side_effect=ValueError("Missing application")):
-            failed = Viewer(target, session, "Editor", "missing.desktop")
-            pump(lambda: failed.ended and len(notices) == 3)
-            assert "Could not open Editor" in notices[-1].title
-            assert notices[-1].body == "Missing application"
-        # The path can vanish between discovery and launch. The real helper
-        # rejects it immediately, even if a subsequent SSH connection would fail.
+            assert [c.kwargs["desktop"] for c in connects.call_args_list] == ["kitty.desktop", None]
+            assert connects.call_args.args[3].key == session
+            assert notices[-1].title == "Could not open Kitty on example"
+            assert notices[-1].body == "The application ended before opening a window."
+
+        # An older helper returns just the launch acknowledgement. Continue
+        # with a plain attach and report the same early exit either way.
+        legacy = ["sh", "-c", """read -r request; echo '{"status":"ok"}'"""]
         with (
-            patch("atowm_viewer.client.request", request),
-            patch("atowm_viewer.client.attach") as attach,
+            patch.object(Target, "ssh", side_effect=[legacy, ["atowm-remote"]]),
+            patch("atowm_viewer.client.attach", wraps=attach) as connects,
         ):
+            failed = Viewer(target, session, "Editor", "editor.desktop")
+            pump(lambda: failed.state.delay == 2)
+            assert failed.pause.heading.get_text() == "Opening Editor"
+            pump(lambda: failed.ended and len(notices) == 3)
+            assert notices[-1].body == "The application ended before opening a window."
+            assert connects.call_args.kwargs["desktop"] is None
+        # The path can vanish between discovery and launch. A refusal is
+        # definitive and needs no second SSH connection.
+        with patch("atowm_viewer.client.attach", wraps=attach) as connects:
             missing = Target.parse("ssh://example/missing-project")
-            failed = Viewer(missing, session, "Editor", "kitty.desktop")
+            failed = Viewer(missing, "b" * 32, "Editor", "kitty.desktop")
             pump(lambda: failed.ended and len(notices) == 4)
             assert notices[-1].title == "Could not open Editor on example"
             assert notices[-1].body == "Directory not found · /missing-project"
-            attach.assert_not_called()
+            connects.assert_called_once()
         check_close_notifications()
         print("Guest resize, stall recovery, reattach, intentional close and window loss passed")
 finally:
