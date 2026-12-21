@@ -1,6 +1,22 @@
 # atowm in a window
 
-Run `nix run ./nested` from the repository root on a Linux Wayland desktop. Focus the window and press **Super+Shift+N** for a terminal, **Super+N** for a project or **Super+/** for help. Close the window or press **Super+Shift+E** to exit.
+Run `nix run .#nested` or `nix run ./nested` from the repository root on a Linux Wayland desktop.
+
+## Install on NixOS
+
+Add the [atowm flake input](../README.md#install) and include the following module in your `nixosSystem` configuration.
+
+```nix
+({ pkgs, ... }: {
+  environment.systemPackages = [ atowm.packages.${pkgs.stdenv.hostPlatform.system}.nested ];
+})
+```
+
+Rebuild and launch **atowm Nested** from GNOME, KDE Plasma or another Wayland desktop. This package leaves your login session and window manager unchanged.
+
+## Using the window
+
+Focus the window and press **Super+Shift+N** for a terminal, **Super+N** for a project or **Super+/** for help. Close the window or press **Super+Shift+E** to exit.
 
 If the host reserves a shortcut, add **Alt**. For example, **Super+Alt+N** opens the project picker on GNOME. If the host captures a bare **Super** hold, use **Super+Alt+G** to show workspace numbers.
 
@@ -12,4 +28,4 @@ The session has its own D-Bus and temporary runtime directory. Sway and its apps
 
 The host needs `wp_viewporter` and `wl_compositor` v4 or newer. Scaling follows `wp_fractional_scale_v1` when available. Otherwise, v6 hosts supply an integer scale and v4–5 hosts use 1×.
 
-Run `nix flake check ./nested -L` on Linux to test input, resizing, scaling and shutdown on virtual GNOME, KWin and Sway desktops.
+Run `nix flake check ./nested -L` on Linux to test launcher discovery, window identity, input, resizing, scaling and shutdown on virtual GNOME, KWin and Sway desktops.

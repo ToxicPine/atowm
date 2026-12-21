@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=atowm Nested
+GenericName=Nested Window Manager
+Comment=Run the atowm desktop in a Wayland window
+Exec=atowm-nested
+Icon=atowm-nested
+Terminal=false
+Categories=System;
+Keywords=Wayland;Sway;Tiling;Workspace;
