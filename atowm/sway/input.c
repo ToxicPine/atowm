@@ -106,21 +106,105 @@ static void frame(struct wl_resource *res) {
 	}
 }
 
-static struct cmd_results *click(struct wlr_seat_client *client,
-		struct wlr_surface *surface, uint32_t time, char **argv) {
+static bool coordinate(const char *arg, int limit, int *value) {
 	char *end;
-	long x = strtol(argv[0], &end, 10);
-	if (end == argv[0] || *end || x < 0 || x >= surface->current.width) {
-		return cmd_results_new(CMD_FAILURE, "Invalid x coordinate");
+	long n = strtol(arg, &end, 10);
+	if (end == arg || *end || n < 0 || n >= limit) {
+		return false;
 	}
-	long y = strtol(argv[1], &end, 10);
-	if (end == argv[1] || *end || y < 0 || y >= surface->current.height) {
-		return cmd_results_new(CMD_FAILURE, "Invalid y coordinate");
+	*value = n;
+	return true;
+}
+
+static void wheel(struct wl_resource *res, uint32_t time, uint32_t axis, int steps) {
+	int version = wl_resource_get_version(res);
+	if (version >= WL_POINTER_AXIS_SOURCE_SINCE_VERSION) {
+		wl_pointer_send_axis_source(res, WL_POINTER_AXIS_SOURCE_WHEEL);
 	}
-	double sx, sy;
-	surface = wlr_surface_surface_at(surface, x, y, &sx, &sy);
-	if (!surface || wl_resource_get_client(surface->resource) != client->client) {
-		return cmd_results_new(CMD_FAILURE, "Outside window input region");
+	if (version >= WL_POINTER_AXIS_VALUE120_SINCE_VERSION) {
+		wl_pointer_send_axis_value120(res, axis, steps * 120);
+	} else if (version >= WL_POINTER_AXIS_DISCRETE_SINCE_VERSION) {
+		wl_pointer_send_axis_discrete(res, axis, steps);
+	}
+	wl_pointer_send_axis(res, time, axis, wl_fixed_from_int(steps * 15));
+	frame(res);
+}
+
+struct point {
+	wl_fixed_t x, y;
+};
+
+static struct cmd_results *pointer(struct wlr_seat_client *client,
+		struct wlr_surface *root, uint32_t time, int argc, char **argv) {
+	bool drag = strcmp(argv[0], "drag") == 0;
+	bool scroll = strcmp(argv[0], "scroll") == 0;
+	if (argc != (drag ? 6 : 5)) {
+		return cmd_results_new(CMD_INVALID, "Invalid pointer gesture arguments");
+	}
+	int x, y, end_x = 0, end_y = 0;
+	if (!coordinate(argv[1], root->current.width, &x) ||
+			!coordinate(argv[2], root->current.height, &y)) {
+		return cmd_results_new(CMD_FAILURE, "Point outside window");
+	}
+	uint32_t button = BTN_LEFT, axis = WL_POINTER_AXIS_VERTICAL_SCROLL;
+	int count = 1, steps = 0;
+	if (scroll) {
+		if (!coordinate(argv[4], 101, &steps) || steps == 0) {
+			return cmd_results_new(CMD_INVALID, "Expected 1..100 wheel steps");
+		}
+		if (!strcmp(argv[3], "left") || !strcmp(argv[3], "right")) {
+			axis = WL_POINTER_AXIS_HORIZONTAL_SCROLL;
+		} else if (strcmp(argv[3], "up") && strcmp(argv[3], "down")) {
+			return cmd_results_new(CMD_INVALID, "Invalid scroll direction");
+		}
+		if (!strcmp(argv[3], "up") || !strcmp(argv[3], "left")) {
+			steps = -steps;
+		}
+	} else {
+		const char *name = argv[drag ? 5 : 3];
+		if (!strcmp(name, "right")) {
+			button = BTN_RIGHT;
+		} else if (!strcmp(name, "middle")) {
+			button = BTN_MIDDLE;
+		} else if (strcmp(name, "left")) {
+			return cmd_results_new(CMD_INVALID, "Invalid button");
+		}
+		if (drag) {
+			if (!coordinate(argv[3], root->current.width, &end_x) ||
+					!coordinate(argv[4], root->current.height, &end_y) ||
+					(x == end_x && y == end_y)) {
+				return cmd_results_new(CMD_FAILURE, "Invalid drag endpoint");
+			}
+		} else if (!coordinate(argv[4], 3, &count) || count == 0) {
+			return cmd_results_new(CMD_INVALID, "Expected one or two clicks");
+		}
+	}
+
+	// Resolve the whole gesture before sending enter or pressing a button.
+	// Keep each motion on the original input surface, including subsurfaces.
+	struct point path[33];
+	int motions = 0;
+	if (drag) {
+		int dx = abs(end_x - x), dy = abs(end_y - y);
+		motions = dx > dy ? dx : dy;
+		if (motions > 32) {
+			motions = 32;
+		}
+	}
+	struct wlr_surface *surface = NULL;
+	for (int i = 0; i <= motions; ++i) {
+		double sx, sy, px = x, py = y;
+		if (motions) {
+			px += (double)(end_x - x) * i / motions;
+			py += (double)(end_y - y) * i / motions;
+		}
+		struct wlr_surface *hit = wlr_surface_surface_at(root, px, py, &sx, &sy);
+		if (!hit || wl_resource_get_client(hit->resource) != client->client ||
+				(surface && surface != hit)) {
+			return cmd_results_new(CMD_FAILURE, "Gesture must stay on one input surface");
+		}
+		surface = hit;
+		path[i] = (struct point){wl_fixed_from_double(sx), wl_fixed_from_double(sy)};
 	}
 	bool sent = false;
 	struct wl_resource *res;
@@ -128,13 +212,22 @@ static struct cmd_results *click(struct wlr_seat_client *client,
 		if (wlr_seat_client_from_pointer_resource(res) != client) {
 			continue;
 		}
-		wl_pointer_send_enter(res, serial(), surface->resource,
-			wl_fixed_from_double(sx), wl_fixed_from_double(sy));
+		wl_pointer_send_enter(res, serial(), surface->resource, path[0].x, path[0].y);
 		frame(res);
-		wl_pointer_send_button(res, serial(), time, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED);
-		frame(res);
-		wl_pointer_send_button(res, serial(), time, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED);
-		frame(res);
+		if (scroll) {
+			wheel(res, time, axis, steps);
+		} else {
+			for (int n = 0; n < count; ++n) {
+				wl_pointer_send_button(res, serial(), time, button, WL_POINTER_BUTTON_STATE_PRESSED);
+				frame(res);
+				for (int i = 1; i <= motions; ++i) {
+					wl_pointer_send_motion(res, time, path[i].x, path[i].y);
+					frame(res);
+				}
+				wl_pointer_send_button(res, serial(), time, button, WL_POINTER_BUTTON_STATE_RELEASED);
+				frame(res);
+			}
+		}
 		wl_pointer_send_leave(res, serial(), surface->resource);
 		frame(res);
 		sent = true;
@@ -171,12 +264,13 @@ struct cmd_results *cmd_atowm_input(int argc, char **argv) {
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	uint32_t time = now.tv_sec * 1000 + now.tv_nsec / 1000000;
 	struct cmd_results *result;
-	if (argc == 3 && strcmp(argv[0], "click") == 0) {
-		result = click(client, surface, time, argv + 1);
+	if (argc > 0 && (!strcmp(argv[0], "click") || !strcmp(argv[0], "drag") ||
+			!strcmp(argv[0], "scroll"))) {
+		result = pointer(client, surface, time, argc, argv);
 	} else if (argc >= 2 && strcmp(argv[0], "key") == 0) {
 		result = keys(client, surface, time, argc - 1, argv + 1);
 	} else {
-		return cmd_results_new(CMD_INVALID, "Expected key or click");
+		return cmd_results_new(CMD_INVALID, "Expected key, click, drag or scroll");
 	}
 	if (result->status == CMD_SUCCESS) {
 		view_send_frame_done(con->view);

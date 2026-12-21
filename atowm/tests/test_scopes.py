@@ -14,6 +14,9 @@ class Protocol(unittest.TestCase):
     def test_invalid_fields_are_rejected_before_dispatch(self) -> None:
         for message in (
             None,
+            {"op": "display"},
+            {"op": "windows", "button": "right"},
+            {"op": "tree", "tile": None},
             {"op": "title", "value": 42},
             {"op": "attention", "value": "\ud800"},
             {"op": "tab", "command": "kitty"},
@@ -42,23 +45,47 @@ class Protocol(unittest.TestCase):
             with self.subTest(message=message), self.assertRaises(ValueError):
                 parse_request(message)
         self.assertEqual(
-            parse_request({"op": "tab", "tile": None, "command": ["kitty", ""]}),
+            parse_request({"op": "tab", "command": ["kitty", ""]}),
             {"op": "tab", "command": ["kitty", ""]},
         )
 
     def test_input_is_data_in_sway_commands(self) -> None:
-        self.assertEqual(gesture({"op": "type", "value": ";,$ "}), "key U003B U002C U0024 U0020")
-        self.assertEqual(gesture({"op": "key", "command": ["Ctrl+l", "Return"]}), "key Ctrl+l Return")
+        self.assertEqual(
+            gesture({"window": 1, "op": "type", "value": ";,$ "}), "key U003B U002C U0024 U0020"
+        )
+        self.assertEqual(
+            gesture({"window": 1, "op": "key", "command": ["Ctrl+l", "Return"]}), "key Ctrl+l Return"
+        )
+        self.assertEqual(gesture({"window": 1, "op": "click", "x": 0, "y": 2}), "click 0 2 left 1")
+        self.assertEqual(
+            gesture({"window": 1, "op": "scroll", "x": 0, "y": 2, "direction": "left", "steps": 100}),
+            "scroll 0 2 left 100",
+        )
+        self.assertEqual(
+            gesture(
+                {"window": 1, "op": "drag", "x": 0, "y": 2, "end_x": 5, "end_y": 7, "button": "right"}
+            ),
+            "drag 0 2 5 7 right",
+        )
         invalid: list[Request] = [
             {"op": "key", "command": ["a; exit"]},
             {"op": "key", "command": ["a"] * 257},
             {"op": "key", "command": []},
             {"op": "type", "value": "first\nsecond"},
             {"op": "type", "value": "a" * 257},
+            {"op": "click", "x": 0, "y": 2, "button": "left; exit"},
+            {"op": "click", "x": 0, "y": 2, "count": True},
+            {"op": "click", "x": 0, "y": 2, "count": 3},
+            {"op": "drag", "x": 0, "y": 2, "end_x": 5},
+            {"op": "drag", "x": 0, "y": 2, "end_x": 5, "end_y": 7, "count": 2},
+            {"op": "scroll", "x": 0, "y": 2, "direction": "left", "steps": 0},
+            {"op": "scroll", "x": 0, "y": 2, "direction": "down", "steps": 101},
+            {"op": "scroll", "x": 0, "y": 2, "direction": "up; exit", "steps": 1},
             {"op": "click", "x": -1, "y": 0},
         ]
         for req in invalid:
             with self.subTest(req=req), self.assertRaises(ValueError):
+                req["window"] = 1
                 gesture(req)
 
 

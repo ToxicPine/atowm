@@ -9,6 +9,7 @@
 #include "xdg-shell.h"
 #include "xdg-activation.h"
 
+static uint32_t seat_version = 5;
 static struct wl_compositor *compositor;
 static struct wl_shm *shm;
 static struct xdg_wm_base *wm;
@@ -34,6 +35,19 @@ static int record(const void *data, void *object, uint32_t opcode,
 		if (!strcmp(event->name, "enter") || !strcmp(event->name, "leave")) {
 			printf("surface %s %s\n", event->name,
 				(char *)wl_proxy_get_user_data((struct wl_proxy *)args[0].o));
+		}
+	} else if (!strcmp(type, "wl_pointer")) {
+		const char *name = event->name;
+		if (!strcmp(name, "button")) {
+			printf("wl_pointer button %u %u\n", args[2].u, args[3].u);
+		} else if (!strcmp(name, "motion")) {
+			printf("wl_pointer motion %d %d\n", wl_fixed_to_int(args[1].f), wl_fixed_to_int(args[2].f));
+		} else if (!strcmp(name, "axis")) {
+			printf("wl_pointer axis %u %d\n", args[1].u, wl_fixed_to_int(args[2].f));
+		} else if (!strcmp(name, "axis_discrete") || !strcmp(name, "axis_value120")) {
+			printf("wl_pointer %s %u %d\n", name, args[0].u, args[1].i);
+		} else {
+			printf("wl_pointer %s\n", name);
 		}
 	} else if (!strcmp(type, "wl_keyboard") && !strcmp(event->name, "keymap")) {
 		close(args[1].h);
@@ -75,7 +89,8 @@ static void global(void *data, struct wl_registry *reg, uint32_t name,
 	} else if (!strcmp(type, "wl_shm")) {
 		shm = wl_registry_bind(reg, name, &wl_shm_interface, 1);
 	} else if (!strcmp(type, "wl_seat")) {
-		wl_proxy_add_dispatcher(wl_registry_bind(reg, name, &wl_seat_interface, 5), record, NULL, NULL);
+		wl_proxy_add_dispatcher(wl_registry_bind(reg, name, &wl_seat_interface,
+			version < seat_version ? version : seat_version), record, NULL, NULL);
 	} else if (!strcmp(type, "wl_output")) {
 		wl_proxy_add_dispatcher(wl_registry_bind(reg, name, &wl_output_interface, 4), record, NULL, NULL);
 	} else if (!strcmp(type, "xdg_activation_v1")) {
@@ -138,6 +153,7 @@ static struct xdg_toplevel *open_window(struct xdg_toplevel *parent, const char 
 int main(int argc, char **argv) {
 	if (!freopen(argv[1], "w", stdout)) return 1;
 	setbuf(stdout, NULL);
+	if (argc > 2 && !strcmp(argv[2], "modern")) seat_version = 8;
 	// Exercise a helper connection that stays open while the real window maps.
 	struct wl_display *helper = NULL;
 	if (argc > 2 && !strcmp(argv[2], "parallel")) {

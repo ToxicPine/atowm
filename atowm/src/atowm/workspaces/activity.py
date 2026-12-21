@@ -133,15 +133,10 @@ class WorkspaceRow(TextLines):
         self.headline.pack_start(self.title, True, True, 0)
         self.add(self.headline)
 
-    def tag(self, text: str) -> None:
-        self.headline.add(label(text.upper(), "group"))
-
     @classmethod
     def saved(cls, entry: Launch, timestamp: str) -> WorkspaceRow:
         row = cls(entry.project, entry.title)
         row.metadata.add(label(timestamp, "savedTime"))
-        if entry.agent:
-            row.tag("Independent display")
         if entry.branch:
             branch = Branch(entry.cwd)
             branch.display(entry.branch)

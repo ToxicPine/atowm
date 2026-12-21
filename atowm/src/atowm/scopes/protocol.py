@@ -1,6 +1,8 @@
-"""Wire fields shared by the command line, task controller and desktop."""
+"""Wire fields shared by the command line, controller and compositor."""
 
 from typing import TypedDict, cast
+
+from atowm_common.protocol import RUN_ACTIONS
 
 
 class Request(TypedDict, total=False):
@@ -9,8 +11,6 @@ class Request(TypedDict, total=False):
     value: str
     cwd: str
     title: str
-    tile: str
-    app: str
     axis: str
     command: list[str]
     window: int
@@ -22,12 +22,42 @@ class Request(TypedDict, total=False):
     wait_for_tiled: bool
     x: int
     y: int
+    end_x: int
+    end_y: int
+    button: str
+    count: int
+    direction: str
+    steps: int
     action: str
 
 
-_REQUIRED = {
+WINDOW_OPERATIONS = (
+    "focus",
+    "kill",
+    "fullscreen toggle",
+    "floating toggle",
+    "move left",
+    "move right",
+    "move up",
+    "move down",
+    "split h",
+    "split v",
+    "layout tabbed",
+    "layout toggle split",
+)
+
+
+BUTTONS = ("left", "middle", "right")
+DIRECTIONS = ("up", "down", "left", "right")
+GESTURES = frozenset({"key", "type", "click", "drag", "scroll"})
+_REQUIRED: dict[str, tuple[str, ...]] = {
+    "tab": ("command",),
+    "split": ("command", "axis"),
+    "title": ("value",),
     "capture": ("window",),
     "click": ("window", "x", "y"),
+    "drag": ("window", "x", "y", "end_x", "end_y"),
+    "scroll": ("window", "x", "y", "direction", "steps"),
     "key": ("window", "command"),
     "type": ("window", "value"),
     "wm": ("window", "action"),
@@ -40,6 +70,15 @@ _REQUIRED = {
 POSITIONS = ("left", "right", "above", "below", "tab")
 EDITS = frozenset({"swap", "place", "resize"})
 _LAUNCH_OPTIONS = {"fork", "wait_for_tiled"}
+_OPTIONAL = {
+    "click": {"button", "count"},
+    "drag": {"button"},
+    "tab": {"anchor"},
+    "split": {"anchor"},
+    "remember": {"command", "cwd", "title"},
+    **{op: {"value"} for op in (*RUN_ACTIONS, "attention", "ack")},
+}
+_OPERATIONS = _REQUIRED.keys() | _OPTIONAL.keys() | {"lock", "unlock", "close", "tree", "windows"}
 
 
 def _text(value: object) -> bool:
@@ -58,11 +97,17 @@ def parse_request(data: object) -> Request:
     if not isinstance(data, dict):
         raise ValueError("Expected a request object")
     fields = dict(cast(dict[str, object], data))
-    if not fields.get("op"):
-        raise ValueError("Expected an operation")
-    for name in ("app", "tile"):
-        if fields.get(name) is None:
-            fields.pop(name, None)
+    op = fields.get("op")
+    if not isinstance(op, str) or op not in _OPERATIONS:
+        raise ValueError("Unknown operation")
+    required = _REQUIRED.get(op, ())
+    if any(name not in fields for name in required):
+        raise ValueError("Incomplete request")
+    allowed = {"op", "token", *required, *_OPTIONAL.get(op, ())}
+    if op in ("tab", "split") and "anchor" in fields:
+        allowed.update(_LAUNCH_OPTIONS)
+    if fields.keys() - allowed:
+        raise ValueError(f"Unexpected field for {op}")
     for name, value in fields.items():
         if name == "command":
             valid = isinstance(value, list) and all(_text(arg) for arg in value)
@@ -72,37 +117,29 @@ def parse_request(data: object) -> Request:
             valid = type(value) is bool
         elif name == "percent":
             valid = type(value) is int and 1 <= value <= 99
-        elif name in ("x", "y"):
-            valid = type(value) is int
+        elif name in ("x", "y", "end_x", "end_y"):
+            valid = type(value) is int and 0 <= value < 2**31
+        elif name == "count":
+            valid = type(value) is int and value in (1, 2)
+        elif name == "steps":
+            valid = type(value) is int and 1 <= value <= 100
+        elif name == "button":
+            valid = value in BUTTONS
+        elif name == "direction":
+            valid = value in DIRECTIONS
         else:
             valid = _text(value)
         if not valid:
             raise ValueError(f"Invalid {name} field")
 
     req = cast(Request, fields)
-    if any(name not in req for name in _REQUIRED.get(req["op"], ())):
-        raise ValueError("Incomplete window request")
-    op = req["op"]
-    if op in EDITS or "anchor" in req:
-        if op in ("tab", "split"):
-            allowed = {"anchor", "command"} | _LAUNCH_OPTIONS
-            if op == "split":
-                allowed.add("axis")
-        elif op in EDITS:
-            allowed = set(_REQUIRED[op])
-        else:
-            raise ValueError("Invalid native placement request")
-        if fields.keys() - allowed - {"op", "token"}:
-            raise ValueError("Invalid native placement request")
-        if op == "place" and req["position"] not in POSITIONS:
-            raise ValueError("Invalid window position")
-        if op in ("place", "swap") and req["window"] in (req.get("anchor"), req.get("other")):
-            raise ValueError("Expected two different windows")
-    elif fields.keys() & (_LAUNCH_OPTIONS | {"other", "percent", "position"}):
-        raise ValueError("Unexpected native placement option")
+    if op == "place" and req["position"] not in POSITIONS:
+        raise ValueError("Invalid window position")
+    if op in ("place", "swap") and req["window"] in (req.get("anchor"), req.get("other")):
+        raise ValueError("Expected two different windows")
     command = req.get("command", [])
-    if (command and not command[0]) or (req["op"] in ("tab", "split") and not command):
+    if (command and not command[0]) or (op in ("tab", "split") and not command):
         raise ValueError("Provide an application command")
-    if req["op"] == "split" and req.get("axis") not in ("horizontal", "vertical"):
+    if op == "split" and req.get("axis") not in ("horizontal", "vertical"):
         raise ValueError("Invalid split direction")
     return req

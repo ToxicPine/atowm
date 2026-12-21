@@ -47,7 +47,7 @@ The `--` separator ends option parsing. Use it before free-form text in `title`,
 
 Use `atowmctl ack` to clear an attention request. If the reporting controller exits while working, atowm marks the run stopped. The full `atowm` CLI accepts the same reports and prints the resulting sidebar section.
 
-From a native terminal or a tab with workspace scope, use `atowm close` to close the calling workspace without a confirmation prompt, even if another workspace has focus. Save any work on independent displays first.
+The controller can use `atowm close` to close its workspace without a confirmation prompt, even while another workspace has focus. The last workspace stays open.
 
 ## OpenCode example
 
@@ -81,9 +81,9 @@ The controller is responsible for restoring its conversation or application stat
 
 ## Background control
 
-**Use trusted applications and agents.** The broker limits its own commands to the granted subtree. All processes still run as the same Unix user with ordinary access to that user's filesystem, session bus and discoverable sockets. A malicious process could bypass the broker. Use a separate OS account or VM for untrusted code. Agents targeting the same display share its seat.
+**Use trusted applications and agents.** The broker limits its own commands to the controller’s workspace. All processes still run as the same Unix user with ordinary access to that user's filesystem, session bus and discoverable sockets. A malicious process could bypass the broker. Use a separate OS account or VM for untrusted code. Agents targeting the same display share its seat.
 
-Run these commands from the controller in an ordinary workspace. Choose a window’s numeric `id` from `atowm windows`, including windows in hidden tabs.
+Run these commands from the controller in your workspace. Choose a window’s numeric `id` from `atowm windows`, including windows in hidden tabs.
 
 ```sh
 atowm windows
@@ -93,9 +93,17 @@ atowm key "$window" Ctrl+l
 atowm type "$window" -- 'https://example.org'
 atowm key "$window" Return
 atowm click "$window" 180 96
+atowm click "$window" 180 96 --button right
+atowm click "$window" 180 96 --double
+atowm scroll "$window" 180 96 down 3
+atowm drag "$window" 20 50 240 50
 ```
 
-A click uses logical coordinates from the top left of the application surface. Capture uses `grim -T` and writes PNG to stdout. Check the image scale on HiDPI displays. Hidden apps can throttle rendering or ignore input when inactive.
+Pointer coordinates are logical pixels from the top left of the application surface. Clicks and drags accept `--button left|middle|right` and default to left. A double-click sends two press and release pairs. Scroll accepts `up`, `down`, `left` or `right` and an optional count of 1–100 wheel steps (default 1).
+
+A drag presses at the first point, moves in a straight line and releases at the second point in one request. Sway checks each motion point against the same input surface before pressing. Use this for actions like text selection and sliders. You can’t hold a button across requests, drag between surfaces or start a compositor-managed drag and drop.
+
+Capture uses `grim -T` and writes PNG to stdout. Check the image scale on HiDPI displays. Hidden apps can throttle rendering or ignore input when inactive.
 
 Each input command targets one client. The atowm build of Sway rejects input while locked or when any window on that Wayland connection has keyboard or pointer focus. It never switches focus or moves the cursor. Use separate app instances when sharing a process would put the user and the agent on the same connection.
 
@@ -119,41 +127,17 @@ atowm swap 42 57
 
 One launch can reserve an anchor for up to 12 seconds. Before the split direction or command, add `--fork` to allow early launcher exit or `--wait-for-tiled` to allow startup dialogs. Only a tiled window completes placement. Cancellation disconnects pending clients.
 
-Use a separate Wayland instance. Later windows on the private display stay in the workspace. X11 fallback is disabled. D-Bus activation and existing instances can open windows elsewhere even if placement fails.
+Use a separate Wayland instance. Later windows opened through the same private Wayland socket stay in the workspace. X11 fallback is disabled. D-Bus activation and existing instances can open windows elsewhere even if placement fails.
 
 **Layout.** `place WINDOW left|right|above|below|tab ANCHOR` regroups windows. `resize WINDOW PERCENT` sets the window’s share of its immediate split (1–99), preserving siblings’ proportions. `swap` exchanges positions. Regrouping and cross-group swaps require an unfocused workspace.
 
 **Retry.** `not_placed` confirms no tiled window took the reservation. With `unknown`, inspect `atowm tree` before retrying. The operation may already have succeeded.
 
-## Previously saved independent displays
-
-Older workspaces and history entries with independent displays retain their original layout tools. To launch the viewer in an empty legacy workspace, choose **⋯ → Start independent display** in the sidebar. Restoring a legacy entry from History starts the viewer directly. The controller lock applies to the whole workspace. A tile-scoped controller can only operate on its own subtree and cannot close the whole workspace.
-
-Inside the agent window, use **Ctrl+Alt+T** for a terminal tab, **Ctrl+Alt+H/V** for a split, **Ctrl+Alt+[ / ]** to switch tabs and **Ctrl+Alt+Q** to close a tab. Drag dividers to resize. **Ctrl+Alt+F** expands a focused tile and **Ctrl+Alt+Escape** restores its parent. These operations can be repeated at any depth. The window toolbar provides a command picker and scope selector.
-
-```sh
-atowm tree                            # JSON layout inside the grant
-atowm tab -- kitty                    # open in the background, returns app and tile IDs
-atowm split horizontal -- kitty
-atowm tab --tile "$tile" -- kitty
-atowm windows --app "$app"            # Sway tree, including numeric window IDs
-atowm wm --app "$app" "$window" focus
-atowm display --app "$app"            # WAYLAND_DISPLAY and SWAYSOCK as JSON
-```
-
-Use IDs from `tree`, `tab` or `split`. New displays start asynchronously. Wait for the window to appear in `windows` before interacting with it.
-
-Programs on an independent display already inherit its sockets. Run your own Wayland tools there, such as `grim frame.png` or `wtype "hello"`. To target another display within your scope, pass the two variables returned by `atowm display --app ID` to the tool. The broker checks the scope before returning the paths. The tool then talks directly to that compositor. System-wide input devices can affect the user’s seat.
-
-### How it works
-
-The host Sway session reserves space for one GTK layer-shell sidebar and a top bar on each output. Modal overlays take keyboard focus on the active output while open. In independent mode each application tab gets a headless Sway instance, a seat, a software-rendered output and private Wayland and Sway sockets. WayVNC streams that output to GTK over a local Unix socket. There is no TCP listener. Expansion changes the visible subtree and output sizes while application processes keep running. This costs a compositor and viewer per application tab and favours terminals and development tools over GPU-intensive workloads.
+## Controller protocol
 
 | Variable | Meaning |
 | --- | --- |
 | `ATOWM_TASK`, `ATOWM_CWD` | Task ID and launch directory |
-| `ATOWM_TILE`, `ATOWM_APP` | Granted subtree root and caller's display ID |
 | `ATOWM_SOCKET`, `ATOWM_TOKEN` | Broker endpoint and bearer token |
-| `WAYLAND_DISPLAY`, `SWAYSOCK` | Host display for native apps, private child sockets for agent tabs |
 
 The CLI uses one newline-terminated JSON request per Unix stream connection. For example, send `{"token":"…","op":"tree"}`. Responses contain either `result` or `error`. Keep tokens out of logs and prompts.

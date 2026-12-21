@@ -3,8 +3,7 @@
 import re
 
 from atowm.model import Task
-from atowm.scopes.desktop import WINDOW_OPERATIONS
-from atowm.scopes.protocol import EDITS, Request, parse_request
+from atowm.scopes.protocol import EDITS, GESTURES, WINDOW_OPERATIONS, Request, parse_request
 from atowm.session import sway
 
 # Other actions can change focus or move a window onto another output.
@@ -12,12 +11,17 @@ BACKGROUND = {"kill", "split h", "split v", "layout tabbed", "layout toggle spli
 
 
 def gesture(req: Request) -> str:
-    """Encode only key names or integers in Sway syntax, never literal text."""
-    if req["op"] == "click":
-        x, y = req["x"], req["y"]
-        if not (0 <= x < 2**31 and 0 <= y < 2**31):
-            raise ValueError("Expected non-negative window coordinates")
-        return f"click {x} {y}"
+    """Validate before interpolating any gesture arguments into Sway syntax."""
+    parse_request(req)
+    op = req["op"]
+    if op in ("click", "drag", "scroll"):
+        point = f"{req['x']} {req['y']}"
+        if op == "scroll":
+            return f"scroll {point} {req['direction']} {req['steps']}"
+        button = req.get("button", "left")
+        if op == "drag":
+            return f"drag {point} {req['end_x']} {req['end_y']} {button}"
+        return f"click {point} {button} {req.get('count', 1)}"
     if req["op"] == "type":
         text = req["value"]
         if not text.isprintable() or not 1 <= len(text) <= 256:
@@ -54,7 +58,7 @@ def operate(task: Task, req: Request) -> str | None:
                 command = f"atowm_resize {req['percent']}"
         sway.edit(f"{scope} {command}")
         return None
-    if req["op"] in ("key", "type", "click"):
+    if req["op"] in GESTURES:
         sway.command(f"{scope} atowm_input {gesture(req)}")
         return None
 

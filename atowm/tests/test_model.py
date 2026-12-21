@@ -1,11 +1,12 @@
+import json
 import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from atowm.model import App, Catalogue, Launch, Task, View
-from atowm.scopes.control import Control, Grant
+from atowm.model import Catalogue, Launch, Task
+from atowm.scopes.control import Control
 from atowm_tools.ipc import request
 
 
@@ -16,11 +17,11 @@ class History(unittest.TestCase):
             shell.activity.worktrees.branches = {d + "/work tree": "feature/review"}
             c = shell.catalogue = Catalogue(Path(d))
             home = c.add_home()
-            task = Task("old", "Session", d, d, ["kitty"], pinned=True, agent=True)
+            task = Task("old", "Session", d, d, ["kitty"], pinned=True)
             c.tasks.append(task)
             task.update("working")
             ctl = Control(Path(d) / "sock", shell, lambda f: f())
-            token = ctl.grant_native(task, controller=True)["ATOWM_TOKEN"]
+            token = ctl.grant(task, controller=True)["ATOWM_TOKEN"]
             ctl.prepare({"token": token, "op": "remember", "title": "First"})
             ctl.forget(task)
             c.close(task)
@@ -48,8 +49,22 @@ class History(unittest.TestCase):
             self.assertEqual(fresh.command, command)
             self.assertEqual(fresh.cwd, d + "/work tree")
             self.assertEqual(fresh.project, d)
-            self.assertTrue(fresh.agent)
             self.assertFalse(fresh.pinned or fresh.working)
+
+    def test_retired_fields_are_discarded_on_save(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            c = Catalogue(Path(d))
+            home = c.add_home()
+            c.remember(Launch.from_task(home))
+            saved = json.loads(c.file.read_text())
+            for group in ("tasks", "history"):
+                saved[group][0]["retired"] = True
+            c.file.write_text(json.dumps(saved))
+            reopened = Catalogue(Path(d))
+            self.assertEqual(reopened.tasks, c.tasks)
+            self.assertEqual(reopened.history, c.history)
+            reopened.save()
+            self.assertNotIn("retired", c.file.read_text())
 
     def test_migration_preserves_old_history_without_adding_closed_projects(self) -> None:
         with tempfile.TemporaryDirectory() as d:
@@ -239,8 +254,8 @@ class Tasks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             control = Control(Path(root) / "sock", shell, lambda f: f())
             task = Task("t", "One", "/", "/", [])
-            first = control.grant_native(task, controller=True)["ATOWM_TOKEN"]
-            second = control.grant_native(task)["ATOWM_TOKEN"]
+            first = control.grant(task, controller=True)["ATOWM_TOKEN"]
+            second = control.grant(task)["ATOWM_TOKEN"]
             path = control.lock_path(task)
             self.assertTrue(path.is_file())
             self.assertEqual(path.read_bytes(), b"")
@@ -266,7 +281,8 @@ class Tasks(unittest.TestCase):
                 "tree",
                 "tab",
                 "split",
-                "display",
+                "scroll",
+                "drag",
             ):
                 with self.subTest(op=op), self.assertRaisesRegex(ValueError, "lock required"):
                     control.prepare({"token": second, "op": op})
@@ -281,70 +297,29 @@ class Tasks(unittest.TestCase):
             control.ended(task, second)
             self.assertEqual(task.outcome, "stopped")
             self.assertFalse(path.exists())
-            view, app = View(), App(["kitty"])
-            view.root.add(app)
-            agent = control.grant(task, view, view.root, app, controller=True)
+            successor = control.grant(task, controller=True)["ATOWM_TOKEN"]
             with self.assertRaisesRegex(ValueError, "expired"):
                 control.prepare({"token": second, "op": "remember"})
-            control.prepare({"token": agent["ATOWM_TOKEN"], "op": "complete"})
-            control.revoke(app)
+            control.prepare({"token": successor, "op": "complete"})
+            control.forget(task)
             self.assertEqual(task.outcome, "complete")
             self.assertFalse(path.exists())
 
-    def test_recursive_zoom_and_grants(self) -> None:
-        v = View()
-        a, b, c = App(["a"]), App(["b"]), App(["c"])
-        v.root.add(a)
-        tile = v.root.add(b, "horizontal")
-        inner = tile.add(c, "vertical")
-        initial = v.root.describe()
-        v.expand(tile)
-        v.expand(inner)
-        v.back()
-        self.assertIs(v.visible, tile)
-        v.back()
-        self.assertEqual(v.root.describe(), initial)
-        g = Grant(Task("t", "demo", "/", "/", []), v, tile, b)
-        self.assertIs(g.resolve({"app": c.id}), c)
-        with self.assertRaises(ValueError):
-            g.resolve({"app": a.id})
-        self.assertEqual(v.root.remove(0), [a, b, c])
-        with self.assertRaises(ValueError):
-            g.resolve({})
-
-    def test_tab_group_respects_zoom_and_focus(self) -> None:
-        view = View()
-        view.root.add(App(["first"]))
-        view.root.add(App(["second"]))
-        child = view.root.add(App(["inner"]), "horizontal")
-        view.focus = child
-        self.assertIs(view.tab_group(), view.root)
-        view.expand(child)
-        self.assertIsNone(view.tab_group())
-        child.add(App(["other"]))
-        self.assertIs(view.tab_group(), child)
-
     def test_socket_and_revocation(self) -> None:
         with tempfile.TemporaryDirectory() as d:
-            v, a = View(), App(["kitty"])
-            tile = v.root.add(App(["editor"]))
-            child = tile.add(a, "horizontal")
-            ctl = Control(Path(d) / "sock", Mock(), lambda f: f())
-            env = ctl.grant(Task("t", "demo", d, d, []), v, child, a)
+            shell = Mock()
+            shell.window_request.return_value = {"id": 42}
+            task = Task("t", "demo", d, d, [])
+            ctl = Control(Path(d) / "sock", shell, lambda f: f())
+            env = ctl.grant(task)
             ctl.start()
             try:
                 with patch.dict(os.environ, env):
                     with self.assertRaisesRegex(ValueError, "lock required"):
                         request({"op": "tree"})
                     self.assertIsNone(request({"op": "lock"}))
-                    self.assertEqual(request({"op": "tree"}), child.describe())
-                    with self.assertRaisesRegex(ValueError, "native"):
-                        request({"op": "place", "window": 1, "position": "left", "anchor": 2})
-                    with self.assertRaisesRegex(ValueError, "native"):
-                        request({"op": "tab", "anchor": 1, "command": ["kitty"]})
-                    with self.assertRaisesRegex(ValueError, "workspace"):
-                        request({"op": "close"})
-                    ctl.revoke(a)
+                    self.assertEqual(request({"op": "tree"}), {"id": 42})
+                    ctl.forget(task)
                     with self.assertRaisesRegex(ValueError, "expired"):
                         request({"op": "tree"})
             finally:
