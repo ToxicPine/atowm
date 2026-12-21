@@ -8,7 +8,7 @@ from atowm.session import outputs
 from atowm.status.capture import Source
 from atowm.ui.bindings import Gdk, Gtk, Pango
 from atowm.ui.overlay import Overlay, VerticalScroll
-from atowm.ui.widgets import box, clipped_label, label
+from atowm.ui.widgets import KeyHints, box, clipped_label
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -168,8 +168,9 @@ class Help(Overlay):
             width = min(480, geometry.width - 32)
         super().__init__(ui, "Keyboard shortcuts", "atowm-help", width, ui.clear_help, monitor)
         self.scroll = VerticalScroll()
+        self.scroll.get_style_context().add_class("helpScroll")
         self.scroll.set_propagate_natural_height(True)
-        self.scroll.set_max_content_height(max(140, (geometry.height if geometry else 720) - 140))
+        self.scroll.set_max_content_height(max(140, (geometry.height if geometry else 720) - 168))
 
         left = LEFT + LEGACY_DISPLAY if ui.current and ui.current.agent else LEFT
         right = RIGHT + tuple(item.shortcuts for item in ui.bars.items.values() if item.shortcuts)
@@ -184,17 +185,17 @@ class Help(Overlay):
         self.scroll.add(columns)
         self.body.add(self.scroll)
         footer = box(spacing=8, style="actions")
-        hint = clipped_label("", "keys", 1)
+        hint = KeyHints(clip=True)
 
         def update_hint(scroll: Gtk.Adjustment) -> None:
             if scroll.get_upper() > scroll.get_page_size():
-                hint.set_text("↑ ↓ Scroll   PgUp/Dn Page   Home/End Jump")
+                hint.set_hints(("↑↓", "Scroll"), ("PgUp/Dn", "Page"), ("Home/End", "Jump"))
             else:
                 hint.set_text("Super is the Windows or Command key.")
 
         self.scroll.get_vadjustment().connect("changed", update_hint)
         footer.pack_start(hint, True, True, 0)
-        footer.add(label("Esc   Close", "combo"))
+        footer.add(KeyHints(("Esc", "Close")))
         self.body.add(footer)
         self.show(self.close)
 

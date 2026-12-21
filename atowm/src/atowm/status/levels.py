@@ -10,11 +10,11 @@ from typing import TYPE_CHECKING
 from atowm.status import displays, system
 from atowm.status.capture import Sink
 from atowm.status.device import DeviceQueue
-from atowm.status.icons import Icon
+from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, Gtk, Pango
 from atowm.ui.motion import enabled
 from atowm.ui.overlay import VerticalScroll
-from atowm.ui.widgets import box, label, selection_index
+from atowm.ui.widgets import box, label, position_text, selection_index, set_class
 
 if TYPE_CHECKING:
     from atowm.status.controls import Controls
@@ -24,7 +24,7 @@ class Slider(Gtk.Box):
     def __init__(
         self,
         name: str,
-        icon: str,
+        icon: glyphs.Glyph,
         change: Callable[[int], None],
         mute: Callable[[], None] | None = None,
         *,
@@ -33,7 +33,7 @@ class Slider(Gtk.Box):
         super().__init__()
         self.name = name
         self.get_style_context().add_class("controlLevel")
-        self.icon = Icon(icon, 24 if compact else 32)
+        self.icon = glyphs.Icon(icon, 24 if compact else 32)
         self.mute = Gtk.Button() if mute else None
         if self.mute and mute:
             self.mute.add(self.icon)
@@ -59,11 +59,7 @@ class Slider(Gtk.Box):
         self.handler = self.scale.connect("value-changed", changed)
 
     def focus_changed(self, *_: object) -> None:
-        style = self.get_style_context()
-        if self.scale.has_focus():
-            style.add_class("adjusting")
-        else:
-            style.remove_class("adjusting")
+        set_class(self, "adjusting", self.scale.has_focus())
 
     def display(self, level: system.Level | None) -> None:
         self.set_sensitive(level is not None)
@@ -75,16 +71,11 @@ class Slider(Gtk.Box):
         self.scale.set_tooltip_text(f"{self.name} · {state}")
         if self.mute:
             muted = bool(level and level.muted)
-            self.icon.icon = "muted" if muted else "sound"
-            self.icon.queue_draw()
+            self.icon.display(glyphs.MUTED if muted else glyphs.SOUND)
             tip = "Unmute" if muted else "Mute"
             self.mute.set_tooltip_text(tip)
             self.mute.get_accessible().set_name(f"{tip} {self.name}")
-            style = self.get_style_context()
-            if muted:
-                style.add_class("muted")
-            else:
-                style.remove_class("muted")
+            set_class(self, "muted", muted)
 
 
 type Target = Sink | displays.Display
@@ -122,7 +113,7 @@ class LevelRow:
                 line.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
                 line.set_xalign(1)
                 lines.add(line)
-        self.tick = Icon("check", 17)
+        self.tick = glyphs.Icon(glyphs.CHECK, 17)
         caption.add(self.tick)
         caption.pack_start(lines, True, True, 0)
         self.choose.add(caption)
@@ -148,19 +139,11 @@ class LevelRow:
         self.display(None, "Checking…")
 
     def focus_changed(self, *_: object) -> None:
-        style = self.widget.get_style_context()
-        if self.choose.has_focus():
-            style.add_class("focused")
-        else:
-            style.remove_class("focused")
+        set_class(self.widget, "focused", self.choose.has_focus())
 
     def mark(self, selected: bool) -> None:
         self.tick.set_opacity(1 if selected else 0)
-        style = self.widget.get_style_context()
-        if selected:
-            style.add_class("chosen")
-        else:
-            style.remove_class("chosen")
+        set_class(self.widget, "chosen", selected)
         description = " · ".join(
             filter(None, [self.target.name, self.target.detail, "Selected" if selected else ""])
         )
@@ -234,7 +217,7 @@ class Levels:
         self.panel, self.audio = panel, audio
         self.pipewire = panel.ui.bars.monitor
         self.name = "Volume" if audio else "Brightness"
-        self.icon = "sound" if audio else "sun"
+        self.icon = glyphs.SOUND if audio else glyphs.SUN
         self.rows: dict[Target, LevelRow] = {}
         self.selected: Target | None = None
         self.deferred_sink: Sink | None = None
@@ -256,7 +239,7 @@ class Levels:
         self.caption.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         title = box(spacing=8)
         title.pack_start(self.caption, True, True, 0)
-        title.add(Icon("next", 15))
+        title.add(glyphs.Icon(glyphs.NEXT, 15))
         self.picker.add(title)
         self.main.add(self.picker)
         self.picker.show_all()
@@ -272,11 +255,11 @@ class Levels:
         self.back.connect("clicked", lambda _: panel.show_page(None))
         self.back.get_accessible().set_name("Back to System Controls")
         heading = box(spacing=8)
-        heading.add(Icon("back", 18))
+        heading.add(glyphs.Icon(glyphs.BACK, 18))
         heading.add(label("Sound output" if audio else self.name))
         self.back.add(heading)
         header.add(self.back)
-        self.position = label("", "targetDetail")
+        self.position = label("", "position")
         header.pack_end(self.position, False, False, 0)
         self.page.add(header)
         self.scroll = VerticalScroll()
@@ -443,7 +426,7 @@ class Levels:
         index = self.index(self.panel.window.get_focus())
         self.scroll.reveal(list(self.rows.values())[index].widget)
         hint = "Choose default output" if self.audio else "Choose slider target"
-        text = f"{index + 1} / {len(self.rows)}" if len(self.rows) > ROWS_PER_PAGE else hint
+        text = position_text(index, len(self.rows)) if len(self.rows) > ROWS_PER_PAGE else hint
         if self.position.get_text() != text:
             self.position.set_text(text)
 

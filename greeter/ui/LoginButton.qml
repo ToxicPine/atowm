@@ -1,11 +1,12 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import "Settings.js" as Config
 import "Theme.js" as Theme
 
 Button {
     id: button
     property bool confirming: false
-    property bool primary: confirming
+    property bool primary: false
     readonly property bool hasIcon: icon.source.toString() !== ""
 
     implicitWidth: hasIcon ? height : Math.max(98, label.implicitWidth + 34)
@@ -22,7 +23,7 @@ Button {
             visible: !button.hasIcon
             anchors.horizontalCenter: parent.horizontalCenter
             text: button.text
-            color: button.enabled ? Theme.colors.text : Theme.colors.textSubtle
+            color: button.enabled ? Theme.colors.steelText : Theme.colors.iconMuted
             font { family: "DejaVu Sans"; pixelSize: 13; bold: button.primary }
         }
         Image {
@@ -45,14 +46,23 @@ Button {
         background: Rectangle { color: Theme.colors.surface; border.color: Theme.colors.borderEmphasis }
     }
     background: Rectangle {
-        border.color: button.visualFocus ? Theme.colors.focus : button.hovered ? Theme.colors.borderHover : Theme.colors.borderStrong
+        border.color: button.visualFocus ? Theme.colors.focus
+            : button.hovered ? (button.primary ? Theme.colors.glassHighlight : Theme.colors.borderHover)
+            : button.primary ? Theme.colors.glassLight : Theme.colors.enamelEdge
         gradient: Gradient {
-            GradientStop { position: 0; color: button.primary ? Theme.colors.primaryBright : Theme.colors.surfaceTinted }
-            GradientStop { position: .48; color: button.primary ? Theme.colors.primaryStrong : Theme.colors.surfaceHigh }
-            GradientStop { position: .51; color: button.primary ? Theme.colors.primary : Theme.colors.surfaceRaised }
-            GradientStop { position: 1; color: button.primary ? Theme.colors.primaryShade : Theme.colors.surface }
+            GradientStop { position: 0; color: button.primary ? Theme.colors.glassEdge
+                : button.confirming ? Theme.colors.primaryBright : Theme.colors.surfaceTinted }
+            GradientStop { position: .48; color: button.primary ? Theme.colors.glassRaised
+                : button.confirming ? Theme.colors.primaryStrong : Theme.colors.surfaceHigh }
+            GradientStop { position: .51; color: button.primary ? Theme.colors.glass
+                : button.confirming ? Theme.colors.primary : Theme.colors.surfaceRaised }
+            GradientStop { position: 1; color: button.primary ? Theme.colors.glassDeep
+                : button.confirming ? Theme.colors.primaryShade : Theme.colors.surface }
         }
         opacity: button.down ? .55 : button.enabled ? 1 : .6
-        Behavior on opacity { NumberAnimation { duration: 80 } }
+        Behavior on opacity {
+            enabled: Config.settings.motion
+            NumberAnimation { duration: 90; easing.type: Easing.OutQuad }
+        }
     }
 }

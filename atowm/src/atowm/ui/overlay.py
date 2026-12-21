@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
 import cairo
-from atowm_common.colors import rgb
 
 from atowm.session import outputs
-from atowm.ui.bindings import Gdk, Gtk, Layer
-from atowm.ui.motion import Transition, ease_in, ease_in_out, enabled, phase
-from atowm.ui.widgets import box, label, optical_label
+from atowm.theme.paint import bevel, fill
+from atowm.ui import glyphs
+from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
+from atowm.ui.motion import ENTER, EXIT, FEEDBACK, RESIZE, Transition, ease_in, enabled, phase
+from atowm.ui.widgets import KeyHints, box, optical_label, position_text, search_entry
 
 if TYPE_CHECKING:
     from atowm.model import Catalogue
@@ -45,7 +47,7 @@ class Overlay:
         Layer.set_exclusive_zone(win, -1)
         for edge in (Layer.Edge.LEFT, Layer.Edge.RIGHT, Layer.Edge.TOP, Layer.Edge.BOTTOM):
             Layer.set_anchor(win, edge, True)
-        win.connect("key-press-event", self.key)
+        win.connect("key-press-event", lambda w, e: self.busy or self.closing or self.key(w, e))
         win.connect("delete-event", lambda *_: self.dismiss() or True)
         win.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
         win.connect("button-press-event", self.outside)
@@ -57,36 +59,34 @@ class Overlay:
         frame.set_valign(Gtk.Align.CENTER)
         outer.pack_start(frame, True, True, 0)
 
-        header = box(spacing=10, style="workspaceTitle")
+        self.edge = Gtk.DrawingArea()
+        self.edge.set_size_request(-1, 6)
+        self.edge.connect("draw", self.draw_edge)
+        frame.add(self.edge)
+        self.header = box(spacing=16, style="workspaceTitle")
         self.caption = box(spacing=10)
         self.heading = optical_label(title.upper(), "heading")
-        self.chevron = optical_label("»", "chevron")
-        self.caption.add(self.chevron)
         self.caption.add(self.heading)
         if title_button is not None:
             title_button.add(self.caption)
-        header.pack_start(title_button or self.caption, True, True, 0)
+        self.header.pack_start(title_button or self.caption, True, True, 0)
         self.close = Gtk.Button()
         self.close.get_style_context().add_class("dismiss")
+        self.close.set_valign(Gtk.Align.CENTER)
         self.close.set_tooltip_text("Close  ·  Esc")
         self.close.connect("clicked", self.dismiss)
-        cross = optical_label("×", "closeIcon")
-        cross.set_xalign(0.5)
-        self.close.add(cross)
+        self.close.add(glyphs.Icon(glyphs.CLOSE))
         self.close.get_accessible().set_name(f"Close {title}")
-        header.add(self.close)
-        frame.add(header)
-        self.edge = Gtk.DrawingArea()
-        self.edge.set_size_request(-1, 2)
-        self.edge.connect("draw", self.draw_edge)
-        frame.add(self.edge)
+        self.header.pack_end(self.close, False, False, 0)
+        frame.add(self.header)
         self.transition = Transition(win, self.pose)
         self.pose(0)
 
     def show(self, focus: Gtk.Widget) -> None:
+        self.ui.notifications.previews.cover(self.window)
         self.window.show_all()
         focus.grab_focus()
-        self.transition.play(1, 210 if enabled(self.ui.catalogue) else 0)
+        self.transition.play(1, ENTER if enabled(self.ui.catalogue) else 0)
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
         if event.keyval == Gdk.KEY_Escape:
@@ -95,29 +95,78 @@ class Overlay:
         return False
 
     def notify_error(self, title: str, detail: str) -> None:
-        self.error_id = self.ui.notifications.error(title, detail, self.error_id)
+        self.error_id = self.ui.notifications.error(title, detail, self.error_id, dialog=self.window)
+
+    def dismiss_error(self, title: str, detail: str) -> None:
+        self.dismiss(after=lambda: self.notify_error(title, detail))
+
+    def freeze(self) -> None:
+        self.busy = True
+        # Inherited sensitivity preserves each field's own disabled state and content.
+        self.body.set_sensitive(False)
+
+    def run_action[T](
+        self,
+        error_title: str,
+        prepare: Callable[[], T],
+        commit: Callable[[T], None],
+        after: Callable[[T], None],
+        *,
+        dismiss_on_error: bool = False,
+    ) -> None:
+        """Run one blocking operation off-thread, then commit and dismiss on GTK."""
+        if self.busy or self.closing:
+            return
+        focus = self.window.get_focus()
+        self.freeze()
+
+        def failed(error: Exception) -> None:
+            self.busy = False
+            detail = str(error) or "The operation could not be completed."
+            if dismiss_on_error:
+                self.dismiss_error(error_title, detail)
+                return
+            self.body.set_sensitive(True)
+            if isinstance(focus, Gtk.Entry):
+                focus.grab_focus_without_selecting()
+            elif focus:
+                focus.grab_focus()
+            self.notify_error(error_title, detail)
+
+        def complete(result: Future[T]) -> None:
+            if not self.window.get_realized():  # Output disconnected during a lookup.
+                return
+            try:
+                value = result.result()
+                commit(value)
+            except Exception as error:
+                failed(error)
+                return
+            if self.error_id:
+                self.ui.notifications.remove(self.error_id)
+            self.busy = False
+            self.dismiss(after=lambda: after(value))
+
+        try:
+            future = self.ui.pool.submit(prepare)
+        except RuntimeError as error:
+            failed(error)
+            return
+        future.add_done_callback(lambda result: GLib.idle_add(complete, result))
 
     def draw_edge(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
-        # One pass along the title bar, on the same clock as the modal.
         width = widget.get_allocated_width()
-        end = width * self.transition.value
-        cr.set_source_rgb(*rgb("primaryShadow"))
-        cr.paint()
-        cr.set_source_rgb(*rgb("accentBright"))
-        cr.rectangle(0, 0, end, 1)
-        cr.fill()
-        if end < width:
-            cr.set_source_rgb(*rgb("accentHighlight"))
-            cr.rectangle(end - 24, 0, 24, 2)
-            cr.fill()
+        fill(cr, "shadow", 0, 0, width, 6)
+        bevel(cr, "enamelLight", (0, 1.5), (width, 1.5))
+        bevel(cr, "glassLight", (0, 4), (width * self.transition.value, 4), width=2)
 
     def pose(self, progress: float) -> None:
         # Dim the desktop before the form resolves. Keep its final hit targets
         # stationary for the last third of the entrance.
-        self.outer.set_opacity(phase(progress, 0, 0.66))
-        self.body.set_opacity(phase(progress, 0.08, 0.88))
+        self.outer.set_opacity(phase(progress, 0, 0.78))
+        self.body.set_opacity(phase(progress, 0.04, 0.94))
         self.edge.queue_draw()
-        lift = round(8 * (1 - phase(progress, 0.04, 0.92)))
+        lift = round(5 * (1 - phase(progress, 0, 0.86)))
         self.body.set_margin_top(10 + lift)
         self.body.set_margin_bottom(10 - lift)
 
@@ -141,7 +190,7 @@ class Overlay:
             if after:
                 after()
 
-        self.transition.play(0, 135 if enabled(self.ui.catalogue) else 0, finish, curve=ease_in)
+        self.transition.play(0, EXIT if enabled(self.ui.catalogue) else 0, finish, curve=ease_in)
 
 
 class VerticalScroll(Gtk.ScrolledWindow):
@@ -186,10 +235,14 @@ class Results(VerticalScroll):
         self.set_size_request(-1, -1)
         self.set_propagate_natural_height(True)
 
-    def fit(self) -> None:
+    def fit(self, *, scrollable: bool) -> None:
         # Measure without the previous request, then start from the last painted
         # height. A second keystroke can reverse a resize before it finishes.
         current = self.get_allocated_height()
+        # An automatic scrollbar imposes its two steppers and thumb as a
+        # minimum height, leaving a blank strip below short results.
+        policy = Gtk.PolicyType.AUTOMATIC if scrollable else Gtk.PolicyType.EXTERNAL
+        self.set_policy(Gtk.PolicyType.NEVER, policy)
         self.natural_size()
         if not self.get_mapped() or current <= 1 or not enabled(self.catalogue):
             self.resize_motion.stop()
@@ -205,7 +258,10 @@ class Results(VerticalScroll):
             return
         self.target = target
         self.resize_motion.value = current
-        self.resize_motion.play(target, 165, self.natural_size, curve=ease_in_out)
+        # Respond on the first frame even during rapid typing. Small corrections
+        # should settle sooner than replacing a whole page of results.
+        duration = min(RESIZE, FEEDBACK + abs(target - current) // 4)
+        self.resize_motion.play(target, duration, self.natural_size)
 
 
 class SearchOverlay(Overlay):
@@ -217,13 +273,13 @@ class SearchOverlay(Overlay):
         title: str,
         namespace: str,
         placeholder: str,
-        hint: str,
+        hints: tuple[tuple[str, str], ...],
         monitor: Gdk.Monitor | None = None,
     ) -> None:
         super().__init__(ui, title, namespace, 588, ui.clear_prompt, monitor)
         self.index = 0
         self.fields = box(True, 10, "fields")
-        self.entry = Gtk.Entry(placeholder_text=placeholder)
+        self.entry = search_entry(placeholder)
         self.entry.get_accessible().set_name(placeholder.removesuffix("…"))
         self.fields.add(self.entry)
         self.scroll = Results(ui.catalogue)
@@ -232,11 +288,12 @@ class SearchOverlay(Overlay):
         self.details = box(spacing=12)
         self.body.add(self.details)
         footer = box(spacing=12, style="actions")
-        footer.pack_start(label(hint, "keys"), True, True, 0)
-        self.position = label("", "keys")
-        footer.add(self.position)
+        footer.pack_start(KeyHints(*hints), True, True, 0)
+        footer.add(KeyHints(("Esc", "Close")))
+        self.position = optical_label("", "position")
+        self.header.add(self.position)
         self.body.add(footer)
 
     def set_position(self, index: int, count: int) -> None:
         self.index = index
-        self.position.set_text(f"{index + 1} / {count}" if count else "")
+        self.position.set_text(position_text(index, count))

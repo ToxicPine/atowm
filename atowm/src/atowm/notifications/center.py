@@ -12,7 +12,7 @@ from atowm.notifications.previews import Previews
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
-    from atowm.ui.bindings import Gdk
+    from atowm.ui.bindings import Gdk, Gtk
 
 
 class Notifications:
@@ -34,20 +34,25 @@ class Notifications:
         self.previews.render()
 
     def push(self, item: Notice, replace: int = 0) -> int:
-        preview = not (self.ui.bars.quiet or self.ui.prompt or self.ui.form or self.ui.help)
+        preview = not self.ui.bars.quiet
         ident = self.feed.push(item, replace, preview)
         if item.transient and not preview and not isinstance(self.ui.prompt, Inbox):
             self.feed.remove(ident, 1)
         self.changed()
         return ident
 
-    def error(self, title: str, detail: str, replace: int = 0, *, transient: bool = False) -> int:
-        # Feedback for the active dialog must be visible even while ordinary
-        # application previews are paused.
+    def error(
+        self,
+        title: str,
+        detail: str,
+        replace: int = 0,
+        *,
+        transient: bool = False,
+        dialog: Gtk.Window | None = None,
+    ) -> int:
         item = Notice("atowm", title, detail, urgent=True, internal=True, transient=transient)
         ident = self.feed.push(item, replace)
-        if ident not in self.feed.visible:
-            self.feed.scroll(self.feed.queue.index(ident) - self.feed.offset)
+        self.previews.prioritize(ident, dialog)
         self.changed()
         return ident
 
@@ -66,12 +71,11 @@ class Notifications:
     def open(self, ident: int = 0, monitor: Gdk.Monitor | None = None) -> None:
         if self.ui.prompt or self.ui.form or self.ui.help:
             return
-        self.previews.hide(review=True)
         self.ui.prompt = Inbox(self.ui, ident, monitor)
 
     def end_review(self) -> None:
         for item in list(self.feed.history.values()):
-            if item.transient:
+            if item.transient and item.id not in self.feed.queue:
                 self.feed.remove(item.id, 1)
         self.update_count()
 
@@ -85,11 +89,13 @@ class Notifications:
 
     def remove(self, ident: int) -> None:
         item = self.feed.history.get(ident)
-        self.feed.remove(ident)
         if item and item.task:
             for task in self.ui.catalogue.tasks:
                 if task.id == item.task and task.attention:
-                    self.ui.change(task, "ack")
+                    if not self.ui.edit_workspace(task, "ack"):
+                        return
+                    break
+        self.feed.remove(ident)
         self.changed()
 
     def actions(self, item: Notice) -> tuple[tuple[str, str], ...]:

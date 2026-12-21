@@ -8,14 +8,19 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
-def git(path: Path, *args: str) -> str:
-    result = subprocess.run(
-        ["git", "-C", str(path), *args],
-        capture_output=True,
-        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
-    )
+def git(path: Path, *args: str, timeout: int | None = 10) -> str:
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(path), *args],
+            capture_output=True,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as exc:
+        # A stalled rev-parse must not be mistaken for a non-Git directory.
+        raise TimeoutError("Git timed out while checking the project. Try again.") from exc
     if result.returncode:
-        raise ValueError(os.fsdecode(result.stderr).strip() or "Git command failed")
+        raise ValueError(result.stderr.decode(errors="replace").strip() or "Git command failed")
     return os.fsdecode(result.stdout)
 
 
@@ -66,9 +71,14 @@ class Project:
             return directory(choice)
         if mode != "new" or not choice or choice not in self.branches:
             raise ValueError("That checkout is unavailable. Refresh the project and try again.")
+        branch = f"atowm/{task_id}"
+        if f"refs/heads/{branch}" in self.branches:
+            raise ValueError(f"Branch already exists: {branch}")
         target = worktree_path(task_id)
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        git(self.path, "worktree", "add", "--no-track", "-b", f"atowm/{task_id}", str(target), choice)
+        # Never interrupt a checkout that may already have created its branch.
+        args = ("worktree", "add", "--quiet", "--no-track", "-b", branch, str(target), choice)
+        git(self.path, *args, timeout=None)
         return target
 
 

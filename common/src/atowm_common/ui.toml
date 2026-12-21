@@ -3,6 +3,7 @@
 [notice]
 width = 366
 height = 86
+gauge_steps = 18
 top = 34
 right = 18
 shadow_left = 178
@@ -10,7 +11,9 @@ shadow_bottom = 132
 gap = 8
 slide = 12
 reveal_ms = 165
-typing_ms = 270
+typing_ms = 230
+# Bound work per animation frame. The final line uses the full text and native ellipsis.
+typing_limit = 46
 
 # Normalized radius and opacity. Taper gently to zero before the surface edge.
 [vignette]

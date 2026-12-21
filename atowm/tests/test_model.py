@@ -98,6 +98,26 @@ class History(unittest.TestCase):
 
 
 class Tasks(unittest.TestCase):
+    def test_failed_edits_restore_shared_task_and_sidebar_preference(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            catalogue = Catalogue(Path(d))
+            task = Task("one", "Terminal", d, d, ["kitty"], status="snoozed", attention="Review")
+            catalogue.add(task)
+            saved = Catalogue(Path(d)).tasks[0]
+            with patch.object(catalogue, "save", side_effect=OSError("Disk full")):
+                for action in ("pin", "activate", "title", "ack", "complete"):
+                    with self.subTest(action=action), self.assertRaises(OSError):
+                        catalogue.update_task(task, action, "Changed")
+                    self.assertIs(catalogue.tasks[0], task)
+                    self.assertEqual(task, saved)
+                with self.assertRaises(OSError):
+                    catalogue.set_collapsed(False)
+                self.assertNotIn("collapsed", catalogue.appearance)
+            catalogue.update_task(task, "activate")
+            self.assertEqual(task.status, "active")
+            self.assertFalse(task.attention)
+            self.assertEqual(Catalogue(Path(d)).tasks, [task])
+
     def test_unnamed_workspaces_start_idle_and_keep_distinct_titles(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             catalogue = Catalogue(Path(d))
@@ -135,6 +155,28 @@ class Tasks(unittest.TestCase):
             c.save()
             self.assertEqual(Catalogue(Path(d)).tasks[0].section, "Active")
 
+    def test_elapsed_units(self) -> None:
+        task = Task("t", "One", "/", "/", ["kitty"], working=True, started=100.0)
+        for seconds, expected in (
+            (0, "0s"),
+            (59.99, "59s"),
+            (60, "1m"),
+            (119, "1m"),
+            (120, "2m"),
+            (3599, "59m"),
+            (3600, "1h 0m"),
+            (3660, "1h 1m"),
+            (90060, "25h 1m"),
+        ):
+            with (
+                self.subTest(seconds=seconds),
+                patch("atowm.model.time.monotonic", return_value=100 + seconds),
+            ):
+                self.assertEqual(task.elapsed, expected)
+                step = 1 if seconds < 60 else 60
+                next_change = 100 + (seconds // step + 1) * step
+                self.assertEqual(task.elapsed_at(100 + seconds), (expected, next_change))
+
     def test_run_status_and_clock(self) -> None:
         with tempfile.TemporaryDirectory() as d, patch("atowm.model.time.monotonic") as now:
             c = Catalogue(Path(d))
@@ -144,13 +186,13 @@ class Tasks(unittest.TestCase):
             task.update("working")
             now.return_value = 171
             task.update("working")
-            self.assertEqual(task.elapsed, "1:11")
+            self.assertEqual(task.elapsed, "1m")
             task.update("attention", "Approve changes")
             self.assertEqual(task.section, "Active")
             task.update("ack")
             self.assertEqual(task.section, "Working")
             now.return_value = 3761
-            self.assertEqual(task.elapsed, "1:01:01")
+            self.assertEqual(task.elapsed, "1h 1m")
             c.save()
             restored = Catalogue(Path(d)).tasks[0]
             self.assertEqual((restored.elapsed, restored.outcome), ("", ""))

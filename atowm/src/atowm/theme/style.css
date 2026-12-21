@@ -1,3 +1,8 @@
+/* GTK 3 resolves placeholders by name, including the default workspace name. */
+@define-color placeholder_text_color @textHint;
+/* A connector overrides this one role locally, never the material itself. */
+@define-color outputAccent @info;
+
 * {
   font-family: "DejaVu Sans", sans-serif;
   font-size: 13px;
@@ -5,6 +10,14 @@
   text-shadow: none;
   -gtk-icon-shadow: none;
   box-shadow: none;
+}
+/* Keep font choices in one place. Components own size, weight and tracking. */
+.section, .workspaceTitle .heading { font-family: Orbitron, "DejaVu Sans", sans-serif; }
+.count, .elapsed, .legend label, .topbar .clock, .guideTitle .workspaceNumber, #guide .digit,
+.workspace .position, .workspaceTitle .projectPath, .workspace .keys, .summary .destination,
+.workspace .combo, #pickerRows .group, #pickerRows .savedTime, .workspace .levelPercent,
+.notice .source, .notice .time, .inboxRow .source, .inboxRow .time {
+  font-family: "JetBrains Mono", monospace;
 }
 window, viewport, dialog, menu, popover, scrolledwindow { background: @canvas; }
 #overlay { background: transparent; }
@@ -69,63 +82,104 @@ menuitem:hover {
   background: linear-gradient(@surfacePressed, @surfaceHover);
   border-left-color: @focus;
 }
-.tabs { background: @surface; }
-.tabOn { background: @selection; border-bottom: 2px solid @focus; }
+.tabs, .tabs scrolledwindow, .tabs viewport { background: @surface; }
+.tabs .tabOn { border-bottom: 2px solid @focus; }
+.tabs .tabOn label { color: @glassHighlight; }
 paned separator { min-width: 5px; min-height: 5px; background: @divider; }
 
-/* Recessed rail, square cyan thumb and native arrow buttons. Keep the
-   smaller scrollers inside a message free of steppers. */
-.workspace scrollbar {
-  background: @accentSurface;
-  border: 0;
+/* Use the same enamel and glass across lists and independent display tabs.
+ * Hover changes only the base color, leaving the texture and selection intact. */
+.rail .grain, .rail .row, #pickerRows row, .inboxRow, .levelRow, .tabs .tab {
+  background-color: @enamelShade;
+  background-image: repeating-linear-gradient(135deg, alpha(@shadow, .24) 0%,
+    alpha(@shadow, .24) 12%, alpha(@primaryHighlight, .08) 12%,
+    alpha(@primaryHighlight, .08) 22%, transparent 22%, transparent 50%);
+  background-size: 5px 5px;
 }
+.rail .row, .rail .selected, #pickerRows row, .inboxRow, .levelRow {
+  border-bottom: 1px solid @shadow;
+  box-shadow: inset 0 1px @border, inset 0 -1px @enamelDeep;
+}
+.rail .selected, #pickerRows row:selected, .inboxRow.chosen, .levelRow.chosen, .tabs .tabOn {
+  background-color: @glass;
+  background-size: auto;
+  background-image: repeating-linear-gradient(to bottom, alpha(@shadow, .16) 0,
+    alpha(@shadow, .16) 1px, transparent 1px, transparent 3px);
+  box-shadow: inset 0 1px @glassLight, inset 0 -1px @glassEdge;
+}
+#pickerRows row:selected, .inboxRow.chosen, .levelRow.chosen {
+  box-shadow: inset 3px 0 @info, inset 0 1px @glassLight, inset 0 -1px @glassEdge;
+}
+.rail .row:hover, #pickerRows row:hover, .tabs .tab:hover { background-color: @surfaceHover; }
+.rail .selected:hover, #pickerRows row:selected:hover, .tabs .tabOn:hover {
+  background-color: @glassRaised;
+}
+.rail .selected .taskTitle, #pickerRows row:selected .taskTitle, .inboxRow.chosen .subject,
+#pickerRows row:selected .targetName, .levelRow.chosen .targetName { color: @glassHighlight; }
+.rail .selected .stopped, #pickerRows row:selected .stopped,
+.rail .selected .project, .rail .selected .branch, #pickerRows row:selected .project,
+#pickerRows row:selected .branch, #pickerRows row:selected .muted, #pickerRows row:selected .savedTime,
+#pickerRows row:selected .path, .inboxRow.chosen .time, .workspace .levelRow.chosen .targetDetail {
+  color: @glassText;
+}
+
+/* Native, non-overlay scrollbars. */
+.workspace scrollbar { background: @shadow; border: 0; }
 .workspace scrollbar.vertical {
   -GtkScrollbar-has-backward-stepper: true;
   -GtkScrollbar-has-forward-stepper: true;
 }
-.workspace .inboxRow scrollbar.vertical {
-  -GtkScrollbar-has-backward-stepper: false;
-  -GtkScrollbar-has-forward-stepper: false;
-}
 .workspace scrollbar trough {
-  background: repeating-linear-gradient(135deg, @accentSurface, @accentSurface 2px,
-    shade(@accentSurface, 1.38) 2px, shade(@accentSurface, 1.38) 3px);
-  box-shadow: inset 1px 1px 3px alpha(@scrim, .55);
+  background: repeating-linear-gradient(135deg, @enamelDeep, @enamelEdge 1px, @enamelRaised 2px, @enamel 4px);
+  box-shadow: inset 0 0 4px @shadow;
 }
 .workspace scrollbar slider, .workspace scrollbar button {
-  background:
-    repeating-linear-gradient(to bottom, @accentSurface, @accentSurface 1px,
-      @accentBright 1px, @accentBright 2px, transparent 2px, transparent 3px) center / 9px 8px no-repeat,
-    linear-gradient(to right, alpha(@reflection, .43), alpha(@reflection, .12) 42%,
-      alpha(@scrim, .08) 52%, alpha(@scrim, .26)),
-    @accent;
   border: 0;
   border-radius: 0;
   margin: 0;
   padding: 0;
-  min-height: 16px;
-  min-width: 16px;
-  box-shadow: inset 1px 1px @accentHighlight, inset -1px -1px @accentMuted,
-    inset 2px 2px alpha(@info, .5), inset -2px -2px alpha(@accentSurface, .32);
+  min-height: 20px;
+  min-width: 20px;
+}
+.workspace scrollbar slider {
+  background:
+    repeating-linear-gradient(to bottom, @glassDeep, @glassDeep 1px,
+      @glassLight 1px, @glassLight 2px, transparent 2px, transparent 4px) center / 8px 10px no-repeat,
+    linear-gradient(to right, @glassEdge, @glassRaised 40%, @glass);
+  box-shadow: inset 1px 1px @accentHighlight, inset -1px -1px @glassDeep, 0 0 0 1px @shadow;
 }
 .workspace scrollbar.vertical slider { min-height: 28px; }
 .workspace scrollbar.horizontal slider { min-width: 28px; }
+/* Draw the chevrons at their final size without scaling GTK's stepper icons. */
 .workspace scrollbar button {
-  background: linear-gradient(@info, @accentBright 46%, @accent 54%, @accentBright);
-  color: @accentSurface;
-  min-height: 18px;
-  -gtk-icon-shadow: 0 1px @accentHighlight;
-  -gtk-icon-transform: scale(1.3);
+  color: transparent;
+  background-color: @enamel;
+  background-position: 6px center, 10px center;
+  background-size: 4px 6px;
+  background-repeat: no-repeat;
+  min-height: 22px;
+  box-shadow: inset 0 1px @enamelLight, inset 0 -1px @shadow, inset 0 -4px 4px @enamelDeep;
 }
-.workspace scrollbar button:hover {
-  background: linear-gradient(@accentHighlight, @info 46%, @accentBright 54%, @info);
+.workspace scrollbar button.up {
+  background-image:
+    linear-gradient(135deg, transparent 35%, @glassHighlight 35%, @glassHighlight 65%, transparent 65%),
+    linear-gradient(225deg, transparent 35%, @glassHighlight 35%, @glassHighlight 65%, transparent 65%);
 }
-.workspace scrollbar slider:hover { background-color: @accentBright; }
-.workspace scrollbar button:active {
-  background: linear-gradient(@accent, @accentBright);
-  box-shadow: inset 1px 1px 2px @accentSurface, inset -1px -1px @info;
+.workspace scrollbar button.down {
+  background-image:
+    linear-gradient(45deg, transparent 35%, @glassHighlight 35%, @glassHighlight 65%, transparent 65%),
+    linear-gradient(315deg, transparent 35%, @glassHighlight 35%, @glassHighlight 65%, transparent 65%);
 }
-.workspace scrollbar slider:active { background-color: @focus; }
+.workspace scrollbar button:hover { background-color: @enamelRaised; }
+.workspace scrollbar slider:hover { box-shadow: inset 0 0 0 1px @accentHighlight; }
+.workspace scrollbar button:active { background-color: @enamelDeep; }
+.workspace scrollbar slider:active { background: @glassEdge; }
+.workspace .inboxRow scrollbar.vertical {
+  -GtkScrollbar-has-backward-stepper: false;
+  -GtkScrollbar-has-forward-stepper: false;
+}
+.workspace .inboxRow scrollbar.vertical slider { min-width: 12px; min-height: 16px; }
+.workspace .inboxRow scrollbar.horizontal slider { min-height: 12px; }
 
 @import "desktop.css";
 @import "dialogs.css";

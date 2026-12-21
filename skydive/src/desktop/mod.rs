@@ -181,9 +181,10 @@ impl Component for Desktop {
     }
     fn init(
         opts: Options,
-        _window: Self::Root,
+        window: Self::Root,
         sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
+        view::load_styles(gtk::prelude::WidgetExt::display(&window));
         apply_appearance(&opts);
         let app = relm4::main_application();
         let input = sender.input_sender();

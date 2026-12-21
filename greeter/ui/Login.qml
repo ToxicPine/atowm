@@ -81,7 +81,7 @@ Rectangle {
     }
 
     color: Theme.colors.surface
-    border.color: Theme.colors.borderStrong
+    border.color: Theme.colors.enamelEdge
     implicitHeight: fields.y + fields.implicitHeight + 21
     Image {
         anchors.fill: parent
@@ -96,38 +96,41 @@ Rectangle {
         width: parent.width - 2
         height: 36
         gradient: Gradient {
-            GradientStop { position: 0; color: Theme.colors.primaryBright }
-            GradientStop { position: .48; color: Theme.colors.primary }
-            GradientStop { position: .5; color: Theme.colors.primaryShade }
-            GradientStop { position: 1; color: Theme.colors.primaryShadow }
+            GradientStop { position: 0; color: Theme.colors.enamelDeep }
+            GradientStop { position: .18; color: Theme.colors.enamel }
+            GradientStop { position: .46; color: Theme.colors.enamelRaised }
+            GradientStop { position: .79; color: Theme.colors.enamel }
+            GradientStop { position: 1; color: Theme.colors.enamelDeep }
         }
-        Rectangle { width: parent.width; height: 1; color: Theme.colors.primaryHighlight }
+        Rectangle { width: parent.width; height: 1; color: Theme.colors.enamelLight }
         CenteredText {
-            x: 17
-            opticalOffset: 1
-            text: "»"
-            color: Theme.colors.accentHighlight
-            font { family: "DejaVu Sans"; bold: true; pixelSize: 21 }
-        }
-        CenteredText {
-            x: 42
+            x: 18
             text: "SIGN IN"
             color: Theme.colors.textStrong
             font { family: "Orbitron"; bold: true; letterSpacing: 1; pixelSize: 15 }
         }
         CenteredText {
+            id: clock
             anchors.right: parent.right
             anchors.rightMargin: 18
             sample: "00:00"
             opticalOffset: 1
+            text: form.time
+            color: Theme.colors.steelText
+            font { family: "JetBrains Mono"; pixelSize: 14; bold: true }
+        }
+        CenteredText {
+            anchors.right: clock.left
+            anchors.rightMargin: 20
             width: parent.width / 2
             horizontalAlignment: Text.AlignRight
             elide: Text.ElideRight
-            text: (form.choosing ? "" : user.text + "    ") + form.time
-            color: Theme.colors.text
-            font { family: "JetBrains Mono"; pixelSize: 14; bold: true }
+            text: form.choosing ? "" : user.text
+            color: Theme.colors.textSecondary
+            font { family: "JetBrains Mono"; pixelSize: 13 }
         }
-        Rectangle { y: parent.height; width: parent.width; height: 1; color: Theme.colors.accent }
+        Rectangle { y: parent.height - 2; width: parent.width; height: 1; color: Theme.colors.shadow }
+        Rectangle { y: parent.height - 1; width: parent.width; height: 2; color: Theme.colors.glassLight }
     }
     Column {
         id: fields
@@ -165,7 +168,7 @@ Rectangle {
                 selectedTextColor: Theme.colors.textOnFill
                 background: Rectangle {
                     color: Theme.colors.surfaceInset
-                    border.color: parent.activeFocus ? Theme.colors.focus : Theme.colors.borderStrong
+                    border.color: parent.activeFocus ? Theme.colors.glassLight : Theme.colors.border
                 }
                 onAccepted: form.submit()
             }

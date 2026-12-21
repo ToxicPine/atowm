@@ -9,15 +9,47 @@ let
   explicitTlp = options.services.tlp.enable.highestPrio < (lib.mkDefault true).priority
     && config.services.tlp.enable;
   settings = pkgs.writeText "atowm.json" (builtins.toJSON {
-    inherit (cfg) controllers notifications statusItems topBar;
+    inherit (cfg) controllers notifications sidebar statusItems topBar;
   });
   hostSway = config.programs.sway.package.override {
     sway-unwrapped = pkgs.callPackage ./sway { };
   };
+  mesh = "${cfg.package}/share/atowm/mesh.png";
+  wallpaperOptions = defaults: {
+    image = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = defaults.image;
+      defaultText = if defaults ? outputs then "The session wallpaper" else "The bundled mesh";
+      description = "Wallpaper file, or null for a solid background. An absolute string is read at login.";
+    };
+    mode = lib.mkOption {
+      type = lib.types.nullOr (lib.types.enum [ "fill" "fit" "stretch" "center" "tile" ]);
+      default = defaults.mode;
+      defaultText = lib.literalExpression (if defaults ? outputs then "config.programs.atowm.wallpaper.mode" else "null");
+      description = "Sway image scaling. Null tiles the bundled mesh and fills the display for other images.";
+    };
+    color = lib.mkOption {
+      type = lib.types.nullOr (lib.types.strMatching "#[0-9a-fA-F]{6}");
+      default = defaults.color;
+      defaultText = lib.literalExpression (if defaults ? outputs then "config.programs.atowm.wallpaper.color" else "null");
+      description = "Solid background or fallback behind the image. Null uses the theme canvas.";
+    };
+  };
+  # Sway parses the config first, then expands image paths with wordexp.
+  swayString = value: builtins.replaceStrings [ "$" ] [ "$$" ] (builtins.toJSON value);
+  background = output: { image, mode, color, ... }:
+    let
+      base = if color == null then "$atowmCanvas" else color;
+      scale = if mode != null then mode else if image == mesh then "tile" else "fill";
+      source = if image == null then "${base} solid_color"
+        else "${swayString (lib.escapeShellArg "${image}")} ${scale} ${base}";
+    in "output ${swayString output} bg ${source}";
   swayConfig = pkgs.writeText "atowm-sway.conf" ''
     include /etc/sway/config.d/nixos.conf
     include ${cfg.package}/share/atowm/sway.conf
-    output * bg ${cfg.package}/share/atowm/mesh.png tile
+    ${background "*" cfg.wallpaper}
+    ${lib.concatStringsSep "\n" (lib.mapAttrsToList background cfg.wallpaper.outputs)}
+    include ''${XDG_CONFIG_HOME:-$HOME/.config}/atowm/wallpaper.conf
     bindsym Mod4+Shift+e exec ${pkgs.sway-unwrapped}/bin/swaynag -t warning -m 'End the atowm session and close all applications?' -b 'End session' 'swaymsg exit'
     exec ${cfg.package}/bin/atowm session --config ${settings}
     ${cfg.extraSwayConfig}
@@ -56,6 +88,18 @@ in {
       default = { Terminal = [ "kitty" ]; };
       example = { Agent = [ "kitty" "codex" ]; Terminal = [ "kitty" ]; };
       description = "The selected application acquires the workspace controller lock at launch. The first name alphabetically is selected by default.";
+    };
+    wallpaper = wallpaperOptions { image = mesh; mode = null; color = null; } // {
+      outputs = lib.mkOption {
+        type = lib.types.attrsOf (lib.types.submodule { options = wallpaperOptions cfg.wallpaper; });
+        default = { };
+        description = "Wallpaper overrides by Sway output name or identifier. Omitted fields inherit the session settings.";
+      };
+    };
+    sidebar.maxDockedRows = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 3;
+      description = "Maximum rows before scrolling in each expanded bottom section (Working and Snoozed).";
     };
     topBar = {
       clock = {

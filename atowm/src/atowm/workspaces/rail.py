@@ -2,18 +2,25 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping
-from dataclasses import dataclass, replace
+from collections.abc import Callable
+from dataclasses import replace
+from typing import TYPE_CHECKING
 
+import cairo
 from atowm_common.colors import accent
 
-from atowm.model import Catalogue, Task
-from atowm.ui.bindings import Gtk
-from atowm.ui.motion import Transition, enabled
-from atowm.ui.widgets import box, label, optical_label
+from atowm.model import SECTIONS, Catalogue, Task
+from atowm.theme import chrome
+from atowm.ui.bindings import GLib, Gtk, Layer
+from atowm.ui.motion import RESIZE, Transition, ease_in_out, enabled
+from atowm.ui.shortcuts import LEGEND
+from atowm.ui.widgets import box, button, label, optical_label, set_class
+
+if TYPE_CHECKING:
+    from atowm.session.shell import Shell
 
 WIDTH = 244
-EDGE = 7
+DEFAULT_DOCKED_ROWS = 3
 
 
 class Monitors:
@@ -27,13 +34,7 @@ class Monitors:
             return
         color = accent(len(self.styles))
         provider = Gtk.CssProvider()
-        provider.load_from_data(
-            (
-                f".stripe {{ background: {color}; box-shadow: 1px 0 6px alpha({color},.38); }}"
-                f".target {{ box-shadow: inset 3px 0 {color}; }}"
-                f".combo {{ color: {color}; }}"
-            ).encode()
-        )
+        provider.load_from_data(f"@define-color outputAccent {color};".encode())
         self.styles[output] = provider
 
     def apply(self, widget: Gtk.Widget, output: str) -> None:
@@ -41,97 +42,171 @@ class Monitors:
             self.styles[output], Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1
         )
 
-    def stripe(self, output: str, focused: bool, animate: bool = False) -> Gtk.Box:
-        mark = box(style="stripe")
-        mark.set_size_request(3, -1)
-        self.apply(mark, output)
-        if not focused:
-            mark.get_style_context().add_class("secondary-output")
-        if animate:
-
-            def highlight(progress: float) -> None:
-                mark.set_opacity(progress)
-                inset = round(11 * (1 - progress))
-                mark.set_margin_top(inset)
-                mark.set_margin_bottom(inset)
-
-            highlight(0)
-            Transition(mark, highlight).play(1, 165)
-        return mark
+    def remove(self, widget: Gtk.Widget, output: str) -> None:
+        widget.get_style_context().remove_provider(self.styles[output])
 
 
-class Rail(Gtk.Stack):
-    """Switch widths once per toggle so tiled clients only have to resize once."""
-
-    def __init__(self, toggle: Callable[[], None]) -> None:
-        super().__init__()
-        self.set_homogeneous(False)
-        self.body = box(True, style="rail")
-        self.body.set_size_request(WIDTH, -1)
-        self.add_named(self.body, "open")
-        self.edge = Gtk.Button()
-        self.edge.set_name("railEdge")
-        self.edge.set_size_request(EDGE, -1)
-        self.edge.set_tooltip_text("Expand sidebar  ·  Super+B")
-        self.edge.get_accessible().set_name("Expand sidebar")
-        self.edge.connect("clicked", lambda _: toggle())
-        grip = box(style="grip")
-        grip.set_size_request(-1, 52)
-        grip.set_valign(Gtk.Align.CENTER)
-        self.edge.add(grip)
-        self.add_named(self.edge, "collapsed")
-
-    def collapse(self, collapsed: bool) -> None:
-        self.set_visible_child_name("collapsed" if collapsed else "open")
-
-
-@dataclass
-class Row:
-    widget: Gtk.Box
-    snapshot: Task
-    output: str | None
-    focused: bool
-
-
-class WorkspaceList(Gtk.Box):
-    """Keep unchanged buttons, timers and in-flight focus cues alive across updates."""
+class RailBody(Gtk.Box):
+    """Paint the frame in one coordinate space, under the native GTK controls."""
 
     def __init__(self) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
-        self.rows: dict[str, Row] = {}
+        self.set_size_request(WIDTH, -1)
+        self.get_style_context().add_class("rail")
+        self._headers: list[Gtk.Widget] = []
+        lip = box()
+        lip.set_size_request(-1, chrome.LIP)
+        self.add(lip)
+        self.connect("draw", self.paint)
 
-    def sync(
-        self,
-        tasks: Mapping[str, Task],
-        visible: dict[str, str],
-        focused: str,
-        build: Callable[[str, Task], Gtk.Box],
-    ) -> None:
-        for name in self.rows.keys() - tasks.keys():
-            self.rows.pop(name).widget.destroy()
-        for name, task in tasks.items():
-            row = self.rows.get(name)
-            output = visible.get(name)
-            selected = name == focused
-            if row and (row.snapshot, row.output, row.focused) == (task, output, selected):
+    def add_section(self, section: Gtk.Widget, header: Gtk.Widget, *, expand: bool = False) -> None:
+        self._headers.append(header)
+        self.pack_start(section, expand, True, 0)
+
+    def paint(self, widget: Gtk.Widget, cr: cairo.Context) -> None:
+        chrome.rail(self, cr)
+        _, top, _, bottom = cr.clip_extents()
+        first = True
+        for header in self._headers:
+            if not header.get_mapped():
                 continue
-            if row:
-                self.rows.pop(name).widget.destroy()
-            widget = build(name, task)
-            self.rows[name] = Row(widget, replace(task), output, selected)
-            self.add(widget)
-            widget.show_all()
-        if list(self.rows) != list(tasks):
-            self.rows = {name: self.rows[name] for name in tasks}
-            for index, row in enumerate(self.rows.values()):
-                self.reorder_child(row.widget, index)
+            origin = header.translate_coordinates(self, 0, 0)
+            if origin is None:
+                continue
+            # Both bevels turn 10px into the divider outside the header.
+            height = header.get_allocated_height()
+            if origin[1] - chrome.JOIN >= bottom:
+                break
+            if origin[1] + height + chrome.JOIN <= top:
+                first = False
+                continue
+            cr.save()
+            cr.translate(0, origin[1])
+            chrome.band(
+                cr,
+                self.get_allocated_width(),
+                height,
+                first=first,
+                hover=bool(header.get_state_flags() & Gtk.StateFlags.PRELIGHT),
+            )
+            cr.restore()
+            first = False
+
+
+def grip(toggle: Callable[[], None], *, collapsed: bool) -> Gtk.Button:
+    action = "Expand sidebar" if collapsed else "Collapse sidebar"
+    button = Gtk.Button()
+    button.get_style_context().add_class("grip")
+    button.set_size_request(chrome.GRIP_WIDTH, chrome.GRIP_HEIGHT)
+    button.set_tooltip_text(f"{action}  ·  Super+B")
+    button.get_accessible().set_name(action)
+    button.connect("clicked", lambda _: toggle())
+    button.connect("draw", chrome.grip, collapsed)
+    return button
+
+
+def footer(toggle: Gtk.Button) -> Gtk.Overlay:
+    area = Gtk.Overlay()
+    base = box(style="grain")
+    base.set_margin_end(chrome.RIM)
+    legend = box(True, 1, "legend")
+    legend.set_margin_start(6)
+    legend.set_margin_end(4)
+    legend.set_margin_top(6)
+    legend.set_margin_bottom(6)
+    legend.connect("draw", chrome.hints)
+    for shortcut, title in LEGEND:
+        row = box(spacing=7)
+        row.add(label(title))
+        rule = Gtk.Separator()
+        rule.set_valign(Gtk.Align.CENTER)
+        row.pack_start(rule, True, True, 0)
+        row.add(label(shortcut, "shortcut"))
+        legend.add(row)
+    base.pack_start(legend, True, True, 0)
+    area.add(base)
+    toggle.set_halign(Gtk.Align.END)
+    toggle.set_valign(Gtk.Align.CENTER)
+    area.add_overlay(toggle)
+    return area
+
+
+class Rail(Gtk.Stack):
+    """Only the expanded rail reserves space. The closed tab is its own small surface."""
+
+    def __init__(
+        self, window: Gtk.Window, catalogue: Catalogue, toggle: Callable[[], None], max_docked_rows: int
+    ) -> None:
+        super().__init__()
+        self.window = window
+        self.set_homogeneous(False)
+        self.body = RailBody()
+        self.sections = {name: Section(name, catalogue, max_docked_rows) for name in SECTIONS}
+        for name, group in self.sections.items():
+            self.body.add_section(group, group.header, expand=name == "Active")
+        self.handle = grip(toggle, collapsed=False)
+        self.body.add(footer(self.handle))
+        self.add_named(self.body, "open")
+        self.edge = grip(toggle, collapsed=True)
+        self.add_named(self.edge, "collapsed")
+
+    def collapse(self, collapsed: bool) -> None:
+        Layer.set_exclusive_zone(self.window, -1 if collapsed else WIDTH)
+        Layer.set_anchor(self.window, Layer.Edge.TOP, not collapsed)
+        Layer.set_margin(self.window, Layer.Edge.BOTTOM, 10 if collapsed else 0)
+        self.set_visible_child_name("collapsed" if collapsed else "open")
+
+
+class Row(Gtk.Box):
+    """Keep task content, branch subscriptions and clocks alive across focus moves."""
+
+    def __init__(self, ui: Shell, task: Task) -> None:
+        super().__init__()
+        self.snapshot = replace(task)
+        self.output: str | None = None
+        self.focused = False
+        self.get_style_context().add_class("row")
+        self.gutter = box()
+        self.gutter.set_size_request(3, -1)
+        self.add(self.gutter)
+        content = Gtk.Overlay()
+        self.open_button = Gtk.Button()
+        self.open_button.add(ui.activity.content(task))
+        self.open_button.connect("clicked", lambda _: ui.open(task))
+        content.add(self.open_button)
+        actions = button("⋯", lambda b: ui.actions(b, task), "Task actions", "actions")
+        actions.set_halign(Gtk.Align.END)
+        actions.set_valign(Gtk.Align.START)
+        content.add_overlay(actions)
+        self.pack_start(content, True, True, 0)
+
+    def highlight(self, ui: Shell, output: str | None, focused: bool, animate: bool) -> None:
+        if (self.output, self.focused) == (output, focused):
+            return
+        if output != self.output:
+            if self.output:
+                ui.monitors.remove(self.gutter, self.output)
+            if output:
+                ui.monitors.apply(self.gutter, output)
+            set_class(self.gutter, "stripe", output is not None)
+            set_class(self, "row", output is None)
+            set_class(self, "selected", output is not None)
+        self.output, self.focused = output, focused
+        set_class(self.gutter, "arriving", focused and animate)
+        set_class(self, "secondary-output", output is not None and not focused)
+        tip = output + (" · Keyboard focus" if focused else "") if output else None
+        self.open_button.set_tooltip_text(tip)
 
 
 class Section(Gtk.Box):
     """Keep the header in place and scroll only the tasks under it."""
 
-    def __init__(self, name: str, catalogue: Catalogue) -> None:
+    def __init__(self, name: str, catalogue: Catalogue, max_docked_rows: int) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        top = name in ("Pinned", "Active")
+        self.limit = None if top else max_docked_rows
+        if not top:
+            self.get_style_context().add_class("docked")
         self.name = name
         self.catalogue = catalogue
         self.header = Gtk.ToggleButton()
@@ -139,61 +214,154 @@ class Section(Gtk.Box):
         self.header.get_accessible().set_name(name)
         self.header.set_active(name == "Active")
         strip = box(spacing=8)
-        self.arrow = optical_label("", "chevron")
-        self.arrow.set_size_request(12, -1)
-        strip.add(self.arrow)
+        fold = box(style="fold")
+        fold.set_valign(Gtk.Align.CENTER)
+        self.arrow = Gtk.DrawingArea()
+        self.arrow.connect("draw", chrome.fold, self.header)
+        self.arrow.set_size_request(19, 11)
+        fold.add(self.arrow)
+        strip.add(fold)
         strip.pack_start(optical_label(name.upper(), "section"), True, True, 0)
-        self.signal = label("")
-        self.signal.set_name("alert")
-        strip.add(self.signal)
-        self.count = optical_label("", "count")
+        self.count = optical_label("00", "count")
+        self.count.set_xalign(0.5)
         strip.add(self.count)
         self.header.add(strip)
         self.add(self.header)
 
-        # Keep on-screen workspaces outside both the fold and its scrolling viewport.
-        self.onscreen = WorkspaceList()
+        # On-screen workspaces stay visible even when their section is folded.
+        self.members: dict[str, Row] = {}
+        self.onscreen = box(True)
+        self.onscreen.set_margin_end(chrome.RIM)
+        self.onscreen.connect_after("draw", chrome.selection_corner)
         self.add(self.onscreen)
-        self.rows = WorkspaceList()
-        self.reveal = Gtk.Revealer()
-        top = name in ("Pinned", "Active")
-        self.reveal.set_transition_type(
-            Gtk.RevealerTransitionType.SLIDE_DOWN if top else Gtk.RevealerTransitionType.SLIDE_UP
-        )
-        self.reveal.add(self.rows)
-        # A sliding revealer allocates its child the full natural height.
-        # The viewport must enclose it to keep long lists scrollable.
+        self.rows = box(True)
         self.scroll = Gtk.ScrolledWindow()
+        self.scroll.set_margin_end(chrome.RIM)
         self.scroll.set_propagate_natural_height(True)
-        self.scroll.add(self.reveal)
+        self.scroll.add(self.rows)
         self.pack_start(self.scroll, False, True, 0)
         self.show_all()
         self.set_no_show_all(True)
-        self.has_scroll_rows = False
+        self.visible_rows: list[Row] = []
+        self.hidden_rows: list[Row] = []
+        self.page: list[Row] = []
+        if not top:
+            # A branch label can arrive after the initial layout.
+            self.rows.connect("size-allocate", self.fit)
+        self.set_visible(name == "Active")
         self.header.connect("toggled", self.toggle)
-        self.reveal.connect("notify::child-revealed", self.update_scrollbar)
+        self.fold = Transition(self, self.resize)
+        self.extent = 0
+        self.connect("unmap", self.settle)
         self.toggle(self.header)
 
-    def update_scrollbar(self, *_: object) -> None:
-        # A native scrollbar imposes a minimum height even for an empty list.
-        # Let the fold animate all the way to zero before reserving any space.
-        opened = self.has_scroll_rows and self.header.get_active() and self.reveal.get_child_revealed()
+    def update_scrollbar(self) -> None:
+        # Steppers impose a minimum height. Reserve them only after opening.
+        opened = self.fold.tick is None and self.fold.value == 1 and bool(self.hidden_rows or self.page)
         self.scroll.set_policy(
             Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC if opened else Gtk.PolicyType.EXTERNAL
         )
 
     def toggle(self, button: Gtk.ToggleButton) -> None:
         opened = button.get_active()
-        self.arrow.set_text("▾" if opened else "▸")
-        self.reveal.set_transition_duration(150 if enabled(self.catalogue) else 0)
-        self.reveal.set_reveal_child(opened)
-        self.signal.set_visible(not opened)
+        self.arrow.queue_draw()
+        if self.limit and len(self.visible_rows) >= self.limit:
+            # The last fixed row moves into the viewport. A saved scroll
+            # offset would hide that workspace as soon as the section opens.
+            if opened:
+                self.scroll.get_vadjustment().set_value(0)
+            self.arrange()
+            self.settle()
+            return
+        if not self.hidden_rows or not self.get_mapped() or not enabled(self.catalogue):
+            self.settle()
+            return
+        # Animate the visible viewport, never the full height of a long list.
+        # A reversal keeps the same span and starts at the last painted height.
+        if self.fold.tick is None:
+            self.extent = self.opening_height() if opened else self.scroll.get_allocated_height()
+        self.scroll.show()
+        self.resize(self.fold.value)
+        self.fold.play(float(opened), RESIZE, self.settle, curve=ease_in_out)
         self.update_scrollbar()
 
-    def refresh(self, hidden: Collection[Task], visible_count: int) -> None:
-        total = len(hidden) + visible_count
-        self.has_scroll_rows = bool(hidden)
-        self.set_visible(bool(total) or self.name == "Active")
-        self.count.set_text(f"{total:02}")
-        self.signal.set_text("●" if any(task.attention for task in hidden) else "")
+    def opening_height(self) -> int:
+        natural = self.page_height() or self.rows.get_preferred_height()[1]
+        # Active already occupies the spare space. Other sections can grow
+        # only into the space left after reserving headers and fixed rows.
+        container = self if self.name == "Active" else self.get_parent()
+        assert container is not None
+        available = container.get_allocated_height() - container.get_preferred_height()[0]
+        return min(natural, max(1, available))
+
+    def resize(self, fraction: float) -> None:
+        self.scroll.set_max_content_height(round(self.extent * fraction))
+
+    def settle(self, *_: object) -> None:
+        self.fold.stop()
+        opened = self.header.get_active()
+        self.fold.value = float(opened)
+        self.scroll.set_visible(opened)
+        self.fit()
+        self.update_scrollbar()
+
+    def page_height(self) -> int:
+        return sum(row.get_preferred_height()[1] for row in self.page)
+
+    def fit(self, *allocation: object) -> None:
+        if self.fold.tick is not None:
+            return
+        height = self.page_height() or -1
+        if height != self.scroll.get_max_content_height():
+            self.scroll.set_max_content_height(height)
+            if allocation:
+                # GTK ignores resize requests while it is allocating children.
+                GLib.idle_add(self.scroll.queue_resize)
+
+    def arrange(self) -> None:
+        fixed, scrolling = self.visible_rows, self.hidden_rows
+        if self.limit:
+            # Count fixed rows towards the cap. If they fill every slot, let
+            # the last slot scroll so even a one-row section remains usable.
+            if self.header.get_active() and len(self.members) > self.limit:
+                fixed = self.visible_rows[: self.limit - 1]
+                scrolling = self.visible_rows[len(fixed) :] + self.hidden_rows
+            slots = max(1, self.limit - len(fixed))
+            self.page = scrolling[:slots] if len(scrolling) > slots else []
+        for group, order in ((self.onscreen, fixed), (self.rows, scrolling)):
+            if group.get_children() != order:
+                for index, row in enumerate(order):
+                    parent = row.get_parent()
+                    if parent != group:
+                        if isinstance(parent, Gtk.Box):
+                            parent.remove(row)
+                        group.add(row)
+                    group.reorder_child(row, index)
+        if self.limit:
+            self.fit()
+
+    def sync(self, ui: Shell, tasks: dict[str, Task], animate: bool) -> None:
+        for name in self.members.keys() - tasks.keys():
+            self.members.pop(name).destroy()
+        visible: list[Row] = []
+        hidden: list[Row] = []
+        for name, task in tasks.items():
+            output = ui.visible.get(name)
+            row = self.members.get(name)
+            if row is None or row.snapshot != task:
+                if row:
+                    row.destroy()
+                row = self.members[name] = Row(ui, task)
+                row.show_all()
+            row.highlight(ui, output, name == ui.focused, animate)
+            (visible if output else hidden).append(row)
+        if visible == self.visible_rows and hidden == self.hidden_rows:
+            return
+        if len(tasks) != len(self.visible_rows) + len(self.hidden_rows):
+            self.set_visible(bool(tasks) or self.name == "Active")
+            self.count.set_text(f"{len(tasks):02}")
+        if self.limit and visible != self.visible_rows:
+            self.scroll.get_vadjustment().set_value(0)
+        self.visible_rows, self.hidden_rows = visible, hidden
+        self.arrange()
         self.update_scrollbar()

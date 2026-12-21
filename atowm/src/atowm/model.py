@@ -39,13 +39,18 @@ class Task:
 
     @property
     def elapsed(self) -> str:
+        return self.elapsed_at(time.monotonic())[0]
+
+    def elapsed_at(self, now: float) -> tuple[str, float | None]:
+        """Display text and the monotonic instant when it next changes."""
         if self.started is None:
-            return ""
-        minutes, seconds = divmod(int(time.monotonic() - self.started), 60)
-        if minutes < 60:
-            return f"{minutes}:{seconds:02}"
+            return "", None
+        minutes, seconds = divmod(int(now - self.started), 60)
+        if not minutes:
+            return f"{seconds}s", self.started + seconds + 1
+        next_change = self.started + (minutes + 1) * 60
         hours, minutes = divmod(minutes, 60)
-        return f"{hours}:{minutes:02}:{seconds:02}"
+        return (f"{hours}h {minutes}m" if hours else f"{minutes}m"), next_change
 
     @property
     def section(self) -> str:
@@ -77,8 +82,10 @@ class Task:
             self.pinned = not self.pinned
         elif action == "snooze":
             self.status = "snoozed"
-        elif action == "wake":
+        elif action in ("wake", "activate"):
             self.status = "active"
+            if action == "activate":
+                self.attention = ""
         else:
             raise ValueError("Unknown action")
 
@@ -169,6 +176,30 @@ class Catalogue:
         except OSError:
             self.tasks.pop(0)
             self.projects = previous
+            raise
+
+    def update_task(self, task: Task, action: str, value: str = "") -> bool:
+        # Rows, controllers and windows share this object. Roll back in place.
+        before = vars(task).copy()
+        task.update(action, value)
+        if action in RUN_ACTIONS and vars(task) == before:
+            return False
+        # A running clock is session-only. Persist only a change of outcome.
+        if task.project and (action not in RUN_ACTIONS or task.outcome != before["outcome"]):
+            try:
+                self.save()
+            except OSError:
+                vars(task).update(before)
+                raise
+        return True
+
+    def set_collapsed(self, collapsed: bool) -> None:
+        previous = self.appearance
+        self.appearance = {**previous, "collapsed": collapsed}
+        try:
+            self.save()
+        except OSError:
+            self.appearance = previous
             raise
 
     def remember(self, entry: Launch) -> None:

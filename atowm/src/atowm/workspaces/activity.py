@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
+import time
 from concurrent.futures import Future, ThreadPoolExecutor
-from math import tau
+from math import ceil
 from pathlib import Path
 
-import cairo
-from atowm_common.colors import rgb
-
-from atowm.model import Catalogue, Launch, Task
+from atowm.model import Launch, Task
 from atowm.projects import linked_head
+from atowm.ui import glyphs
 from atowm.ui.bindings import Gio, GLib, Gtk, Pango
-from atowm.ui.motion import enabled
 from atowm.ui.widgets import box, label
 
 STATUS_NAMES = {
@@ -24,59 +22,12 @@ STATUS_NAMES = {
 }
 
 
-class StatusIcon(Gtk.DrawingArea):
-    """Small stroke icons that do not depend on the installed icon theme."""
-
+class StatusIcon(glyphs.Icon):
     def __init__(self, kind: str) -> None:
-        super().__init__()
+        super().__init__(glyphs.WORK[kind])
         self.kind = kind
-        self.set_size_request(14, 14)
         self.get_style_context().add_class(kind)
-        self.connect("draw", self.paint)
-
-    def paint(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
-        color = widget.get_style_context().get_color(widget.get_state_flags())
-        cr.set_source_rgba(color.red, color.green, color.blue, color.alpha)
-        cr.translate(widget.get_allocated_width() / 2, widget.get_allocated_height() / 2)
-        cr.set_line_width(1.6)
-        cr.set_line_cap(cairo.LineCap.ROUND)
-        cr.set_line_join(cairo.LineJoin.ROUND)
-        if self.kind == "complete":
-            cr.move_to(-4.5, 0)
-            cr.line_to(-1.5, 3)
-            cr.line_to(4.5, -3.5)
-        elif self.kind == "stopped":
-            cr.rectangle(-3.5, -3.5, 7, 7)
-        elif self.kind == "failed":
-            cr.move_to(-3.5, -3.5)
-            cr.line_to(3.5, 3.5)
-            cr.move_to(-3.5, 3.5)
-            cr.line_to(3.5, -3.5)
-        elif self.kind == "attention":
-            cr.arc(0, 0, 5.5, 0, tau)
-            cr.move_to(0, -2.6)
-            cr.line_to(0, 0.3)
-            cr.move_to(0, 2.6)
-            cr.line_to(0, 2.6)
-        else:
-            # A stationary, open ring keeps the running cue with reduced motion.
-            cr.arc(0, 0, 4.5, -tau / 4, tau / 2)
-        cr.stroke()
-
-
-def fork(widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
-    cr.translate(0, (widget.get_allocated_height() - 14) / 2)
-    cr.set_source_rgb(*rgb("textMuted"))
-    cr.set_line_width(1.25)
-    cr.move_to(2.5, 4)
-    cr.rel_line_to(0, 6)
-    cr.move_to(2.5, 9)
-    cr.rel_line_to(7, -3)
-    cr.rel_line_to(0, -2)
-    cr.stroke()
-    for x, y in ((2.5, 2.5), (9.5, 2.5), (2.5, 11.5)):
-        cr.arc(x, y, 1.5, 0, tau)
-        cr.stroke()
+        self.get_accessible().set_name(STATUS_NAMES[kind])
 
 
 class Branch(Gtk.Box):
@@ -84,9 +35,9 @@ class Branch(Gtk.Box):
         super().__init__(spacing=5)
         self.cwd = cwd
         self.set_no_show_all(True)
-        icon = Gtk.DrawingArea()
+        icon = glyphs.Icon(glyphs.BRANCH)
+        icon.get_style_context().add_class("branch")
         icon.set_size_request(12, 14)
-        icon.connect("draw", fork)
         self.add(icon)
         self.name = label("", "branch", 32)
         self.name.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
@@ -200,27 +151,49 @@ class WorkspaceRow(Gtk.Box):
 
 
 class Activity:
-    def __init__(self, catalogue: Catalogue, pool: ThreadPoolExecutor) -> None:
-        self.catalogue = catalogue
+    def __init__(self, pool: ThreadPoolExecutor) -> None:
         self.worktrees = Worktrees(pool)
         self.clocks: dict[Gtk.Label, Task] = {}
         self.timer: int | None = None
+        self.deadline = 0.0
+
+    def update_clock(self, clock: Gtk.Label, task: Task, now: float) -> float | None:
+        text, deadline = task.elapsed_at(now)
+        if clock.get_text() != text:
+            clock.set_text(text)
+        return deadline
+
+    def schedule(self, deadline: float | None) -> None:
+        if deadline is None:
+            return
+        # Coalesce staggered starts into at most one wakeup per second.
+        now = time.monotonic()
+        deadline = max(now + 1, deadline)
+        if self.timer is not None and self.deadline <= deadline:
+            return
+        self.cancel_timer()
+        self.deadline = deadline
+        delay = ceil(1000 * (deadline - now))
+        self.timer = GLib.timeout_add(delay, self.tick)
 
     def tick(self) -> bool:
-        for clock, task in self.clocks.items():
-            elapsed = task.elapsed
-            if clock.get_text() != elapsed:
-                clock.set_text(elapsed)
-        return GLib.SOURCE_CONTINUE
+        self.timer = None
+        now = time.monotonic()
+        deadlines = (self.update_clock(w, task, now) for w, task in self.clocks.items())
+        self.schedule(min((t for t in deadlines if t is not None), default=None))
+        return GLib.SOURCE_REMOVE
 
-    def stop(self) -> None:
+    def cancel_timer(self) -> None:
         if self.timer is not None:
             GLib.source_remove(self.timer)
             self.timer = None
+
+    def stop(self) -> None:
+        self.cancel_timer()
         self.worktrees.stop()
 
     def status(self, task: Task, *, show_time: bool = True) -> Gtk.Box:
-        state = box(spacing=6)
+        state = box(spacing=2)
         if task.attention:
             kind = "attention"
         elif task.working:
@@ -229,37 +202,26 @@ class Activity:
             kind = task.outcome
         else:
             return state
-        icon: Gtk.Widget
-        if kind == "running" and enabled(self.catalogue):
-            spinner = Gtk.Spinner()
-            spinner.get_style_context().add_class("running")
-            spinner.set_size_request(12, 12)
-            spinner.set_valign(Gtk.Align.CENTER)
-            spinner.start()
-            icon = spinner
-        else:
-            icon = StatusIcon(kind)
-        icon.get_accessible().set_name(STATUS_NAMES[kind])
+        icon = StatusIcon(kind)
         state.set_tooltip_text(task.attention or STATUS_NAMES[kind])
         state.add(icon)
         if kind == "running" and show_time:
+            state.get_style_context().add_class("timed")
             clock = label(task.elapsed, "elapsed")
-            state.add(clock)
+            clock.set_xalign(0.5)
+            state.pack_start(clock, True, False, 0)
             clock.connect("map", lambda w: self.add_clock(w, task))
             clock.connect("unmap", self.remove_clock)
         return state
 
     def add_clock(self, clock: Gtk.Label, task: Task) -> None:
-        clock.set_text(task.elapsed)
         self.clocks[clock] = task
-        if self.timer is None:
-            self.timer = GLib.timeout_add(1000, self.tick)
+        self.schedule(self.update_clock(clock, task, time.monotonic()))
 
     def remove_clock(self, clock: Gtk.Label) -> None:
         self.clocks.pop(clock, None)
-        if not self.clocks and self.timer is not None:
-            GLib.source_remove(self.timer)
-            self.timer = None
+        if not self.clocks:
+            self.cancel_timer()
 
     def content(self, task: Task, *, compact: bool = False) -> WorkspaceRow:
         row = WorkspaceRow(task.project, task.title)

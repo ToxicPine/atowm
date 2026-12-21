@@ -71,6 +71,9 @@ def _scale(hue: float, chroma: float, *, shadows: float = 0.35, lights: float = 
 def _scales() -> dict[str, dict[int, str]]:
     # Every family has the same steps, regardless of where it is used.
     return {
+        "steel": _scale(275, 0.012, lights=0.10),
+        "oxide": _scale(10, 0.112, shadows=0.24),
+        "glacier": _scale(208, 0.068, shadows=0.15, lights=0.55),
         "graphite": _scale(325, 0.02, shadows=0.06),
         "wine": _scale(355, 0.08, shadows=0.18),
         "rose": _scale(8, 0.12, shadows=0.26, lights=0.26),
@@ -81,11 +84,32 @@ def _scales() -> dict[str, dict[int, str]]:
     }
 
 
+# Material names describe the finish, independent of the source color family.
+# The same roles feed CSS, vector drawing and native frame templates.
+MATERIALS = {
+    "steel": (
+        "steel",
+        {"Deep": 22, "Shade": 28, "": 36, "Light": 40, "Edge": 48, "Secondary": 84, "Text": 96},
+    ),
+    "enamel": ("oxide", {"Deep": 20, "Shade": 26, "": 32, "Raised": 40, "Edge": 52, "Light": 60}),
+    "glass": (
+        "glacier",
+        {"Deep": 26, "": 40, "Raised": 44, "Edge": 56, "Light": 72, "Text": 88, "Highlight": 98},
+    ),
+}
+
+
 def _ui(scales: dict[str, dict[int, str]]) -> dict[str, str]:
     """Assign reusable roles. Widgets own their gradients, opacity and state transitions."""
     neutral, surface, tint = scales["graphite"], scales["wine"], scales["rose"]
     ink, primary, accent = scales["pearl"], scales["red"], scales["ice"]
+    materials = {
+        name + variant: scales[family][tone]
+        for name, (family, variants) in MATERIALS.items()
+        for variant, tone in variants.items()
+    }
     return {
+        **materials,
         # Layers, ordered from recessed to elevated within each surface family.
         "canvasInset": neutral[18],
         "canvas": neutral[20],
@@ -100,15 +124,16 @@ def _ui(scales: dict[str, dict[int, str]]) -> dict[str, str]:
         "surfacePressed": tint[36],
         "selection": primary[40],
         "selectionMuted": tint[32],
-        # Foregrounds. Use the on-fill pair over saturated backgrounds.
+        # The on-fill pair is warm. Cyan surfaces use glassText and glassHighlight.
         "textStrong": ink[98],
         "text": ink[96],
         "textSecondary": ink[88],
         "textMuted": tint[80],
         "textSubtle": tint[72],
+        "textHint": scales["glacier"][72],
         "textOnFill": tint[94],
         "textOnFillMuted": tint[88],
-        "iconMuted": ink[56],
+        "iconMuted": scales["steel"][76],
         # Separators, outlines and interaction feedback.
         "divider": surface[28],
         "borderSubtle": tint[32],
@@ -139,7 +164,7 @@ def _ui(scales: dict[str, dict[int, str]]) -> dict[str, str]:
         "signalInfo": scales["cyan"][76],
         "signalSuccess": scales["green"][84],
         "signalWarning": scales["yellow"][76],
-        "signalDanger": scales["red"][68],
+        "signalDanger": scales["red"][72],
         "shadow": surface[12],
         "scrim": neutral[0],
         "reflection": neutral[100],

@@ -15,6 +15,7 @@ from atowm.ui.bindings import Gdk, Gtk
 class NoticeStyle:
     width: int
     height: int
+    gauge_steps: int
     top: int
     right: int
     shadow_left: int
@@ -23,6 +24,7 @@ class NoticeStyle:
     slide: int
     reveal_ms: int
     typing_ms: int
+    typing_limit: int
 
 
 with files("atowm_common").joinpath("ui.toml").open("rb") as source:

@@ -5,7 +5,13 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from atowm.model import Catalogue
-from atowm.ui.bindings import Gdk, Gtk
+from atowm.ui.bindings import Gdk, GLib, Gtk
+
+# Milliseconds. Short feedback, layout changes and modal entrances share a cadence.
+FEEDBACK = 110
+RESIZE = 155
+ENTER = 185
+EXIT = 120
 
 
 def enabled(catalogue: Catalogue) -> bool:
@@ -60,24 +66,30 @@ class Transition:
         start = self.value
         # Shorten a reversal proportionally. Pixel and stack distances take at most one duration.
         duration = milliseconds * 1000 * min(1.0, abs(target - start))
-        first: int | None = None
-
-        def frame(_: Gtk.Widget | None, clock: Gdk.FrameClock | None) -> bool:
-            nonlocal first
-            now = clock.get_frame_time() if clock else 0
-            if first is None:
-                first = now
-            t = min(1, (now - first) / duration) if duration else 1
-            self.value = target if t == 1 else start + (target - start) * curve(t)
-            self.draw(self.value)
-            if t < 1:
-                return True
-            self.tick = None
+        if not duration:
+            self.value = target
+            self.draw(target)
             if done:
                 done()
-            return False
+            return
 
-        if duration:
-            self.tick = self.widget.add_tick_callback(frame)
-        else:
-            frame(None, None)
+        # A newly mapped surface can spend its whole entrance negotiating
+        # layout. Only live surfaces should measure from the input event.
+        clock = self.widget.get_frame_clock()
+        first = GLib.get_monotonic_time() if clock and clock.get_frame_counter() >= 0 else None
+
+        def frame(_: Gtk.Widget, clock: Gdk.FrameClock) -> bool:
+            nonlocal first
+            now = clock.get_frame_time()
+            if first is None:
+                first = now
+            t = phase(now, first, first + duration)
+            if t == 1:
+                self.tick = None
+            self.value = target if t == 1 else start + (target - start) * curve(t)
+            self.draw(self.value)
+            if t == 1 and done:
+                done()
+            return t < 1
+
+        self.tick = self.widget.add_tick_callback(frame)

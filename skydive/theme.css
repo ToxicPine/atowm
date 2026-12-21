@@ -1,0 +1,22 @@
+/* Inset strokes leave the editor's wrapping width and scroll limit intact. */
+@media (prefers-contrast: no-preference) {
+  window.command {
+    border-radius: 0;
+    --editor-edge: var(--border-color);
+    box-shadow: inset 0 2px 3px var(--atowm-shadow), inset 0 0 0 1px var(--editor-edge);
+  }
+  window.command:focus-within { --editor-edge: var(--atowm-focus); }
+  .command textview, .command textview text {
+    color: var(--view-fg-color);
+    caret-color: var(--atowm-caret);
+  }
+  .command textview selection {
+    background-color: var(--atowm-selection);
+    color: var(--atowm-selection-text);
+  }
+  .command scrollbar slider {
+    background-color: var(--atowm-thumb);
+    border-radius: 0;
+  }
+  .command scrollbar slider:hover { background-color: var(--atowm-focus); }
+}

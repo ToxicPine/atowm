@@ -27,7 +27,11 @@ in (callPackage pyproject-nix.build.packages {
   (workspace.mkPyprojectOverlay { sourcePreference = "wheel"; })
   native
   (final: prev: {
-    atowm = member prev.atowm ./atowm;
+    atowm = (member prev.atowm ./atowm).overrideAttrs (old: {
+      preBuild = (old.preBuild or "") + ''
+        cp ${callPackage ./art/notice.nix { }}/*.png src/atowm/theme/art/
+      '';
+    });
     atowm-common = (member prev.atowm-common ./common).overrideAttrs (old: {
       preBuild = (old.preBuild or "") + ''
         cp ${callPackage ./common/palette.nix { }} src/atowm_common/palette.json

@@ -94,14 +94,11 @@ ShellRoot {
                         anchors.top: login.bottom
                         width: parent.width
                         height: 60
-                        color: Theme.colors.surfaceHigh
-                        border.color: Theme.colors.border
-                        Image {
-                            anchors.fill: parent
-                            anchors.margins: 1
-                            source: "mesh.png"
-                            fillMode: Image.Tile
-                            opacity: .42
+                        color: Theme.colors.surfaceRaised
+                        border.color: Theme.colors.enamelEdge
+                        Rectangle {
+                            x: 1; y: 1; width: parent.width - 2; height: 1
+                            color: Theme.colors.shadow
                         }
                         LoginButton {
                             id: session

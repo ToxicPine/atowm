@@ -62,12 +62,13 @@ def exercise(conn: socket.socket) -> None:
         original,
         shaded,
     )
-    meter = "896,117 366x3"
+    # Only the inset six-pixel column changes as the ribs drain.
+    meter = "901,41 6x72"
+    frame = ("896,34 5x86", "907,34 5x86", "896,119 366x1")
     before = corner(meter)
-    # All three RGB rows, including the bottom edge, belong to the same track.
-    row = 366 * 3
-    assert before[-3 * row :] == before[-row:] * 3, "extra border under countdown"
-    time.sleep(0.32)
+    edges = [corner(region) for region in frame]
+    time.sleep(0.55)
+    assert [corner(region) for region in frame] == edges, "countdown crossed the frame"
     assert (corner(meter) != before) == (sys.argv[2] == "1"), "unexpected timer motion"
     keys("-k", "Return")
     receive(conn, "create_session")

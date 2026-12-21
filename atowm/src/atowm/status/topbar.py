@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
-from math import pi, tau
+from math import tau
 
 import cairo
 from atowm_common.colors import rgb
@@ -16,13 +16,13 @@ from atowm.model import Catalogue
 from atowm.session import outputs
 from atowm.status.battery import Battery, BatteryIndicator, BatteryMonitor
 from atowm.status.capture import PipeWire, Source, direct_recorder
-from atowm.status.icons import draw_status_slash
 from atowm.status.indicators import CaptureControl, Lamp
 from atowm.status.item import StatusButton, StatusItem
 from atowm.status.network import Link, connection
-from atowm.theme import BAR_HEIGHT
+from atowm.theme import BAR_HEIGHT, chrome
+from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, GLib, GObject, Gtk, Layer
-from atowm.ui.widgets import box, label
+from atowm.ui.widgets import box, label, set_class
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -105,6 +105,7 @@ class TopBar:
         Layer.auto_exclusive_zone_enable(win)
         bar = box(style="topbar")
         bar.set_size_request(-1, BAR_HEIGHT)
+        bar.connect("draw", chrome.topbar)
         win.add(bar)
         self.network = Network()
         bar.pack_start(self.network, True, True, 0)
@@ -114,16 +115,15 @@ class TopBar:
         self.controls.set_can_focus(False)
         self.controls.set_tooltip_text("System controls  ·  Super+C")
         self.controls.get_accessible().set_name("System controls")
-        sliders = Gtk.DrawingArea()
+        sliders = glyphs.Icon(glyphs.SLIDERS)
         sliders.set_size_request(26, 24)
-        sliders.connect("draw", self.draw_controls)
         self.controls.add(sliders)
         self.inbox = Gtk.Button()
         self.inbox.set_name("inboxButton")
         self.inbox.set_can_focus(False)
-        self.bell = Gtk.DrawingArea()
+        self.bell = glyphs.Icon(glyphs.BELL)
         self.bell.set_size_request(26, 24)
-        self.bell.connect("draw", self.draw_bell)
+        self.bell.connect_after("draw", self.draw_badge)
         self.inbox.add(self.bell)
         indicators = box(style="indicators")
         self.lamps = {source: Lamp(source, catalogue, controls.get(source)) for source in Source}
@@ -150,46 +150,22 @@ class TopBar:
                 bar.add(divider)
             bar.add(section)
 
-    def draw_controls(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
-        cr.translate(widget.get_allocated_width() // 2, widget.get_allocated_height() // 2)
-        cr.set_source_rgb(*rgb("textSecondary"))
-        cr.set_line_width(1.5)
-        cr.set_line_cap(cairo.LineCap.ROUND)
-        for x, y in ((-3, -3.5), (3, 3.5)):
-            cr.move_to(-7.5, y)
-            cr.line_to(x - 2.5, y)
-            cr.move_to(x + 2.5, y)
-            cr.line_to(7.5, y)
-            cr.new_sub_path()
-            cr.arc(x, y, 2.3, 0, tau)
-            cr.stroke()
-
     def unread(self, count: int, quiet: bool) -> None:
+        if bool(count) != bool(self.count) or self.quiet != quiet:
+            set_class(self.bell, "unread", bool(count))
+            self.bell.queue_draw()
         self.count, self.quiet = count, quiet
         tip = f"Notifications  ·  {count} unread  ·  Super+I"
         if quiet:
             tip += "  ·  Do Not Disturb"
         self.inbox.set_tooltip_text(tip)
         self.inbox.get_accessible().set_name(tip)
-        self.bell.queue_draw()
 
-    def draw_bell(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
-        cr.translate(widget.get_allocated_width() // 2, widget.get_allocated_height() // 2)
-        cr.set_source_rgb(*rgb("textSecondary" if self.count else "iconMuted"))
-        cr.set_line_width(1.4)
-        cr.set_line_cap(cairo.LineCap.ROUND)
-        cr.set_line_join(cairo.LineJoin.ROUND)
-        cr.move_to(-6.5, 4)
-        cr.line_to(-4.5, 0)
-        cr.arc(0, -2, 4.5, pi, tau)
-        cr.line_to(4.5, 0)
-        cr.line_to(6.5, 4)
-        cr.close_path()
-        cr.stroke()
-        cr.arc(0, 5.8, 1.6, 0.25, pi - 0.25)
-        cr.stroke()
+    def draw_badge(self, widget: Gtk.DrawingArea, cr: cairo.Context) -> None:
+        cr.translate(widget.get_allocated_width() / 2, widget.get_allocated_height() / 2)
         if self.quiet:
-            draw_status_slash(cr)
+            Gdk.cairo_set_source_rgba(cr, widget.get_style_context().get_color(widget.get_state_flags()))
+            glyphs.draw_status_slash(cr)
         if self.count:
             cr.set_source_rgb(*rgb("primaryShade"))
             cr.arc(5, -5, 4.2, 0, tau)
@@ -220,6 +196,7 @@ class TopBars:
         action: Callable[[str, Gdk.Monitor], None],
         status_items: list[str],
         *,
+        report_error: Callable[[str, str], object],
         options: BarOptions,
     ) -> None:
         self.options = options
@@ -236,7 +213,7 @@ class TopBars:
         self.recording = False
         self.sources: frozenset[Source] | None = None
         self.capture_controls = {
-            source: CaptureControl(source, pool, self.refresh_indicators)
+            source: CaptureControl(source, pool, self.refresh_indicators, report_error)
             for source in (Source.MIC, Source.CAMERA)
         }
         self.items = integrations.load(status_items, self.items_changed)
@@ -259,7 +236,6 @@ class TopBars:
             bar.inbox.connect("clicked", lambda _, target: self.action("inbox", target), monitor)
             bar.controls.connect("clicked", lambda _, target: self.action("controls", target), monitor)
             bar.unread(self.count, self.quiet)
-            bar.set_time(time.localtime())
             if bar.battery is not None and self.battery_monitor is not None:
                 bar.battery.connect("clicked", lambda _, target: self.action("power", target), monitor)
                 bar.battery.display(self.battery_monitor.current)
@@ -267,6 +243,8 @@ class TopBars:
             if self.link is not None:
                 bar.network.display(*self.link)
             bar.window.show_all()
+        # A hotplug can straddle a minute boundary between timer ticks.
+        self.refresh_clocks()
 
     def unread(self, count: int) -> None:
         self.count = count
@@ -302,10 +280,13 @@ class TopBars:
                 button.refresh()
         self.refresh_indicators()
 
-    def refresh(self) -> bool:
+    def refresh_clocks(self) -> None:
         now = time.localtime()
         for bar in self.views.values():
             bar.set_time(now)
+
+    def refresh(self) -> bool:
+        self.refresh_clocks()
         if time.monotonic() >= self.next_link:
             self.next_link = time.monotonic() + 5
             self.pool.submit(connection).add_done_callback(lambda f: GLib.idle_add(self.link_ready, f))
@@ -319,7 +300,10 @@ class TopBars:
         return GLib.SOURCE_CONTINUE
 
     def link_ready(self, result: Future[tuple[Link, str, str]]) -> None:
-        self.link = result.result()
+        link = result.result()
+        if link == self.link:
+            return
+        self.link = link
         for bar in self.views.values():
             bar.network.display(*self.link)
 

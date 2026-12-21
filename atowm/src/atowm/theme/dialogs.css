@@ -1,59 +1,76 @@
-/* Keep the bridge and sun at a fixed distance from the close button.
-   Scaling the panorama to the dialog width crops the deck on wider headers. */
+/* One square frame. The textured rail stays outside the field and list borders. */
 .workspace {
-  background: @surfaceRaised;
-  border: 1px solid @borderEmphasis;
-  box-shadow: 0 0 0 3px @surface, 0 12px 35px alpha(@scrim, .7);
+  background:
+    linear-gradient(to right, @shadow 1px, transparent 1px) right center / 7px 100% no-repeat,
+    repeating-linear-gradient(135deg, @enamelDeep, @enamelEdge 1px, @enamelRaised 2px, @enamel 4px)
+      right center / 6px 100% no-repeat,
+    repeating-linear-gradient(@surfaceRaised, @surface 1px, @surface 2px, @surfaceRaised 4px);
+  border: 1px solid @enamelEdge;
+  box-shadow: 0 0 0 1px @shadow, 0 12px 35px alpha(@scrim, .7);
 }
 .workspaceTitle {
-  min-height: 56px;
-  padding: 0 20px;
-  background-color: @primary;
-  background-image:
-    repeating-linear-gradient(to bottom, transparent, transparent 2px, alpha(@shadow, .27) 2px, alpha(@shadow, .27) 3px),
-    linear-gradient(to right, @primary, alpha(@primary, .89) 33%, alpha(@primaryShade, .12) 71%, alpha(@primaryDeep, .24) 84%, alpha(@primaryShadow, .76)),
-    url("art/meridian.png");
-  background-size: cover, 388px 100%, 388px auto;
-  background-position: center, right center, right 58%;
-  background-repeat: no-repeat;
-  box-shadow: inset 0 1px @primaryHighlight, inset 0 -1px @surface;
+  min-height: 50px;
+  padding: 0 14px 0 17px;
+  background: linear-gradient(@enamelDeep, @enamel 18%, @enamelRaised 46%, @enamel 79%, @enamelDeep);
+  box-shadow: inset 0 -1px @shadow, inset 0 -2px @enamelEdge;
 }
 .workspaceTitle .heading {
-  font-family: Orbitron, "DejaVu Sans", sans-serif;
+  font-size: 16px; font-weight: 700;
   letter-spacing: 1px;
   color: @textStrong;
-  text-shadow: 0 2px 2px @primaryShadow;
+  text-shadow: 0 2px 1px @shadow;
   margin: 0;
 }
-.workspaceTitle .chevron { font-size: 21px; text-shadow: 0 0 5px @accent; }
-
-.workspace .dismiss {
-  min-width: 26px;
-  min-height: 26px;
-  padding: 0;
-  margin: 14px 0;
+.workspace .position {
+  font-size: 12px;
+  color: @glassHighlight;
+  text-shadow: 0 1px @shadow;
 }
-.workspace .closeIcon { font-size: 17px; font-weight: bold; color: @textStrong; }
-
+.workspaceTitle .dismiss {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 1px solid @shadow;
+  background: linear-gradient(@primaryStrong, @primary 65%, @primaryShade);
+  box-shadow: inset 1px 1px alpha(@primaryHighlight, .65), inset -1px -1px @primaryDeep, 0 1px 1px @shadow;
+}
+.workspaceTitle .dismiss > .glyph { color: @reflection; }
+.workspaceTitle .dismiss:hover { background: @primaryBright; }
+.workspaceTitle .dismiss:active { background: @primaryDeep; }
+.workspaceTitle .dismiss:focus { border-color: @focus; }
 .workspaceTitle .back { padding: 0; border: 0; background: transparent; opacity: 1; }
 .workspaceTitle .projectPath {
-  font-family: "JetBrains Mono", monospace;
   font-size: 12px;
   color: @textOnFill;
   text-shadow: 0 1px 3px @primaryShadow;
-  padding-left: 11px;
-  border-left: 1px solid alpha(@textOnFill, .45);
 }
 .workspaceTitle .back:hover .projectPath { color: @accentHighlight; }
 .workspaceTitle .back:hover .chevron { color: @textStrong; }
 
-.workspace .fields {
-  background-color: @surfaceRaised;
-  background-image:
-    linear-gradient(to right, alpha(@primaryShade, .19), transparent 40%, alpha(@shadow, .21)),
-    repeating-linear-gradient(135deg, @surfaceRaised, @surfaceRaised 3px, @surfaceHigh 3px, @surfaceHigh 4px);
-  padding: 18px 20px 16px;
+.workspace .fields { padding: 14px 20px 14px 14px; }
+.workspace entry {
+  background: @surfaceInset;
+  border-color: @border;
+  box-shadow: inset 0 2px 3px @shadow, 0 1px @enamel;
 }
+.workspace entry:focus, .workspace entry.current-field { border-color: @glassLight; }
+.workspace entry image { color: @glassText; margin-right: 8px; }
+
+/* GTK's file list, places and path bar can inherit light host surfaces. */
+filechooser, filechooser .view, filechooser .view:backdrop,
+filechooser placessidebar, filechooser list { background: @surfaceInset; color: @text; }
+filechooser box.view { background: @surfaceRaised; border-color: @border; }
+filechooser treeview header button { background: @enamelShade; color: @text; }
+filechooser treeview header button:hover { background: @enamel; }
+filechooser separator { background: @divider; }
+filechooser row:hover, filechooser treeview.view:hover:not(:selected) { background-color: @surfaceHover; }
+filechooser row:selected, filechooser .view:selected {
+  background: @glass;
+  color: @glassHighlight;
+}
+filechooser row:selected label, filechooser row:selected image { color: @glassHighlight; }
+filechooser .view:disabled { color: @textSubtle; }
+
 .workspace .field {
   color: @text;
   font-weight: 700;
@@ -63,95 +80,126 @@
 }
 
 .workspace .actions {
-  padding: 12px 20px;
-  background: linear-gradient(to bottom, @surfaceTinted, @surfaceHigh 50%, @surface 51%, @surfaceHigh);
-  border-top: 1px solid @border;
+  margin: 0 20px 14px 14px;
+  padding: 7px 12px;
+  min-height: 21px;
+  background: @glass;
+  box-shadow: inset 0 1px @glassLight, inset 0 -1px @glassDeep, 0 0 0 1px @shadow;
+}
+.workspace .actions .keys {
+  color: @glassText;
+  font-size: 11px;
+}
+.workspace .actions button { padding: 5px 10px; }
+.workspace .actions button label { font-size: 12px; }
+/* On a glass footer, light and dark faces distinguish primary and secondary actions. */
+.actions .primary, .actions .secondary {
+  border-color: @glassDeep;
+  box-shadow: inset 0 1px @glassLight, inset 0 -1px @glassDeep, 0 1px @glassDeep;
+  background: linear-gradient(@glassRaised, @glass 48%, @glassDeep);
+}
+.actions .secondary label { color: @glassHighlight; }
+.actions .secondary:hover { background: @glassRaised; }
+.actions .secondary:active { background: @glassDeep; }
+.actions .primary {
+  background: linear-gradient(alpha(@reflection, .28), alpha(@reflection, .1) 48%, transparent 52%),
+    @glassLight;
+  box-shadow: inset 0 1px @glassHighlight, inset 0 -1px @glassEdge, 0 1px @glassDeep;
+}
+.actions .primary label { color: @glassDeep; }
+.actions .primary:hover { background-color: @accentHighlight; }
+.actions .primary:active { background: @glassLight; box-shadow: inset 0 1px @glassEdge; }
+.workspace .actions button:focus, .workspace .actions button.current-field {
+  border-color: @glassDeep;
+  box-shadow: 0 0 0 1px @glassDeep, 0 0 0 2px @focus;
 }
 
 /* Keep the launch plan visible while editable controls are busy. */
 .workspace .summary {
   background: @surfaceInset;
-  border-top: 1px solid @borderSubtle;
-  padding: 11px 20px 12px;
+  margin: 0 20px 14px 14px;
+  border: 1px solid @borderSubtle;
+  padding: 10px 12px;
 }
 .summary .status { font-size: 13px; font-weight: bold; color: @info; }
-.summary .destination { font-family: "JetBrains Mono", monospace; font-size: 12px; color: @textSecondary; }
-.workspace .keys { color: @textSecondary; font-size: 11px; }
+.summary .destination { font-size: 12px; color: @textSecondary; }
 
 .workspace combobox:disabled button label { color: @textSecondary; }
 .workspace combobox:disabled button { opacity: 1; }
-.workspace combobox:disabled arrow { opacity: 0; }
+.workspace combobox:disabled arrow { opacity: .55; }
+.workspace combobox.fixed arrow { opacity: 0; }
 
 .shortcutHeading { margin-bottom: 4px; }
 .workspace .shortcutHeading .field { letter-spacing: 0; color: @textStrong; }
 .shortcutHeading separator { background: @borderEmphasis; min-height: 1px; }
 .workspace .binding { padding: 2px 0; }
-.workspace .binding .combo {
-  padding: 0 5px;
-  background: @surfaceInset;
-  border: 1px solid @border;
-  border-radius: 3px;
-}
-.workspace .combo { color: @accentHighlight; font-size: 12px; font-family: "JetBrains Mono", monospace; }
+.workspace .binding .combo { color: @glassText; }
+.workspace .combo { color: @accentHighlight; font-size: 12px; }
 
-.workspace .results { background: @surfaceInset; border: 1px solid @border; }
-#pickerRows .path { color: @textMuted; font-size: 12px; }
-#pickerRows row:selected .path { color: @textOnFill; }
-.workspace .emptyState { padding: 18px 12px; color: @textMuted; }
+/* Reserve a pixel for separate dark seams around the list and its scrollbar. */
+.workspace .helpScroll { margin: 14px 20px 14px 14px; }
+.workspace .helpScroll, .workspace .fields > scrolledwindow {
+  background: transparent;
+  border: 1px solid transparent;
+}
+.workspace .helpScroll > viewport, .workspace .fields > scrolledwindow > viewport {
+  background: @surfaceInset;
+  box-shadow: 0 0 0 1px @shadow;
+}
+.workspace .helpScroll > scrollbar.vertical, .workspace .fields > scrolledwindow > scrollbar.vertical {
+  margin-left: 6px;
+  box-shadow: 0 0 0 1px @shadow;
+}
+.path { color: @textMuted; font-size: 12px; }
+.workspace .emptyState { padding: 18px 12px; color: @textHint; }
 
 /* The project's top line and title align with the rail's 3px stripe + 10px inset. */
-#pickerRows, .workspace .results viewport { background: @surfaceInset; }
-#pickerRows row {
-  padding: 8px 13px 9px;
-  border-bottom: 1px solid @divider;
-  background: transparent;
-}
-#pickerRows row:last-child { border-bottom-color: transparent; }
-#pickerRows row:hover { background: @surfaceHover; }
-#pickerRows row:selected, .inboxRow.chosen {
-  background: linear-gradient(to right, @selection, @selectionMuted);
-  box-shadow: inset 3px 0 @focus;
-}
+#pickerRows { background: @surfaceInset; }
+#pickerRows row { padding: 9px 13px 10px; }
 #pickerRows .group {
   font-size: 10px;
-  font-weight: bold;
-  color: @textMuted;
+  color: @textSecondary;
   letter-spacing: 1px;
 }
 #pickerRows .savedTime, #pickerRows .combo {
-  font-family: "JetBrains Mono", monospace;
   font-size: 11px;
 }
 #pickerRows .savedTime { color: @textMuted; }
-#pickerRows row:selected .group, #pickerRows row:selected .project,
-#pickerRows row:selected .savedTime, #pickerRows row:selected .branch { color: @textOnFillMuted; }
+#pickerRows row:not(:selected) .combo { color: @outputAccent; }
+#pickerRows row:selected .group, #pickerRows row:selected .combo {
+  color: @accentHighlight;
+  font-weight: 700;
+  text-shadow: 0 1px @glassDeep;
+}
+#pickerRows row:selected .combo { color: @glassHighlight; }
 
-/* System controls. The disc shows state, the tile shows keyboard focus. */
+/* The icon shows the toggle state. Keep the raised face independent of it. */
 .workspace .controlTile {
   padding: 18px 16px 16px;
-  background: linear-gradient(to bottom right, @surfaceHigh, @surface);
-  border: 1px solid @border;
-  box-shadow: inset 0 1px alpha(@reflection, .055), 0 1px @shadow;
+  border: 1px solid @shadow;
+  background: linear-gradient(alpha(@enamelRaised, .52), transparent 52%, alpha(@shadow, .22)),
+              @enamelShade;
+  box-shadow: inset 1px 1px @enamelEdge, inset -1px -1px @enamelDeep, 0 1px @shadow;
 }
-.controlTile label { font-size: 13px; color: @textSecondary; }
-.controlTile .disc {
+.controlTile label { text-shadow: 0 1px @shadow; }
+.controlTile .tileDetail { font-size: 11px; }
+.controlTile .tileIcon {
   padding: 16px;
-  border-radius: 50%;
-  background: @surfaceInset;
-  box-shadow: inset 0 0 0 1px @border;
+  background: linear-gradient(@enamelRaised, @enamel 55%, @enamelShade);
+  box-shadow: inset 1px 1px @enamelLight, inset -1px -1px @enamelDeep, 0 0 0 1px @shadow;
 }
-.controlTile .disc * { color: @textSecondary; }
-.controlTile:disabled .disc { background: transparent; box-shadow: none; }
-.controlTile:checked .disc { background: @info; box-shadow: none; }
-.controlTile:checked .disc * { color: @accentSurface; }
+.controlTile .glyph { color: @textSecondary; }
+.controlTile:checked .tileIcon {
+  background: linear-gradient(@info, @accentBright 54%, @glassEdge);
+  box-shadow: inset 1px 1px @glassHighlight, inset -1px -1px @glass, 0 0 0 1px @shadow;
+}
+.controlTile:checked .glyph { color: @accentSurface; }
 .controlTile:checked label { color: @textStrong; }
-.workspace .controlTile:hover { border-color: @borderHover; }
-.workspace .controlTile:focus {
-  outline: none;
-  background: linear-gradient(to right, @selectionMuted, @surfaceHigh);
-  border-color: @focus;
-}
-.workspace .controlTile:active { background: @surfacePressed; }
+.workspace .controlTile:disabled { opacity: 1; }
+.controlTile:disabled label, .controlTile:disabled .glyph { opacity: .6; }
+.workspace .controlTile:hover { background-color: @enamel; }
+.workspace .controlTile:focus { outline: none; border-color: @focus; }
+.workspace .controlTile:active { background-color: @surfacePressed; }
 .controlLevel {
   background: @surfaceInset;
   border: 1px solid @border;
@@ -160,7 +208,9 @@
   padding: 5px 11px;
   background: @accentMuted;
   border: 0;
+  box-shadow: inset -1px 0 alpha(@glassDeep, .55), inset -2px 0 alpha(@glassLight, .24);
 }
+.controlLevel .glyph { color: @glassHighlight; }
 .controlLevel button:hover { background: @accent; }
 .controlLevel button:focus { outline: none; box-shadow: inset 0 0 0 2px @focus; }
 .controlLevel scale { padding: 0; }
@@ -192,14 +242,16 @@
 .controlLevel:disabled scale slider, .controlLevel:disabled scale highlight { background: transparent; }
 
 .workspace .controlTile.compact { padding: 10px 10px 10px 12px; }
-.controlTile.compact .disc { padding: 10px; }
+.controlTile.compact .tileIcon { padding: 10px; }
 .controlTile.compact .tileDetail { margin-right: 6px; }
 @keyframes controlPulse {
-  from { opacity: .42; }
-  to { opacity: 1; }
+  from { opacity: 1; }
+  to { opacity: .64; }
 }
-.controlTile.pending .disc { box-shadow: inset 0 0 0 2px @info; }
-.controlTile.pulse .disc, .controlLevel.pulse .controlIcon { animation: controlPulse 580ms ease-in-out infinite alternate; }
+.controlTile.pending .tileIcon { box-shadow: inset 0 0 0 2px @info; }
+.controlTile.pulse .tileIcon, .controlLevel.pulse .glyph {
+  animation: controlPulse 620ms ease-in-out 150ms infinite alternate;
+}
 
 .workspace .levelPicker {
   padding: 0 12px 0 14px;
@@ -207,22 +259,28 @@
   border-left: none;
   background: @surfaceHigh;
 }
-.levelPicker label { font-size: 12px; color: @textSecondary; }
-.levelPicker .controlIcon, .levelBack .controlIcon, .levelChoice .controlIcon { color: @info; }
+.levelPicker label { font-size: 12px; }
+.controlTile label.tileDetail, .levelPicker label, .levelPicker .glyph,
+.levelBack label, .levelBack .glyph { color: @textSecondary; }
+.levelChoice .glyph { color: @info; }
 .workspace .levelBack { padding: 0 8px 0 3px; border: none; }
 .levelBack label { font-weight: bold; }
-.workspace .levelRow { background: @surfaceInset; border-bottom: 1px solid @divider; padding-right: 12px; }
+.workspace .levelRow { padding-right: 12px; }
 .workspace .levelChoice { border: 0; padding: 0 10px; }
-.workspace .levelRow.chosen { background: @selectionMuted; }
 .workspace .levelChoice:hover { background: alpha(@reflection, .065); }
 .workspace .levelPicker:hover, .workspace .levelBack:hover {
   background: @surfaceHover;
 }
 .workspace .levelChoice:focus { outline: none; }
-.workspace .levelPicker:focus, .workspace .levelRow.focused, .workspace .levelBack:focus,
-.workspace .levelRow:focus { outline: none; box-shadow: inset 0 0 0 1px @focus; }
-.workspace .controlTile label.tileDetail, .workspace .targetDetail { color: @textMuted; font-size: 11px; }
-.workspace .levelPercent { font: 12px "JetBrains Mono", monospace; color: @accentHighlight; }
+.workspace .levelPicker:focus, .workspace .levelBack:focus,
+.workspace .levelRow.focused, .workspace .levelRow:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 1px @focus;
+}
+.workspace .levelRow.chosen.focused { box-shadow: inset 3px 0 @info, inset 0 0 0 1px @focus; }
+.levelRow.chosen .controlLevel:not(.adjusting) { border-color: @glassDeep; }
+.workspace .targetDetail { color: @textMuted; font-size: 11px; }
+.workspace .levelPercent { font-size: 12px; color: @accentHighlight; }
 .levelRow .controlLevel button, .levelRow .controlLevel .levelIcon { padding: 4px 7px; }
 .levelRow .controlLevel scale trough { min-height: 32px; }
 .levelRow .controlLevel scale slider { min-height: 30px; }

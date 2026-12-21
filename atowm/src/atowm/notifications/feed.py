@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 
@@ -46,13 +46,21 @@ class Feed:
         self.offset = 0
         self.capacity = policy.visible
         self.serial = 0
+        self.paused = False
+        self.feedback = 0
 
     @property
     def visible(self) -> list[int]:
+        if self.paused:
+            # A dialog can report its own error without scrolling or timing
+            # the stack behind it.
+            return [self.feedback] if self.feedback in self.queue else []
         return self.queue[self.offset : self.offset + self.capacity]
 
     @property
     def below(self) -> int:
+        if self.paused:
+            return 0
         return max(0, len(self.queue) - self.capacity - self.offset)
 
     def scroll(self, step: int) -> None:
@@ -71,7 +79,9 @@ class Feed:
             self.policy.timeout if item.timeout_ms <= 0 else item.timeout_ms / 1000
         )
         self.history[item.id] = item
-        if preview and item.id not in self.queue:
+        if not preview:
+            self.hide(item.id)
+        elif item.id not in self.queue:
             self.queue.append(item.id)
         if len(self.history) > self.policy.limit:
             self.remove(next(iter(self.history)), 1)
@@ -91,10 +101,16 @@ class Feed:
         if item and not item.task and not item.internal:
             self.closed(ident, reason)
 
-    def tick(self, elapsed: float) -> bool:
+    def tick(self, elapsed: float, displayed: Iterable[Notice] | None = None) -> bool:
+        """Charge only the messages on screen during this interval, even across a replacement."""
         changed = False
-        for ident in self.visible:
-            item = self.history[ident]
+        if displayed is None:
+            displayed = (self.history[i] for i in self.visible)
+        for item in displayed:
+            ident = item.id
+            if self.history.get(ident) is not item or ident not in self.queue:
+                changed = True  # The displayed card is stale and must be reconciled.
+                continue
             if item.duration:
                 item.remaining = max(0, item.remaining - elapsed)
                 if not item.remaining:

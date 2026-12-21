@@ -3,8 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from html import escape
 
+from atowm.theme import COLORS
 from atowm.ui.bindings import Gdk, Gtk, Pango
+
+
+def set_class(widget: Gtk.Widget, name: str, active: bool) -> None:
+    style = widget.get_style_context()
+    if active:
+        style.add_class(name)
+    else:
+        style.remove_class(name)
 
 
 def box(vertical: bool = False, spacing: int = 0, style: str | None = None) -> Gtk.Box:
@@ -14,6 +24,13 @@ def box(vertical: bool = False, spacing: int = 0, style: str | None = None) -> G
     if style:
         widget.get_style_context().add_class(style)
     return widget
+
+
+def search_entry(placeholder: str) -> Gtk.Entry:
+    entry = Gtk.Entry(placeholder_text=placeholder)
+    entry.set_icon_from_icon_name(Gtk.EntryIconPosition.PRIMARY, "edit-find-symbolic")
+    entry.set_icon_activatable(Gtk.EntryIconPosition.PRIMARY, False)
+    return entry
 
 
 def label(text: str, style: str | None = None, limit: int | None = None) -> Gtk.Label:
@@ -47,6 +64,30 @@ def _show_truncated(text: Gtk.Label, _x: int, _y: int, _keyboard: bool, tooltip:
         return False
     tooltip.set_text(text.get_text())
     return True
+
+
+class KeyHints(Gtk.Label):
+    """Keep the footer on one baseline, with one em inside a pair and two between pairs."""
+
+    def __init__(self, *bindings: tuple[str, str], clip: bool = False) -> None:
+        super().__init__(xalign=0)
+        self.get_style_context().add_class("keys")
+        if clip:
+            self.set_ellipsize(Pango.EllipsizeMode.END)
+            self.set_max_width_chars(1)
+            self.set_has_tooltip(True)
+            self.connect("query-tooltip", _show_truncated)
+        self.set_hints(*bindings)
+
+    def set_hints(self, *bindings: tuple[str, str]) -> None:
+        color = COLORS["glassHighlight"]
+        pairs = (
+            f'<span foreground="{color}">{escape(keys)}</span>\u2003{escape(action)}'
+            for keys, action in bindings
+        )
+        markup = "\u2003\u2003".join(pairs)
+        if self.get_label() != markup:
+            self.set_markup(markup)
 
 
 def clipped_label(
@@ -84,7 +125,7 @@ def button(
     return widget
 
 
-def menu(anchor: Gtk.Widget, items: Iterable[tuple[str, Callable[[], None]]]) -> None:
+def menu(anchor: Gtk.Widget, items: Iterable[tuple[str, Callable[[], object]]]) -> None:
     popup = Gtk.Menu()
     for text, callback in items:
         item = Gtk.MenuItem(label=text)
@@ -100,6 +141,10 @@ def picker(items: Iterable[tuple[str, str]]) -> Gtk.ComboBoxText:
         widget.append(key, text)
     widget.set_active(0)
     return widget
+
+
+def position_text(index: int, count: int) -> str:
+    return f"{index + 1}/{count}" if count else ""
 
 
 def selection_index(key: int, index: int, count: int, page: int) -> int | None:

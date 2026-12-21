@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from functools import cache
 from math import ceil
 
 import cairo
@@ -15,13 +16,34 @@ from atowm.notifications.widgets import NoticeHeader, one_line
 from atowm.session import outputs
 from atowm.theme import BAR_HEIGHT, NOTICE, corner_shade
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
-from atowm.ui.motion import Transition, ease_in, enabled, phase
-from atowm.ui.widgets import Wheel, box, label
+from atowm.ui.motion import EXIT, RESIZE, Transition, ease_in, enabled, phase
+from atowm.ui.widgets import Wheel, box, label, set_class
 
 WIDTH, HEIGHT = NOTICE.width, NOTICE.height
 LEFT, TOP = NOTICE.shadow_left, NOTICE.top
 STEP = HEIGHT + NOTICE.gap
 DEPTH = 24
+SHEET_HEIGHTS = (10, 7, 5)
+# Bound Pango shaping on rapid replacements. The inbox retains the original message.
+PREVIEW_CHARS = 256
+
+
+@cache
+def _sheet(index: int, hovered: bool) -> cairo.LinearGradient:
+    """Six reusable bevels. Paired stops preserve the one-pixel bands at any scale."""
+    height = SHEET_HEIGHTS[index]
+    light = (1.18 if hovered else 1.0) * (1 - 0.20 * index)
+    base, rim = rgb("surface"), rgb("surfaceTinted")
+    gradient = cairo.LinearGradient(0, 0, 0, -height)
+    for dy in range(height + 1):
+        k = light * (1 - min(0.78, dy / height))
+        color = tuple(a + (b - a) * k for a, b in zip(base, rim, strict=True))
+        if dy == 0:
+            color = tuple(channel * light for channel in rgb("borderEmphasis"))
+        gradient.add_color_stop_rgb(dy / height, *color)
+        if dy < height:
+            gradient.add_color_stop_rgb((dy + 1) / height, *color)
+    return gradient
 
 
 class Layers(Gtk.Button):
@@ -54,35 +76,30 @@ class Layers(Gtk.Button):
         if goal:
             self.show()
         self.animation.play(
-            goal, 155 if enabled(self.stack.catalogue) else 0, None if goal else self.hide
+            goal, RESIZE if enabled(self.stack.catalogue) else 0, None if goal else self.hide
         )
 
     def draw_layers(self, _: Gtk.DrawingArea, cr: cairo.Context) -> None:
         if self.above:
             cr.translate(0, DEPTH)
             cr.scale(1, -1)
-        hovered = self.get_state_flags() & Gtk.StateFlags.PRELIGHT
-        base, rim = rgb("surface"), rgb("surfaceTinted")
+        hovered = bool(self.get_state_flags() & Gtk.StateFlags.PRELIGHT)
         for index in reversed(range(ceil(self.animation.value))):
             # Each successive sheet recedes a little further into the shadow.
             fraction = min(1.0, self.animation.value - index)
-            height = (10, 7, 5)[index]
+            height = SHEET_HEIGHTS[index]
             edge = round((0, 10, 17)[index] + height * fraction)
             inset = (9, 18, 28)[index]
             width = WIDTH - 2 * inset
-            light = (1.18 if hovered else 1.0) * (1 - 0.20 * index)
             cr.set_source_rgba(*rgb("shadow"), 0.7)
             cr.rectangle(inset - 1, 0, width + 2, edge + 2)
             cr.fill()
-            # Occlusion at the seam gives way to a bevel at the exposed rim.
-            for dy in range(edge):
-                k = light * (1 - min(0.78, dy / height))
-                cr.set_source_rgb(*(a + (b - a) * k for a, b in zip(base, rim, strict=True)))
-                cr.rectangle(inset, edge - dy - 1, width, 1)
-                cr.fill()
-            cr.set_source_rgb(*(channel * light for channel in rgb("borderEmphasis")))
-            cr.rectangle(inset, edge - 1, width, 1)
+            cr.save()
+            cr.translate(0, edge)
+            cr.set_source(_sheet(index, hovered))
+            cr.rectangle(inset, -edge, width, edge)
             cr.fill()
+            cr.restore()
 
 
 class Card:
@@ -97,7 +114,7 @@ class Card:
         self.widget.get_style_context().add_class("notice")
         self.widget.connect("clicked", lambda _: stack.open_item(item.id))
         self.widget.connect("button-press-event", stack.press)
-        layout = box(True)
+        layout = Gtk.Overlay()
         content = box(True, 3, "noticeText")
         content.set_valign(Gtk.Align.CENTER)
         self.header = NoticeHeader(preview=True)
@@ -107,9 +124,14 @@ class Card:
         for line in (self.title, self.detail):
             line.set_has_tooltip(False)
             content.add(line)
-        layout.pack_start(content, True, True, 0)
-        self.meter = Gtk.ProgressBar()
-        layout.add(self.meter)
+        layout.add(content)
+        self.meter = Gtk.ProgressBar(orientation=Gtk.Orientation.VERTICAL, inverted=True)
+        self.meter.set_halign(Gtk.Align.START)
+        self.meter.set_margin_start(5)
+        self.meter.set_margin_top(7)
+        self.meter.set_margin_bottom(7)
+        layout.add_overlay(self.meter)
+        layout.set_overlay_pass_through(self.meter, True)
         self.widget.add(layout)
         self.detail.set_no_show_all(True)
         self.meter.set_no_show_all(True)
@@ -122,22 +144,21 @@ class Card:
         self.y = y
         stack.canvas.put(self.widget, self.x, y)
         self.reveal(0)
-        self.update(item, type_title=not unfolding and enabled(stack.catalogue))
+        fresh = item.remaining == item.duration
+        self.update(item, type_title=fresh and not unfolding and enabled(stack.catalogue))
         self.widget.show_all()
 
     def update(self, item: Notice, *, type_title: bool = False) -> None:
         self.item = item
-        style = self.widget.get_style_context()
-        if item.urgent:
-            style.add_class("urgent")
-        else:
-            style.remove_class("urgent")
+        set_class(self.widget, "urgent", item.urgent)
         self.widget.get_accessible().set_name(f"{item.source} · {item.title}")
         self.header.update(item)
-        self.text = one_line(item.title) or one_line(item.body)
-        self.detail.set_text(one_line(item.body))
-        self.detail.set_visible(bool(item.title and item.body))
-        self.meter.set_visible(bool(item.duration))
+        title = one_line(item.title)[:PREVIEW_CHARS]
+        body = one_line(item.body)[:PREVIEW_CHARS]
+        self.text = title or body
+        self.detail.set_text(body if title else "")
+        self.detail.set_visible(bool(title and body))
+        self.meter.set_visible(bool(item.duration) and enabled(self.stack.catalogue))
         self.progress()
         self.letters = -1
         if type_title:
@@ -147,13 +168,21 @@ class Card:
             # Replacements often carry live progress. Show the new value immediately.
             self.typing.play(1, 0)
 
-    def progress(self) -> None:
-        if self.item.duration:
-            self.meter.set_fraction(self.item.remaining / self.item.duration)
+    def progress(self) -> float:
+        """Return seconds until the next rib drains, or expiry with reduced motion."""
+        remaining = self.item.remaining
+        if not self.meter.get_visible():
+            return remaining
+        steps = NOTICE.gauge_steps
+        lit = ceil(steps * (remaining / self.item.duration))
+        fraction = lit / steps
+        if self.meter.get_fraction() != fraction:
+            self.meter.set_fraction(fraction)
+        return remaining - self.item.duration * (lit - 1) / steps
 
     def write(self, t: float) -> None:
         # Stop typing at the visible line, even for very long messages.
-        count = round(min(46, len(self.text)) * phase(t, 0.1, 0.78))
+        count = round(min(NOTICE.typing_limit, len(self.text)) * phase(t, 0.1, 0.78))
         if t >= 0.78:
             count = len(self.text)
         if count != self.letters:
@@ -174,22 +203,24 @@ class Card:
     def move(self, target: int) -> None:
         if self.target != target:
             self.target = target
-            self.position.play(target, 180 if enabled(self.stack.catalogue) else 0)
+            self.position.play(target, RESIZE if enabled(self.stack.catalogue) else 0)
 
-    def show(self) -> None:
+    def show(self, *, resume: bool = False) -> None:
         self.widget.set_sensitive(True)
-        self.visibility.play(1, NOTICE.reveal_ms if enabled(self.stack.catalogue) else 0)
+        animate = not resume and enabled(self.stack.catalogue)
+        self.visibility.play(1, NOTICE.reveal_ms if animate else 0)
 
     def retire(self, direction: int) -> None:
         self.widget.set_sensitive(False)
         self.typing.stop()
-        self.move(self.y + direction * NOTICE.slide)
+        if direction:
+            self.move(self.y + direction * NOTICE.slide)
 
         def finish() -> None:
             del self.stack.retiring[self.item.id]
             self.widget.destroy()
 
-        self.visibility.play(0, 125 if enabled(self.stack.catalogue) else 0, finish, curve=ease_in)
+        self.visibility.play(0, EXIT if enabled(self.stack.catalogue) else 0, finish, curve=ease_in)
 
 
 class Previews:
@@ -197,10 +228,11 @@ class Previews:
         self.catalogue, self.feed, self.open_item = catalogue, feed, open_item
         self.cards: dict[int, Card] = {}
         self.retiring: dict[int, Card] = {}
-        self.hovered = False
         self.wheel = Wheel()
         self.timer = 0
         self.last = 0.0
+        self.overlays: list[Gtk.Window] = []
+        self.resume_source = 0
         win = self.window = Gtk.Window(decorated=False)
         win.set_visual(win.get_screen().get_rgba_visual())
         win.set_name("previews")
@@ -225,8 +257,8 @@ class Previews:
         win.add(self.canvas)
         self.upper = Layers(self, -1)
         self.lower = Layers(self, 1)
-        self.canvas.set_opacity(0)
-        self.fade = Transition(win, self.canvas.set_opacity)
+        # Fade the shadow independently. The cards already own their opacity.
+        self.fade = Transition(win, lambda _: self.canvas.queue_draw())
         self.canvas.show()
 
     def vignette(self, widget: Gtk.Fixed, cr: cairo.Context) -> bool:
@@ -234,15 +266,34 @@ class Previews:
         height = max(1, widget.get_allocated_height())
         cr.save()
         cr.scale(width, height)
-        corner_shade(cr)
+        corner_shade(cr, strength=self.fade.value)
         cr.restore()
         return False
 
     def hover(self, _: Gtk.Window, event: Gdk.EventCrossing, inside: bool) -> bool:
         if event.detail != Gdk.NotifyType.INFERIOR:
-            self.hovered = inside
-            self.last = time.monotonic()
+            if inside:
+                if self.pause_timer():
+                    self.render()
+            else:
+                self.start_timer()
         return False
+
+    def start_timer(self) -> None:
+        if self.cards and not self.timer:
+            delay = min(card.progress() for card in self.cards.values())
+            self.last = time.monotonic()
+            self.timer = GLib.timeout_add(max(1, ceil(delay * 1000)), self.tick)
+
+    def pause_timer(self) -> bool:
+        if not self.timer:
+            return False
+        GLib.source_remove(self.timer)
+        return self.settle_timer()
+
+    def settle_timer(self) -> bool:
+        self.timer = 0
+        return self.feed.tick(time.monotonic() - self.last, (c.item for c in self.cards.values()))
 
     def press(self, _: Gtk.Button, event: Gdk.EventButton) -> bool:
         if event.button == 3:
@@ -256,18 +307,60 @@ class Previews:
         return True
 
     def shift(self, step: int) -> None:
+        if self.feed.paused:
+            return
         before = self.feed.offset
         self.feed.scroll(step)
         if self.feed.offset != before:
             self.render(self.feed.offset - before)
 
-    def hide(self, *, review: bool = False) -> None:
+    def cover(self, window: Gtk.Window) -> None:
+        """Keep the queue intact through the entire lifetime of a modal surface."""
+        self.overlays.append(window)
+        window.connect("destroy", self.uncover)
+        self.feed.paused = True
+        self.feed.feedback = 0
+        self.unmap()
+
+    def prioritize(self, ident: int, dialog: Gtk.Window | None) -> None:
+        if self.overlays:
+            if self.overlays[-1] is dialog:
+                self.feed.feedback = ident
+        elif ident not in self.feed.visible:
+            self.feed.scroll(self.feed.queue.index(ident) - self.feed.offset)
+
+    def uncover(self, window: Gtk.Window) -> None:
+        self.overlays.remove(window)
+        if not self.overlays and not self.resume_source:
+            # A dismissal callback can open another dialog or focus a different
+            # workspace. Wait for it before mapping on the focused output.
+            self.resume_source = GLib.idle_add(self.resume)
+
+    def resume(self) -> None:
+        self.resume_source = 0
+        if not self.overlays:
+            self.feed.paused = False
+            self.feed.feedback = 0
+            self.render()
+
+    def unmap(self) -> None:
+        # No fade over the incoming modal. The feed owns the remaining time,
+        # independent of any widgets and frame callbacks on this output.
+        if not self.window.get_visible():
+            return
+        self.pause_timer()
+        self.fade.play(0, 0)
+        for card in self.cards.values():
+            card.widget.destroy()
+        self.cards.clear()
+        self.finish_hide()
+
+    def hide(self) -> None:
         if not self.feed.queue:
             return
-        if not review:
-            for ident in self.feed.queue.copy():
-                if self.feed.history[ident].transient:
-                    self.feed.remove(ident, 1)
+        for ident in self.feed.queue.copy():
+            if self.feed.history[ident].transient:
+                self.feed.remove(ident, 1)
         self.feed.queue.clear()
         self.feed.offset = 0
         self.render()
@@ -277,11 +370,20 @@ class Previews:
         for card in self.retiring.values():
             card.widget.destroy()
         self.retiring.clear()
+        for edge in (self.upper, self.lower):
+            if edge.goal or edge.animation.tick is not None:
+                edge.goal = 0
+                edge.animation.play(0, 0, edge.hide)
         self.window.hide()
 
     def render(self, shift: int = 0) -> None:
         feed = self.feed
-        if feed.queue and not self.timer:
+        showing = bool(self.cards)
+        # Settle the old page before swapping cards. An existing stack
+        # without a timer is hovered and must stay paused through updates.
+        running = bool(self.timer) or not showing
+        self.pause_timer()
+        if feed.visible and not showing:
             monitor = outputs.focused(self.window.get_display())
             outputs.place(self.window, monitor)
             height = monitor.get_geometry().height if monitor else 720
@@ -289,31 +391,30 @@ class Previews:
             self.max_height = height - BAR_HEIGHT
             available = self.max_height - TOP - DEPTH
             feed.capacity = max(1, min(feed.policy.visible, (available + NOTICE.gap) // STEP))
-            self.hovered = False
+            feed.scroll(0)
             self.wheel = Wheel()
-            self.last = time.monotonic()
-            self.timer = GLib.timeout_add(40, self.tick)
             self.window.show()
-            self.fade.play(1, 175 if enabled(self.catalogue) else 0)
+            self.fade.play(1, NOTICE.reveal_ms if enabled(self.catalogue) else 0)
         current = feed.visible
+        # Trackpads can advance several notices in one event. Keep the
+        # entrance and exit offsets independent of the number skipped.
+        direction = max(-1, min(1, shift))
         for ident, old in list(self.cards.items()):
             if ident not in current:
                 self.retiring[ident] = self.cards.pop(ident)
-                old.retire(1 if shift < 0 else -1)
+                old.retire(-direction)
         if not current:
-            if self.timer:
+            if showing:
                 self.upper.arrange(0, TOP - DEPTH)
                 self.lower.arrange(0, TOP + HEIGHT)
-                GLib.source_remove(self.timer)
-                self.timer = 0
                 self.window.input_shape_combine_region(cairo.Region())
-                self.fade.play(0, 160 if enabled(self.catalogue) else 0, self.finish_hide, curve=ease_in)
+                self.fade.play(0, RESIZE if enabled(self.catalogue) else 0, self.finish_hide, curve=ease_in)
             return
         bottom = TOP + STEP * len(current) - NOTICE.gap
         self.canvas.set_size_request(
             LEFT + WIDTH + NOTICE.right, min(self.max_height, bottom + NOTICE.shadow_bottom)
         )
-        self.upper.arrange(feed.offset, TOP - DEPTH)
+        self.upper.arrange(0 if feed.paused else feed.offset, TOP - DEPTH)
         self.lower.arrange(feed.below, bottom)
         for index, ident in enumerate(current):
             y = TOP + STEP * index
@@ -322,15 +423,17 @@ class Previews:
             if card is None:
                 card = self.retiring.pop(ident, None)
                 if card is None:
-                    start_y = y + (16 if shift > 0 else -16 if shift < 0 else 5)
+                    start_y = y + NOTICE.slide * direction
                     card = Card(self, item, start_y, unfolding=bool(shift))
                 else:
                     card.update(item)
                 self.cards[ident] = card
-                card.show()
+                card.show(resume=not showing and item.remaining < item.duration)
             elif card.item is not item:
                 card.update(item)
             card.move(y)
+        if running:
+            self.start_timer()
         # Leave the gaps between cards transparent to clicks.
         region = cairo.Region()
         for index in range(len(current)):
@@ -343,16 +446,13 @@ class Previews:
         self.window.input_shape_combine_region(region)
 
     def tick(self) -> bool:
-        now = time.monotonic()
-        elapsed, self.last = now - self.last, now
-        if not self.hovered:
-            if self.feed.tick(elapsed):
-                self.render()
-            for card in self.cards.values():
-                card.progress()
-        return bool(self.timer)
+        if self.settle_timer():
+            self.render()
+        self.start_timer()
+        return GLib.SOURCE_REMOVE
 
     def stop(self) -> None:
-        if self.timer:
-            GLib.source_remove(self.timer)
+        if self.resume_source:
+            GLib.source_remove(self.resume_source)
+        self.pause_timer()
         self.window.destroy()

@@ -6,9 +6,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
-import cairo
-
 from atowm.status.capture import Source
+from atowm.ui import glyphs
 from atowm.ui.bindings import Gtk
 
 type Shortcuts = tuple[str, tuple[tuple[str, str], ...]]
@@ -22,7 +21,7 @@ class Status:
     tone: Tone = "muted"
     sources: frozenset[Source] = frozenset()
     enabled: bool = False
-    draw_icon: Callable[[Gtk.DrawingArea, cairo.Context], None] | None = None
+    glyph: glyphs.Glyph | None = None
 
 
 class StatusItem:
@@ -71,14 +70,11 @@ class StatusButton(Gtk.Button):
         context.add_class(status.tone)
         self.set_sensitive(status.enabled)
         self.set_label(status.label)
-        if not self.previous or self.previous.draw_icon != status.draw_icon:
+        if not self.previous or self.previous.glyph != status.glyph:
             icon = None
-            if status.draw_icon:
-                icon = Gtk.DrawingArea()
-                icon.set_size_request(16, 16)
-                icon.set_valign(Gtk.Align.CENTER)
+            if status.glyph:
+                icon = glyphs.Icon(status.glyph)
                 icon.set_margin_start(4)
-                icon.connect("draw", status.draw_icon)
             self.set_image(icon)
         self.set_tooltip_text(status.tooltip)
         self.get_accessible().set_name(status.tooltip)

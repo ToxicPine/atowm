@@ -10,7 +10,16 @@ from atowm.projects import matches
 from atowm.ui.bindings import Gtk, Pango
 from atowm.ui.overlay import Results
 from atowm.ui.picker import PickerRows
-from atowm.ui.widgets import box, button, label, selection_index
+from atowm.ui.widgets import (
+    KeyHints,
+    box,
+    button,
+    label,
+    optical_label,
+    position_text,
+    search_entry,
+    selection_index,
+)
 
 
 def short_path(path: str) -> str:
@@ -22,7 +31,11 @@ def short_path(path: str) -> str:
 
 class Selector:
     def __init__(
-        self, catalogue: Catalogue, projects: list[str], choose: Callable[[str | None], None]
+        self,
+        catalogue: Catalogue,
+        projects: list[str],
+        choose: Callable[[str | None], None],
+        browse: Callable[[Gtk.Button], None],
     ) -> None:
         self.projects = projects
         self.choose = choose
@@ -31,10 +44,10 @@ class Selector:
         self.body = box(True, 10, "fields")
         self.body.add(label("SEARCH PROJECTS OR ENTER A DIRECTORY", "field"))
         search = box(spacing=8)
-        self.entry = Gtk.Entry(placeholder_text="Project name or path…")
+        self.entry = search_entry("Project name or path…")
         self.entry.get_accessible().set_name("Project search or directory")
         search.pack_start(self.entry, True, True, 0)
-        self.browse_button = button("Browse…", self.browse, style="secondary")
+        self.browse_button = button("Browse…", browse, style="secondary")
         search.add(self.browse_button)
         self.body.add(search)
         self.scroll = Results(catalogue)
@@ -43,10 +56,9 @@ class Selector:
         self.rows.connect("row-activated", lambda *_: self.accept())
         self.body.add(self.scroll)
         footer = box(spacing=8, style="actions")
-        self.hint = label("", "keys")
+        self.hint = KeyHints()
         footer.pack_start(self.hint, True, True, 0)
-        self.position = label("", "keys")
-        footer.add(self.position)
+        self.position = optical_label("", "position")
         self.go = button("", lambda _: self.accept(), style="primary")
         footer.add(self.go)
         self.page = box(True)
@@ -69,7 +81,7 @@ class Selector:
         self.options.extend(p for p in matches(self.projects, query) if p not in excluded)
         if not self.options:
             self.options.append(query)
-        self.rows.replace(self.content(path) for path in self.options)
+        self.rows.replace(self.options, self.content)
         self.page_size = self.rows.fit(self.limit)
         self.rows.select(0)
 
@@ -92,10 +104,16 @@ class Selector:
         if row is None:
             return
         self.index = row.get_index()
-        self.position.set_text(f"{self.index + 1} / {len(self.options)}")
+        self.position.set_text(position_text(self.index, len(self.options)))
+        self.update_actions()
+
+    def update_actions(self) -> None:
         home = self.options[self.index] is None
-        self.hint.set_text("↑ ↓  Select      " + ("Esc  Cancel" if home else "Ctrl+↵  Open defaults"))
-        self.go.set_label("Open   ↵" if home else "Continue   ↵")
+        action = ("Esc", "Close") if home else ("Ctrl+Enter", "Open defaults")
+        self.hint.set_hints(("↑↓", "Select"), action)
+        caption = "Open" if home else "Continue"
+        if self.go.get_label() != caption:
+            self.go.set_label(caption)
 
     def selected_path(self) -> str | None:
         path = self.options[self.index]
@@ -114,16 +132,40 @@ class Selector:
         self.entry.grab_focus_without_selecting()
         return True
 
-    def browse(self, _: Gtk.Button) -> None:
-        win = self.page.get_toplevel()
-        win.hide()
-        dialog = Gtk.FileChooserDialog(
-            title="Register project", modal=True, action=Gtk.FileChooserAction.SELECT_FOLDER
+
+class FolderBrowser(Gtk.Box):
+    """Keep GTK folder navigation inside the workspace form, even in a narrow split."""
+
+    def __init__(
+        self,
+        window: Gtk.Window,
+        choose: Callable[[str], None],
+        cancel: Callable[[Gtk.Button], None],
+    ) -> None:
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        self.chooser = Gtk.FileChooserWidget(action=Gtk.FileChooserAction.SELECT_FOLDER)
+        self.chooser.set_current_folder(str(Path.home()))
+        # The native places pane can request more than the monitor width.
+        # Bound its natural size and allow narrow outputs to pan the chooser.
+        view = Gtk.ScrolledWindow()
+        view.set_overlay_scrolling(False)
+        view.set_size_request(
+            min(760, max(1, window.get_allocated_width() - 68)),
+            min(456, max(1, window.get_allocated_height() - 184)),
         )
-        dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Select", Gtk.ResponseType.OK)
-        folder = dialog.get_filename() if dialog.run() == Gtk.ResponseType.OK else None
-        dialog.destroy()
-        win.show()
-        self.entry.grab_focus()
-        if folder:
-            self.choose(folder)
+        view.add(self.chooser)
+        fields = box(True, style="fields")
+        fields.add(view)
+        self.add(fields)
+
+        def accept(_: Gtk.Widget) -> None:
+            if path := self.chooser.get_filename():
+                choose(path)
+
+        self.chooser.connect("file-activated", accept)
+        footer = box(spacing=8, style="actions")
+        footer.pack_start(KeyHints(("Esc", "Back")), True, True, 0)
+        footer.add(button("Cancel", cancel, style="secondary"))
+        self.select = button("Select", accept, style="primary")
+        footer.add(self.select)
+        self.add(footer)

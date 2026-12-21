@@ -10,8 +10,6 @@ let
     patches = (old.patches or [ ]) ++ [ framePatch ];
     postPatch = (old.postPatch or "") + ''
       ${palette.render} < ${./header.h} > src/plugins/cairo/header.h
-      substituteInPlace src/plugins/cairo/libdecor-cairo.c --replace-fail \
-        '@meridian@' '${../atowm/src/atowm/theme/art/meridian.png}'
     '';
     mesonFlags = old.mesonFlags ++ [ "-Dgtk=disabled" "-Ddbus=disabled" ];
   });
@@ -48,7 +46,8 @@ let
   config = writeText "nested-sway.conf" ''
     include ${atowm}/share/atowm/sway.conf
     include ${alternateKeys}
-    output * bg ${atowm}/share/atowm/mesh.png tile
+    output * bg ${atowm}/share/atowm/mesh.png tile $atowmCanvas
+    include ''${XDG_CONFIG_HOME:-$HOME/.config}/atowm/wallpaper.conf
     # Neither warps nor confinement can move the host pointer.
     mouse_warping none
     seat * pointer_constraint disable

@@ -13,7 +13,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from atowm.model import DEFAULT_TERMINAL, RUN_ACTIONS, SECTIONS, Catalogue, Task, Tile, View, uid
+from atowm.model import DEFAULT_TERMINAL, Catalogue, Task, Tile, View, uid
 from atowm.notifications.center import Notifications
 from atowm.notifications.feed import Policy
 from atowm.notifications.inbox import Inbox
@@ -37,8 +37,8 @@ from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.guide import Guide
 from atowm.ui.motion import Transition, enabled
 from atowm.ui.overlay import Overlay
-from atowm.ui.shortcuts import LEGEND, Help
-from atowm.ui.widgets import box, button, label, menu
+from atowm.ui.shortcuts import Help
+from atowm.ui.widgets import menu
 from atowm.workspaces import rail
 from atowm.workspaces.activity import Activity
 from atowm.workspaces.create import Create
@@ -55,6 +55,7 @@ class Shell:
         *,
         status_items: list[str] | None = None,
         bar_options: BarOptions = BarOptions(),
+        max_docked_rows: int = rail.DEFAULT_DOCKED_ROWS,
     ) -> None:
         self.catalogue = Catalogue()
         self.runtime, self.controllers = runtime, controllers
@@ -73,7 +74,7 @@ class Shell:
         self.form: Create | None = None
         self.help: Help | None = None
         self.pool = ThreadPoolExecutor(max_workers=8)
-        self.activity = Activity(self.catalogue, self.pool)
+        self.activity = Activity(self.pool)
         self.control = Control(runtime / "control", self, GLib.idle_add)
         self.control.start()
         win = self.window = Gtk.Window(title="atowm", decorated=False)
@@ -81,30 +82,25 @@ class Shell:
         Layer.set_namespace(win, "atowm")
         Layer.set_layer(win, Layer.Layer.TOP)
         Layer.set_keyboard_mode(win, Layer.KeyboardMode.NONE)
-        for edge in (Layer.Edge.LEFT, Layer.Edge.TOP, Layer.Edge.BOTTOM):
+        for edge in (Layer.Edge.LEFT, Layer.Edge.BOTTOM):
             Layer.set_anchor(win, edge, True)
-        Layer.auto_exclusive_zone_enable(win)
+        win.set_name("sidebar")
+        win.set_visual(win.get_screen().get_rgba_visual())
         outputs.place(win, outputs.leftmost(win.get_display()))
-        self.rail = rail.Rail(self.toggle)
+        self.rail = rail.Rail(win, self.catalogue, self.toggle, max_docked_rows)
+        self.sections = self.rail.sections
         win.add(self.rail)
-        rail_body = self.rail.body
-        self.sections = {name: rail.Section(name, self.catalogue) for name in SECTIONS}
-        for name, group in self.sections.items():
-            # Only Active takes the spare height, even when its rows are folded.
-            rail_body.pack_start(group, name == "Active", True, 0)
-        legend = box(True, 3, "legend")
-        for shortcut, title in LEGEND:
-            row = box()
-            row.pack_start(label(title), True, True, 0)
-            row.add(label(shortcut, "shortcut"))
-            legend.add(row)
-        rail_body.add(legend)
         self.events = sway.Events(GLib.idle_add, self.event)
         self.rail.show_all()
         self.rail.collapse(self.catalogue.appearance.get("collapsed", True))
         win.show()
         self.bars = TopBars(
-            self.catalogue, self.pool, self.action, status_items or [], options=bar_options
+            self.catalogue,
+            self.pool,
+            self.action,
+            status_items or [],
+            report_error=lambda title, detail: self.notifications.error(title, detail),
+            options=bar_options,
         )
         self.bars.sync(outputs.monitors(win.get_display()))
         if os.environ.pop("ATOWM_LOGIN_ANIMATION", "") == "1" and enabled(self.catalogue):
@@ -119,13 +115,17 @@ class Shell:
     def reposition(self, *_: object) -> None:
         display = self.window.get_display()
         monitors = outputs.monitors(display)
-        if self.prompt and Layer.get_monitor(self.prompt.window) not in monitors:
-            # An unmapped surface no longer gets frame ticks for a dismissal.
-            if isinstance(self.prompt, Inbox):
-                self.notifications.end_review()
-            self.prompt.window.destroy()
-            self.clear_prompt()
-        self.notifications.previews.hide()
+        for overlay in (self.prompt, self.form, self.help):
+            if overlay and Layer.get_monitor(overlay.window) not in monitors:
+                # An unmapped surface no longer gets frame ticks for a dismissal.
+                if isinstance(overlay, Inbox):
+                    self.notifications.end_review()
+                overlay.window.destroy()
+                overlay.on_close()
+        previews = self.notifications.previews
+        if previews.window.get_visible() and Layer.get_monitor(previews.window) not in monitors:
+            previews.unmap()
+            previews.render()
         outputs.place(self.window, outputs.leftmost(display))
         self.bars.sync(monitors)
         if self.guide:
@@ -134,9 +134,12 @@ class Shell:
 
     def toggle(self) -> None:
         collapsed = self.rail.get_visible_child() == self.rail.body
+        try:
+            self.catalogue.set_collapsed(collapsed)
+        except OSError as error:
+            self.notifications.error("Could not save sidebar preference", str(error))
+            return
         self.rail.collapse(collapsed)
-        self.catalogue.appearance["collapsed"] = collapsed
-        self.catalogue.save()
 
     def create(self) -> None:
         if not self.form:
@@ -278,7 +281,6 @@ class Shell:
                 overlay.window.destroy()
                 overlay.on_close()
                 self.window.get_display().sync()
-            self.notifications.previews.hide()
             self.guide = Guide(self, action)
             return
         if self.prompt:
@@ -300,8 +302,6 @@ class Shell:
         if action == "inbox":
             self.notifications.open(monitor=monitor)
             return
-        if action in ("new", "home", "controls", "power", "apps", "switch", "history", "help", "close-workspace"):
-            self.notifications.previews.hide()
         if action == "power":
             self.prompt = PowerMode(self, monitor)
             return
@@ -355,55 +355,20 @@ class Shell:
         if isinstance(self.prompt, Switcher):
             self.prompt.refresh()
 
-        def build(name: str, task: Task) -> Gtk.Box:
-            return self.workspace_row(name, task, changed)
-
-        for section, group in self.sections.items():
-            shown: dict[str, Task] = {}
-            hidden: dict[str, Task] = {}
-            for task in self.catalogue.tasks:
-                if task.section == section:
-                    name = sway.workspace(task)
-                    (shown if name in self.visible else hidden)[name] = task
-            group.refresh(hidden.values(), len(shown))
-            group.onscreen.sync(shown, self.visible, self.focused, build)
-            group.rows.sync(hidden, self.visible, self.focused, build)
-
-    def workspace_row(self, name: str, task: Task, changed: bool) -> Gtk.Box:
-        output = self.visible.get(name)
-        focused = name == self.focused
-        row = box(style="selected" if output else "row")
-        if output:
-            if not focused:
-                row.get_style_context().add_class("secondary-output")
-            row.add(
-                self.monitors.stripe(output, focused, focused and changed and enabled(self.catalogue))
-            )
-        else:
-            gutter = box()
-            gutter.set_size_request(3, -1)
-            row.add(gutter)
-        content = Gtk.Overlay()
-        open_button = Gtk.Button()
-        if output:
-            open_button.set_tooltip_text(output + (" · Keyboard focus" if focused else ""))
-        open_button.add(self.activity.content(task))
-        open_button.connect("clicked", lambda _: self.open(task))
-        content.add(open_button)
-        actions = button("⋯", lambda b: self.actions(b, task), "Task actions", "actions")
-        actions.set_halign(Gtk.Align.END)
-        actions.set_valign(Gtk.Align.START)
-        content.add_overlay(actions)
-        row.pack_start(content, True, True, 0)
-        return row
+        groups: dict[str, dict[str, Task]] = {name: {} for name in self.sections}
+        for task in self.catalogue.tasks:
+            groups[task.section][sway.workspace(task)] = task
+        animate = changed and enabled(self.catalogue)
+        for name, section in self.sections.items():
+            section.sync(self, groups[name], animate)
 
     def actions(self, anchor: Gtk.Button, task: Task) -> None:
         actions = [("Unpin" if task.pinned else "Pin", "pin")]
         if task.attention:
             actions.append(("Dismiss attention", "ack"))
         actions.append(("Wake", "wake") if task.status == "snoozed" else ("Snooze", "snooze"))
-        items: list[tuple[str, Callable[[], None]]] = [
-            (name, lambda a=action: self.change(task, a)) for name, action in actions
+        items: list[tuple[str, Callable[[], object]]] = [
+            (name, lambda a=action: self.edit_workspace(task, a)) for name, action in actions
         ]
 
         def confirm() -> None:
@@ -421,14 +386,18 @@ class Shell:
         job = self.closing[key] = Closing(self, task, plain_id)
         job.start()
 
+    def edit_workspace(self, task: Task, action: str) -> bool:
+        """Show UI failures here. Controller requests receive the exception over IPC."""
+        try:
+            self.change(task, action)
+        except (OSError, ValueError) as error:
+            self.notifications.error("Could not update workspace", str(error))
+            return False
+        return True
+
     def change(self, task: Task, action: str, value: str = "") -> None:
-        previous = (task.working, task.outcome)
-        task.update(action, value)
-        if action in RUN_ACTIONS and previous == (task.working, task.outcome):
+        if not self.catalogue.update_task(task, action, value):
             return
-        # Running time and working state are intentionally session-only.
-        if task.project and (action not in RUN_ACTIONS or task.outcome != previous[1]):
-            self.catalogue.save()
         if action == "attention":
             self.notifications.attention(task)
         elif action == "ack":
@@ -446,12 +415,20 @@ class Shell:
     def activate(self, task: Task) -> None:
         if task.status == "active" and not task.attention:
             return
-        task.update("wake")
-        task.update("ack")
-        self.catalogue.save()
+        try:
+            self.catalogue.update_task(task, "activate")
+        except OSError as error:
+            self.notifications.error("Could not save workspace state", str(error))
+            return
         self.notifications.acknowledge(task)
 
     def open(self, task: Task) -> None:
+        try:
+            self._open(task)
+        except (OSError, ValueError) as error:
+            self.notifications.error("Could not open workspace", str(error))
+
+    def _open(self, task: Task) -> None:
         if task not in self.catalogue.tasks:
             return
         if task.id in self.closing:
@@ -460,11 +437,14 @@ class Shell:
             return
         try:
             directory(task.cwd)
-        except ValueError:
+        except (OSError, ValueError, RuntimeError):
             self.notifications.error("Directory unavailable", task.cwd)
             return
-        self.activate(task)
         sway.command("workspace --no-auto-back-and-forth " + sway.workspace(task))
+        # sync activates a newly focused task. Reopening the current one
+        # must acknowledge it too, but never attempt the same save twice.
+        if self.current is task:
+            self.activate(task)
         self.sync(force=True)
         if task.agent:
             if task.id not in self.agents:
@@ -597,6 +577,9 @@ def run(config: Path | None) -> None:
     settings = json.loads(config.read_text()) if config else {}
     controllers = settings.get("controllers", {"Terminal": [DEFAULT_TERMINAL]})
     policy = Policy(**settings.get("notifications", {}))
+    max_docked_rows = settings.get("sidebar", {}).get("maxDockedRows", rail.DEFAULT_DOCKED_ROWS)
+    if type(max_docked_rows) is not int or max_docked_rows < 1:
+        raise ValueError("sidebar.maxDockedRows must be a positive integer")
     load_theme()
     base = Path(os.environ["XDG_RUNTIME_DIR"])
     with (
@@ -610,6 +593,7 @@ def run(config: Path | None) -> None:
             policy,
             status_items=settings.get("statusItems"),
             bar_options=BarOptions.from_settings(settings.get("topBar", {})),
+            max_docked_rows=max_docked_rows,
         )
 
         def quit_session() -> bool:

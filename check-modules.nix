@@ -24,8 +24,17 @@ let
   custom = evaluate modules.default {
     enable = true;
     kitty.enable = false;
+    sidebar.maxDockedRows = 5;
     topBar.clock.enable = false;
     topBar.battery.enable = false;
+    wallpaper = {
+      image = ./atowm/src/atowm/theme/art/meridian.png;
+      mode = "fill";
+      color = "#162030";
+      outputs."eDP-1".mode = "fit";
+      outputs."DP-1".image = "/home/example/Pictures/Night sky.png";
+      outputs."DP-2".image = null;
+    };
   };
   kittyConfig = "xdg/kitty/kitty.conf";
   both = evaluate modules.default { enable = true; nushell.enable = true; };
@@ -47,6 +56,7 @@ let
   } { workstation = { enable = true; user = "example"; }; };
   cameraService = cameras.systemd.user.services.atowm-camera;
   sharing = evaluate modules.wm { enable = true; waterfall.enable = true; };
+  waterfallStyle = "xdg/waterfall/style.css";
   inactive = evaluate modules.workstation { };
   workstation = evaluate {
     imports = [ modules.workstation ];
@@ -75,9 +85,26 @@ assert cameraService.environment.XDG_DATA_DIRS == cameras.systemd.user.services.
 assert !(systemAudio.systemd.user.services ? atowm-camera);
 assert !(systemAudio.services.pipewire.wireplumber.extraConfig ? "90-atowm-camera");
 assert !(builtins.elem waterfall wm.environment.systemPackages);
+assert !builtins.hasAttr waterfallStyle wm.environment.etc;
 assert wm.programs.atowm.statusItems == [ ] && wm.programs.atowm.extraSwayConfig == "";
+assert wm.programs.atowm.sidebar.maxDockedRows == 3;
+assert custom.programs.atowm.sidebar.maxDockedRows == 5;
+assert wm.programs.atowm.wallpaper == {
+  image = "${wm.programs.atowm.package}/share/atowm/mesh.png";
+  mode = null;
+  color = null;
+  outputs = { };
+};
+assert custom.programs.atowm.wallpaper.outputs."eDP-1" == {
+  image = custom.programs.atowm.wallpaper.image;
+  mode = "fit";
+  color = "#162030";
+};
+assert custom.programs.atowm.wallpaper.outputs."DP-1".mode == "fill";
+assert custom.programs.atowm.wallpaper.outputs."DP-2".image == null;
 assert sharing.programs.atowm.statusItems == [ "waterfall" ];
 assert builtins.elem waterfall sharing.environment.systemPackages;
+assert builtins.hasAttr waterfallStyle sharing.environment.etc;
 assert builtins.elem pkgs.adwaita-icon-theme sharing.environment.systemPackages;
 assert wm.programs.sway.enable && wm.users.defaultUserShell == pkgs.bashInteractive;
 assert wm.programs.atowm.topBar == {
@@ -131,4 +158,16 @@ assert builtins.all (port:
   && !(builtins.elem port firewall.allowedTCPPorts)
 ) [ 3022 3773 ];
 assert localOnly.services.xs.host == "127.0.0.1" && localOnly.services.t3code.host == "127.0.0.1";
-pkgs.runCommand "atowm-module-check" { } "touch $out"
+pkgs.runCommand "atowm-module-check" {
+  nativeBuildInputs = with pkgs; [
+    gobject-introspection xvfb-run (python3.withPackages (p: [ p.pygobject3 ]))
+  ];
+  buildInputs = [ pkgs.gtk4 pkgs.libadwaita pkgs.gsettings-desktop-schemas ];
+} ''
+  export HOME="$TMPDIR" GTK_A11Y=none GSK_RENDERER=cairo GSETTINGS_BACKEND=memory
+  export XDG_DATA_DIRS="$GSETTINGS_SCHEMAS_PATH:$XDG_DATA_DIRS"
+  xvfb-run -a python3 ${./gtk4-theme/check.py} ${packages.palette} \
+    ${packages.gtk4-theme}/share/atowm/gtk4.css ${./skydive/src/desktop/style.css} \
+    ${sharing.environment.etc.${waterfallStyle}.source}
+  touch "$out"
+''

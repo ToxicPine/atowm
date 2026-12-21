@@ -5,29 +5,16 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-import cairo
-
 from atowm.notifications.feed import Notice
 from atowm.notifications.widgets import NoticeHeader, one_line
+from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, Gtk, Pango
-from atowm.ui.motion import enabled
+from atowm.ui.motion import RESIZE, enabled
 from atowm.ui.overlay import SearchOverlay, VerticalScroll
-from atowm.ui.widgets import box, clipped_label, label, optical_label, selection_index
+from atowm.ui.widgets import box, clipped_label, label, selection_index, set_class
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
-
-
-def draw_cross(mark: Gtk.DrawingArea, cr: cairo.Context) -> None:
-    """Center the strokes on the square independently of font metrics."""
-    cr.translate(mark.get_allocated_width() / 2, mark.get_allocated_height() / 2)
-    Gdk.cairo_set_source_rgba(cr, mark.get_style_context().get_color(mark.get_state_flags()))
-    cr.set_line_width(1.8)
-    cr.move_to(-4.5, -4.5)
-    cr.line_to(4.5, 4.5)
-    cr.move_to(-4.5, 4.5)
-    cr.line_to(4.5, -4.5)
-    cr.stroke()
 
 
 class InboxRow(Gtk.Box):
@@ -90,13 +77,10 @@ class InboxRow(Gtk.Box):
             action = Gtk.Button()
             action.get_accessible().set_name(caption)
             action.connect("clicked", lambda _, k=key: inbox.invoke(item.id, k))
-            content = box(spacing=6)
             if key == "default":
                 action.get_style_context().add_class("defaultAction")
                 action.get_accessible().set_description("Default action")
-                content.add(optical_label("»", "actionCue"))
-            content.add(clipped_label(caption, "actionLabel", 32, tooltip_target=action))
-            action.add(content)
+            action.add(clipped_label(caption, "actionLabel", 32, tooltip_target=action))
             self.actions.add(action)
 
         # Let up to four labels ellipsize in place. With more choices, keep
@@ -135,39 +119,29 @@ class InboxRow(Gtk.Box):
         self.dismiss.get_accessible().set_name("Dismiss notification")
         self.dismiss.connect("clicked", lambda _: inbox.remove(item.id))
         square = box(style="dismissSquare")
-        mark = Gtk.DrawingArea()
-        mark.connect("draw", draw_cross)
-        square.pack_start(mark, True, True, 0)
+        square.pack_start(glyphs.Icon(glyphs.CLOSE), True, True, 0)
         self.dismiss.add(square)
         strip.pack_end(self.dismiss, False, False, 0)
         return strip
 
     def choose(self, selected: bool, animate: bool) -> None:
-        style = self.get_style_context()
-        if selected:
-            style.add_class("chosen")
-        else:
-            style.remove_class("chosen")
-        if self.item.read:
-            style.remove_class("unread")
-            self.get_accessible().set_description("")
-        else:
-            style.add_class("unread")
-            self.get_accessible().set_description("Unread")
+        set_class(self, "chosen", selected)
+        set_class(self, "unread", not self.item.read)
+        self.get_accessible().set_description("" if self.item.read else "Unread")
         if self.reveal.get_child() is None:
             if not selected:
                 return
             self.build_detail()
         # A retiring button must never act on the newly selected notification.
         self.detail.set_sensitive(selected)
-        self.reveal.set_transition_duration(165 if animate else 0)
+        self.reveal.set_transition_duration(RESIZE if animate else 0)
         self.reveal.set_reveal_child(selected)
 
 
 class Inbox(SearchOverlay):
     def __init__(self, ui: Shell, ident: int = 0, monitor: Gdk.Monitor | None = None) -> None:
-        hint = "↑ ↓   Select      Tab   Actions      Del   Dismiss      Esc   Close"
-        super().__init__(ui, "Notifications", "atowm-inbox", "Search notifications…", hint, monitor)
+        hints = (("↑↓", "Select"), ("Tab", "Actions"), ("Del", "Dismiss"))
+        super().__init__(ui, "Notifications", "atowm-inbox", "Search notifications…", hints, monitor)
         self.center = ui.notifications
         self.ids: list[int] = []
         self.selected = ident
@@ -227,12 +201,19 @@ class Inbox(SearchOverlay):
             item = self.center.feed.history[self.selected]
             if not item.read:
                 item.read = True
+                self.center.feed.hide(item.id)
                 self.center.update_count()
             animate = not resize and enabled(self.ui.catalogue)
-            for ident, row in self.by_id.items():
-                row.choose(ident == self.selected, animate)
+            if refresh:
+                # Existing messages can also have been marked read elsewhere.
+                for ident, row in self.by_id.items():
+                    row.choose(ident == self.selected, animate)
+            else:
+                if previous:
+                    previous.choose(False, animate)
+                self.by_id[self.selected].choose(True, animate)
         if resize:
-            self.scroll.fit()
+            self.scroll.fit(scrollable=bool(self.ids))
         self.reveal()
 
     def reveal(self, *_: object) -> None:
@@ -264,16 +245,18 @@ class Inbox(SearchOverlay):
                 child.destroy()
         if not self.ids:
             text = "No matching notifications" if items else "No notifications"
-            self.rows.add(label(text, "emptyState"))
+            empty = label(text, "emptyState")
+            self.rows.add(empty)
+            empty.show()
         for index, ident in enumerate(self.ids):
             if ident not in self.by_id:
                 row = InboxRow(self, items[ident], index)
                 self.rows.add(row)
+                self.rows.reorder_child(row, index)
                 self.by_id[ident] = row
-            row = self.by_id[ident]
-            row.index = index
-            self.rows.reorder_child(row, index)
-        self.rows.show_all()
+                row.show_all()
+            # Unchanged messages retain their relative order in the feed.
+            self.by_id[ident].index = index
 
     def dismiss(self, *_: object, after: Callable[[], None] | None = None) -> None:
         def finish() -> None:

@@ -12,7 +12,7 @@ from atowm.model import DEFAULT_TERMINAL, App, Split, Task, Tile, View
 from atowm.scopes.desktop import Desktop
 from atowm.ui.bindings import Gdk, GLib, Gtk, GtkVnc, GVnc
 from atowm.ui.overlay import Overlay
-from atowm.ui.widgets import box, button, label, picker
+from atowm.ui.widgets import KeyHints, box, button, label, picker
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -279,7 +279,6 @@ class AgentWindow:
         window = anchor.get_window()
         if window is None or ui.prompt or ui.form or ui.help:
             return
-        ui.notifications.previews.hide()
         title = "Split tile" if axis else "New tab"
         monitor = anchor.get_display().get_monitor_at_window(window)
         popup = ui.prompt = Overlay(ui, title, "atowm-launch", 420, ui.clear_prompt, monitor)
@@ -322,8 +321,8 @@ class AgentWindow:
         entry.connect("key-press-event", submit)
         entry.connect("activate", launch)
         footer = box(style="actions")
-        footer.pack_start(label("Esc   Cancel", "keys"), True, True, 0)
-        footer.add(button("Launch   ↵", launch, style="primary"))
+        footer.pack_start(KeyHints(("Esc", "Close")), True, True, 0)
+        footer.add(button("Launch", launch, style="primary"))
         popup.body.add(footer)
         popup.show(entry)
         entry.select_region(0, -1)

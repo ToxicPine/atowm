@@ -31,6 +31,7 @@ let
       ${palette.render} < "$icon" > "$out/icons/$(basename "$icon")"
     done
     cp ${../atowm/src/atowm/theme/art}/mesh.png "$out/"
+    cp ${callPackage ../art/notice.nix { }}/*.png "$out/"
     cp ${artwork}/deck.png "$out/"
     printf 'const settings = ' > "$out/Settings.js"
     cat ${config} >> "$out/Settings.js"

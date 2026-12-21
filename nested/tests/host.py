@@ -37,6 +37,7 @@ def kwin(action: str, name: str) -> None:
 
 
 Session = tuple[str, str, str]
+BELL_X = 860  # Centre of the inbox button at the initial 1120px width.
 SUPER, ALT, SHIFT, ESCAPE = 0xFFEB, 0xFFE9, 0xFFE1, 0xFF1B
 
 
@@ -96,7 +97,7 @@ def enter_content(session: Session, surface: str, scale: float) -> tuple[float, 
 
 def click_bell(session: Session, x: float, y: float) -> None:
     mark = trace.stat().st_size
-    move(session, 910 - x, 15 - y)
+    move(session, BELL_X - x, 15 - y)
     button(session, True)
     button(session, False)
     expect('"atowm-inbox"', mark)
@@ -129,7 +130,7 @@ def check_input(session: Session, surface: str) -> None:
     click_bell(session, x + 80, y)
 
     mark = trace.stat().st_size
-    move(session, -350, -30)
+    move(session, 560 - BELL_X, -30)
     # Sway must tell the focused client when the pointer leaves the desktop.
     expect(r"-> wl_pointer#\d+\.leave\(", mark)
     mark = trace.stat().st_size

@@ -1,0 +1,37 @@
+/* GTK 4 application CSS. Inherit libadwaita's native high-contrast rules. */
+@media (prefers-contrast: no-preference) {
+  @selector@ {
+    --window-bg-color: $surface;
+    --window-fg-color: $text;
+    --view-bg-color: $surfaceInset;
+    --view-fg-color: $text;
+    --headerbar-bg-color: $enamelRaised;
+    --headerbar-fg-color: $textStrong;
+    --headerbar-backdrop-color: $surfaceHigh;
+    --sidebar-bg-color: $surfaceRaised;
+    --sidebar-fg-color: $text;
+    --sidebar-backdrop-color: $surface;
+    --card-bg-color: $surfaceHigh;
+    --card-fg-color: $text;
+    --dialog-bg-color: $surface;
+    --dialog-fg-color: $text;
+    --popover-bg-color: $surfaceRaised;
+    --popover-fg-color: $text;
+    --border-color: $border;
+    --accent-color: $accentBright;
+    --accent-bg-color: $glassRaised;
+    --accent-fg-color: $glassHighlight;
+    --destructive-color: $danger;
+    --destructive-bg-color: $primary;
+    --destructive-fg-color: $textOnFill;
+    --success-color: $success;
+    --warning-color: $warning;
+    --error-color: $danger;
+    --atowm-caret: $focus;
+    --atowm-focus: $glassLight;
+    --atowm-shadow: $shadow;
+    --atowm-selection: $selection;
+    --atowm-selection-text: $textOnFill;
+    --atowm-thumb: $glassEdge;
+  }
+}

@@ -7,9 +7,9 @@ from typing import TYPE_CHECKING
 
 from atowm.session import outputs, sway
 from atowm.session.targets import Pane, Workspace, window_panes
-from atowm.theme import BAR_HEIGHT
+from atowm.theme import BAR_HEIGHT, chrome
 from atowm.ui.bindings import Gdk, Gio, GioUnix, Gtk, Layer
-from atowm.ui.motion import Transition, enabled
+from atowm.ui.motion import FEEDBACK, Transition, enabled
 from atowm.ui.widgets import box, optical_label
 from atowm.workspaces.rail import WIDTH
 
@@ -77,6 +77,7 @@ class GuideSurface(Gtk.Window):
         self.heading = box(spacing=7, style="topbar")
         self.heading.get_style_context().add_class("guideTitle")
         self.heading.set_size_request(-1, BAR_HEIGHT)
+        self.heading.connect("draw", chrome.topbar)
         self.heading.set_valign(Gtk.Align.START)
         self.heading.set_margin_start(left)
         self.available = geometry.width - left
@@ -105,10 +106,11 @@ class GuideSurface(Gtk.Window):
                 self.add_icon(pane, left, geometry.width, geometry.height)
             break
 
-        if enabled(ui.catalogue):
-            for widget in (shade, self.heading):
-                widget.set_opacity(0)
-                Transition(widget, widget.set_opacity).play(1, 110)
+    def reveal(self) -> None:
+        self.show_all()
+        if enabled(self.ui.catalogue):
+            self.overlay.set_opacity(0)
+            Transition(self.overlay, self.overlay.set_opacity).play(1, FEEDBACK)
 
     def identify(self, task: Task | None, title: str, index: int | None = None) -> None:
         for child in self.heading.get_children():

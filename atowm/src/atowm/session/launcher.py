@@ -50,14 +50,25 @@ class Launcher(Picker[GioUnix.DesktopAppInfo]):
     def __init__(self, ui: Shell) -> None:
         super().__init__(ui, "Launch application", "atowm-apps", "Search applications…", "Launch")
         self.task = ui.current
-        self.apps = sorted(
-            (
-                a
-                for a in Gio.AppInfo.get_all()
-                if isinstance(a, GioUnix.DesktopAppInfo) and a.should_show()
-            ),
-            key=lambda a: a.get_display_name().casefold(),
-        )
+        # Desktop entries are a snapshot for the lifetime of this dialog.
+        # Read and normalize their metadata once, outside the keystroke path.
+        self.apps = []
+        for app in Gio.AppInfo.get_all():
+            if not isinstance(app, GioUnix.DesktopAppInfo) or not app.should_show():
+                continue
+            name = app.get_display_name().casefold()
+            text = " ".join(
+                (
+                    name,
+                    app.get_generic_name() or "",
+                    app.get_description() or "",
+                    Path(app.get_executable() or "").name,
+                    *app.get_keywords(),
+                )
+            ).casefold()
+            self.apps.append((name, text, app))
+        self.apps.sort(key=lambda entry: entry[0])
+        self.rows.retain_snapshot()
         self.rows.set_activate_on_single_click(True)
         self.present()
 
@@ -65,24 +76,13 @@ class Launcher(Picker[GioUnix.DesktopAppInfo]):
         query = self.entry.get_text().strip().casefold()
         words = query.split()
         prefixes, names, details = [], [], []
-        for app in self.apps:
-            name = app.get_display_name().casefold()
+        for name, text, app in self.apps:
             if name.startswith(query):
                 prefixes.append(app)
             elif all(word in name for word in words):
                 names.append(app)
-            else:
-                text = " ".join(
-                    [
-                        name,
-                        app.get_generic_name() or "",
-                        app.get_description() or "",
-                        Path(app.get_executable() or "").name,
-                        *app.get_keywords(),
-                    ]
-                ).casefold()
-                if all(word in text for word in words):
-                    details.append(app)
+            elif all(word in text for word in words):
+                details.append(app)
         empty = "No matching applications" if self.apps else "No applications found"
         self.replace(prefixes + names + details, empty)
 

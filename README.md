@@ -48,7 +48,7 @@ Press **Super+N** and type a project name or directory. Press **Enter** to choos
 
 The first terminal owns the [controller lock](docs/controllers.md). It can update the sidebar and [control background windows](docs/controllers.md#background-control). Close it or run `atowmctl unlock`, then run `atowmctl lock` in another terminal to take over.
 
-The [desktop guide](docs/desktop.md) covers panes, tabs, monitors and notifications. See the [OpenCode example](docs/controllers.md#opencode-example) for automatic titles, timers and attention requests using [atowmctl](tools/README.md).
+The [desktop guide](docs/desktop.md) covers panes, tabs, monitors, [wallpaper](docs/desktop.md#wallpaper) and notifications. See the [OpenCode example](docs/controllers.md#opencode-example) for automatic titles, timers and attention requests using [atowmctl](tools/README.md).
 
 ## Optional features
 
@@ -67,4 +67,4 @@ Disable any other display manager before enabling the login module.
 
 The [uv workspace](pyproject.toml) shares one lockfile across the [desktop](atowm/README.md), [CLI](tools/README.md), [common library](common/src/atowm_common) and the [Kitty](kitty-theme) and [Nushell](nushell-theme) theme generators. Run `nix develop` from the repository root and `nix flake check` on Linux.
 
-Build components separately with `nix build .#tools`, `nix build .#kitty-theme`, `nix build .#nushell-theme` or `nix build .#waterfall`. [Waterfall](skydive/README.md) lives in `skydive/`.
+Build components separately with `nix build .#tools`, `nix build .#gtk4-theme`, `nix build .#kitty-theme`, `nix build .#nushell-theme` or `nix build .#waterfall`. [Waterfall](skydive/README.md) lives in `skydive/`.

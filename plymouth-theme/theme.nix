@@ -41,7 +41,7 @@ in runCommand "atowm-plymouth" {
       *) draft=hidden fill=0 dash=none ;;
     esac
     sed -e "s/@draft@/$draft/" -e "s/@fill@/$fill/" -e "s/@dash@/$dash/" \
-        -e "s/@slide@/$slide/" -e "s/@rule@/$((8 + i * 19))/g" reveal.svg |
+        -e "s/@slide@/$slide/" -e "s/@rule@/$((8 + i * 624 / 32))/g" reveal.svg |
       rsvg-convert -o "$dir/progress-$frame.png"
   done
 ''
