@@ -15,7 +15,7 @@ from atowm.notifications.feed import Notice
 from atowm_common.gtk import BODY_LINE, NOTICE
 from atowm_remote import server
 from atowm_viewer import Target
-from atowm_viewer.client import DisplayPending, discover, fetch_icons, request, sessions
+from atowm_viewer.client import DisplayPending, Rejected, discover, fetch_icons, request, sessions
 from atowm_viewer.viewer import Viewer
 from gi.repository import Gtk, Pango
 
@@ -151,12 +151,12 @@ try:
             subprocess.run(["swaymsg", "seat seat0 cursor release button1"], check=True)
 
         pump(lambda: not viewer.pause.get_mapped())
-        # A lost acknowledgement is the only interactive pause. Its action
-        # takes focus and returns input to the guest without sending a close.
-        error = OSError("No response from " + "w" * 250)
+        # An explicit refusal needs no receipt lookup. Back restores input.
+        error = Rejected("Cannot close", "No focused window on " + "w" * 250)
         with patch("atowm_viewer.client.close_window", side_effect=error) as close:
             viewer.window.close()
             pump(lambda: viewer.pause.back.get_mapped() and viewer.pause.get_child_revealed())
+            assert viewer.pause.heading.get_text() == "Could not close window"
             assert viewer.pause.back.has_focus() and viewer.display.get_read_only()
             assert not viewer.pause.spinner.get_visible()
             assert viewer.pause.back.get_allocated_height() >= 38
@@ -172,12 +172,35 @@ try:
             pump(lambda: not viewer.pause.get_mapped())
             assert viewer.display.has_focus() and not viewer.display.get_read_only()
             close.assert_called_once()
+        # This close never reached the helper. Only a successful check with
+        # no record of it may reveal the unconfirmed state.
+        with patch("atowm_viewer.client.close_window", side_effect=TimeoutError):
+            viewer.window.close()
+            pump(lambda: viewer.state.close == "checking")
+            assert not viewer.pause.get_mapped()
+            pump(lambda: viewer.pause.back.get_mapped() and viewer.pause.get_child_revealed())
+            assert viewer.pause.heading.get_text() == "Close unconfirmed"
+            viewer.pause.back.clicked()
+            pump(lambda: not viewer.pause.get_mapped())
         click(240)
         pump(lambda: viewer.window.get_title() != "other-window")
         click(1050)
         pump(lambda: viewer.window.get_title() == "other-window")
-        viewer.window.close()
-        pump(lambda: viewer.window.get_title() != "other-window" and viewer.state.close is None)
+
+        # Drop the acknowledgement after Sway accepted the command. The VNC
+        # stream survives. Only a read-only lookup may touch the new focus.
+        def lose_reply(target: Target, op: str, **fields: str) -> object:
+            reply = send(target, op, **fields)
+            if op == "close":
+                raise TimeoutError
+            return reply
+
+        with patch("atowm_viewer.client.request", side_effect=lose_reply) as attempts:
+            viewer.window.close()
+            pump(lambda: viewer.window.get_title() != "other-window" and viewer.state.close is None)
+            assert [call.args[1] for call in attempts.call_args_list] == ["close", "receipt"]
+            assert attempts.call_args_list[0].kwargs["key"] == attempts.call_args_list[1].kwargs["key"]
+            assert not viewer.pause.get_mapped()
         assert operations == ["start", "close"] and viewer.online
         # Simulate another viewer resizing the same guest. A remote configure
         # must not trigger a feedback loop that overrides the other viewer.
@@ -249,11 +272,20 @@ try:
         assert operations == ["start", "close"]
         # Even a second outage after delivery must not turn the requested
         # close into a loss notification or replay it on the next attach.
-        with patch("atowm_viewer.client.attach", side_effect=OSError("Offline")):
+        with (
+            patch("atowm_viewer.client.attach", side_effect=OSError("Offline")),
+            patch("atowm_viewer.client.request", side_effect=lose_reply) as attempts,
+        ):
+            # Withhold the acknowledgement and interrupt the picture too.
+            # The next attach must recover it after the display directory is gone.
             viewer.tunnel.process.send_signal(signal.SIGCONT)
+            pump(lambda: viewer.state.close == "checking")
+            if viewer.tunnel:
+                viewer.tunnel.process.terminate()
             pump(lambda: host.poll() is not None)
             directory.rename(directory.with_name("ended"))
-            pump(lambda: viewer.state.delay >= 4 and viewer.state.close == "accepted")
+            pump(lambda: viewer.state.delay >= 4 and viewer.state.close == "checking")
+            assert [call.args[1] for call in attempts.call_args_list] == ["close"]
         pump(lambda: viewer.ended)
         assert operations == ["start", "close", "close"]
         assert not notices

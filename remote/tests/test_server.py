@@ -1,11 +1,15 @@
 import json
 import os
 import tempfile
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 
 from atowm_common.projects import DirectoryError
+from atowm_remote import receipts
 from atowm_remote.host import WayVNC, caption
 from atowm_remote.server import application, handle
 
@@ -91,8 +95,9 @@ class Server(unittest.TestCase):
                     handle(message)
                 path.unlink()
                 path.mkdir()
-                with patch("os.access", return_value=False), self.assertRaisesRegex(
-                    DirectoryError, "Directory access denied"
+                with (
+                    patch("os.access", return_value=False),
+                    self.assertRaisesRegex(DirectoryError, "Directory access denied"),
                 ):
                     handle(message)
                 path.rmdir()
@@ -124,3 +129,89 @@ class Server(unittest.TestCase):
                 self.assertEqual(
                     json.loads(output.call_args.args[0]), dict(status="reports", socket=str(reports))
                 )
+
+
+class Receipts(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.enterContext(patch.dict(os.environ, XDG_RUNTIME_DIR=tmp.name, XDG_STATE_HOME=tmp.name))
+        self.directory = Path(tmp.name) / f"atowm-vnc-{SESSION}"
+        self.directory.mkdir()
+        self.close = dict(op="close", key="b" * 32, session=SESSION)
+
+    def test_duplicate_close_never_retargets_and_survives_display_cleanup(self) -> None:
+        window = dict(pid=15, id=5, focused=True)
+        with (
+            patch("atowm_common.sway.query", return_value=window) as query,
+            patch("atowm_common.sway.command") as command,
+        ):
+            reply = handle(self.close)
+            self.assertEqual(reply, {"status": "ok", "last_window": True})
+            window["id"] = 6
+            self.assertEqual(handle(self.close), reply)
+            self.directory.rmdir()
+            self.assertEqual(handle(self.close), reply)
+            command.assert_called_once_with("[con_id=5] kill")
+            query.assert_called_once()
+        check = dict(session=SESSION, key=self.close["key"], check="close")
+        self.assertEqual(handle(dict(check, op="attach")), dict(status="gone", receipt=reply))
+        self.assertEqual(handle(dict(check, op="receipt"))["receipt"], reply)
+        self.assertEqual(
+            handle(dict(check, op="receipt", session="c" * 32))["receipt"], dict(status="unknown")
+        )
+
+    def test_concurrent_launch_claim_is_visible_and_bound_to_the_payload(self) -> None:
+        message = dict(op="start", session=SESSION, key=SESSION, desktop="a", path="/project")
+        entered, release = Event(), Event()
+
+        def launch(*_: object) -> None:
+            entered.set()
+            self.assertTrue(release.wait(5))
+
+        with (
+            patch("atowm_remote.server.start", side_effect=launch) as start,
+            ThreadPoolExecutor(1) as pool,
+        ):
+            first = pool.submit(handle, message)
+            try:
+                self.assertTrue(entered.wait(5))
+                self.assertEqual(handle(message), dict(status="pending"))
+                with self.assertRaisesRegex(ValueError, "different arguments"):
+                    handle(dict(message, path="/elsewhere"))
+            finally:
+                release.set()
+            self.assertEqual(first.result(), dict(status="ok"))
+            self.assertEqual(handle(message), first.result())
+            start.assert_called_once()
+
+    def test_crash_is_unknown_and_refusals_are_stable(self) -> None:
+        with patch("atowm_remote.server.mutate", side_effect=SystemExit) as action:
+            with self.assertRaises(SystemExit):
+                handle(self.close)
+            with patch("time.time", return_value=time.time() + 60):
+                self.assertEqual(handle(self.close), dict(status="unknown"))
+            action.assert_called_once()
+        message = dict(self.close, key="e" * 32)
+        with patch("atowm_remote.server.mutate", side_effect=ValueError("No focused window")) as action:
+            self.assertEqual(handle(message), dict(status="error", error="No focused window"))
+            self.assertEqual(handle(message), dict(status="error", error="No focused window"))
+            action.assert_called_once()
+        with self.assertRaisesRegex(ValueError, "Invalid request"):
+            handle(dict(message, key="invalid"))
+
+    def test_pruning_retains_recent_results(self) -> None:
+        self.directory.rmdir()
+        with patch.object(receipts, "MAX_RESULTS", 2), patch("time.time", return_value=100) as now:
+            for n in range(3):
+                now.return_value += 60
+                handle(dict(self.close, key=f"{n:032x}"))
+                if n == 1:
+                    with patch("atowm_remote.server.mutate") as mutate:
+                        self.assertEqual(handle(dict(self.close, key="0" * 32)), dict(status="gone"))
+                        mutate.assert_not_called()
+            self.assertEqual(receipts.lookup(SESSION, "close", "0" * 32), dict(status="unknown"))
+            self.assertEqual(receipts.lookup(SESSION, "close", f"{1:032x}"), dict(status="gone"))
+            now.return_value += receipts.WEEK + 1
+            handle(self.close)
+            self.assertEqual(receipts.lookup(SESSION, "close", f"{2:032x}"), dict(status="unknown"))

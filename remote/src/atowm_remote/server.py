@@ -6,14 +6,19 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from atowm_common import sway
 from atowm_common.desktop import GioUnix, GLib, description, installed, keywords
 from atowm_common.projects import DirectoryError, check_directory
+
+from atowm_remote import receipts
+from atowm_remote.receipts import Reply
 
 
 def application(desktop: str) -> GioUnix.DesktopAppInfo:
@@ -130,21 +135,22 @@ def handle(message: dict[str, str]) -> dict[str, object]:
     if not re.fullmatch("[0-9a-f]{32}", session):
         raise ValueError("Invalid display ID")
     directory = runtime / f"atowm-vnc-{session}"
-    if op == "start":
-        start(directory, message["desktop"], message["path"])
-        return dict(status="ok")
-    if not directory.is_dir():
-        return dict(status="gone")
-    if op == "close":
-        # Target the current leaf once, never the compositor or a whole subtree.
-        os.environ["SWAYSOCK"] = str(directory / "ipc")
-        windows = sway.windows(sway.query("get_tree"))
-        focused = next((w for w in windows if w.get("focused")), None)
-        if not focused:
-            raise ValueError("No focused remote window")
-        sway.command(f"[con_id={focused['id']}] kill")
-        return dict(status="ok", last_window=len(windows) == 1)
+    if op in ("start", "close"):
+        if "key" in message:
+            return receipts.once(message, lambda: answer(lambda: mutate(directory, message)))
+        return mutate(directory, message)  # Older clients did not supply a key.
+    if op == "receipt":
+        return dict(status="ok", receipt=lookup(message))
     if op == "attach":
+
+        def attached(status: str) -> Reply:
+            reply: Reply = dict(status=status)
+            if "check" in message:
+                reply["receipt"] = lookup(message)
+            return reply
+
+        if not directory.is_dir():
+            return attached("gone")
         if message.get("reports") == "1":
             # sshd leaves a stale socket when a connection dies. Rebind the
             # same name in the unit's private directory for the next viewer.
@@ -156,27 +162,69 @@ def handle(message: dict[str, str]) -> dict[str, object]:
             if endpoint.is_socket():
                 break
             if not directory.is_dir():
-                return dict(status="gone")
+                return attached("gone")
             time.sleep(0.1)
         else:
             return dict(status="pending", error="Waiting for remote display")
-        print(json.dumps(dict(status="ready")), flush=True)
+        print(json.dumps(attached("ready")), flush=True)
         os.execlp("socat", "socat", "STDIO", f"UNIX-CONNECT:{endpoint}")
     raise ValueError("Unknown remote operation")
 
 
-def serve() -> None:
+def lookup(message: dict[str, str]) -> Reply:
     try:
-        message = json.loads(sys.stdin.buffer.readline(65536))
-        if not isinstance(message, dict) or not all(isinstance(v, str) for v in message.values()):
-            raise ValueError("Invalid remote request")
-        reply = handle(message)
+        receipt = receipts.lookup(message["session"], message["check"], message["key"])
+        # The initial attachment line also precedes the binary VNC greeting.
+        # A long diagnostic must not exhaust the reader's 4 KiB line limit.
+        if len(json.dumps(receipt)) > 3500:
+            return dict(status="error", error="The host rejected the request.")
+        return receipt
+    except (OSError, sqlite3.Error, ValueError):
+        # Reading an old receipt must never prevent access to the display.
+        return dict(status="unknown")
+
+
+def mutate(directory: Path, message: dict[str, str]) -> Reply:
+    if message["op"] == "start":
+        start(directory, message["desktop"], message["path"])
+        return dict(status="ok")
+    if not directory.is_dir():
+        return dict(status="gone")
+    # Target the current leaf once, never the compositor or a whole subtree.
+    os.environ["SWAYSOCK"] = str(directory / "ipc")
+    windows = sway.windows(sway.query("get_tree"))
+    focused = next((w for w in windows if w.get("focused")), None)
+    if not focused:
+        raise ValueError("No focused remote window")
+    try:
+        sway.command(f"[con_id={focused['id']}] kill")
+    except OSError:
+        # Sway may have accepted the command before its IPC connection failed.
+        return dict(status="unknown")
+    return dict(status="ok", last_window=len(windows) == 1)
+
+
+def answer(action: Callable[[], Reply]) -> Reply:
+    try:
+        return action()
     except DirectoryError as error:
-        reply = dict(status="error", summary=error.summary, error=str(error))
+        return dict(status="error", summary=error.summary, error=str(error))
     except subprocess.CalledProcessError as error:
         # CalledProcessError includes the whole command and its environment flags.
         reason = (error.stderr or "").strip()[:512] or f"Exit status {error.returncode}"
-        reply = dict(status="error", error=f"Remote command failed · {reason}")
+        return dict(status="error", error=f"Remote command failed · {reason}")
     except (ValueError, KeyError, OSError, subprocess.SubprocessError, GLib.Error) as error:
-        reply = dict(status="error", error=str(error))
-    print(json.dumps(reply), flush=True)
+        return dict(status="error", error=str(error))
+    except sqlite3.Error:
+        return dict(status="unknown")
+
+
+def read_request() -> Reply:
+    message = json.loads(sys.stdin.buffer.readline(65536))
+    if not isinstance(message, dict) or not all(isinstance(v, str) for v in message.values()):
+        raise ValueError("Invalid remote request")
+    return handle(message)
+
+
+def serve() -> None:
+    print(json.dumps(answer(read_request)), flush=True)

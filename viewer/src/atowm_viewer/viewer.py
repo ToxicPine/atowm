@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING
 import gi
 
 from atowm_viewer import Target, client
-from atowm_viewer.client import CloseResult, DisplayPending, Tunnel
-from atowm_viewer.lifecycle import Lifecycle, Unconfirmed
+from atowm_viewer.client import CloseResult, DisplayPending, Lookup, Tunnel
+from atowm_viewer.lifecycle import CloseError, Lifecycle
 from atowm_viewer.reports import reports
 from atowm_viewer.status import Pause, notify, style
 
@@ -26,6 +26,7 @@ else:
 PROBE_AFTER = 2
 FREEZE_AFTER = 5
 RECONNECT_AFTER = 12
+CHECK_AFTER = 2  # Let a closing display reconnect with its receipt first.
 
 
 class Viewer:
@@ -41,6 +42,8 @@ class Viewer:
         self.tunnel: Tunnel | None = None
         self.state = Lifecycle(starting=desktop is not None)
         self.start_error = ""
+        self.checking = ""
+        self.check_delay = CHECK_AFTER
         self.window = Gtk.Window(title=name, decorated=False)
         style(self.window)
         self.window.connect("destroy", self.destroyed)
@@ -92,16 +95,20 @@ class Viewer:
         if self.ended:
             return
 
+        close_key = self.state.key
+        start_error = self.start_error
+
         def worker() -> None:
             # A lost start reply can mean success. Probe the original ID,
             # never issue a second start, even if the first attempt timed out.
-            error = ""
+            error = start_error
             if desktop:
                 try:
                     client.request(
                         self.target,
                         "start",
                         session=self.session,
+                        key=self.session,
                         desktop=desktop,
                         path=self.target.path,
                     )
@@ -111,22 +118,34 @@ class Viewer:
                     return
                 except Exception as exc:
                     error = str(exc) or "The server did not confirm the launch."
+            lookup = None
+            if close_key:
+                lookup = Lookup("close", close_key)
+            elif error:
+                lookup = Lookup("start", self.session)
             try:
-                tunnel = client.attach(self.target, self.session, self.local)
+                tunnel = client.attach(self.target, self.session, self.local, lookup)
             except Exception as exc:
                 GLib.idle_add(self.retry, isinstance(exc, DisplayPending), error)
                 return
-            GLib.idle_add(self.attached, tunnel, error)
+            GLib.idle_add(self.attached, tunnel, error, lookup)
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def attached(self, tunnel: Tunnel | None, error: str = "") -> None:
+    def attached(self, tunnel: Tunnel | None, error: str = "", lookup: Lookup | None = None) -> None:
         if self.ended:
             if tunnel:
                 tunnel.stop()
             return
+        if lookup and lookup.op == "start":
+            if lookup.refusal:
+                error = lookup.refusal
+            elif lookup.reply and lookup.reply.get("status") == "ok":
+                error = "The application ended before opening a window."
+        elif lookup:
+            self.state.reconcile(lookup)
         if tunnel is None:
-            self.start_error = error or self.start_error
+            self.start_error = error
             self.state.phase = "gone"
             self.sync()
             return
@@ -235,13 +254,13 @@ class Viewer:
         self.sync()
 
     def key(self, _: Gtk.Window, event: Gdk.EventKey) -> bool:
-        if self.online and isinstance(self.state.close, Unconfirmed) and event.keyval == Gdk.KEY_Escape:
+        if self.online and isinstance(self.state.close, CloseError) and event.keyval == Gdk.KEY_Escape:
             self.dismiss_error()
             return True
         return False
 
     def dismiss_error(self, *_: object) -> None:
-        if isinstance(self.state.close, Unconfirmed):
+        if isinstance(self.state.close, CloseError):
             self.state.close = None
             self.sync()
 
@@ -250,8 +269,12 @@ class Viewer:
         state = self.state
         if self.ended:
             return
+        if state.close == "checking" and state.phase in ("live", "gone") and self.checking != state.key:
+            self.checking = state.key
+            GLib.timeout_add(self.check_delay * 1000, self.check_close, state.key)
+            self.check_delay = min(15, self.check_delay * 2)
         if state.phase == "gone":
-            if state.close == "sending":
+            if state.key:
                 # Remove the window immediately. The bounded close request
                 # determines whether the exit warrants a notification.
                 self.window.hide()
@@ -259,15 +282,21 @@ class Viewer:
                 self.finish()
             return
         if self.online:
-            if isinstance(state.close, Unconfirmed):
+            if isinstance(state.close, CloseError):
                 self.pause_input()
-                self.pause.present("Close unconfirmed", state.close.detail, busy=False)
+                if reason := state.close.refusal:
+                    self.pause.present("Could not close window", reason, busy=False)
+                else:
+                    self.pause.present(
+                        "Close unconfirmed", "Check the window before closing again.", busy=False
+                    )
                 return
             self.pause.clear()
             self.display.set_read_only(False)
             self.display.grab_focus()
-            if state.take_close():
-                threading.Thread(target=self.send_close, daemon=True).start()
+            if key := state.take_close():
+                self.check_delay = CHECK_AFTER
+                threading.Thread(target=self.send_close, args=(key, self.control), daemon=True).start()
             return
         self.pause_input()
         if state.close == "queued":
@@ -288,17 +317,56 @@ class Viewer:
         self.sync()
         return True
 
-    def send_close(self) -> None:
-        try:
-            result = client.close_window(self.target, self.session)
-        except Exception as exc:
-            result = Unconfirmed(str(exc) or "The server did not confirm the close.")
-        GLib.idle_add(self.closed, result)
+    @property
+    def control(self) -> str:
+        return self.tunnel.control if self.tunnel and self.tunnel.control else "none"
 
-    def closed(self, result: CloseResult | Unconfirmed) -> None:
-        if not self.ended:
-            self.state.replied(result)
-            self.sync()
+    def send_close(self, key: str, control: str) -> None:
+        try:
+            result = client.close_window(self.target, self.session, key, control)
+        except client.Rejected as exc:
+            result = CloseError(str(exc))
+        except (ValueError, OSError):
+            result = None  # Delivery is uncertain. Only look up the original request.
+        GLib.idle_add(self.closed, key, result)
+
+    def check_close(self, key: str) -> None:
+        if self.ended or key != self.state.key:
+            return
+        if self.state.phase not in ("live", "gone"):
+            self.checking = ""  # The next attach will carry the lookup.
+            return
+        control = self.control
+
+        def worker() -> None:
+            lookup = Lookup("close", key)
+            try:
+                lookup.check(self.target, self.session, control)
+            except client.Rejected:
+                # Older hosts don't implement the read-only receipt operation.
+                pass
+            except (ValueError, OSError):
+                GLib.idle_add(self.checked, key, None)
+                return
+            GLib.idle_add(self.checked, key, lookup)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def checked(self, key: str, lookup: Lookup | None) -> None:
+        if self.ended or key != self.state.key:
+            return
+        self.checking = ""
+        if lookup:
+            self.state.reconcile(lookup)
+        elif self.state.phase == "gone":
+            self.state.replied(CloseError())
+        self.sync()
+
+    def closed(self, key: str, result: CloseResult | CloseError | None) -> None:
+        if self.ended or key != self.state.key:
+            return
+        self.state.replied(result)
+        self.sync()
 
 
 def view(uri: str, session: str, name: str, desktop: str | None) -> None:

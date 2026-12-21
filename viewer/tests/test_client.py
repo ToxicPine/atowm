@@ -15,6 +15,7 @@ from atowm_common.projects import DirectoryError, DirectoryIssue
 from atowm_viewer import Target, ssh_environment, terminal
 from atowm_viewer.client import (
     DisplayPending,
+    Lookup,
     Rejected,
     RemoteApp,
     RequestError,
@@ -152,7 +153,9 @@ class Client(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Command unavailable"):
                     check_project(target, "none", cwd=str(cwd), executable=exe)
                 script = cwd / exe
-                script.write_text(f"#!{sys.executable}\nimport json,sys\nprint(json.dumps(sys.argv[1:]))")
+                script.write_text(
+                    f"#!{sys.executable}\nimport json,sys\nprint(json.dumps(sys.argv[1:]))"
+                )
                 script.chmod(0o700)
                 check_project(target, "none", cwd=str(cwd), executable=exe)
                 self.assertFalse((cwd / "injected").exists())
@@ -181,7 +184,9 @@ class Client(unittest.TestCase):
         ):
             with (
                 self.subTest(code=code),
-                patch("subprocess.run", return_value=subprocess.CompletedProcess([], code, b"", b"detail")),
+                patch(
+                    "subprocess.run", return_value=subprocess.CompletedProcess([], code, b"", b"detail")
+                ),
                 self.assertRaises(RequestError) as error,
             ):
                 discover(target)
@@ -260,13 +265,38 @@ class Client(unittest.TestCase):
             ({"status": "gone"}, "gone"),
         ):
             with self.subTest(reply=reply), patch("atowm_viewer.client.request", return_value=reply):
-                self.assertEqual(close_window(target, SESSION), expected)
+                self.assertEqual(close_window(target, SESSION, "b" * 32), expected)
         for invalid in ({"status": "ready"}, {"status": "ok", "last_window": "false"}):
             with (
                 patch("atowm_viewer.client.request", return_value=invalid),
                 self.assertRaises(ValueError),
             ):
-                close_window(target, SESSION)
+                close_window(target, SESSION, "b" * 32)
+
+    def test_attachment_checks_a_receipt_without_an_extra_command(self) -> None:
+        target = Target.parse("ssh://box")
+        for status in ("gone", "ready"):
+            lookup = Lookup("close", "b" * 32)
+            payload = dict(op="attach", session=SESSION, check="close", key=lookup.key)
+            receipt = dict(status="ok", last_window=True)
+            packet = json.dumps(dict(status=status, receipt=receipt)).encode() + b"\nRFB 003.008\n"
+            helper = [
+                sys.executable,
+                "-c",
+                f"import sys,json; assert json.loads(sys.stdin.readline())=={payload!r}; sys.stdout.buffer.write({packet!r})",
+            ]
+            with patch.object(Target, "ssh", return_value=helper) as ssh:
+                tunnel = attach(target, SESSION, lookup=lookup)
+                self.assertEqual(lookup.reply, receipt)
+                ssh.assert_called_once()
+                if status == "gone":
+                    self.assertIsNone(tunnel)
+                else:
+                    assert tunnel
+                    try:
+                        self.assertEqual(tunnel.stream.recv(12), b"RFB 003.008\n")
+                    finally:
+                        tunnel.stop()
 
     def test_only_confirmed_end_is_terminal_and_vnc_greeting_survives(self) -> None:
         target = Target.parse("ssh://box")

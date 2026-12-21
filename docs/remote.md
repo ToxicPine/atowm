@@ -303,17 +303,24 @@ another run.
   windows remain open, atowm keeps the workspace.
 - If the picture is frozen or reconnecting, closing the window shows
   **Waiting to close**. The first live frame triggers one close request,
-  even if you tried closing several times. A lost reply
-  shows **Close unconfirmed**. Check the app before trying again, since the
-  first request might already have reached it.
+  even if you tried closing several times.
+- If SSH drops after the viewer sends a close, it checks the original
+  request when it reconnects. If the host accepted it, any save prompt
+  stays available. The viewer never repeats the close on its own. Doing
+  so could close the save prompt or another window that now has focus.
+- **Close unconfirmed** appears only when the display is live and the host
+  can’t confirm the outcome. An explicit refusal shows **Could not close
+  window** with the reason. **Back** or **Escape** returns input to the app.
+  Neither cancels nor retries the original request.
 - A requested close is silent. If the host accepts a close on the last
   window, the viewer remembers it through save prompts, delays and reconnects.
   It also stays quiet if the app is already gone when a queued close can
   be delivered. Closing one of several windows leaves notifications enabled
   for the remaining windows.
 - Once the host confirms the display is gone, the viewer disappears.
-  If the exit was unexpected or the close reply was lost, a notification
-  names the app and host. Losing the connection alone never triggers it.
+  A recovered acknowledgement counts just like a direct one. If the exit
+  was unexpected or still unexplained, a notification names the app and
+  host. Losing the connection alone never triggers it.
   The viewer can’t tell **File → Quit** inside the app from a crash, or
   detect a cancelled save prompt after the host accepted a close.
   Launch failures still report the error, even before the first frame.
@@ -323,6 +330,36 @@ another run.
   ID. This checks the same SSH destination, port and project path and
   skips viewers already tracked by this desktop. Recovery needs the updated
   remote helper. A viewer that’s still open reconnects on its own.
+
+### How the viewer checks a lost reply
+
+Each new launch uses its random display ID as the request key. Each
+deliberate close gets a fresh key. The host reserves the key before asking
+systemd to launch or Sway to close, then saves the result before answering
+SSH. A duplicate with the same arguments gets the recorded answer. A close
+receipt means Sway accepted the request. The app can still ask you to save
+or decline to quit. The viewer checks separately whether the display ended.
+
+Ordinary launches and closes need no extra round trip. If a reply is lost,
+the next attachment asks for the receipt alongside the display status.
+If the picture stays live, the viewer waits two seconds, then checks the
+close separately, reusing the viewer’s SSH connection where possible.
+Pending results and transport failures back off to one check every 15
+seconds. A disconnected viewer uses its normal reconnect attempts instead.
+
+The remote helper keeps a private SQLite file at
+`$XDG_STATE_HOME/atowm-remote/receipts.sqlite` (normally under
+`~/.local/state`). This survives removal of the display directory. New
+requests prune entries older than seven days and keep the newest 4,096,
+protecting recent requests for 30 seconds. A crash between sending the
+command and recording its result can leave an unfinished entry. After
+30 seconds the helper reports that outcome as unknown. Older helpers and
+expired receipts can also leave the outcome unknown. Install the updated
+helper on the host to enable receipts.
+
+This covers graphical launches and closes. A zmx close already targets one
+unique terminal session. Plain SSH commands and controller reports have no
+receipt store and are never replayed automatically.
 
 ## Picture quality and interruptions
 

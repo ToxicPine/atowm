@@ -65,6 +65,8 @@ def response(data: bytes) -> dict[str, Any]:
     if status == "pending" or reply.get("error") == "Waiting for remote display":
         # Older helpers only sent the error text.
         raise DisplayPending("Waiting for remote display")
+    if status == "unknown":
+        raise RequestError("The host could not confirm the request")
     if status == "error" and valid_text(message := reply.get("error")):
         summary = reply.get("summary")
         raise Rejected(summary if valid_text(summary) else "Remote request failed", message)
@@ -99,9 +101,12 @@ def request(target: Target, op: str, *, control: str = "none", **fields: str) ->
 type CloseResult = Literal["gone", "last", "other"]
 
 
-def close_window(target: Target, session: str) -> CloseResult:
+def close_window(target: Target, session: str, key: str, control: str = "none") -> CloseResult:
+    return close_result(request(target, "close", session=session, key=key, control=control))
+
+
+def close_result(reply: dict[str, Any]) -> CloseResult:
     """An acknowledgement concerns one window. Only 'gone' confirms the display ended."""
-    reply = request(target, "close", session=session)
     if reply["status"] == "gone":
         return "gone"
     # Older hosts acknowledged the request without reporting the window count.
@@ -109,6 +114,37 @@ def close_window(target: Target, session: str) -> CloseResult:
     if reply["status"] != "ok" or not isinstance(last, bool):
         raise ValueError("Unexpected close response")
     return "last" if last else "other"
+
+
+@dataclass
+class Lookup:
+    """Ask for evidence of one earlier operation, never for another execution."""
+
+    op: Literal["start", "close"]
+    key: str
+    reply: dict[str, Any] | None = None
+
+    def read(self, packet: dict[str, Any]) -> None:
+        receipt = packet.get("receipt")
+        if isinstance(receipt, dict):
+            self.reply = receipt
+
+    def check(self, target: Target, session: str, control: str) -> None:
+        self.read(
+            request(target, "receipt", session=session, check=self.op, key=self.key, control=control)
+        )
+
+    @property
+    def pending(self) -> bool:
+        return self.reply is not None and self.reply.get("status") == "pending"
+
+    @property
+    def refusal(self) -> str:
+        if self.reply and self.reply.get("status") == "error":
+            message = self.reply.get("error")
+            if valid_text(message):
+                return message
+        return ""
 
 
 def _valid_text(value: object) -> bool:
@@ -213,9 +249,11 @@ def forward_reports(control: str, local: str, remote: object, session: str) -> N
         pass  # Reporting is optional. A restricted sshd can still serve VNC.
 
 
-def attach(target: Target, session: str, local: str = "") -> Tunnel | None:
+def attach(target: Target, session: str, local: str = "", lookup: Lookup | None = None) -> Tunnel | None:
     """Only an explicit 'gone' ends a viewer. EOF and SSH failures are inconclusive."""
     message = dict(op="attach", session=session)
+    if lookup:
+        message.update(check=lookup.op, key=lookup.key)
     control = ""
     if local:
         control = str(Path(local).with_name(secrets.token_hex(8)))
@@ -246,6 +284,10 @@ def attach(target: Target, session: str, local: str = "") -> Tunnel | None:
                 forward_reports(control, local, reply.get("socket"), session)
                 reply = response(reader.readline(4096))
             status = reply["status"]
+            if lookup:
+                lookup.read(reply)
+                if lookup.pending and status == "gone" and lookup.op == "start":
+                    raise DisplayPending("Waiting for remote launch")
         if status == "ready":
             stream.settimeout(None)
             return tunnel
