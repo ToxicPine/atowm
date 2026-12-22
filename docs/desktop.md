@@ -32,7 +32,9 @@ Leave the name blank to use the preset name or **Workspace**. Additional unnamed
 | Existing worktree | A linked checkout reported by Git |
 | New worktree | A new branch named `atowm/<task-id>` based on the selected ref |
 
-New worktrees live in `~/.atowm/worktrees/<task-id>`. Existing worktrees stay in place. atowm uses local Git information without fetching. Plain directories skip Git settings.
+New worktrees live in `~/.atowm/worktrees/<task-id>`. Existing worktrees stay in place. Plain directories skip Git settings.
+
+A local base works offline. A remote base fetches the latest commit when you create the worktree. If the branch was deleted or Git can’t reach the remote, creation stops and a notification explains the failure.
 
 Press **Enter** in the name field to create the workspace. Use **Tab** to move between fields and **↑ ↓** to change a selection. **Ctrl+Enter** launches from any field. Click the folder in the title bar or press **Esc** to return to your search. **×** closes the dialog.
 
@@ -57,11 +59,13 @@ Type `$` for skills enabled in the folder shown below the editor, or start with 
 | `/review` | Ask Codex to review uncommitted changes without editing |
 | `/plan` | Ask Codex for a plan without changing files |
 
-Take Action checks project names against saved projects and nearby directories. If a name doesn’t match, the footer keeps the last verified folder or falls back to the current workspace. For ambiguous names, enter a full path. A new worktree needs a base branch that contains the selected subfolder. You can’t combine `/worktree` with `/here` or `/review`.
+Take Action checks project names against saved projects and nearby directories. If a name doesn’t match, the footer keeps the last verified folder or falls back to the current workspace. For ambiguous names, enter a full path. You can’t combine `/worktree` with `/here` or `/review`.
+
+For a new worktree, name a local branch or a known remote branch such as `origin/main`. **New worktree from main** uses the local branch. **New worktree from latest origin/main** fetches that branch on submission. Previews only check local Git data. If names overlap, use a full ref such as `refs/remotes/origin/main`. The selected commit must contain the requested subfolder.
 
 Check the footer, then press **Enter** or click **Start**. If a pending check changes the destination, review the new details and press **Enter** again to confirm. No checkout is created during preview.
 
-If atowm can’t save the workspace, it asks Codex to archive the staged chat before any work starts. The dialog stays open. Press **Enter** to retry after fixing the problem. Retrying the same destination and base in that dialog reuses any worktree it created.
+If atowm can’t save the workspace, it asks Codex to archive the staged chat before any work starts. The dialog stays open. If a worktree was created, the footer shows its saved path. Press **Enter** to retry in that checkout without another fetch. If the display disconnects during creation, atowm finishes the accepted request or reports the error.
 
 The new workspace appears in the sidebar while you stay where you are. Codex stages the request and opens its terminal UI. You may see “Start the staged request.” in the terminal. The model receives your original request once. If Codex asks you to trust a checkout or sign in, open that workspace to answer. History resumes the conversation without resubmitting the request.
 

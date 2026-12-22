@@ -173,6 +173,8 @@ try:
             timeout=20,
         )
     assert not runs and shell.catalogue.tasks == [home_task]
+    assert dialog.start.get_label() == "Retry"
+    assert dialog.path.get_text() == "~/.atowm/worktrees/abcdef123456"
     keys("-k", "Return")
     pump(lambda: len(shell.catalogue.tasks) == 2, "Workspace did not open", timeout=20)
     task = shell.catalogue.tasks[0]

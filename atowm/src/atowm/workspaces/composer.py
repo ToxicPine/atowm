@@ -60,7 +60,7 @@ class TakeAction(Overlay):
         self.projects = ui.catalogue.projects.copy()
         self.preview = Debounced(ui.pool, ui.autocomplete.debounceMs, self.analyze, self.preview_ready)
         self.plan: Plan | None = None
-        self.skill_folder = self.folder
+        self.destination = self.folder, self.detail
         self.skill_request: Future[dict[str, Skill]] | None = None
         self.skills: dict[str, Skill] = {}
         self.picked: dict[str, Path] = {}
@@ -158,10 +158,13 @@ class TakeAction(Overlay):
         Gtk.render_layout(view.get_style_context(), cr, x + 1, y, layout)
 
     def show_location(self) -> None:
-        self.status.set_text(self.detail)
-        self.path.set_text(short_path(str(self.folder)))
-        if self.skill_folder != self.folder:
-            self.skill_folder = self.folder
+        tree = self.preparation.saved(self.plan) if self.plan else None
+        folder = tree.path / tree.subdir if tree else self.folder
+        previous, _ = self.destination
+        self.destination = folder, "Saved worktree" if tree else self.detail
+        self.status.set_text(self.destination[1])
+        self.path.set_text(short_path(str(folder)))
+        if previous != folder:
             self.skill_request = None
             self.skills = {}
             self.suggest()
@@ -243,10 +246,11 @@ class TakeAction(Overlay):
                 super().notify_error("Could not check the location", str(error))
             self.update_hints()
             return
-        changed = (self.folder, self.detail) != (plan.folder, plan.detail)
+        previous = self.destination
         self.plan = plan
         self.folder, self.detail = plan.folder, plan.detail
         self.show_location()
+        changed = previous != self.destination
         # Enter may have arrived before the latest inference. Never start in
         # a different folder or checkout until the user has seen the change.
         if requested and changed:
@@ -268,7 +272,7 @@ class TakeAction(Overlay):
             if token.startswith("$"):
                 if self.skill_request is None:
                     self.skill_request = self.ui.pool.submit(
-                        skill_hints, self.folder, self.ui.take_action
+                        skill_hints, self.destination[0], self.ui.take_action
                     )
                     self.skill_request.add_done_callback(
                         lambda result: GLib.idle_add(self.skills_ready, result)
@@ -390,10 +394,15 @@ class TakeAction(Overlay):
         return super().key(win, event)
 
     def notify_error(self, title: str, detail: str) -> None:
-        # Recheck before retrying if a folder or branch disappeared after the preview.
-        self.start.set_label("Start")
-        self.plan = None
-        self.preview.schedule(self.text())
+        # A completed checkout is independent of later changes to its base.
+        if self.plan and self.preparation.saved(self.plan):
+            self.start.set_label("Retry")
+            self.show_location()
+        else:
+            self.start.set_label("Start")
+            self.plan = None
+            self.preview.schedule(self.text())
+        self.update_hints()
         super().notify_error(title, detail)
 
     def submit(self, *_: object) -> None:
@@ -446,4 +455,5 @@ class TakeAction(Overlay):
             resolve,
             register,
             launch,
+            finish_detached=plan.base is not None,
         )

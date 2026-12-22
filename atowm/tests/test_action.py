@@ -78,12 +78,12 @@ class TakeAction(unittest.TestCase):
                 parse(draft)
         self.assertEqual(SKILL.findall("Run ($demo:Go), then $check-build."), ["demo:Go", "check-build"])
 
-    def test_fresh_checkout_validates_the_base_and_survives_a_staging_retry(self) -> None:
+    def test_remote_checkout_fetches_at_submit_and_survives_an_offline_staging_retry(self) -> None:
         response = dict(folder="", ambiguous=False, fresh=True, base="main", suffix="", confidence=0)
         with (
             tempfile.TemporaryDirectory() as tmp,
             patch("atowm.projects.HOME", Path(tmp).resolve()),
-            patch("atowm.autocomplete.run", return_value=json.dumps(response)),
+            patch("atowm.autocomplete.run", return_value=json.dumps(response)) as model,
             patch(
                 "atowm.workspaces.action.stage",
                 side_effect=[TimeoutError("offline"), (str(uuid4()), [])],
@@ -92,25 +92,38 @@ class TakeAction(unittest.TestCase):
             root = Path(tmp).resolve() / "repo"
             root.mkdir()
             git(root, "init", "-q", "-b", "main")
-            git(
-                root,
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=a@b",
-                "commit",
-                "--allow-empty",
-                "-qm",
-                "Initial",
-            )
-            (root / "untracked").mkdir()
-            with self.assertRaisesRegex(DraftError, "containing untracked"):
-                infer("Fix it", root / "untracked", [], Autocomplete())
-            plan = infer("Fix it", root, [], Autocomplete())
+            commit = ("-c", "user.name=Test", "-c", "user.email=a@b", "commit", "-qm", "Update")
+            git(root, *commit, "--allow-empty")
+            remote = root.parent / "server"
+            git(root, "clone", "-q", ".", str(remote))
+            git(root, "remote", "add", "origin", str(remote))
+            git(root, "fetch", "-q", "origin")
+            folder = root / "lib"
+            folder.mkdir()
+            with self.assertRaisesRegex(DraftError, "containing lib"):
+                infer("Fix it", folder, [], Autocomplete())
+
+            # The local and remote bases share a display name. Only the remote
+            # can gain a missing subfolder between preview and submission.
+            git(root, "branch", "origin/main")
+            model.return_value = json.dumps({**response, "base": "refs/heads/origin/main"})
+            local = infer("Fix it", root, [], Autocomplete())
+            model.return_value = json.dumps({**response, "base": "refs/remotes/origin/main"})
+            offline = remote.rename(root.parent / "offline")
+            plan = infer("Fix it", folder, [], Autocomplete())
+            self.assertNotEqual(local.detail, plan.detail)
+            offline.rename(remote)
+            (remote / "lib").mkdir()
+            (remote / "lib/file").write_text("updated")
+            git(remote, "add", ".")
+            git(remote, *commit)
             launch = Preparation(ActionOptions())
             with self.assertRaisesRegex(ValueError, "offline"):
                 launch.prepare(plan)
+            remote.rename(offline)
+            git(root, "update-ref", "-d", "refs/remotes/origin/main")
             task = launch.prepare(plan).task
+            self.assertEqual((Path(task.cwd) / "file").read_text(), "updated")
             branches = git(root, "branch", "--format=%(refname:short)", "--list", "atowm/*")
             self.assertEqual(branches.splitlines(), [f"atowm/{task.id}"])
 
