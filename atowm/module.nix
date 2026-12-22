@@ -139,7 +139,8 @@ in {
     extraSwayConfig = lib.mkOption {
       type = lib.types.lines;
       default = "";
-      description = "Host Sway settings, for example input and output configuration.";
+      example = lib.literalExpression "''\n  output eDP-1 scale 1.5\n  output DP-1 scale 1.25\n''";
+      description = "Host Sway settings, for example input configuration and per-output scales.";
     };
   };
   config = lib.mkIf cfg.enable {

@@ -143,6 +143,10 @@ button.grip, button.grip:hover, button.grip:active {
   letter-spacing: 1px;
 }
 
+/* On narrow bars, take space from dividers and preserve the 30px targets. */
+.topbar.compact separator { margin: 6px 1px; }
+.topbar.compact .links > box { padding: 0; }
+
 /* With tracking on the spaces, GTK requests 48px even in single-line mode. */
 .topbar .clock.withDate { letter-spacing: 0; }
 

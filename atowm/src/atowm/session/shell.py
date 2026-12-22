@@ -117,6 +117,7 @@ class Shell:
         self.ssh = Connections(self.pool, self.location_changed)
         self.activity = Activity(self.pool, self.ssh, self.location_changed)
         self.bars.sync(outputs.monitors(win.get_display()))
+        self.fit_bars()
         if os.environ.pop("ATOWM_LOGIN_ANIMATION", "") == "1" and enabled(self.catalogue):
             # Reserve the final geometry immediately, then reveal the chrome.
             for surface in (win, *(bar.window for bar in self.bars.views.values())):
@@ -169,12 +170,16 @@ class Shell:
                     self.notifications.end_review()
                 overlay.window.destroy()
                 overlay.on_close()
+            elif overlay and not overlay.closing:
+                overlay.refit()
         previews = self.notifications.previews
-        if previews.window.get_visible() and Layer.get_monitor(previews.window) not in monitors:
-            previews.unmap()
+        if previews.window.get_visible():
+            if Layer.get_monitor(previews.window) not in monitors:
+                previews.unmap()
             previews.render()
         outputs.place(self.window, outputs.leftmost(display))
         self.bars.sync(monitors)
+        self.fit_bars()
         if self.guide:
             self.guide.close()
         self.desktops.refresh()
@@ -187,6 +192,15 @@ class Shell:
             self.notifications.error("Could not save sidebar preference", str(error))
             return
         self.rail.collapse(collapsed)
+        self.fit_bars()
+
+    def fit_bars(self) -> None:
+        # GTK can request more than Sway's usable width, so use the logical
+        # output rectangle and subtract only the expanded rail's reservation.
+        expanded = self.rail.get_visible_child() == self.rail.body
+        sidebar = Layer.get_monitor(self.window) if expanded else None
+        for monitor, bar in self.bars.views.items():
+            bar.refit(monitor.get_geometry().width - (rail.WIDTH if monitor == sidebar else 0))
 
     def create(self) -> None:
         if not self.form:
