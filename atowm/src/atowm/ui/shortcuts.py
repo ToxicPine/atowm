@@ -121,6 +121,17 @@ RIGHT = (
     ),
 )
 
+CLIPBOARD = (
+    "Clipboard",
+    (
+        ("Super+Shift+V", "Search clipboard history"),
+        ("Ctrl+↑ ↓", "Scroll clip preview"),
+        ("Ctrl+P", "Pin or unpin selection"),
+        ("Ctrl+Shift+P", "Pause or resume history"),
+        ("Ctrl+Shift+Delete", "Clear history…"),
+    ),
+)
+
 
 def section(shortcuts: Shortcuts) -> Gtk.Box:
     name, bindings = shortcuts
@@ -160,18 +171,7 @@ class Help(Overlay):
 
         right = RIGHT + tuple(item.shortcuts for item in ui.bars.items.values() if item.shortcuts)
         if ui.clipboard:
-            right += (
-                (
-                    "Clipboard",
-                    (
-                        ("Super+Shift+V", "Search clipboard history"),
-                        ("Ctrl+↑ ↓", "Scroll clip preview"),
-                        ("Ctrl+P", "Pin or unpin selection"),
-                        ("Ctrl+Shift+P", "Pause or resume history"),
-                        ("Ctrl+Shift+Delete", "Clear history…"),
-                    ),
-                ),
-            )
+            right += (CLIPBOARD,)
         columns = box(spacing=32, style="fields")
         columns.set_homogeneous(True)
         sections = (LEFT + right,) if narrow else (LEFT, right)

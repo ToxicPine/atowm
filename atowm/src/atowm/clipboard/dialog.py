@@ -58,10 +58,10 @@ class ClipRow(Gtk.Box):
             image.connect("draw", self.draw_thumbnail)
             image.get_style_context().add_class("noticeBody")
             detail.add(image)
+            self.get_style_context().add_class("hasBody")
         else:
             self.title.connect("size-allocate", self.preview_text, dialog)
             detail.connect("unmap", self.release_preview)
-        set_class(self, "hasBody", bool(detail.get_children()))
         self.strip = strip = box(style="noticeActions")
         actions = box(spacing=1, style="noticeChoices")
         self.restore = button("Restore", lambda _: dialog.accept(), style="defaultAction")

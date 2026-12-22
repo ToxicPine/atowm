@@ -91,18 +91,14 @@ class ClipboardTests(unittest.TestCase):
             self.assertTrue(history.prune())
             self.assertEqual(history.items, [pin])
 
-    def test_slow_image_does_not_jump_a_newer_copy(self) -> None:
-        history = History(Policy())
-        image = Clip(b"png", "image/png", "Image", "Image")
-        latest = text("latest")
-        history.add(latest)
-        history.add(image)
-        self.assertEqual(history.items, [latest, image])
-
     def test_slow_transfer_cannot_displace_newer_entries(self) -> None:
         older = text("a")
         image = Clip(b"png", "image/png", "Image", "Image")
         latest = text("bb")
+        history = History(Policy())
+        history.add(latest)
+        history.add(image)
+        self.assertEqual(history.items, [latest, image])
         for policy in (Policy(limit=1), Policy(maxBytes=4)):
             history = History(policy)
             history.add(older)

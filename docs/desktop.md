@@ -214,7 +214,7 @@ Projects, tasks and history live in `$XDG_STATE_HOME/atowm/tasks.json`. The defa
 
 ## Clipboard history
 
-Clipboard history is off by default. Enable it in the desktop module and start a new session. The other settings below show their defaults.
+Clipboard history is off by default. Enable it and start a new session. The other values are the defaults.
 
 ```nix
 programs.atowm.clipboard = {
@@ -226,24 +226,22 @@ programs.atowm.clipboard = {
 };
 ```
 
-Press **Super+Shift+V** on the focused display. Type words from anywhere in the copied text, or search for `image`, `link`, `code` or `pinned`. The selected row expands to show a preview. Use **↑ ↓** or **Page Up / Page Down** to browse. Press **Enter** to restore the original contents and close the dialog, then paste normally in the destination app. **Esc** closes without changing the clipboard.
+Press **Super+Shift+V**. Search for copied text, or for `image`, `link`, `code` or `pinned`. The selected row expands into a preview. **Enter** restores the original contents and closes the dialog, ready to paste.
 
-| In the clipboard dialog | Action |
+| Key | Action |
 | --- | --- |
-| Ctrl+↑ / Ctrl+↓ | Scroll the selected preview one line without moving the selection. |
-| Ctrl+Page Up / Ctrl+Page Down | Scroll the preview one page. |
-| Ctrl+Home / Ctrl+End | Jump to the beginning or end of the preview. |
-| Tab / Shift+Tab | Cycle through search, Restore, Pin or Unpin, and Delete |
+| Ctrl+↑ ↓, Ctrl+Page Up / Down, Ctrl+Home / End | Scroll the preview without moving the selection |
+| Tab / Shift+Tab | Cycle through search, Restore, Pin and Delete |
 | Ctrl+P | Pin or unpin the selected entry |
-| Delete | Remove the selected entry. In search, edit selected text or text after the cursor first. |
-| Ctrl+Shift+P | Pause or resume new history entries. The title shows when history is paused. |
-| Ctrl+Shift+Delete, then Enter | Clear all history, including pins. Another key cancels. |
+| Delete | Remove the selected entry. In search, it first edits selected text or text after the cursor |
+| Ctrl+Shift+P | Pause or resume recording. The title shows when history is paused |
+| Ctrl+Shift+Delete, then Enter | Clear everything, including pins |
 
-The history is shared across workspaces and held in memory until the shell exits. Copies of the same content move to the top and retain their pin. Pins survive expiry and ordinary eviction. They count toward both limits. If pins leave too little room, the new copy is skipped. Expiry runs every 15 seconds and when opening the dialog. Deleting or clearing history leaves the current system clipboard and other clipboard managers alone.
+History stays in memory, is shared across workspaces and ends with the session. Copying the same content again moves it to the top and keeps its pin. Pinned entries never expire but count toward both limits, so a new copy is skipped when pins leave no room. Deleting or clearing leaves the current clipboard untouched.
 
-The manager watches the regular Wayland clipboard, including its current selection at startup. It ignores the primary selection and offers marked sensitive through the password-manager hint recognized by `wl-paste`. **Some apps copy secrets without marking them.** Pause history before copying sensitive material. Copies made while paused stay out of history when you resume.
+Only the regular clipboard is recorded, never the primary selection. Offers that a password manager marks as sensitive are skipped. **Some apps copy secrets without marking them**, so pause history first.
 
-Text is stored as UTF-8 up to 256 KiB per entry, preserving whitespace and trailing newlines. Images must be PNG or JPEG, up to 8 MiB and 32 megapixels each. Set `images = false;` for text only. The total byte limit applies to the original payloads. Thumbnails and the search interface use additional memory.
+Text entries hold up to 256 KiB of UTF-8 and restore byte for byte. Images must be PNG or JPEG, up to 8 MiB and 32 megapixels. Set `images = false;` to record text only.
 
 ## Notifications
 

@@ -73,9 +73,11 @@ class Clipboard(History):
             self.watch("image", 8 * 1024 * 1024)
 
     def watch(self, kind: str, limit: int) -> None:
-        cmd = ["wl-paste", "--type", kind, "--watch", sys.executable, "-I", "-S", str(RECEIVER)]
+        receiver = [sys.executable, "-I", "-S", str(RECEIVER), str(min(limit, self.policy.maxBytes))]
         proc = subprocess.Popen(
-            [*cmd, str(min(limit, self.policy.maxBytes))], stdout=subprocess.PIPE, start_new_session=True
+            ["wl-paste", "--type", kind, "--watch", *receiver],
+            stdout=subprocess.PIPE,
+            start_new_session=True,
         )
         self.watchers.append(proc)
         threading.Thread(target=self.read, args=(proc, kind), daemon=True).start()
