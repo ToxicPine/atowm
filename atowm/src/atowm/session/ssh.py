@@ -50,6 +50,7 @@ class Connection(State[str]):
         self.apps = Applications(self)
         self.stopped = threading.Event()
         self.process: subprocess.Popen[bytes] | None = None
+        self.queue = zmx.pending(target)
         self.timer = GLib.timeout_add(UNREACHABLE_MS, self.unreachable)
         threading.Thread(target=self.run, daemon=True).start()
 
@@ -108,7 +109,9 @@ class Connection(State[str]):
                         # even if this independent master never went away.
                         retry_at = 0.0
                         while ssh.poll() is None and not self.stopped.is_set():
-                            if time.monotonic() >= retry_at and not zmx.flush(self.target, str(control)):
+                            if time.monotonic() >= retry_at and not zmx.flush(
+                                self.queue, self.target, str(control)
+                            ):
                                 retry_at = time.monotonic() + 15
                             self.stopped.wait(1)
                         return True
