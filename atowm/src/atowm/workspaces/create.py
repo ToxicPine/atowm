@@ -283,14 +283,17 @@ class Create(Overlay):
         if self.picking:
             self.selector.update_hints(focus)
             return
+        ctrl = (("Ctrl+Enter", "Create"),) if self.submit.get_sensitive() else ()
         hints = [("Enter", "Create"), ("Tab", "Move"), ("Esc", "Back")]
         if focus is self.back:
             hints[0] = ("Enter", "Back")
         elif focus is self.close:
             hints[0] = ("Enter", "Close")
-        elif focus and focus.get_ancestor(Gtk.ComboBox):
+        elif not ctrl:
+            hints.pop(0)
+        if focus and focus.get_ancestor(Gtk.ComboBox):
             hints.insert(0, ("↑↓", "Select"))
-        self.hint.set_hints(*hints, ctrl=(("Ctrl+Enter", "Create"),))
+        self.hint.set_hints(*hints, ctrl=ctrl)
 
     def tab_order(self) -> list[Gtk.Widget]:
         if self.picking:
@@ -418,7 +421,9 @@ class Create(Overlay):
         if not mode:
             return
         self.submit.set_sensitive(bool(choice))
+        self.update_hints(self.window.get_focus())
         if not choice:
+            self.choice.set_tooltip_text(None)
             if mode == "new":
                 self.report("Choose a base branch", str(worktree_path(self.task_id)))
             return
