@@ -9,6 +9,7 @@ let
   explicitTlp = options.services.tlp.enable.highestPrio < (lib.mkDefault true).priority
     && config.services.tlp.enable;
   settings = pkgs.writeText "atowm.json" (builtins.toJSON {
+    inherit (cfg) workspacePresets;
     inherit (cfg) controllers notifications sidebar statusItems topBar;
   });
   hostSway = config.programs.sway.package.override {
@@ -83,6 +84,7 @@ in {
       default = packageFor pkgs;
       description = "atowm package used by the session.";
     };
+    workspacePresets = import ./workspace-presets.nix { inherit lib; };
     controllers = lib.mkOption {
       type = lib.types.attrsOf (lib.types.listOf lib.types.str);
       default = { Terminal = [ "kitty" ]; };

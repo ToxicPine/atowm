@@ -25,6 +25,7 @@ from atowm.projects import Project
 from atowm.reading import Checking, Failed, Ready
 from atowm.session import sway
 from atowm.session.launcher import Launcher
+from atowm.session.placement import Placement
 from atowm.session.shell import Shell
 from atowm.session.ssh import Connection, Connections, login
 from atowm.session.targets import Pane, Tab, panes
@@ -1216,22 +1217,6 @@ def exercise_home() -> None:
         assert sway.subtree(home) and shell.current.title == "Scratchpad"
         shell.change(home, "title", "Home")
         spawn.assert_not_called()
-    with patch.object(shell.notifications, "error") as error:
-        shell.action("home Missing")
-        error.assert_called_once()
-        assert shell.catalogue.tasks == [home]
-    argv = ["kitty", "--title", "Named app", "bash", "--norc"]
-    with patch.dict(shell.controllers, Editor=argv):
-        sway.command("bindsym Mod4+Shift+y nop atowm-home Editor")
-        keys("-M", "logo", "-M", "shift", "-k", "y", "-m", "shift", "-m", "logo")
-        pump(lambda: shell.current is not home, "Named controller did not create a workspace")
-        named = shell.current
-        assert named.is_home and named.title == "Editor" and named.command == argv
-        assert named.id in shell.control.owners
-        pump(lambda: sway.windows(sway.subtree(named)), "Named controller did not map")
-        shell.open(home)
-        shell.close_workspace(named)
-        pump(lambda: named not in shell.catalogue.tasks, "Named workspace did not close")
     shell.catalogue.tasks.append(saved)
     shell.catalogue.save()
     shell.sidebar()
@@ -2965,6 +2950,137 @@ def exercise_help() -> None:
         pump(lambda: monitor.get_geometry().width == original.width, "Output did not recover")
 
 
+def exercise_presets() -> None:
+    previous = shell.current
+    with patch.object(shell.notifications, "error") as error:
+        shell.action("new Missing")
+        error.assert_called_once()
+        assert shell.form is None and shell.current is previous
+
+    terminal = ["kitty", "bash", "--norc"]
+    uri = "ssh://user@lab:2222/remote%20folder"
+    with patch.dict(
+        shell.presets,
+        Coding={
+            "local": [
+                {"localCommand": terminal},
+                {"localApp": "kitty.desktop", "rightOf": 1, "size": 40},
+                {"localCommand": terminal, "below": 2, "size": 35},
+                {"localCommand": terminal, "tabWith": 1},
+            ],
+            "remote": [
+                {"localCommand": terminal},
+                {"remoteApp": "editor.desktop", "rightOf": 1},
+                {"remoteCommand": ["htop", "--filter", "two words"], "below": 2},
+            ],
+        },
+    ):
+        sway.command("bindsym --no-repeat Mod4+Shift+y nop atowm-new Coding")
+        keys("-M", "logo", "-M", "shift", "-k", "y", "-m", "shift", "-m", "logo")
+        form = shell.form
+        assert form and form.picking and "Coding" in form.heading.get_text()
+        assert shell.current is previous
+        form.choose(str(Path.home() / "keyboard"))
+        pump(lambda: form.project, "Project inspection failed")
+        form.mode.set_active_id("existing")
+        form.choice.set_active_id(str(Path.home() / "review"))
+        form.create()
+        pump(lambda: shell.current.id == form.task_id, "Preset did not open the selected checkout")
+        task = shell.current
+        assert task.cwd == str(Path.home() / "review") and task.command == terminal
+        assert task.id in shell.control.owners
+        pump(lambda: len(sway.windows(sway.subtree(task))) == 4, "Preset did not place four windows")
+        root = sway.subtree(task)
+        assert any(n["layout"] == "tabbed" and len(n["nodes"]) == 2 for n in sway.nodes(root))
+        right = sorted(sway.windows(root), key=lambda n: n["rect"]["x"])[-2:]
+        top, bottom = sorted((w["rect"] for w in right), key=lambda rect: rect["y"])
+        assert top["x"] == bottom["x"] and top["y"] < bottom["y"]
+        assert abs(top["width"] / root["rect"]["width"] - 0.4) < 0.03
+        assert abs(bottom["height"] / (top["height"] + bottom["height"]) - 0.35) < 0.03
+        shell.open(previous)
+        shell.open(task)
+        pump(lambda: not shell.launching(task), "Preset still launching")
+        assert len(sway.windows(sway.subtree(task))) == 4
+        shell.open(previous)
+        shell.close_workspace(task)
+        pump(lambda: task not in shell.catalogue.tasks, "Preset failed to close")
+
+        spawn = shell.spawn
+
+        def record(
+            task: Task,
+            argv: list[str],
+            *,
+            controller: bool,
+            placement: Placement | None,
+            viewer: RemoteSession | None,
+        ) -> int | None:
+            # Keep native Wayland placement and grants. Substitute the two
+            # transport processes so no test depends on a live SSH host.
+            return spawn(task, terminal, controller=controller, placement=placement, viewer=viewer)
+
+        with (
+            patch("atowm.session.ssh.Connection.run"),
+            patch("atowm.workspaces.create.check_project"),
+            patch.object(shell, "spawn", side_effect=record) as launches,
+        ):
+            remote = Create(shell, "Coding")
+            remote.choose(uri)
+            pump(lambda: shell.current.id == remote.task_id, "SSH preset did not open")
+            task = shell.current
+            pump(lambda: len(sway.windows(sway.subtree(task))) == 3, "SSH layout did not finish")
+            assert shell.prompt is None
+            first, viewer, command = launches.call_args_list
+            assert first.args[1] == terminal and first.kwargs["controller"]
+            assert not viewer.kwargs["controller"] and not command.kwargs["controller"]
+            session = viewer.kwargs["viewer"]
+            assert session.target == Target.parse(uri) and session.session in shell.viewers
+            assert viewer.args[1] == [
+                "atowm-viewer",
+                "--",
+                uri,
+                session.session,
+                "editor",
+                "editor.desktop",
+            ]
+            assert command.args[1] == [*terminal_command(uri), "--", "htop", "--filter", "two words"]
+            for node in sway.windows(sway.subtree(task)):
+                env = Path(f"/proc/{node['pid']}/environ").read_bytes().split(b"\0")
+                assert b"ATOWM_REMOTE_PATH=/remote folder" in env
+                assert b"ATOWM_SSH_DESTINATION=user@lab" in env and b"ATOWM_SSH_PORT=2222" in env
+            shell.open(previous)
+            shell.close_workspace(task)
+            pump(lambda: task not in shell.catalogue.tasks, "SSH layout failed to close")
+    # A missing app only blocks its dependents. An independent tab can still open.
+    with (
+        patch.dict(
+            shell.presets,
+            Partial={
+                "local": [
+                    {"localCommand": terminal},
+                    {"localApp": "missing-app.desktop", "rightOf": 1},
+                    {"localCommand": terminal, "below": 2},
+                    {"localCommand": terminal, "tabWith": 1},
+                ]
+            },
+        ),
+        patch.object(shell.notifications, "error") as error,
+    ):
+        home = Create(shell, "Partial")
+        home.choose(None)
+        pump(lambda: shell.current is not previous, "Home preset did not open")
+        task = shell.current
+        pump(lambda: len(sway.windows(sway.subtree(task))) == 2, "Independent tab did not open")
+        assert (
+            task.is_home and error.call_count == 1 and "missing-app.desktop" in error.call_args.args[1]
+        )
+        assert any(n["layout"] == "tabbed" for n in sway.nodes(sway.subtree(task)))
+        shell.open(previous)
+        shell.close_workspace(task)
+        pump(lambda: task not in shell.catalogue.tasks, "Home preset failed to close")
+    print("Workspace preset binding, checkout, splits, tabs and SSH launch routing passed")
+
+
 def exercise_keyboard() -> None:
     repo = Path.home() / "keyboard"
     subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
@@ -4354,6 +4470,7 @@ try:
     with patch.dict(shell.catalogue.appearance, motion=True):
         exercise_remote()
         exercise_recovery()
+    exercise_presets()
 finally:
     provider = shell.bars.items["waterfall"]
     with patch.object(provider, "stop", wraps=provider.stop) as stop:

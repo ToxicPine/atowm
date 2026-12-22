@@ -30,29 +30,72 @@ programs.atowm = {
 
 Use foreground, Wayland-native commands. A GUI that reuses another process or starts through D-Bus can open in a different workspace. Use its independent-instance or separate-profile options. The controller lock follows the foreground process launched by atowm.
 
-## One-key workspaces
+## Workspace presets
 
-Append a controller name to the existing Home action to skip the project
-picker. With Neovim installed, this binding opens a new workspace in your
-home directory with Neovim as its controller when you press **Super+Shift+Y**.
+Bind a key to `nop atowm-new NAME` to open the usual workspace creator with
+a preset selected. Pick Home, a local checkout or worktree, or an SSH address.
+Nothing launches until you submit. **Ctrl+Enter** uses the preset too.
+**Super+N** and **Super+Shift+N** keep their defaults.
+
+For example, **Super+Shift+Y** below opens the Coding preset. Install the
+applications you reference. This example assumes a local
+`atowm-codex.desktop` launcher that can use an SSH backend, Neovim on
+the local machine and the remote desktop helper on the SSH host.
 
 ```nix
 programs.atowm = {
   enable = true;
-  controllers = {
-    Editor = [ "kitty" "--" "nvim" ];
-    Terminal = [ "kitty" ];
+  workspacePresets.Coding = let
+    codex = { localApp = "atowm-codex.desktop"; };
+  in {
+    local = [
+      codex
+      { localCommand = [ "kitty" "--" "nvim" ]; rightOf = 1; size = 40; }
+      { localApp = "kitty.desktop"; below = 2; size = 35; }
+    ];
+    remote = [
+      codex
+      { remoteApp = "org.gnome.TextEditor.desktop"; rightOf = 1; size = 40; }
+      { remoteCommand = [ "htop" ]; below = 2; size = 35; }
+    ];
   };
   extraSwayConfig = ''
-    bindsym --no-repeat Mod4+Shift+y nop atowm-home Editor
+    bindsym --no-repeat Mod4+Shift+y nop atowm-new Coding
   '';
 };
 ```
 
-The name selects an argument list from the same **Open with** menu as
-**Super+N**. The first alphabetical entry is still the menu default.
-An unknown name reports an error without creating a workspace.
-Bare `nop atowm-home` keeps the usual **Super+Shift+N** Kitty launch.
+For a terminal-only preset, use `local = [ { localCommand = [ "kitty" ]; } ];`.
+Omitting a list or leaving it empty uses normal creation for that location,
+including the launcher for SSH projects.
+
+Each window has one launch target.
+
+| Setting | What opens |
+| --- | --- |
+| `localApp` | A local desktop entry by ID, including ordinary apps omitted from the SSH launcher. |
+| `localCommand` | A local executable or script with an argument list. No shell expansion. |
+| `remoteApp` | A desktop entry on the SSH host, streamed in a [VNC viewer](remote.md#optional-linux-support-for-remote-apps). |
+| `remoteCommand` | A program with arguments in a local Kitty window running [SSH](remote.md#open-a-terminal-over-ssh) in the remote project directory. |
+
+Local processes start in the selected checkout or worktree. In SSH workspaces
+they start in your local home directory and receive `ATOWM_SSH_DESTINATION`,
+`ATOWM_SSH_PORT` and `ATOWM_REMOTE_PATH`. An empty port uses your SSH
+configuration. An empty path means the remote home directory. Remote targets
+are valid only in the `remote` list.
+
+The first window owns the controller lock. Number windows from 1. Give each
+later window one of `rightOf`, `below` or `tabWith` pointing to an earlier
+number. For example, `{ localCommand = [ "kitty" ]; tabWith = 1; }` adds
+a tab to the controller's pane. On a split, `size` sets the new pane's
+percentage (1–99) of its immediate split.
+
+Use foreground applications that open their own tiled Wayland windows.
+A wrapper script should use `exec` to start the window. ATOWM waits for each
+window before placing the next. If a window fails to open, its dependents
+are skipped and independent windows can still open. Closing the workspace
+or releasing control stops the remaining launches. Switching workspaces,
+reconnecting and resuming from History do not replay a preset.
 
 ## Report task status
 

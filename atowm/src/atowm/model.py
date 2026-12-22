@@ -312,11 +312,8 @@ class Catalogue:
     def new_home(self) -> Task:
         return Task(uid(), self.default_title("", "Home"), "", str(Path.home()), [DEFAULT_TERMINAL])
 
-    def add_home(self, controller: str = "", command: list[str] | None = None) -> Task:
+    def add_home(self) -> Task:
         task = self.new_home()
-        if command:
-            task.title = self.default_title("", controller)
-            task.command = command.copy()
         self.add(task)
         return task
 

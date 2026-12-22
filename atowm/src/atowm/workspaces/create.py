@@ -25,6 +25,7 @@ from atowm.ui.widgets import (
     picker,
     set_class,
 )
+from atowm.workspaces.presets import Layout, local_command
 from atowm.workspaces.selector import FolderBrowser, Selector
 
 if TYPE_CHECKING:
@@ -32,7 +33,7 @@ if TYPE_CHECKING:
 
 
 class Create(Overlay):
-    def __init__(self, ui: Shell) -> None:
+    def __init__(self, ui: Shell, preset: str = "") -> None:
         self.back = Gtk.Button()
         self.back.get_style_context().add_class("back")
         self.back.set_can_focus(False)
@@ -40,6 +41,12 @@ class Create(Overlay):
         self.back.connect("clicked", self.show_picker)
         super().__init__(ui, "Workspace", "atowm-create", 528, ui.clear_form, title_button=self.back)
         ui.form = self
+        self.preset = ui.presets.get(preset, {})
+        self.caption_text = f"WORKSPACE  ·  {preset}" if preset else "WORKSPACE"
+        self.heading.set_text(self.caption_text)
+        if preset:
+            self.heading.set_ellipsize(Pango.EllipsizeMode.END)
+            self.heading.set_max_width_chars(24)
         self.picking = True
         self.inspection: Future[Project] | None = None
         self.task_id = uid()
@@ -97,6 +104,9 @@ class Create(Overlay):
         self.git.set_homogeneous(True)
 
         self.initial_app = picker((k, k) for k in ui.controllers)
+        if self.preset.get("local"):
+            self.initial_app.prepend(preset, f"Preset  ·  {preset}")
+            self.initial_app.set_active(0)
         for combo, limit in ((self.choice, 20), (self.initial_app, 40)):
             for cell in combo.get_cells():
                 cell.set_property("single-paragraph-mode", True)
@@ -156,7 +166,7 @@ class Create(Overlay):
         self.project = None
         self.picking = True
         self.folder.set_reveal_child(False)
-        self.heading.set_text("WORKSPACE")
+        self.heading.set_text(self.caption_text)
         self.selector.position.show()
         self.back.set_sensitive(False)
         self.back.set_tooltip_text(None)
@@ -169,12 +179,22 @@ class Create(Overlay):
         if self.busy or self.closing or not self.picking:
             return
         if path is None:
-            self.dismiss(after=self.ui.home)
+            if local := self.preset.get("local"):
+                try:
+                    task = self.ui.catalogue.new_home()
+                    task.command = local_command(self.ui, local[0])
+                    self.ui.catalogue.add(task)
+                except (OSError, ValueError) as error:
+                    self.notify_error("Could not create workspace", str(error))
+                    return
+                self.dismiss(after=Layout(self.ui, task, local).start)
+            else:
+                self.dismiss(after=self.ui.home)
             return
         if path.startswith("ssh://"):
             self.create_remote(path)
             return
-        self.heading.set_text("WORKSPACE")
+        self.heading.set_text(self.caption_text)
         self.picking = False
         self.path_label.set_text(short_path(path))
         self.folder.set_reveal_child(True)
@@ -353,7 +373,9 @@ class Create(Overlay):
             if path is None or path.startswith("ssh://"):
                 self.choose(path)
             else:
-                self.launch(Path(path), next(iter(self.ui.controllers)))
+                self.launch(
+                    Path(path), self.initial_app.get_active_id() or next(iter(self.ui.controllers))
+                )
             return
         if self.inspection:
             self.freeze()
@@ -387,6 +409,9 @@ class Create(Overlay):
             return Task.for_remote(self.task_id, uri)
 
         def open_launcher(task: Task) -> None:
+            if entries := self.preset.get("remote"):
+                Layout(self.ui, task, entries).start()
+                return
             self.ui.open(task)
             if self.ui.current is task:
                 self.ui.action("apps")
@@ -403,10 +428,19 @@ class Create(Overlay):
         title: str = "",
     ) -> None:
         catalogue, task_id = self.ui.catalogue, self.task_id
-        argv = self.ui.controllers[controller]
+        entries = self.preset.get("local") if self.initial_app.get_active() == 0 else None
+        try:
+            argv = local_command(self.ui, entries[0]) if entries else self.ui.controllers[controller]
+        except (OSError, ValueError) as error:
+            self.dismiss_error("Could not launch controller", str(error))
+            return
 
         def prepare() -> Task:
-            cwd = directory(path) if mode == "current" else Project.inspect(path).checkout(mode, choice, task_id)
+            cwd = (
+                directory(path)
+                if mode == "current"
+                else Project.inspect(path).checkout(mode, choice, task_id)
+            )
             root = str(cwd if mode == "current" else path)
             return Task(task_id, title, root, str(cwd), argv)
 
@@ -423,6 +457,10 @@ class Create(Overlay):
                     f"Worktree saved. Choose Existing worktree to reopen {short_path(task.cwd)}.\n{error}"
                 ) from error
 
-        self.run_action(
-            "Could not create workspace", prepare, register, self.ui.start, dismiss_on_error=True
-        )
+        def start(task: Task) -> None:
+            if entries:
+                Layout(self.ui, task, entries).start()
+            else:
+                self.ui.start(task)
+
+        self.run_action("Could not create workspace", prepare, register, start, dismiss_on_error=True)
