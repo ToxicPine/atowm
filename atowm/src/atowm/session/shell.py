@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fcntl
+import logging
 import secrets
 import signal
 import subprocess
@@ -174,6 +175,7 @@ class Shell:
         if self.codex_access:
             self.codex_access.subscribe(self.codex_changed)
         self.network_notice = 0
+        self.held_notice = 0
         self.system.link.subscribe(self.network_changed)
         self.desktops = Desktops(self.apply_desktops, self.action, self.notifications.error)
         self.events = sway.Events(GLib.idle_add, self.event)
@@ -283,6 +285,9 @@ class Shell:
             if event["input"].get("type") == "keyboard":
                 self.system.schedule(self.system.keyboard.refresh)
             return
+        if change == "atowm_held":
+            self.controller_stayed(event["container"])
+            return
         if change == "disconnected":
             self.desktops.supersede()
             if self.guide:
@@ -298,6 +303,8 @@ class Shell:
                 except (OSError, ValueError) as error:
                     self.notifications.error("Could not recover window placement", str(error))
             self.desktops.refresh()
+            # Also drops the locks of a shell that crashed.
+            self.controllers_changed()
         if change in ("reload", "unspecified") or event.get("first"):
             self.system.schedule(self.system.light.refresh)
         if change == "reload" or event.get("first"):
@@ -340,6 +347,30 @@ class Shell:
             sway.place_tab(root, anchor, node["id"])
         if layout := self.starting.pop(node["pid"], None):
             layout.mapped(node["id"])
+
+    def controllers_changed(self) -> None:
+        # A forked launch leaves no process to match with a window.
+        held = [
+            f" {sway.workspace(self.control.grants[token])} {host.pid}"
+            for token in self.control.owners.values()
+            if (host := self.hosts.get(token))
+        ]
+        try:
+            sway.command("atowm_controllers" + "".join(held))
+        except (OSError, ValueError) as error:
+            # Stock Sway can still lend a lock. It just cannot hold the window.
+            logging.warning("Could not update the controller windows: %s", error)
+
+    def controller_stayed(self, window: sway.Node) -> None:
+        for token in self.control.owners.values():
+            host = self.hosts.get(token)
+            if host and host.pid == window.get("pid"):
+                self.held_notice = self.notifications.error(
+                    "Cannot move the controlling window",
+                    "Run atowmctl unlock in it first.",
+                    self.held_notice,
+                    transient=True,
+                )
 
     @property
     def current(self) -> Task:

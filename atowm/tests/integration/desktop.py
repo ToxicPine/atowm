@@ -29,13 +29,25 @@ def keys(*args: str) -> None:
 
 
 @contextmanager
-def input_devices(layouts: str = "us") -> Iterator[None]:
+def input_devices(layouts: str = "us") -> Iterator[Callable[[int, int], None]]:
+    """Yield a function that drags from the cursor with the left button."""
     # Headless wlroots has no input devices. Attach a test keyboard and pointer.
     env = {**os.environ, "XKB_DEFAULT_LAYOUT": layouts}
-    with subprocess.Popen(["test-devices"], stdout=subprocess.PIPE, text=True, env=env) as devices:
+    with subprocess.Popen(
+        ["test-devices"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env
+    ) as devices:
         try:
             assert devices.stdout and devices.stdout.readline().strip() == "ready"
-            yield
+            pipe, replies = devices.stdin, devices.stdout
+            assert pipe
+
+            def drag(dx: int, dy: int) -> None:
+                # Press, clear the drag threshold, cross over and release.
+                for line in ("0 0 1", "40 40 1", f"{dx - 40} {dy - 40} 1", "1 1 1", "0 0 0"):
+                    print(line, file=pipe, flush=True)
+                    assert replies.readline().strip() == "done"
+
+            yield drag
         finally:
             devices.terminate()
 

@@ -1,5 +1,7 @@
 // Supply the headless test seat with the same input capabilities as a desktop.
 #define _GNU_SOURCE
+#include <linux/input-event-codes.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,7 +34,8 @@ int main(void) {
 	static const struct wl_registry_listener listener = { global };
 	wl_registry_add_listener(reg, &listener, NULL);
 	if (wl_display_roundtrip(display) < 0 || !seat || !keyboards || !pointers) return 1;
-	zwlr_virtual_pointer_manager_v1_create_virtual_pointer(pointers, seat);
+	struct zwlr_virtual_pointer_v1 *pointer =
+		zwlr_virtual_pointer_manager_v1_create_virtual_pointer(pointers, seat);
 	struct zwp_virtual_keyboard_v1 *kb =
 		zwp_virtual_keyboard_manager_v1_create_virtual_keyboard(keyboards, seat);
 	struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
@@ -50,6 +53,29 @@ int main(void) {
 	if (wl_display_roundtrip(display) < 0) return 1;
 	puts("ready");
 	fflush(stdout);
-	while (wl_display_dispatch(display) != -1) {}
+	// Sway's cursor commands warp without a motion event, so they cannot drag.
+	// Each line holds a relative motion and the state of the left button.
+	setvbuf(stdin, NULL, _IONBF, 0);
+	struct pollfd fds[] = {{wl_display_get_fd(display), POLLIN, 0}, {STDIN_FILENO, POLLIN, 0}};
+	int held = 0;
+	while (wl_display_flush(display) != -1 && poll(fds, 2, -1) > 0) {
+		if (fds[0].revents && wl_display_dispatch(display) == -1) break;
+		if (!fds[1].revents) continue;
+		int dx, dy, down;
+		if (scanf("%d %d %d", &dx, &dy, &down) != 3) {
+			fds[1].fd = -1;
+			continue;
+		}
+		if (down != held) {
+			held = down;
+			zwlr_virtual_pointer_v1_button(pointer, 0, BTN_LEFT, held);
+		} else {
+			zwlr_virtual_pointer_v1_motion(pointer, 0, wl_fixed_from_int(dx), wl_fixed_from_int(dy));
+		}
+		zwlr_virtual_pointer_v1_frame(pointer);
+		if (wl_display_roundtrip(display) < 0) break;
+		puts("done");
+		fflush(stdout);
+	}
 	return 0;
 }

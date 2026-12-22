@@ -47,6 +47,7 @@ class Control:
         # A fresh claim supersedes an armed close left by an exit hook.
         self.ui.cancel_close(task)
         self.owners[task.id] = token
+        self.ui.controllers_changed()
         # An earlier controller's exit hook cannot overwrite its successor's history.
         self.departed = {k: v for k, v in self.departed.items() if v[1] is not task}
 
@@ -55,6 +56,7 @@ class Control:
         self.ui.cancel_placements(task, self.owners[task.id])
         self.lock_path(task).unlink(missing_ok=True)
         del self.owners[task.id]
+        self.ui.controllers_changed()
         if task.working:
             self.ui.change(task, "stopped")
 

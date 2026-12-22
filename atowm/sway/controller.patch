@@ -1,0 +1,259 @@
+--- a/sway/commands/move.c
++++ b/sway/commands/move.c
+@@ -7,6 +7,7 @@
+ #include <wlr/types/wlr_output.h>
+ #include <wlr/types/wlr_output_layout.h>
+ #include "sway/commands.h"
++#include "sway/controller.h"
+ #include "sway/input/cursor.h"
+ #include "sway/input/seat.h"
+ #include "sway/ipc-server.h"
+@@ -283,6 +284,9 @@ static bool container_move_to_next_output(struct sway_container *container,
+ 		if (!sway_assert(ws, "Expected output to have a workspace")) {
+ 			return false;
+ 		}
++		if (atowm_refuse_move(container, ws)) {
++			return false;
++		}
+ 		switch (container->pending.fullscreen_mode) {
+ 		case FULLSCREEN_NONE:
+ 			container_move_to_workspace_from_direction(container, ws, move_dir);
+@@ -432,6 +436,9 @@ static struct cmd_results *cmd_move_container(bool no_auto_back_and_forth,
+ 			return cmd_results_new(CMD_FAILURE,
+ 					"Can't move an empty workspace");
+ 		}
++		if (atowm_refuse_moves(workspace)) {
++			return cmd_results_new(CMD_FAILURE, "Window controls its workspace");
++		}
+ 		container = workspace_wrap_children(workspace);
+ 	}
+ 
+@@ -545,6 +552,22 @@ static struct cmd_results *cmd_move_container(bool no_auto_back_and_forth,
+ 				"container to another workspace on the same output");
+ 	}
+ 
++	struct sway_workspace *target = container->pending.workspace;
++	if (destination->type == N_WORKSPACE) {
++		target = destination->sway_workspace;
++	} else if (destination->type == N_CONTAINER) {
++		target = destination->sway_container->pending.workspace;
++	} else if (destination->type == N_OUTPUT) {
++		target = output_get_active_workspace(destination->sway_output);
++	}
++	if (atowm_refuse_move(container, target)) {
++		if (target) {
++			// It may have been created for this move.
++			workspace_consider_destroy(target);
++		}
++		return cmd_results_new(CMD_FAILURE, "Window controls its workspace");
++	}
++
+ 	struct sway_output *new_output = node_get_output(destination);
+ 	struct sway_workspace *new_output_last_ws = NULL;
+ 	if (new_output && old_output != new_output) {
+@@ -927,6 +950,9 @@ static struct cmd_results *cmd_move_to_scratchpad(void) {
+ 				"Can't move an empty workspace to the scratchpad");
+ 	}
+ 	if (node->type == N_WORKSPACE) {
++		if (atowm_refuse_moves(ws)) {
++			return cmd_results_new(CMD_FAILURE, "Window controls its workspace");
++		}
+ 		// Wrap the workspace's children in a container
+ 		con = workspace_wrap_children(ws);
+ 		ws->layout = L_HORIZ;
+@@ -940,6 +966,9 @@ static struct cmd_results *cmd_move_to_scratchpad(void) {
+ 		}
+ 	}
+ 
++	if (atowm_refuse_move(con, NULL)) {
++		return cmd_results_new(CMD_FAILURE, "Window controls its workspace");
++	}
+ 	if (!con->scratchpad) {
+ 		root_scratchpad_add_container(con, NULL);
+ 	} else if (con->pending.workspace) {
+--- a/sway/commands/sticky.c
++++ b/sway/commands/sticky.c
+@@ -1,6 +1,7 @@
+ #include <string.h>
+ #include <strings.h>
+ #include "sway/commands.h"
++#include "sway/controller.h"
+ #include "sway/input/seat.h"
+ #include "sway/ipc-server.h"
+ #include "sway/output.h"
+@@ -35,6 +36,10 @@ struct cmd_results *cmd_sticky(int argc, char **argv) {
+ 			return cmd_results_new(CMD_FAILURE,
+ 					"Expected output to have a workspace");
+ 		}
++		if (atowm_refuse_move(container, active_workspace)) {
++			container->is_sticky = false;
++			return cmd_results_new(CMD_FAILURE, "Window controls its workspace");
++		}
+ 		if (container->pending.workspace != active_workspace) {
+ 			struct sway_workspace *old_workspace = container->pending.workspace;
+ 			container_detach(container);
+--- a/sway/commands/swap.c
++++ b/sway/commands/swap.c
+@@ -2,6 +2,7 @@
+ #include "config.h"
+ #include "log.h"
+ #include "sway/commands.h"
++#include "sway/controller.h"
+ #include "sway/output.h"
+ #include "sway/tree/arrange.h"
+ #include "sway/tree/container.h"
+@@ -80,6 +81,10 @@ struct cmd_results *cmd_swap(int argc, char **argv) {
+ 			|| container_has_ancestor(other, current)) {
+ 		error = cmd_results_new(CMD_FAILURE,
+ 				"Cannot swap ancestor and descendant");
++	} else if (atowm_refuse_move(current, other->scratchpad ? NULL : other->pending.workspace) ||
++			atowm_refuse_move(other, current->scratchpad ? NULL : current->pending.workspace)) {
++		// Trading places with a scratchpad window means joining the scratchpad.
++		error = cmd_results_new(CMD_FAILURE, "Window controls its workspace");
+ 	}
+ 
+ 	free(value);
+--- a/sway/desktop/xdg_shell.c
++++ b/sway/desktop/xdg_shell.c
+@@ -6,6 +6,7 @@
+ #include <wlr/types/wlr_xdg_toplevel_tag_v1.h>
+ #include <wlr/util/edges.h>
+ #include "log.h"
++#include "sway/controller.h"
+ #include "sway/decoration.h"
+ #include "sway/scene_descriptor.h"
+ #include "sway/desktop/transaction.h"
+@@ -407,6 +408,10 @@ static void handle_request_fullscreen(struct wl_listener *listener, void *data)
+ 	if (req->fullscreen && req->fullscreen_output && req->fullscreen_output->data) {
+ 		struct sway_output *output = req->fullscreen_output->data;
+ 		struct sway_workspace *ws = output_get_active_workspace(output);
++		if (ws && atowm_refuse_move(container, ws)) {
++			wlr_xdg_surface_schedule_configure(toplevel->base);
++			return;
++		}
+ 		if (ws && !container_is_scratchpad_hidden(container) &&
+ 				container->pending.workspace != ws) {
+ 			if (container_is_floating(container)) {
+--- a/sway/input/seat.c
++++ b/sway/input/seat.c
+@@ -17,6 +17,7 @@
+ #include "list.h"
+ #include "log.h"
+ #include "sway/config.h"
++#include "sway/controller.h"
+ #include "sway/scene_descriptor.h"
+ #include "sway/input/cursor.h"
+ #include "sway/input/input-manager.h"
+@@ -1212,7 +1213,7 @@ static void seat_set_workspace_focus(struct sway_seat *seat, struct sway_node *n
+ 		for (int i = 0; i < last_workspace->floating->length; ++i) {
+ 			struct sway_container *floater =
+ 				last_workspace->floating->items[i];
+-			if (container_is_sticky(floater)) {
++			if (container_is_sticky(floater) && !atowm_held(floater, new_workspace)) {
+ 				container_detach(floater);
+ 				workspace_add_floating(new_workspace, floater);
+ 				--i;
+--- a/sway/input/seatop_move_tiling.c
++++ b/sway/input/seatop_move_tiling.c
+@@ -1,6 +1,7 @@
+ #include <limits.h>
+ #include <wlr/types/wlr_cursor.h>
+ #include <wlr/util/edges.h>
++#include "sway/controller.h"
+ #include "sway/desktop/transaction.h"
+ #include "sway/input/cursor.h"
+ #include "sway/input/seat.h"
+@@ -343,6 +344,12 @@ static void finalize_move(struct sway_seat *seat) {
+ 	bool swap = edge == WLR_EDGE_NONE && target_node->type == N_CONTAINER &&
+ 		!e->split_target;
+ 
++	if (atowm_refuse_move(con, new_ws) ||
++			(swap && atowm_refuse_move(target_node->sway_container, old_ws))) {
++		seatop_begin_default(seat);
++		return;
++	}
++
+ 	if (!swap) {
+ 		container_detach(con);
+ 	}
+--- a/sway/tree/container.c
++++ b/sway/tree/container.c
+@@ -8,6 +8,7 @@
+ #include <wlr/types/wlr_output_layout.h>
+ #include <wlr/types/wlr_subcompositor.h>
+ #include "sway/config.h"
++#include "sway/controller.h"
+ #include "sway/desktop/transaction.h"
+ #include "sway/input/input-manager.h"
+ #include "sway/input/seat.h"
+@@ -1116,7 +1117,8 @@ void container_floating_move_to(struct sway_container *con,
+ 			"Expected a floating container")) {
+ 		return;
+ 	}
+-	container_floating_translate(con, lx - con->pending.x, ly - con->pending.y);
++	double old_x = con->pending.x, old_y = con->pending.y;
++	container_floating_translate(con, lx - old_x, ly - old_y);
+ 	if (container_is_scratchpad_hidden(con)) {
+ 		return;
+ 	}
+@@ -1127,6 +1129,11 @@ void container_floating_move_to(struct sway_container *con,
+ 	}
+ 	struct sway_workspace *new_workspace =
+ 		output_get_active_workspace(new_output);
++	if (new_workspace && atowm_refuse_move(con, new_workspace)) {
++		// Stop at the edge instead of covering another workspace.
++		container_floating_translate(con, old_x - con->pending.x, old_y - con->pending.y);
++		return;
++	}
+ 	if (new_workspace && old_workspace != new_workspace) {
+ 		container_detach(con);
+ 		workspace_add_floating(new_workspace, con);
+--- a/sway/tree/root.c
++++ b/sway/tree/root.c
+@@ -4,6 +4,7 @@
+ #include <wlr/types/wlr_output_layout.h>
+ #include <wlr/types/wlr_scene.h>
+ #include <wlr/util/transform.h>
++#include "sway/controller.h"
+ #include "sway/desktop/transaction.h"
+ #include "sway/input/seat.h"
+ #include "sway/ipc-server.h"
+@@ -162,6 +163,9 @@ void root_scratchpad_show(struct sway_container *con) {
+ 		return;
+ 	}
+ 	struct sway_workspace *old_ws = con->pending.workspace;
++	if (atowm_refuse_move(con, new_ws)) {
++		return;
++	}
+ 
+ 	// If the current con or any of its parents are in fullscreen mode, we
+ 	// first need to disable it before showing the scratchpad con.
+@@ -214,7 +218,7 @@ void root_scratchpad_hide(struct sway_container *con) {
+ 	struct sway_node *focus = seat_get_focus_inactive(seat, &root->node);
+ 	struct sway_workspace *ws = con->pending.workspace;
+ 
+-	if (!con->pending.workspace) {
++	if (!con->pending.workspace || atowm_refuse_move(con, NULL)) {
+ 		return;
+ 	}
+ 
+--- a/sway/tree/view.c
++++ b/sway/tree/view.c
+@@ -20,6 +20,7 @@
+ #include "log.h"
+ #include "sway/criteria.h"
+ #include "sway/commands.h"
++#include "sway/controller.h"
+ #include "sway/desktop/transaction.h"
+ #include "sway/desktop/idle_inhibit_v1.h"
+ #include "sway/desktop/launcher.h"
+@@ -768,6 +769,9 @@ static void handle_foreign_fullscreen_request(
+ 	if (event->fullscreen && event->output && event->output->data) {
+ 		struct sway_output *output = event->output->data;
+ 		struct sway_workspace *ws = output_get_active_workspace(output);
++		if (ws && atowm_refuse_move(view->container, ws)) {
++			return;
++		}
+ 		if (ws && !container_is_scratchpad_hidden(view->container)) {
+ 			if (container_is_floating(view->container)) {
+ 				workspace_add_floating(ws, view->container);
