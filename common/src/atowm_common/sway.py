@@ -17,6 +17,7 @@ from atowm_common.protocol import OutcomeUnknown
 class Node(TypedDict, total=False):
     id: int
     pid: int
+    atowm_close_requested: bool
     type: str
     layout: str
     name: str

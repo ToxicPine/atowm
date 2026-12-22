@@ -40,7 +40,7 @@
  		return;
  	}
  
-@@ -494,12 +501,22 @@
+@@ -494,12 +501,34 @@
  			WLR_SERVER_DECORATION_MANAGER_MODE_CLIENT;
  	}
  
@@ -52,6 +52,18 @@
 +	if (!atowm_prepare(toplevel->base->surface, wants_floating(view), &placement)) {
 +		wlr_xdg_toplevel_send_close(toplevel);
 +		return;
++	}
++	// Save dialogs from ordinary launches also belong with their parent,
++	// even when the controller is working on a hidden workspace.
++	for (struct wlr_xdg_toplevel *parent = toplevel->parent;
++			!placement.workspace && parent; parent = parent->parent) {
++		struct sway_view *owner = view_from_wlr_xdg_surface(parent->base);
++		if (owner && owner->atowm_close_requested && owner->surface && owner->container) {
++			struct sway_workspace *ws = owner->container->pending.workspace;
++			if (ws && ws != seat_get_focused_workspace(input_manager_current_seat())) {
++				placement.workspace = ws;
++			}
++		}
 +	}
 +	if (placement.workspace) {
 +		view_map(view, toplevel->base->surface, false, NULL, csd, &placement);
@@ -99,7 +111,7 @@
  	list_t *criterias = criteria_for_view(view, CT_COMMAND);
  	for (int i = 0; i < criterias->length; i++) {
  		struct criteria *criteria = criterias->items[i];
-@@ -811,15 +820,16 @@
+@@ -811,15 +820,17 @@
  
  void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
  			  bool fullscreen, struct wlr_output *fullscreen_output,
@@ -108,6 +120,7 @@
  	if (!sway_assert(view->surface == NULL, "cannot map mapped view")) {
  		return;
  	}
++	view->atowm_close_requested = false;
 +	view->atowm_bound = placement != NULL;
  	view->surface = wlr_surface;
  	view_populate_pid(view);
@@ -198,11 +211,12 @@
  struct sway_xdg_decoration;
  
  enum sway_view_type {
-@@ -88,6 +89,7 @@
+@@ -88,6 +89,8 @@
  	int natural_width, natural_height;
  
  	bool using_csd;
 +	bool atowm_bound;
++	bool atowm_close_requested;
  
  	struct timespec urgent;
  	bool allow_request_urgent;
@@ -241,3 +255,14 @@
  	// This is an activation request. If this context is internal we have ctx->seat.
  	if (ctx->seat) {
  		view_request_activate(view, ctx->seat);
+--- a/sway/ipc-json.c
++++ b/sway/ipc-json.c
+@@ -581,6 +581,8 @@
+ 
+ static void ipc_json_describe_view(struct sway_container *c, json_object *object) {
+ 	json_object_object_add(object, "pid", json_object_new_int(c->view->pid));
++	json_object_object_add(object, "atowm_close_requested",
++			json_object_new_boolean(c->view->atowm_close_requested));
+ 
+ 	const char *app_id = view_get_app_id(c->view);
+ 	json_object_object_add(object, "app_id",
