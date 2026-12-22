@@ -41,7 +41,7 @@ def input_devices(layouts: str = "us") -> Iterator[None]:
 
 
 def check_dividers(bar: TopBar) -> None:
-    row = bar.window.get_child()
+    row = bar.bar
     assert isinstance(row, Gtk.Box)
     links, *right = row.get_children()
     assert isinstance(links, Gtk.Box)

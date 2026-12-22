@@ -1,4 +1,7 @@
-"""One status strip per output, sharing the same system monitors."""
+"""One status strip per output, sharing the same system monitors.
+
+A second row holds the menus of a focused macOS application, and is otherwise blank.
+"""
 
 from __future__ import annotations
 
@@ -20,6 +23,7 @@ from atowm.status.capture import Source
 from atowm.status.indicators import CaptureControl, Lamp
 from atowm.status.item import StatusButton, StatusItem
 from atowm.status.keyboard import KeyboardButton
+from atowm.status.menubar import AppMenus, MenuBar
 from atowm.status.network import Connection, Link
 from atowm.status.remote import Server
 from atowm.status.state import SystemState
@@ -154,6 +158,7 @@ class TopBar:
         controls: dict[Source, CaptureControl],
         *,
         options: BarOptions,
+        menus: MenuBar | None = None,
         keys: Keybindings = DEFAULTS,
     ) -> None:
         win = self.window = Gtk.Window(title="atowm status", decorated=False)
@@ -171,7 +176,20 @@ class TopBar:
         self.bar = bar = box(style="topbar")
         bar.set_size_request(-1, BAR_HEIGHT)
         bar.connect("draw", chrome.topbar)
-        win.add(bar)
+        rows = box(vertical=True)
+        rows.add(bar)
+        win.add(rows)
+        self.menus = box(style="menuRow")
+        self.menus.set_size_request(-1, BAR_HEIGHT)
+        self.menus.set_no_show_all(True)
+        self.menus.connect("draw", chrome.menu_row)
+        rows.add(self.menus)
+        if menus is not None:
+            titles = AppMenus(menus)
+            titles.show()
+            self.menus.pack_start(titles, True, True, 0)
+            detach = menus.needed.subscribe(self.show_menus)
+            win.connect("destroy", lambda _: detach())
         self.network = Network()
         self.server = Server()
         links = box(style="links")
@@ -215,10 +233,16 @@ class TopBar:
             self.clock,
         )
 
+    def show_menus(self, needed: bool) -> None:
+        self.menus.set_visible(needed)
+        # Windows grow with their content, but only shrink when asked to.
+        self.window.resize(1, 1)
+
     def refit(self, width: int) -> None:
         # Tighten gaps first, then drop the date and finally the percentage.
         # Both remain available in tooltips. Keep every control at full size.
-        set_class(self.bar, "compact", width < 576)
+        for row in (self.bar, self.menus):
+            set_class(row, "compact", width < 576)
         compact = width < 440
         self.network.refit(compact)
         if self.battery is not None:
@@ -284,8 +308,10 @@ class TopBars:
         items: dict[str, StatusItem],
         *,
         options: BarOptions,
+        menus: MenuBar | None = None,
         keys: Keybindings = DEFAULTS,
     ) -> None:
+        self.menus = menus
         self.keys = keys
         self.options = options
         self.catalogue = catalogue
@@ -309,6 +335,7 @@ class TopBars:
                 self.items,
                 self.system.controls,
                 options=self.options,
+                menus=self.menus,
                 keys=self.keys,
             )
             bar.inbox.connect("clicked", lambda _, target: self.action("inbox", target), monitor)
@@ -327,6 +354,10 @@ class TopBars:
             bar.window.show_all()
         # A hotplug can straddle a minute boundary between timer ticks.
         self.refresh_clocks()
+
+    @property
+    def height(self) -> int:
+        return BAR_HEIGHT * (2 if self.menus and self.menus.needed.current else 1)
 
     def workspaces(self, servers: dict[Gdk.Monitor, SSHConnection]) -> None:
         if servers == self.servers:

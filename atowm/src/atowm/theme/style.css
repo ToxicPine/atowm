@@ -111,6 +111,10 @@ button.menuTrigger:hover, button.menuTrigger:checked {
   box-shadow: inset 0 0 0 1px @glassLight, 0 0 0 1px @shadow;
 }
 button.menuTrigger:hover > label, button.menuTrigger:checked > label { color: @glassHighlight; }
+menu.appMenu menuitem { padding: 3px 9px; }
+menu.appMenu .mark { min-width: 17px; color: @focus; }
+menu.appMenu .shortcut { padding-left: 36px; color: @textSubtle; }
+menu.appMenu menuitem:disabled label { color: @textMuted; }
 menu.actionMenu {
   padding: 5px;
   background: linear-gradient(@surfaceHigh, @surfaceRaised);
@@ -124,7 +128,7 @@ menu.actionMenu {
   background: linear-gradient(@glassRaised, @glass);
   border-left-color: @focus;
 }
-.actionMenu separator { min-height: 1px; margin: 5px 10px; background: @borderStrong; }
+.actionMenu separator, .appMenu separator { min-height: 1px; margin: 5px 10px; background: @borderStrong; }
 .actionMenu menuitem.destructive { color: @danger; }
 .actionMenu menuitem.destructive:hover {
   color: @text;

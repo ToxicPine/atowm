@@ -14,7 +14,7 @@ from atowm.model import Catalogue
 from atowm.notifications.feed import Feed, Notice
 from atowm.notifications.widgets import NoticeHeader, one_line
 from atowm.session import outputs
-from atowm.theme import BAR_HEIGHT, NOTICE, corner_shade
+from atowm.theme import NOTICE, corner_shade
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.motion import EXIT, RESIZE, Transition, ease_in, enabled, phase
 from atowm.ui.widgets import Wheel, box, label, set_class
@@ -230,8 +230,9 @@ class Previews:
         feed: Feed,
         open_item: Callable[[int], None],
         focused: Callable[[], Gdk.Monitor | None],
+        bar_height: Callable[[], int],
     ) -> None:
-        self.focused = focused
+        self.focused, self.bar_height = focused, bar_height
         self.catalogue, self.feed, self.open_item = catalogue, feed, open_item
         self.cards: dict[int, Card] = {}
         self.retiring: dict[int, Card] = {}
@@ -402,7 +403,7 @@ class Previews:
             outputs.place(self.window, monitor)
             height = monitor.get_geometry().height if monitor else 720
             # Clip only the shadow on short outputs. Keep every visible card clickable.
-            self.max_height = height - BAR_HEIGHT
+            self.max_height = height - self.bar_height()
             available = self.max_height - TOP - DEPTH
             feed.capacity = max(1, min(feed.policy.visible, (available + NOTICE.gap) // STEP))
             feed.scroll(0)

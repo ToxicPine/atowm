@@ -20,7 +20,9 @@ class Notifications:
         self.ui = ui
         self.bus = NotificationBus(self.push, self.withdraw)
         self.feed = Feed(policy, self.bus.closed)
-        self.previews = Previews(ui.catalogue, self.feed, self.open, lambda: ui.focused_monitor)
+        self.previews = Previews(
+            ui.catalogue, self.feed, self.open, lambda: ui.focused_monitor, lambda: ui.bars.height
+        )
 
     def changed(self) -> None:
         if isinstance(self.ui.prompt, Inbox):

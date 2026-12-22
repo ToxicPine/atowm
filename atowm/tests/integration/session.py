@@ -774,7 +774,7 @@ def exercise_battery() -> None:
 def check_bar_spacing(bar: TopBar, *, narrow: bool = False) -> None:
     # Allocate the strip without mapping another layer surface. Measure text
     # layouts and the 16px symbol boxes, including padding inside buttons.
-    row = bar.window.get_child()
+    row = bar.bar
     assert isinstance(row, Gtk.Box)
     row.show_all()
     check_dividers(bar)
