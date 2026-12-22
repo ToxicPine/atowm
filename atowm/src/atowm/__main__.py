@@ -8,7 +8,15 @@ from atowm_common.protocol import NotPlaced, OutcomeUnknown
 from atowm_tools.cli import TEXT_HELP, add_reports, prepare_remember
 from atowm_tools.ipc import request
 
-from atowm.scopes.protocol import BUTTONS, DIRECTIONS, POSITIONS, WINDOW_OPERATIONS
+from atowm.scopes.protocol import (
+    BUTTONS,
+    CLOSE_ACTIONS,
+    DIRECTIONS,
+    MAX_CLOSE_WAIT,
+    POSITIONS,
+    WINDOW_OPERATIONS,
+    parse_request,
+)
 
 
 def main() -> None:
@@ -18,7 +26,13 @@ def main() -> None:
     add_reports(sub.add_parser)
     sub.add_parser("status", help="show this workspace's title and live state as JSON")
     sub.add_parser("tree")
-    sub.add_parser("close", help="close all windows in this workspace and remove it")
+    close = sub.add_parser("close", help="close this workspace or coordinate its shutdown")
+    close.add_argument("action", nargs="?", choices=CLOSE_ACTIONS,
+                       help="begin closes peers, finish waits for your terminal to exit")
+    close.add_argument("--wait", type=int, metavar="SECONDS", default=argparse.SUPPRESS,
+                       help=f"wait for a status change (1–{MAX_CLOSE_WAIT} seconds)")
+    close.add_argument("--force", action="store_true", default=argparse.SUPPRESS,
+                       help="disconnect remaining local clients on finish (unsaved work may be lost)")
     tab = sub.add_parser("tab")
     split = sub.add_parser("split")
     for p in (tab, split):
@@ -95,8 +109,15 @@ def main() -> None:
         args.command.pop(0)
     if args.op == "remember":
         prepare_remember(args)
+    if args.op == "close":
+        if args.action is None:
+            del args.action
+        try:
+            parse_request(vars(args))
+        except ValueError as error:
+            parser.error(str(error))
     result = request(vars(args))
-    if args.op == "status":
+    if args.op == "status" or (args.op == "close" and getattr(args, "action", None) == "status"):
         if not isinstance(result, dict):
             raise ValueError("Expected a workspace status from atowm")
         print(json.dumps(result, separators=(",", ":")))

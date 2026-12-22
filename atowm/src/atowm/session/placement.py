@@ -58,7 +58,8 @@ class Placement:
         ):
             env.pop(name, None)
         env["WAYLAND_DISPLAY"] = self.display
-        return subprocess.Popen(argv, cwd=self.task.cwd, start_new_session=True, env=env)
+        self.process = subprocess.Popen(argv, cwd=self.task.cwd, start_new_session=True, env=env)
+        return self.process
 
     def cancel(self) -> None:
         # Half-close only. Sway may already have committed and sent the ID.

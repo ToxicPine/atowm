@@ -149,6 +149,7 @@ class Launcher(Picker[App]):
     def launch(self, app: App) -> None:
         if self.task not in self.ui.catalogue.tasks:
             return
+        self.ui.cancel_close(self.task)
         if isinstance(app, RemoteApp):
             self.ui.view_remote(self.task, app)
             return

@@ -217,3 +217,19 @@ class ClosingEvents(unittest.TestCase):
             shell.catalogue.close.assert_not_called()
             job.stop()
             remove.assert_called_with(4)
+
+    def test_window_mapping_during_final_switch_preserves_the_workspace(self) -> None:
+        from atowm.model import Task
+        from atowm.session.closing import Closing
+
+        shell = Mock(closing={})
+        shell.launching.return_value = False
+        task = Task("123456789abc", "Editor", "/tmp", "/tmp", [])
+        tree = sway.Node(nodes=[])
+        with (
+            patch.object(sway, "subtree", return_value=tree),
+            patch.object(sway, "switch", side_effect=lambda _: tree["nodes"].append(sway.Node(pid=22))),
+        ):
+            Closing(shell, task, requested=True).check()
+        shell.catalogue.close.assert_not_called()
+        shell.control.forget.assert_not_called()
