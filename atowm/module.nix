@@ -10,7 +10,8 @@ let
     && config.services.tlp.enable;
   settings = pkgs.writeText "atowm.json" (builtins.toJSON {
     inherit (cfg) workspacePresets;
-    inherit (cfg) controllers notifications sidebar statusItems topBar;
+    inherit (cfg) controllers;
+    inherit (cfg) notifications sidebar statusItems topBar;
   });
   hostSway = config.programs.sway.package.override {
     sway-unwrapped = pkgs.callPackage ./sway { };
