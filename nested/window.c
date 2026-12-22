@@ -154,6 +154,9 @@ struct cmd_results *cmd_atowm_nested_fullscreen(int argc, char **argv) {
 	if (error) {
 		return error;
 	}
+	if (!window.output) {
+		return cmd_results_new(CMD_FAILURE, "The host window is unavailable");
+	}
 	// The host can grant, refuse or leave fullscreen independently.
 	if (window.flags & LIBDECOR_WINDOW_STATE_FULLSCREEN) {
 		libdecor_frame_unset_fullscreen(window.frame);
@@ -257,7 +260,7 @@ bool window_open(struct wlr_backend *backend) {
 	wl_signal_add(&window.backend->events.destroy, &window.destroy);
 
 	struct wl_display *display = wlr_wl_backend_get_remote_display(window.backend);
-	// Let the registry roundtrip initialize libdecor's shell before mapping.
+	// Include libdecor's globals in the roundtrip before requesting fullscreen.
 	window.decor = libdecor_new(display, &decor_events);
 	if (!window.decor) {
 		return false;

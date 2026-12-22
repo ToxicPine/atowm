@@ -194,7 +194,10 @@ def presented(size: tuple[int, int], pixels: tuple[int, int]) -> bool:
         return False
     viewport, surface = target.groups()
     destination = f"-> {viewport}.set_destination({size[0]}, {size[1]})"
-    _, _, frame = events.partition(destination)
+    # Returning from fullscreen must present a new frame at the old size.
+    _, found, frame = events.rpartition(destination)
+    if not found:
+        return False
     buffer = re.search(
         rf"-> wl_shm_pool#\d+\.create_buffer\(new id (wl_buffer#\d+), 0, {pixels[0]}, {pixels[1]},", frame
     )
@@ -342,6 +345,11 @@ def nested_session(*args: str) -> Iterator[subprocess.Popen[bytes]]:
     assert not list(runtime.glob("atowm-nested.*"))
 
 
+def toggle_fullscreen() -> None:
+    (sock,) = runtime.glob("atowm-nested.*/sway-ipc.*.sock")
+    subprocess.run(["swaymsg", "-s", str(sock), "atowm_nested_fullscreen"], check=True)
+
+
 def exercise() -> None:
     with nested_session() as app:
         check_output(1.0)
@@ -358,8 +366,7 @@ def exercise() -> None:
             # Start fullscreen from the host, then leave it from Nested.
             kwin("win.fullScreen = true;", "fullscreen")
             assert check_output(1.2, 1600) == (1600, 1000)
-            (sock,) = runtime.glob("atowm-nested.*/sway-ipc.*.sock")
-            subprocess.run(["swaymsg", "-s", str(sock), "atowm_nested_fullscreen"], check=True)
+            toggle_fullscreen()
             assert check_output(1.2, 860) == restored
             kwin("win.closeWindow();", "close")
         else:
@@ -412,11 +419,11 @@ def check_sway_host() -> None:
                 check_output(1.0)
                 # Sway chooses server-side decorations despite the request.
                 expect(r"-> xdg_surface#\d+\.set_window_geometry\(0, 0, 1120, 700\)")
-                (sock,) = runtime.glob("atowm-nested.*/sway-ipc.*.sock")
-                subprocess.run(["swaymsg", "-s", str(sock), "atowm_nested_fullscreen"], check=True)
+                toggle_fullscreen()
                 assert check_output(1.0, 1920) == (1920, 1200)
                 subprocess.run(["swaymsg", "fullscreen disable"], check=True)
                 assert check_output(1.0) == (1120, 700)
+                (sock,) = runtime.glob("atowm-nested.*/sway-ipc.*.sock")
                 sway_pid = int(sock.stem.split(".")[-1])
                 app.terminate()
                 assert app.wait(timeout=5) == 128 + signal.SIGTERM
@@ -463,6 +470,12 @@ def main() -> None:
                 os.environ["WAYLAND_DISPLAY"] = str(runtime / "host")
                 with nested_session("--fullscreen") as app:
                     assert check_output(1.2, 1600) == (1600, 1000)
+                    # With no prior window, KWin leaves the restored size to Nested.
+                    mark = trace.stat().st_size
+                    toggle_fullscreen()
+                    toplevel = expect(r"-> (xdg_toplevel#\d+)\.unset_fullscreen\(", mark)[1]
+                    expect(rf"{toplevel}\.configure\(0, 0,", mark)
+                    assert check_output(1.2) == (1120, 700)
                     host.kill()
                     host.wait(timeout=5)
                     assert app.wait(timeout=5) == 1
