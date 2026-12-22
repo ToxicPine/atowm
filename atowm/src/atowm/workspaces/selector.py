@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
+from atowm.environment import HOME
 from atowm.model import Catalogue, remote_project
 from atowm.projects import matches, short_path
 from atowm.session.ssh import Connections
@@ -143,7 +144,7 @@ class Selector:
     def selected_path(self) -> str | None:
         path = self.options[self.index]
         if path is not None and not path.startswith(("/", "~", "ssh://")):
-            return str(Path.home() / path)
+            return str(HOME / path)
         return path
 
     def accept(self) -> None:
@@ -169,7 +170,7 @@ class FolderBrowser(Gtk.Box):
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.chooser = Gtk.FileChooserWidget(action=Gtk.FileChooserAction.SELECT_FOLDER)
-        self.chooser.set_current_folder(str(Path.home()))
+        self.chooser.set_current_folder(str(HOME))
         # The native places pane can request more than the monitor width.
         # Bound its natural size and allow narrow outputs to pan the chooser.
         self.view = Gtk.ScrolledWindow()

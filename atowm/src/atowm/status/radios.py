@@ -1,22 +1,19 @@
-"""Bounded, synchronous system controls. Called on the shell's worker pool."""
+"""Wi-Fi, mobile data and Bluetooth switches, over the services that own them."""
 
 from __future__ import annotations
 
-import os
-import re
-import subprocess
-import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
+from atowm.reading import Unavailable
 from atowm.status import network
-from atowm.status.capture import Sink
 from atowm.status.dbus import PROPERTIES
 from atowm.status.dbus import call as bus_call
+from atowm.status.device import Device, Report
 from atowm.status.network import NM
 from atowm.ui.bindings import GLib
 
-SINK = "@DEFAULT_AUDIO_SINK@"
 BLUEZ = "org.bluez"
 ADAPTER = "org.bluez.Adapter1"
 NM_PATH = "/org/freedesktop/NetworkManager"
@@ -129,65 +126,21 @@ def bluetooth(enabled: bool | None = None) -> RadioState | None:
     return None
 
 
-def run(*args: str) -> str:
-    return subprocess.run(
-        args, capture_output=True, text=True, check=True, timeout=2, env={**os.environ, "LC_ALL": "C"}
-    ).stdout.strip()
+class Radio(Device[RadioState]):
+    def __init__(
+        self, pool: ThreadPoolExecutor, report: Report, name: str, operation: RadioOperation
+    ) -> None:
+        self.operation = operation
+        super().__init__(
+            pool, report, name, lambda: operation(None), absent="No adapter", confirmation_timeout=5
+        )
 
+    def toggle(self, on: bool) -> None:
+        if isinstance(self.current, Unavailable) or self.current.value.enabled is None:
+            return
+        self.submit(lambda: self.operation(on), RadioState(on, self.current.value.detail))
 
-@dataclass(frozen=True)
-class Level:
-    percent: int
-    muted: bool = False
-    maximum: int = 100
-
-
-def default_sink() -> int:
-    description = run("wpctl", "inspect", SINK)
-    match = re.match(r"id (\d+),", description)
-    if not match:
-        raise ValueError("Could not identify the default output.")
-    return int(match[1])
-
-
-def select_sink(target: Sink) -> int:
-    run("wpctl", "set-default", str(target.ident))
-    # WirePlumber applies routing policy asynchronously. Retry only the read.
-    for attempt in range(6):
-        if attempt:
-            time.sleep(0.1)
-        try:
-            if default_sink() == target.ident:
-                return target.ident
-        except subprocess.CalledProcessError:
-            # There may briefly be no default while outputs switch.
-            continue
-    raise ValueError("Could not confirm the default output.")
-
-
-def volume(target: Sink, percent: int | None = None, *, muted: bool | None = None) -> Level:
-    ident = str(target.ident)
-    if percent is not None:
-        run("wpctl", "set-volume", ident, f"{max(0, min(100, percent))}%")
-    if muted is not None:
-        run("wpctl", "set-mute", ident, str(int(muted)))
-    result = run("wpctl", "get-volume", ident)
-    _, number, *flags = result.split()
-    level = Level(round(float(number) * 100), "[MUTED]" in flags)
-    if muted is not None and level.muted != muted:
-        raise ValueError("The output did not confirm the mute change.")
-    if percent is not None and abs(level.percent - percent) > 1:
-        raise ValueError(f"The output reported {level.percent}% after requesting {percent}%.")
-    return level
-
-
-def brightness(device: str, percent: int | None = None) -> Level:
-    args = ("brightnessctl", "--class=backlight", f"--device={device}", "--machine-readable")
-    if percent is not None:
-        run(*args, "set", f"{max(1, min(100, percent))}%")
-    _, _, _, value, maximum = run(*args, "info").split(",")
-    level = Level(int(value.removesuffix("%")), maximum=max(1, int(maximum)))
-    # A panel may have far fewer than 100 backlight steps.
-    if percent is not None and abs(level.percent - percent) > max(1, 100 / level.maximum):
-        raise ValueError(f"The backlight reported {level.percent}% after requesting {percent}%.")
-    return level
+    def confirmed_write(self, value: RadioState) -> bool:
+        if value.enabled is None:
+            raise ValueError(value.detail)
+        return not isinstance(self.current, Unavailable) and value.enabled == self.current.value.enabled

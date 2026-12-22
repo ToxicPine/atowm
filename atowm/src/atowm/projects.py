@@ -9,17 +9,17 @@ from pathlib import Path
 
 from atowm_common.projects import check_directory
 
+from atowm.environment import HOME, INHERITED, UNTRANSLATED
+
 
 def git(path: Path, *args: str, timeout: int | None = 10) -> str:
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
-    if "--git-common-dir" in args:
-        # linked_head distinguishes a plain directory by Git's diagnostic.
-        env["LC_ALL"] = "C"
+    # linked_head distinguishes a plain directory by Git's diagnostic.
+    env = UNTRANSLATED if "--git-common-dir" in args else INHERITED
     try:
         result = subprocess.run(
             ["git", "-C", str(path), *args],
             capture_output=True,
-            env=env,
+            env={**env, "GIT_TERMINAL_PROMPT": "0"},
             timeout=timeout,
         )
     except subprocess.TimeoutExpired as exc:
@@ -32,7 +32,7 @@ def git(path: Path, *args: str, timeout: int | None = 10) -> str:
 
 def short_path(path: str) -> str:
     try:
-        return str(Path("~") / Path(path).relative_to(Path.home()))
+        return str(Path("~") / Path(path).relative_to(HOME))
     except ValueError:
         return path
 
@@ -46,7 +46,7 @@ def directory(path: str | Path) -> Path:
 
 
 def worktree_path(task_id: str) -> Path:
-    return Path.home() / ".atowm" / "worktrees" / task_id
+    return HOME / ".atowm" / "worktrees" / task_id
 
 
 @dataclass

@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import fcntl
-import json
-import os
 import secrets
 import signal
 import subprocess
@@ -17,12 +15,11 @@ from atowm_viewer import Target
 from atowm_viewer.client import RemoteApp, RemoteSession
 
 from atowm.clipboard.dialog import ClipboardDialog
-from atowm.clipboard.history import Policy as ClipboardPolicy
 from atowm.clipboard.watch import Clipboard
-from atowm.keybindings import DEFAULTS, Keybindings
+from atowm.environment import Environment
 from atowm.model import SECTIONS, Catalogue, Task, terminal_command
 from atowm.notifications.center import Notifications
-from atowm.notifications.feed import Notice, Policy
+from atowm.notifications.feed import Notice
 from atowm.notifications.inbox import Inbox
 from atowm.reading import Failed, Reading
 from atowm.scopes import native
@@ -34,27 +31,28 @@ from atowm.session.cooperative import Cooperative, coordinate
 from atowm.session.desktops import Desktops
 from atowm.session.launcher import Launcher, LocalApps
 from atowm.session.menu import SessionMenu
+from atowm.session.panes import select_tab, tabs
 from atowm.session.placement import Placement
 from atowm.session.ssh import Connections
-from atowm.session.targets import select_tab, tabs
+from atowm.settings import Settings
 from atowm.status.capture import Source
 from atowm.status.controls import Controls
 from atowm.status.keyboard import KeyboardPicker
 from atowm.status.network import Connection
 from atowm.status.power import PowerMode
 from atowm.status.state import SystemState
-from atowm.status.topbar import BarOptions, TopBars
+from atowm.status.topbar import TopBars
 from atowm.theme import load_theme
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
-from atowm.ui.guide import Guide
 from atowm.ui.motion import Transition, enabled
 from atowm.ui.overlay import Overlay
 from atowm.ui.shortcuts import Help
 from atowm.workspaces import rail
 from atowm.workspaces.activity import Activity
 from atowm.workspaces.create import Create
+from atowm.workspaces.guide import Guide
 from atowm.workspaces.history import ConfirmClose, History
-from atowm.workspaces.presets import Layout, Preset, local_command
+from atowm.workspaces.presets import Layout, local_command
 from atowm.workspaces.recovery import Recovery
 from atowm.workspaces.switcher import Switcher
 
@@ -64,26 +62,29 @@ WORKSPACE_STEPS = {"workspace-previous": "guide-previous", "workspace-next": "gu
 GUIDE_STEPS = {"guide-previous": -1, "guide-next": 1}
 BROWSE = {*WORKSPACE_STEPS, *GUIDE_STEPS, "0"}
 UNCOMMITTED = {*GUIDES, *BROWSE, "super-hold"}
+SPLITS = {"horizontal": "split h", "vertical": "split v"}
+# Each shortcut opens its dialog, or closes it when it is already in front.
+DIALOGS: dict[str, type[Overlay]] = {
+    "apps": Launcher,
+    "clipboard": ClipboardDialog,
+    "controls": Controls,
+    "history": History,
+    "inbox": Inbox,
+    "keyboard": KeyboardPicker,
+    "power": PowerMode,
+    "recover": Recovery,
+    "session": SessionMenu,
+    "switch": Switcher,
+}
 
 
 class Shell:
-    def __init__(
-        self,
-        runtime: Path,
-        policy: Policy | None = None,
-        *,
-        keys: Keybindings = DEFAULTS,
-        clipboard: ClipboardPolicy = ClipboardPolicy(),
-        status_items: list[str] | None = None,
-        bar_options: BarOptions = BarOptions(),
-        sidebar_options: rail.Options = rail.Options(),
-        presets: dict[str, Preset] | None = None,
-        default_presets: dict[str, str | None] | None = None,
-    ) -> None:
-        self.keys = keys
-        self.catalogue = Catalogue()
-        self.default_presets = default_presets or {}
-        self.presets = presets or {}
+    def __init__(self, runtime: Path, environment: Environment, settings: Settings = Settings()) -> None:
+        self.environment = environment
+        self.keys = keys = settings.keys
+        self.catalogue = Catalogue(environment.state)
+        self.presets = dict(settings.presets)
+        self.default_presets = dict(settings.default_presets)
         self.starting: dict[int, Layout] = {}
         self.pending: dict[int, tuple[Task, int | None, subprocess.Popen[bytes]]] = {}
         self.viewers: dict[str, tuple[RemoteSession, subprocess.Popen[bytes]]] = {}
@@ -110,22 +111,23 @@ class Shell:
         win.set_name("sidebar")
         win.set_visual(win.get_screen().get_rgba_visual())
         outputs.place(win, outputs.leftmost(win.get_display()))
-        self.rail = rail.Rail(win, self.catalogue, self.toggle, sidebar_options, keys)
+        self.rail = rail.Rail(win, self.catalogue, self.toggle, settings.sidebar, keys)
         self.sections = self.rail.sections
         win.add(self.rail)
         self.rail.show_all()
         self.rail.collapse(self.catalogue.appearance.get("collapsed", True))
         self.system = SystemState(
             self.device_error,
-            battery=bar_options.battery_enabled,
+            environment,
+            battery=settings.bar.battery_enabled,
             resumed=lambda: self.bars.refresh_clocks(),
         )
         self.bars = TopBars(
             self.catalogue,
             self.system,
             self.action,
-            status_items or [],
-            options=bar_options,
+            settings.status_items,
+            options=settings.bar,
             keys=keys,
         )
         self.local_apps = LocalApps()
@@ -133,7 +135,7 @@ class Shell:
         self.activity = Activity(self.pool, self.ssh, self.location_changed)
         self.bars.sync(outputs.monitors(win.get_display()))
         self.fit_bars()
-        if os.environ.pop("ATOWM_LOGIN_ANIMATION", "") == "1" and enabled(self.catalogue):
+        if environment.login_animation and enabled(self.catalogue):
             # Reserve the final geometry immediately, then reveal the chrome.
             for surface in (win, *(bar.window for bar in self.bars.views.values())):
                 if not surface.get_visible():
@@ -141,8 +143,12 @@ class Shell:
                 surface.set_opacity(0)
                 Transition(surface, surface.set_opacity).play(1, 280)
         self.focused_monitor: Gdk.Monitor | None = None
-        self.notifications = Notifications(self, policy or Policy())
-        self.clipboard = Clipboard(clipboard, self.clipboard_changed) if clipboard.enable else None
+        self.notifications = Notifications(self, settings.notifications)
+        self.clipboard = (
+            Clipboard(settings.clipboard, self.clipboard_changed, environment.runtime)
+            if settings.clipboard.enable
+            else None
+        )
         self.network_notice = 0
         self.system.link.subscribe(self.network_changed)
         self.desktops = Desktops(self.apply_desktops, self.action, self.notifications.error)
@@ -467,103 +473,86 @@ class Shell:
         verb, _, preset = action.partition(" ")
         preset = preset.strip()
         if self.prompt:
-            if (
-                (action == "history" and isinstance(self.prompt, History))
-                or (action == "recover" and isinstance(self.prompt, Recovery))
-                or (action == "controls" and isinstance(self.prompt, Controls))
-                or (action == "session" and isinstance(self.prompt, SessionMenu))
-                or (action == "keyboard" and isinstance(self.prompt, KeyboardPicker))
-                or (action == "power" and isinstance(self.prompt, PowerMode))
-                or (action == "apps" and isinstance(self.prompt, Launcher))
-                or (action == "switch" and isinstance(self.prompt, Switcher))
-                or (action == "clipboard" and isinstance(self.prompt, ClipboardDialog))
-                or (action == "inbox" and isinstance(self.prompt, Inbox))
-            ):
+            if isinstance(self.prompt, DIALOGS.get(action, ())):
                 self.prompt.dismiss()
             elif verb == "new" and isinstance(self.prompt, Switcher):
                 self.prompt.dismiss(after=lambda: self.create(preset))
-            return
-        if self.help:
+        elif self.help:
             self.help.dismiss(after=None if action == "help" else lambda: self.action(action, monitor))
-            return
-        if action == "clipboard" and self.clipboard:
-            self.prompt = ClipboardDialog(self, self.clipboard)
-            return
-        if action == "inbox":
-            self.notifications.open(monitor=monitor)
-            return
-        if action == "session":
-            if self.system.session.busy:
-                self.notifications.error(
-                    "Power & session", "A request is already in progress.", transient=True
-                )
-            elif not self.system.session.nested:
-                self.prompt = SessionMenu(self)
-            return
-        if action == "keyboard" and not self.system.session.nested:
-            self.prompt = KeyboardPicker(self)
-            return
-        if action == "power":
-            self.prompt = PowerMode(self, monitor)
-            return
-        if action == "controls":
-            self.prompt = Controls(self, monitor)
-            return
-        if action == "help":
-            self.help = Help(self)
-            return
-        if action.isdigit():
+        elif action in DIALOGS:
+            self.open_dialog(action, monitor)
+        elif verb == "new":
+            self.create(preset)
+        elif action.isdigit():
             targets = self.workspaces()
             if 1 <= int(action) <= len(targets):
                 self.open(targets[int(action) - 1])
-            return
-        if action == "back":
-            if previous := self.previous():
-                self.open(previous)
-            return
-        if action == "apps":
-            self.prompt = Launcher(self)
-            return
-        if action == "switch":
-            self.prompt = Switcher(self)
-            return
-        if action == "recover":
-            self.recover(self.current)
-            return
-        if action == "history":
-            self.prompt = History(self)
-            return
-        if action == "close-workspace":
-            self.close_workspace(self.current, confirm=True)
-            return
-        if action == "home":
-            return self.home(self.default_presets.get("local") or "")
-        if verb == "new":
-            return self.create(preset)
-        if action == "sidebar":
-            return self.toggle()
-        if action == "close-tab":
-            return sway.close_tab()
-        if action in ("previous-tab", "next-tab"):
-            tree = sway.query("get_tree")
-            group = tabs(tree)
-            for index, target in enumerate(group):
-                if target.selected:
-                    step = 1 if action == "next-tab" else -1
-                    return select_tab(tree, group[(index + step) % len(group)])
-            return
+        else:
+            self.perform(action)
+
+    def open_dialog(self, action: str, monitor: Gdk.Monitor | None) -> None:
+        match action:
+            case "apps":
+                self.prompt = Launcher(self)
+            case "clipboard" if self.clipboard:
+                self.prompt = ClipboardDialog(self, self.clipboard)
+            case "controls":
+                self.prompt = Controls(self, monitor)
+            case "history":
+                self.prompt = History(self)
+            case "inbox":
+                self.notifications.open(monitor=monitor)
+            case "keyboard" if not self.environment.nested:
+                self.prompt = KeyboardPicker(self)
+            case "power":
+                self.prompt = PowerMode(self, monitor)
+            case "recover":
+                self.recover(self.current)
+            case "session" if self.system.session.busy:
+                self.notifications.error(
+                    "Power & session", "A request is already in progress.", transient=True
+                )
+            case "session" if not self.environment.nested:
+                self.prompt = SessionMenu(self)
+            case "switch":
+                self.prompt = Switcher(self)
+
+    def perform(self, action: str) -> None:
+        match action:
+            case "help":
+                self.help = Help(self)
+            case "back":
+                if previous := self.previous():
+                    self.open(previous)
+            case "close-workspace":
+                self.close_workspace(self.current, confirm=True)
+            case "home":
+                self.home(self.default_presets.get("local") or "")
+            case "sidebar":
+                self.toggle()
+            case "close-tab":
+                sway.close_tab()
+            case "previous-tab" | "next-tab":
+                tree = sway.query("get_tree")
+                group = tabs(tree)
+                step = 1 if action == "next-tab" else -1
+                for index, target in enumerate(group):
+                    if target.selected:
+                        return select_tab(tree, group[(index + step) % len(group)])
+            case "terminal" | "tab" | "horizontal" | "vertical":
+                self.open_terminal(action)
+
+    def open_terminal(self, position: str) -> None:
         task = self.current
         self.cancel_close(task)
         if task.id in self.closing:
             return
-        if action in ("horizontal", "vertical"):
-            sway.command({"horizontal": "split h", "vertical": "split v"}[action])
-        tree = sway.query("get_tree") if action == "tab" else None
-        self.spawn(
-            task,
-            terminal_command(task.project),
-            anchor=sway.prepare_tab(tree) if tree is not None else None,
-        )
+        anchor = None
+        if position == "tab":
+            anchor = sway.prepare_tab(sway.query("get_tree"))
+        elif position in SPLITS:
+            sway.command(SPLITS[position])
+        self.spawn(task, terminal_command(task.project), anchor=anchor)
 
     def output(self, task: Task) -> str | None:
         return self.visible.get(sway.workspace(task))
@@ -754,7 +743,7 @@ class Shell:
         cwd = cwd or task.cwd
         variables = self.control.grant(task)
         try:
-            env = {**os.environ, **variables, "PWD": cwd}
+            env = {**self.environment.applications, **variables, "PWD": cwd}
             if remote:
                 env.update(remote.environment())
             process = (
@@ -830,14 +819,14 @@ class Shell:
         if op not in ("tab", "split"):
             raise ValueError("Unknown window operation")
         if "anchor" in req:
-            placement = Placement(task, req)
+            placement = Placement(task, req, self.environment.runtime)
             self.spawn(task, req["command"], placement=placement)
             return placement.result
         tree = sway.query("get_tree")
         if not sway.focus_path(sway.subtree(task, tree)):
             raise ValueError("Focus this workspace before opening native windows")
         if op == "split":
-            sway.command({"horizontal": "split h", "vertical": "split v"}[req["axis"]])
+            sway.command(SPLITS[req["axis"]])
         return self.spawn(task, req["command"], anchor=sway.prepare_tab(tree) if op == "tab" else None)
 
     def shutdown(self) -> None:
@@ -867,30 +856,16 @@ class Shell:
         self.pool.shutdown(wait=True)
 
 
-def run(config: Path | None) -> None:
-    settings = json.loads(config.read_text()) if config else {}
-    policy = Policy(**settings.get("notifications", {}))
-    sidebar_options = rail.Options(**settings.get("sidebar", {}))
+def run(config: Path | None, environment: Environment) -> None:
+    settings = Settings.load(config, nested=environment.nested)
+    sway.use(environment.compositor)
     load_theme()
-    base = Path(os.environ["XDG_RUNTIME_DIR"])
     with (
-        (base / "atowm.lock").open("w") as lock,
-        tempfile.TemporaryDirectory(dir=base, prefix="at-") as tmp,
+        (environment.runtime / "atowm.lock").open("w") as lock,
+        tempfile.TemporaryDirectory(dir=environment.runtime, prefix="at-") as tmp,
     ):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        shell = Shell(
-            Path(tmp),
-            policy,
-            keys=Keybindings(
-                settings.get("keybindings", DEFAULTS.labels), bool(os.getenv("ATOWM_NESTED"))
-            ),
-            clipboard=ClipboardPolicy(**settings.get("clipboard", {})),
-            status_items=settings.get("statusItems"),
-            bar_options=BarOptions.from_settings(settings.get("topBar", {})),
-            sidebar_options=sidebar_options,
-            presets=settings.get("workspacePresets"),
-            default_presets=settings.get("defaultWorkspacePreset"),
-        )
+        shell = Shell(Path(tmp), environment, settings)
 
         def quit_session() -> bool:
             Gtk.main_quit()

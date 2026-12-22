@@ -5,14 +5,17 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 
-from atowm.reading import Failed, Ready, State, Unavailable
-from atowm.status import dbus, displays, keyboard, login, network, power, system
+from atowm.environment import Environment
+from atowm.reading import Failed, Ready, State
+from atowm.status import audio, dbus, displays, keyboard, login, network, power, radios
 from atowm.status.battery import BatteryMonitor
+from atowm.status.camera import CameraWatch, camera
 from atowm.status.capture import PipeWire, Snapshot, Source, direct_recorder
 from atowm.status.device import Device, Report
-from atowm.status.devices import CameraWatch
 from atowm.status.indicators import CaptureControl
+from atowm.status.radios import Radio
 from atowm.status.targets import Targets
 from atowm.ui.bindings import GLib
 
@@ -20,28 +23,10 @@ OBJECTS = "org.freedesktop.DBus.ObjectManager"
 HOTPLUG = ((OBJECTS, "InterfacesAdded"), (OBJECTS, "InterfacesRemoved"))
 
 
-class Radio(Device[system.RadioState]):
-    def __init__(
-        self, pool: ThreadPoolExecutor, report: Report, name: str, operation: system.RadioOperation
-    ) -> None:
-        self.operation = operation
-        super().__init__(
-            pool, report, name, lambda: operation(None), absent="No adapter", confirmation_timeout=5
-        )
-
-    def toggle(self, on: bool) -> None:
-        if isinstance(self.current, Unavailable) or self.current.value.enabled is None:
-            return
-        self.submit(lambda: self.operation(on), system.RadioState(on, self.current.value.detail))
-
-    def confirmed_write(self, value: system.RadioState) -> bool:
-        if value.enabled is None:
-            raise ValueError(value.detail)
-        return not isinstance(self.current, Unavailable) and value.enabled == self.current.value.enabled
-
-
 class SystemState:
-    def __init__(self, report: Report, *, battery: bool, resumed: Callable[[], None]) -> None:
+    def __init__(
+        self, report: Report, environment: Environment, *, battery: bool, resumed: Callable[[], None]
+    ) -> None:
         self.resumed = resumed
         # Slow DDC and service timeouts cannot occupy the shell's action pool.
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="status")
@@ -50,18 +35,21 @@ class SystemState:
         self.battery = BatteryMonitor() if battery else None
         self.capture = State[frozenset[Source]]()
         self.controls = {
-            source: CaptureControl(source, self.pool, report) for source in (Source.MIC, Source.CAMERA)
+            Source.MIC: CaptureControl(Source.MIC, self.pool, report, audio.microphone),
+            Source.CAMERA: CaptureControl(
+                Source.CAMERA, self.pool, report, partial(camera, environment.state)
+            ),
         }
         self.recorder = Device[bool](self.pool, report, "screen recorder", direct_recorder)
         self.snapshot: Snapshot | None = None
         self.monitor = PipeWire(lambda state: GLib.idle_add(self.media, state))
         self.audio = Targets(self.pool, report, self.monitor)
         self.light = Targets(self.pool, report)
-        self.wifi = Radio(self.pool, report, "Wi-Fi", lambda on: system.wireless(on))
-        self.mobile = Radio(self.pool, report, "Mobile Data", lambda on: system.mobile(on))
-        self.bluetooth = Radio(self.pool, report, "Bluetooth", lambda on: system.bluetooth(on))
-        self.session = login.SessionActions(self.pool, report)
-        self.keyboard = keyboard.Keyboard(self.pool, report, nested=self.session.nested)
+        self.wifi = Radio(self.pool, report, "Wi-Fi", lambda on: radios.wireless(on))
+        self.mobile = Radio(self.pool, report, "Mobile Data", lambda on: radios.mobile(on))
+        self.bluetooth = Radio(self.pool, report, "Bluetooth", lambda on: radios.bluetooth(on))
+        self.session = login.SessionActions(self.pool, report, nested=environment.nested)
+        self.keyboard = keyboard.Keyboard(self.pool, report, nested=environment.nested)
         self.power = power.PowerProfiles(self.pool, report)
         self.link = Device[network.Connection](self.pool, report, "network", network.connection)
         self.devices = (
@@ -95,10 +83,10 @@ class SystemState:
                 events=HOTPLUG,
             ),
             dbus.Watch(
-                system.BLUEZ,
+                radios.BLUEZ,
                 lambda: self.schedule(self.bluetooth.refresh),
                 self.signal,
-                properties=(system.ADAPTER, "org.bluez.Device1"),
+                properties=(radios.ADAPTER, "org.bluez.Device1"),
                 events=HOTPLUG,
             ),
             dbus.Watch(
@@ -142,9 +130,9 @@ class SystemState:
         both = {self.wifi.refresh, self.mobile.refresh}
         if both <= pending and not self.wifi.running and not self.mobile.running:
             pending -= both
-            inventory = self.pool.submit(system.network_devices)
-            self.wifi.refresh_from(inventory, lambda data: system.wireless(inventory=data))
-            self.mobile.refresh_from(inventory, lambda data: system.mobile(inventory=data))
+            inventory = self.pool.submit(radios.network_devices)
+            self.wifi.refresh_from(inventory, lambda data: radios.wireless(inventory=data))
+            self.mobile.refresh_from(inventory, lambda data: radios.mobile(inventory=data))
         for refresh in pending:
             refresh()
 
@@ -161,7 +149,7 @@ class SystemState:
                 self.reconcile()
         elif interface == OBJECTS and member in ("InterfacesAdded", "InterfacesRemoved"):
             names = args.unpack()[1]
-            if system.ADAPTER in names or "org.bluez.Device1" in names:
+            if radios.ADAPTER in names or "org.bluez.Device1" in names:
                 self.schedule(self.bluetooth.refresh)
             if network.MM + ".Modem" in names:
                 self.schedule(self.mobile.refresh, self.link.refresh)
@@ -198,7 +186,7 @@ class SystemState:
             "AccessTechnologies",
         }:
             self.schedule(self.mobile.refresh, self.link.refresh)
-        elif name == system.ADAPTER and keys & {"Powered", "PowerState"}:
+        elif name == radios.ADAPTER and keys & {"Powered", "PowerState"}:
             self.schedule(self.bluetooth.refresh)
         elif name == "org.bluez.Device1" and keys & {"Connected", "Name", "Alias"}:
             self.schedule(self.bluetooth.refresh)

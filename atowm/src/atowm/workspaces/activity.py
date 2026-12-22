@@ -10,6 +10,7 @@ from pathlib import Path
 
 from atowm_viewer import Target
 
+from atowm.environment import HOME
 from atowm.model import Launch, Task, remote_project
 from atowm.reading import Reading, Unavailable
 from atowm.session.ssh import Connections
@@ -114,7 +115,7 @@ class WorkspaceRow(TextLines):
         else:
             name = (Path(project).name or "/") if project else "~"
             self.project = label(name, "project", 32)
-            self.project.set_tooltip_text(project or str(Path.home()))
+            self.project.set_tooltip_text(project or str(HOME))
         self.metadata.pack_start(self.project, True, True, 0)
         self.add(self.metadata)
         self.headline = box(spacing=10)

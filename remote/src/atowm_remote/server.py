@@ -225,7 +225,7 @@ def mutate(directory: Path, message: dict[str, str]) -> Reply:
     if not directory.is_dir():
         return dict(status="gone")
     # Target the current leaf once, never the compositor or a whole subtree.
-    os.environ["SWAYSOCK"] = str(directory / "ipc")
+    sway.use(str(directory / "ipc"))
     windows = sway.windows(sway.query("get_tree"))
     focused = next((w for w in windows if w.get("focused")), None)
     if not focused:

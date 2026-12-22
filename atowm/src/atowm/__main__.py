@@ -113,9 +113,13 @@ def main() -> None:
                 p.add_argument("steps", type=int, nargs="?", default=1, help="wheel steps (1–100)")
     args = parser.parse_args()
     if args.op == "session":
+        from atowm.environment import Environment
+
+        # Report a broken environment before loading GTK, which would fail on it too.
+        environment = Environment.read()
         from atowm.session.shell import run
 
-        return run(args.config)
+        return run(args.config, environment)
     # REMAINDER keeps the separator only when it is the first positional.
     # For split, argparse already consumes it after the axis.
     if args.op == "tab" and args.command[:1] == ["--"]:

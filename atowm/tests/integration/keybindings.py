@@ -5,12 +5,14 @@ import os
 import subprocess
 import time
 from collections.abc import Iterator
-from pathlib import Path
 
+from atowm.environment import Environment
 from atowm.keybindings import Keybindings
+from atowm.session import sway
 from atowm.session.launcher import Launcher
 from atowm.session.menu import SessionMenu
 from atowm.session.shell import Shell
+from atowm.settings import Settings
 from atowm.theme import load_theme
 from atowm.ui.bindings import Gtk
 from atowm.ui.shortcuts import reference
@@ -40,7 +42,9 @@ def press(key: str, modifier: str = "logo", *, shift: bool = False) -> None:
 
 load_theme()
 keys = Keybindings(json.loads(os.environ["TEST_KEYS"]))
-shell = Shell(Path(os.environ["XDG_RUNTIME_DIR"]), keys=keys)
+environment = Environment.read()
+sway.use(environment.compositor)
+shell = Shell(environment.runtime, environment, Settings(keys=keys))
 try:
     press("d")
     press("r")

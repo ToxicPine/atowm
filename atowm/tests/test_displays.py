@@ -1,12 +1,12 @@
 """Synthetic sysfs trees cover multi-GPU and hotplug cases without touching hardware."""
 
-import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import call, patch
 
-from atowm.status import displays, system
+from atowm.status import displays
+from atowm.status.device import Level
 
 
 class Displays(unittest.TestCase):
@@ -47,16 +47,16 @@ class Displays(unittest.TestCase):
             },
             {"name": "DP-1", "active": False},
         ]
-        with patch.object(system, "run", return_value=json.dumps(data)):
+        with patch.object(displays.sway, "query", return_value=data):
             (output,) = displays.discover()
         self.assertEqual(output.origin, (-1920, 0))
         panel = output.display
         (path / "intel_backlight" / "max_brightness").write_text("16")
         (path / "intel_backlight" / "brightness").write_text("12")
-        with patch.object(system, "run", side_effect=AssertionError("spawned a passive reader")):
-            self.assertEqual(displays.brightness(panel), system.Level(75, maximum=16))
-        with patch.object(system, "brightness", return_value=system.Level(50)) as adjust:
-            self.assertEqual(displays.brightness(panel, 50), system.Level(50))
+        with patch.object(displays, "run", side_effect=AssertionError("spawned a passive reader")):
+            self.assertEqual(displays.brightness(panel), Level(75, maximum=16))
+        with patch.object(displays, "set_backlight", return_value=Level(50)) as adjust:
+            self.assertEqual(displays.brightness(panel, 50), Level(50))
             adjust.assert_called_once_with("intel_backlight", 50)
 
     def test_unreadable_edid_only_disables_that_output(self) -> None:
@@ -64,7 +64,7 @@ class Displays(unittest.TestCase):
         healthy = self.connector("card0-DP-2", 2)
         (broken / "edid").unlink()
         data = [{"name": f"DP-{i}", "active": True, "rect": {"x": i * 100, "y": 0}} for i in (1, 2)]
-        with patch.object(system, "run", return_value=json.dumps(data)):
+        with patch.object(displays.sway, "query", return_value=data):
             failed, ready = displays.discover()
         self.assertIn("DP-1", failed.issue)
         self.assertIsNone(failed.display.connector)
@@ -125,18 +125,18 @@ class Displays(unittest.TestCase):
         display = self.external()
         args = ("ddcutil", "--bus", "97", "--terse")
         get = call(*args, "getvcp", "10")
-        with patch.object(system, "run", side_effect=["VCP 10 C 30 200", "", "VCP 10 C 99 200"]) as run:
-            self.assertEqual(displays.brightness(display, 50), system.Level(50, maximum=200))
+        with patch.object(
+            displays, "run", side_effect=["VCP 10 C 30 200", "", "VCP 10 C 99 200"]
+        ) as run:
+            self.assertEqual(displays.brightness(display, 50), Level(50, maximum=200))
             self.assertEqual(
                 run.call_args_list, [get, call(*args, "--noverify", "setvcp", "10", "100"), get]
             )
 
     def test_ddc_reuses_range_but_checks_the_result(self) -> None:
         display = self.external()
-        with patch.object(system, "run", side_effect=["", "VCP 10 C 60 200"]) as run:
-            self.assertEqual(
-                displays.brightness(display, 30, maximum=200), system.Level(30, maximum=200)
-            )
+        with patch.object(displays, "run", side_effect=["", "VCP 10 C 60 200"]) as run:
+            self.assertEqual(displays.brightness(display, 30, maximum=200), Level(30, maximum=200))
             self.assertEqual(run.call_count, 2)
             self.assertEqual(run.call_args_list[0].args[-3:], ("setvcp", "10", "60"))
             self.assertEqual(run.call_args_list[1].args[-2:], ("getvcp", "10"))
@@ -148,7 +148,7 @@ class Displays(unittest.TestCase):
             (self.drm / "card2-HDMI-A-1" / "edid").write_bytes(b"another display")
             return "VCP 10 C 100 255"
 
-        with patch.object(system, "run", side_effect=swap) as run:
+        with patch.object(displays, "run", side_effect=swap) as run:
             with self.assertRaises(ValueError):
                 displays.brightness(display, 35)
             self.assertEqual(run.call_count, 1)
@@ -157,6 +157,20 @@ class Displays(unittest.TestCase):
             self.assertEqual(run.call_count, 1)
 
     def test_ddc_rejects_an_ignored_write(self) -> None:
-        with patch.object(system, "run", side_effect=["VCP 10 C 80 100", "", "VCP 10 C 80 100"]):
+        with patch.object(displays, "run", side_effect=["VCP 10 C 80 100", "", "VCP 10 C 80 100"]):
             with self.assertRaisesRegex(ValueError, "did not confirm"):
                 displays.brightness(self.external(), 30)
+
+    def test_backlight_write_is_confirmed(self) -> None:
+        with patch.object(displays, "run", return_value="display,backlight,1,2%,50") as run:
+            self.assertEqual(displays.set_backlight("intel_backlight", 0), Level(2, maximum=50))
+            args = (
+                "brightnessctl",
+                "--class=backlight",
+                "--device=intel_backlight",
+                "--machine-readable",
+            )
+            self.assertEqual(run.call_args_list, [call(*args, "set", "1%"), call(*args, "info")])
+        with patch.object(displays, "run", return_value="display,backlight,180,90%,200"):
+            with self.assertRaises(ValueError):
+                displays.set_backlight("display", 30)

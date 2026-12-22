@@ -7,11 +7,19 @@ import subprocess
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
 
 from atowm.reading import Absent, Checking, Failed, Reading, Ready, State, Unavailable
 from atowm.ui.bindings import Gio, GLib
 
 type Report = Callable[[str, str], object]
+
+
+@dataclass(frozen=True)
+class Level:
+    percent: int
+    muted: bool = False
+    maximum: int = 100
 
 
 def error_detail(error: Exception) -> str:

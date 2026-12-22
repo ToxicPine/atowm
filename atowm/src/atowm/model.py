@@ -16,6 +16,7 @@ from atowm_common import DEFAULT_TERMINAL as DEFAULT_TERMINAL
 from atowm_common.protocol import RUN_ACTIONS, InactiveState
 from atowm_viewer import Target
 
+from atowm.environment import HOME
 from atowm.projects import short_path
 
 TASK_ACTIONS = (*RUN_ACTIONS, "attention", "ack", "title", "remember", "close")
@@ -108,7 +109,7 @@ class Task:
 
     @classmethod
     def for_remote(cls, task_id: str, project: str) -> Task:
-        return cls(task_id, "", project, str(Path.home()), terminal_command(project))
+        return cls(task_id, "", project, str(HOME), terminal_command(project))
 
     @classmethod
     def restored(cls, raw: dict[str, Any]) -> Task:
@@ -122,7 +123,7 @@ class Task:
 
     @property
     def is_home(self) -> bool:
-        return not self.project and self.cwd == str(Path.home())
+        return not self.project and self.cwd == str(HOME)
 
     @property
     def elapsed(self) -> str:
@@ -244,8 +245,8 @@ _encode = json.JSONEncoder(separators=(",", ":")).encode
 
 
 class Catalogue:
-    def __init__(self, path: Path | None = None) -> None:
-        self.path = path or Path(os.getenv("XDG_STATE_HOME", Path.home() / ".local/state")) / "atowm"
+    def __init__(self, path: Path) -> None:
+        self.path = path
         self.file = self.path / "tasks.json"
         data = json.loads(self.file.read_text()) if self.file.exists() else {}
         # Upgrade the old default and bundled OpenCode hook. Leave custom
@@ -292,7 +293,7 @@ class Catalogue:
         self.add(task, register=True)
 
     def new_home(self) -> Task:
-        return Task(uid(), self.default_title("", "Home"), "", str(Path.home()), [DEFAULT_TERMINAL])
+        return Task(uid(), self.default_title("", "Home"), "", str(HOME), [DEFAULT_TERMINAL])
 
     def add_home(self) -> Task:
         task = self.new_home()

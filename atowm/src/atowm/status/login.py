@@ -1,6 +1,5 @@
 """Session-owned logind capabilities and one-shot desktop actions."""
 
-import os
 from concurrent.futures import Future, ThreadPoolExecutor
 from enum import Enum
 from functools import partial
@@ -48,12 +47,12 @@ def perform(action: Action) -> None:
 
 
 class SessionActions:
-    def __init__(self, pool: ThreadPoolExecutor, report: Report) -> None:
+    def __init__(self, pool: ThreadPoolExecutor, report: Report, *, nested: bool) -> None:
         self.pool, self.report = pool, report
         self.busy = False
         # A nested compositor shares the host system bus. Never offer or probe
         # host power actions there, even when someone adds a custom binding.
-        self.nested = bool(os.getenv("ATOWM_NESTED"))
+        self.nested = nested
         self.capabilities = {
             action: Device(
                 pool, report, action.value, partial(capability, action), absent="Not supported"

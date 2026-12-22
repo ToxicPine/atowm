@@ -6,9 +6,8 @@ from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING
 
 from atowm.reading import Absent, Reading, Unavailable
-from atowm.status import system
 from atowm.status.levels import Levels
-from atowm.status.state import Radio
+from atowm.status.radios import Radio, RadioState
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, Gtk, Layer
 from atowm.ui.motion import RESIZE, enabled
@@ -219,7 +218,7 @@ class Controls(Overlay):
         tile = Tile(name, icon, device.toggle)
         self.radios.append(tile)
 
-        def show(reading: Reading[system.RadioState]) -> None:
+        def show(reading: Reading[RadioState]) -> None:
             tile.present = not isinstance(reading, Absent)
             if not isinstance(reading, Unavailable):
                 state = reading.value

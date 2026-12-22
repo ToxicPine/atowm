@@ -11,6 +11,8 @@ import time
 import weakref
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
+from functools import partial
 from itertools import batched, pairwise
 from pathlib import Path
 from threading import Event
@@ -20,6 +22,7 @@ from unittest.mock import ANY, Mock, patch
 import cairo
 from atowm.clipboard.dialog import ClipboardDialog
 from atowm.clipboard.history import Policy as ClipboardPolicy
+from atowm.environment import Environment
 from atowm.integrations.waterfall import NAME, PATH
 from atowm.keybindings import DEFAULTS, Keybindings
 from atowm.model import Catalogue, Launch, Task, Timer, terminal_command, uid
@@ -30,26 +33,29 @@ from atowm.reading import Absent, Checking, Failed, Ready
 from atowm.session import sway
 from atowm.session.launcher import Launcher
 from atowm.session.menu import SessionMenu
+from atowm.session.panes import Pane, Tab, panes
 from atowm.session.shell import Shell
 from atowm.session.ssh import Connection, Connections, login
-from atowm.session.targets import Pane, Tab, panes
-from atowm.status import battery, dbus, displays, power, system
+from atowm.settings import Settings
+from atowm.status import audio as sound
+from atowm.status import battery, dbus, displays, power, radios
 from atowm.status import network as links
 from atowm.status.capture import Sink, Source
 from atowm.status.controls import Controls, tile_row_sizes
+from atowm.status.device import Level
 from atowm.status.item import Status, StatusItem
 from atowm.status.login import Action
-from atowm.status.state import Radio
+from atowm.status.radios import Radio, RadioState
 from atowm.status.topbar import BarOptions, TopBar
 from atowm.theme import COLORS, NOTICE, chrome, load_theme
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, GdkPixbuf, Gio, GLib, Gtk, Layer, Pango
-from atowm.ui.guide_surface import GuideSurface, application_icon
 from atowm.ui.overlay import Overlay
 from atowm.ui.widgets import Wheel
 from atowm.workspaces import rail
 from atowm.workspaces.activity import Branch, Device, RemoteLocation, StatusIcon, WorkspaceRow
 from atowm.workspaces.create import Create
+from atowm.workspaces.guide_surface import GuideSurface, application_icon
 from atowm.workspaces.history import ConfirmClose, History
 from atowm.workspaces.recovery import Recovery
 from atowm.workspaces.switcher import Switcher
@@ -388,9 +394,9 @@ def exercise_capture_controls() -> None:
             state[source] = target
         return state[source]
 
-    with patch("atowm.status.indicators.device_state", device_state):
-        for source, action, key in ((Source.MIC, "Unmute", "m"), (Source.CAMERA, "Enable", "v")):
-            control = shell.system.controls[source]
+    for source, action, key in ((Source.MIC, "Unmute", "m"), (Source.CAMERA, "Enable", "v")):
+        control = shell.system.controls[source]
+        with patch.object(control, "operation", partial(device_state, source)):
             control.refresh()
             pump(lambda: control.enabled is True, "Device did not become available")
             first, second = [bar.lamps[source] for bar in bars.views.values()]
@@ -422,7 +428,7 @@ def exercise_capture_controls() -> None:
             # The system may accept a write without applying it. Report the
             # confirmed state once, even with two outputs and a second click.
             with (
-                patch("atowm.status.indicators.device_state", return_value=True),
+                patch.object(control, "operation", return_value=True),
                 patch.object(shell.notifications, "error") as report,
             ):
                 first.button.clicked()
@@ -928,7 +934,7 @@ def exercise_topbar() -> None:
     assert shell.window.get_allocated_height() == chrome.GRIP_HEIGHT
     keys("-M", "logo", "-k", "b", "-m", "logo")
     pump(lambda: bar.window.get_allocated_width() == 1440 - rail.WIDTH, "Bar did not clear the rail")
-    assert not Catalogue().appearance["collapsed"]
+    assert not Catalogue(environment.state).appearance["collapsed"]
     assert shell.window.get_allocated_height() == 900
     height = bar.window.get_allocated_height()
     assert height == 30
@@ -955,7 +961,7 @@ def exercise_topbar() -> None:
     assert sway.query("get_workspaces")[0]["rect"]["x"] == 5
     assert shell.window.get_allocated_height() == chrome.GRIP_HEIGHT
     assert shell.window.get_allocated_width() == chrome.GRIP_WIDTH
-    assert Catalogue().appearance["collapsed"]
+    assert Catalogue(environment.state).appearance["collapsed"]
     shell.rail.edge.clicked()
     pump(lambda: bar.window.get_allocated_width() == 1440 - rail.WIDTH, "Top bar covered the rail")
     shell.system.capture.publish(Ready(frozenset([Source.CAMERA, Source.MIC])))
@@ -975,11 +981,11 @@ def exercise_radio_signals() -> None:
     calls: list[bool] = []
     powered = False
 
-    def read(_: bool | None) -> system.RadioState:
+    def read(_: bool | None) -> RadioState:
         calls.append(powered)
         if not watch.owner:
             raise GLib.Error("No service")
-        return system.RadioState(powered)
+        return RadioState(powered)
 
     def emit(key: str) -> None:
         bus.emit_signal(
@@ -987,7 +993,7 @@ def exercise_radio_signals() -> None:
             "/radio",
             dbus.PROPERTIES,
             "PropertiesChanged",
-            GLib.Variant("(sa{sv}as)", (system.ADAPTER, {}, [key])),
+            GLib.Variant("(sa{sv}as)", (radios.ADAPTER, {}, [key])),
         )
 
     watch = dbus.Watch(
@@ -995,17 +1001,17 @@ def exercise_radio_signals() -> None:
         lambda: model.schedule(model.bluetooth.refresh),
         model.signal,
         Gio.BusType.SESSION,
-        properties=(system.ADAPTER,),
+        properties=(radios.ADAPTER,),
     )
     owner = Gio.bus_own_name_on_connection(bus, name, Gio.BusNameOwnerFlags.DO_NOT_QUEUE)
     try:
-        with patch.object(system, "bluetooth", read):
-            pump(lambda: model.bluetooth.current == Ready(system.RadioState(False)), "Missed owner")
+        with patch.object(radios, "bluetooth", read):
+            pump(lambda: model.bluetooth.current == Ready(RadioState(False)), "Missed owner")
             calls.clear()
             powered = True
             for _ in range(100):
                 emit("Powered")
-            pump(lambda: model.bluetooth.current == Ready(system.RadioState(True)), "Missed radio burst")
+            pump(lambda: model.bluetooth.current == Ready(RadioState(True)), "Missed radio burst")
             assert calls == [True] and shell.prompt is None
             calls.clear()
             emit("Discovering")
@@ -1019,7 +1025,7 @@ def exercise_radio_signals() -> None:
             assert calls == [True]
             owner = Gio.bus_own_name_on_connection(bus, name, Gio.BusNameOwnerFlags.DO_NOT_QUEUE)
             pump(
-                lambda: model.bluetooth.current == Ready(system.RadioState(True)),
+                lambda: model.bluetooth.current == Ready(RadioState(True)),
                 "No recovery on restart",
             )
             shell.action("controls")
@@ -1054,12 +1060,12 @@ def exercise_controls() -> None:
     speaker = Sink(11, 123, "Speakers", "Built-in")
     with (
         patch.object(shell.system.audio, "monitor", SimpleNamespace(sinks=(speaker,))),
-        patch.object(system, "default_sink", return_value=speaker.ident),
-        patch.object(system, "mobile", return_value=None),
-        patch.object(system, "wireless", return_value=system.RadioState(True, "Studio")) as wifi,
-        patch.object(system, "bluetooth", return_value=None),
+        patch.object(sound, "default_sink", return_value=speaker.ident),
+        patch.object(radios, "mobile", return_value=None),
+        patch.object(radios, "wireless", return_value=RadioState(True, "Studio")) as wifi,
+        patch.object(radios, "bluetooth", return_value=None),
         patch.object(displays, "discover", return_value=()),
-        patch.object(system, "volume", return_value=system.Level(42)) as audio,
+        patch.object(sound, "volume", return_value=Level(42)) as audio,
     ):
         warm_controls()
         before = wifi.call_count, audio.call_count
@@ -1079,7 +1085,7 @@ def exercise_controls() -> None:
         assert not panel.light.picker.get_visible() and not panel.audio.picker.get_visible()
         assert panel.wifi.detail.get_text() == "Studio"
         assert not panel.quiet.detail.get_text()
-        wifi.return_value = system.RadioState(False)
+        wifi.return_value = RadioState(False)
         panel.wifi.clicked()
         assert panel.wifi.get_style_context().has_class("pending")
         assert panel.wifi.detail.get_text() == "Studio"
@@ -1088,10 +1094,10 @@ def exercise_controls() -> None:
         assert not panel.wifi.get_style_context().has_class("pending")
         wifi.assert_any_call(False)
 
-        def refuse_write(on: bool | None = None) -> system.RadioState:
+        def refuse_write(on: bool | None = None) -> RadioState:
             if on is not None:
                 raise PermissionError("Denied")
-            return system.RadioState(False)
+            return RadioState(False)
 
         wifi.side_effect = refuse_write
         panel.wifi.clicked()
@@ -1107,11 +1113,11 @@ def exercise_controls() -> None:
         assert panel.window.get_focus() == panel.quiet
         keys("-k", "Tab", "-k", "Tab")
         assert panel.window.get_focus() == panel.volume.scale
-        audio.return_value = system.Level(43)
+        audio.return_value = Level(43)
         keys("-k", "Right")
         audio.assert_any_call(speaker, 43, muted=None)
         assert panel.volume.scale.get_value() == 43
-        audio.return_value = system.Level(42)
+        audio.return_value = Level(42)
         keys("-k", "Left")
         audio.assert_any_call(speaker, 42, muted=None)
         assert panel.volume.scale.get_value() == 42
@@ -1119,7 +1125,7 @@ def exercise_controls() -> None:
         assert mute
         # The first write is in flight until GTK dispatches its callback. A
         # mute during a drag must preserve the last position, skipping the rest.
-        audio.return_value = system.Level(60, True)
+        audio.return_value = Level(60, True)
         for percent in (45, 50, 60):
             panel.volume.scale.set_value(percent)
         mute.clicked()
@@ -1136,11 +1142,11 @@ def exercise_controls() -> None:
         # The notification must survive dismissal and Do Not Disturb.
         release = Event()
 
-        def late_failure(target: Sink, percent: int | None, *, muted: bool | None) -> system.Level:
+        def late_failure(target: Sink, percent: int | None, *, muted: bool | None) -> Level:
             if percent is not None:
                 assert release.wait(5)
                 raise PermissionError("Output unavailable")
-            return system.Level(60, True)
+            return Level(60, True)
 
         audio.side_effect = late_failure
         panel.volume.scale.set_value(33)
@@ -1197,7 +1203,7 @@ def exercise_targets() -> None:
 
     laptop_ticks = 12
 
-    def light(target: displays.Display, percent: int | None = None) -> system.Level:
+    def light(target: displays.Display, percent: int | None = None) -> Level:
         nonlocal laptop_ticks
         if target == projector:
             raise OSError("Not supported")
@@ -1206,19 +1212,19 @@ def exercise_targets() -> None:
         if target == laptop:
             if percent is not None:
                 laptop_ticks = round(percent * 16 / 100)
-            return system.Level(round(laptop_ticks * 100 / 16), maximum=16)
-        return system.Level(percent or 41)
+            return Level(round(laptop_ticks * 100 / 16), maximum=16)
+        return Level(percent or 41)
 
     with (
-        patch.object(system, "wireless", return_value=system.RadioState(True, "Studio")) as wifi,
-        patch.object(system, "mobile", return_value=system.RadioState(False)) as mobile,
+        patch.object(radios, "wireless", return_value=RadioState(True, "Studio")) as wifi,
+        patch.object(radios, "mobile", return_value=RadioState(False)) as mobile,
         patch.object(
-            system, "bluetooth", return_value=system.RadioState(True, "Headphones")
+            radios, "bluetooth", return_value=RadioState(True, "Headphones")
         ) as bluetooth,
         patch.object(shell.system.audio, "monitor", monitor),
-        patch.object(system, "default_sink", side_effect=select),
-        patch.object(system, "select_sink", side_effect=select),
-        patch.object(system, "volume", return_value=system.Level(43)) as volume,
+        patch.object(sound, "default_sink", side_effect=select),
+        patch.object(sound, "select_sink", side_effect=select),
+        patch.object(sound, "volume", return_value=Level(43)) as volume,
         patch.object(displays, "discover", return_value=connected) as outputs,
         patch.object(displays, "brightness", side_effect=light) as brightness,
     ):
@@ -1253,14 +1259,14 @@ def exercise_targets() -> None:
         assert panel.mobile.pending is True
         pump(lambda: mobile.call_count >= 2, "Mobile data toggle was not submitted")
         assert panel.mobile.get_style_context().has_class("pending")
-        mobile.return_value = system.RadioState(True, "Vodafone · 5G")
+        mobile.return_value = RadioState(True, "Vodafone · 5G")
         pump(lambda: panel.mobile.pending is None, "Mobile toggle did not settle")
         assert panel.mobile.get_active()
         assert panel.mobile.detail.get_text() == "Vodafone · 5G"
         assert panel.mobile.get_allocated_height() == height
         long_name = "Studio wireless noise cancelling headphones, second floor"
-        bluetooth.return_value = system.RadioState(True, long_name.replace(" ", "\n", 1))
-        wifi.return_value = system.RadioState(True, "Not connected")
+        bluetooth.return_value = RadioState(True, long_name.replace(" ", "\n", 1))
+        wifi.return_value = RadioState(True, "Not connected")
         shell.system.bluetooth.refresh()
         shell.system.wifi.refresh()
         pump(
@@ -1335,10 +1341,10 @@ def exercise_targets() -> None:
         shell.notifications.remove(panel.error_id)
 
         # A failed volume change must never route sound to the louder device.
-        def deny_level(target: Sink, percent: int | None, *, muted: bool | None) -> system.Level:
+        def deny_level(target: Sink, percent: int | None, *, muted: bool | None) -> Level:
             if percent is not None:
                 raise PermissionError("Cannot lower the volume")
-            return system.Level(43)
+            return Level(43)
 
         volume.side_effect = deny_level
         audio.picker.clicked()
@@ -1411,7 +1417,7 @@ def exercise_targets() -> None:
         # Exercise the dense grid with future controls and long device names.
         for name, sizes in (("Hotspot", [2, 2]), ("Airplane", [3, 2]), ("VPN", [3, 3])):
             device = Radio(
-                shell.system.pool, shell.device_error, name, lambda _: system.RadioState(True, long_name)
+                shell.system.pool, shell.device_error, name, lambda _: RadioState(True, long_name)
             )
             tile = panel.radio(name, glyphs.WIFI, device)
             device.refresh()
@@ -1465,13 +1471,12 @@ def delay_refresh() -> concurrent.futures.Future[list[sway.Node]]:
 
 def exercise_subscription() -> None:
     home, saved = shell.catalogue.tasks
-    process = shell.events.process
-    assert process
-    process.terminate()
-    process.wait(timeout=3)
+    stream = shell.events.stream
+    assert stream
+    stream.close()
     sway.switch(saved)
     pump(lambda: shell.current is saved, "Missed native workspace switch during reconnect")
-    assert shell.events.process and shell.events.process != process
+    assert shell.events.stream is not stream
 
     # Hold a passive read across real key bindings. Privacy keys must work
     # immediately and cancel the pending selection before Super is released.
@@ -1521,7 +1526,7 @@ def exercise_home() -> None:
     assert not sway.windows(sway.subtree(home))
     assert shell.output(home) == "HEADLESS-1"
     assert shell.workspaces() == [home, saved]
-    assert home in Catalogue().tasks
+    assert home in Catalogue(environment.state).tasks
     keys("-M", "logo", "-k", "Return", "-m", "logo")
     pump(lambda: sway.windows(sway.subtree(home)), "First Home terminal did not open")
     claim_control(home)
@@ -1554,13 +1559,13 @@ def exercise_home() -> None:
     pump(lambda: len(sway.windows(sway.subtree(home))) == 1, "Second terminal stayed open")
     keys("-M", "logo", "-k", "q", "-m", "logo")
     pump(lambda: home.id not in shell.control.owners, "Home controller did not exit")
-    assert shell.current is home and Catalogue().tasks == [home]
+    assert shell.current is home and Catalogue(environment.state).tasks == [home]
     assert not shell.catalogue.history
     with patch.object(shell, "spawn") as spawn:
         shell.change(home, "snooze")
         fresh = shell.current
         assert fresh is not home and fresh.is_home and home.status == "snoozed"
-        assert Catalogue().tasks == [fresh, home]
+        assert Catalogue(environment.state).tasks == [fresh, home]
         assert not sway.windows(sway.subtree(fresh))
         shell.action("back")
         assert shell.current is fresh, "Back woke a snoozed workspace"
@@ -1655,7 +1660,7 @@ def exercise_sidebar_options() -> None:
         for edge in (Layer.Edge.LEFT, Layer.Edge.BOTTOM):
             Layer.set_anchor(window, edge, True)
         sidebar = rail.Rail(
-            window, Catalogue(), lambda: sidebar.collapse(sidebar.expanded), options, bindings
+            window, Catalogue(environment.state), lambda: sidebar.collapse(sidebar.expanded), options, bindings
         )
         window.add(sidebar)
         sidebar.show_all()
@@ -2186,7 +2191,7 @@ def exercise_cooperative_close() -> None:
     pump(lambda: task not in shell.catalogue.tasks, "Owner exit did not remove the workspace")
     pump(lambda: shell.prompt is None, "Closed workspace kept the keyboard in its confirmation")
     assert (Path(task.cwd) / "close-unlocked").exists()
-    assert shell.current is home and task not in Catalogue().tasks
+    assert shell.current is home and task not in Catalogue(environment.state).tasks
     print("Cooperative close, save dialog, pending launch and scoped force passed")
 
 
@@ -2306,7 +2311,8 @@ def exercise_placement(task: Task, *, visible: bool) -> None:
             'atowm windows 2> child-error; grep -q "Controller lock required" child-error || exit 1; '
             "placement-probe child-log parallel; exec bash --norc"
         )
-        with patch.dict(os.environ, DISPLAY=":99", XAUTHORITY="/invalid"):
+        inherited = {**shell.environment.applications, "DISPLAY": ":99", "XAUTHORITY": "/invalid"}
+        with patch.object(shell, "environment", replace(shell.environment, applications=inherited)):
             tab = client.placed(run(*at, "--", "kitty", "bash", "-c", child))
         pump(lambda: len(windows()) == len(original) + 2, "Child mapped outside the task")
         (child_id,) = windows().keys() - original.keys() - {tab}
@@ -3947,7 +3953,7 @@ def exercise_keyboard() -> None:
     pump(proof.exists, "Home terminal did not use the home directory")
     assert proof.read_text().strip() == str(Path.home())
     assert len(shell.sections["Active"].onscreen.get_children()) == 1
-    assert scratch in Catalogue().tasks
+    assert scratch in Catalogue(environment.state).tasks
     keys("atowmctl lock && atowmctl title Scratch", "-k", "Return")
     pump(lambda: scratch.title == "Scratch", "Home terminal could not report a title")
     keys("-M", "logo", "-M", "shift", "-k", "n", "-m", "shift", "-m", "logo")
@@ -3991,12 +3997,12 @@ def exercise_keyboard() -> None:
     print("Controller conflict, explicit handoff, automatic release and reclaim passed")
     keys("-M", "logo", "-k", "q", "-m", "logo")
     pump(lambda: not sway.windows(sway.subtree(quick)), "Last Home window stayed open")
-    assert shell.current is quick and quick in Catalogue().tasks
+    assert shell.current is quick and quick in Catalogue(environment.state).tasks
     keys("-M", "logo", "-k", "Tab", "-m", "logo")
     pump(lambda: shell.current is scratch, "Super+Tab lost the previous Home workspace")
     shell.close_workspace(quick)
     pump(lambda: quick not in shell.catalogue.tasks, "Explicit Home close failed")
-    assert quick not in Catalogue().tasks and all(e.origin != quick.id for e in Catalogue().history)
+    assert quick not in Catalogue(environment.state).tasks and all(e.origin != quick.id for e in Catalogue(environment.state).history)
     saved = next(t for t in shell.catalogue.tasks if t.project)
     shell.change(saved, "pin")
     assert not shell.sections["Pinned"].header.get_active()
@@ -5255,32 +5261,35 @@ def exercise_notifications() -> None:
     print("Notification timers, stacking, replacement, inbox and app actions passed")
 
 
+environment = Environment.read()
+sway.use(environment.compositor)
 load_theme()
 exercise_sidebar_options()
-catalogue = Catalogue()
+catalogue = Catalogue(environment.state)
 catalogue.tasks.append(Task(uid(), "Saved", str(Path.home()), str(Path.home()), ["kitty"]))
 catalogue.save()
 with (
-    patch.dict(os.environ, ATOWM_LOGIN_ANIMATION="1"),
     patch.object(Catalogue, "save", side_effect=OSError("Disk full")),
     patch("atowm.notifications.center.Notifications.error") as report,
 ):
     assert integrations.load([], lambda: None) == {}
     shell = Shell(
-        Path(os.environ["XDG_RUNTIME_DIR"]),
-        presets={"Terminal": {"local": [{"localCommand": ["kitty", "bash", "--norc"]}]}},
-        default_presets={"local": "Terminal"},
-        status_items=["waterfall", "waterfall"],
-        sidebar_options=rail.Options(maxDockedRows=2),
-        clipboard=ClipboardPolicy(enable=True),
-        keys=Keybindings(json.loads(os.environ["TEST_KEYS"])),
+        environment.runtime,
+        replace(environment, login_animation=True),
+        Settings(
+            presets={"Terminal": {"local": [{"localCommand": ["kitty", "bash", "--norc"]}]}},
+            default_presets={"local": "Terminal"},
+            status_items=("waterfall", "waterfall"),
+            sidebar=rail.Options(maxDockedRows=2),
+            clipboard=ClipboardPolicy(enable=True),
+            keys=Keybindings(json.loads(os.environ["TEST_KEYS"])),
+        ),
     )
-    assert "ATOWM_LOGIN_ANIMATION" not in os.environ
     report.assert_called_once_with("Could not save Home workspace", "Disk full")
 try:
-    assert shell.current.is_home and shell.current not in Catalogue().tasks
+    assert shell.current.is_home and shell.current not in Catalogue(environment.state).tasks
     shell.catalogue.save()
-    assert shell.current in Catalogue().tasks
+    assert shell.current in Catalogue(environment.state).tasks
     surfaces = [shell.window, *(bar.window for bar in shell.bars.views.values())]
     pump(lambda: all(w.get_opacity() == 1 for w in surfaces), "login fade did not complete")
     exercise_clipboard()

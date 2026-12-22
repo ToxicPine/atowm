@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import getpass
+import os
+import pwd
 import subprocess
 import tempfile
 import threading
@@ -36,7 +37,7 @@ def login(target: Target) -> str:
                 return f"{line[5:]}@{target.destination}"
     except (OSError, subprocess.TimeoutExpired):
         pass
-    return f"{getpass.getuser()}@{target.destination}"
+    return f"{pwd.getpwuid(os.getuid()).pw_name}@{target.destination}"
 
 
 class Connection(State[str]):

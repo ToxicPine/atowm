@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from atowm_common.protocol import MAX_REQUEST_BYTES, NotPlaced, OutcomeUnknown
 
+from atowm.environment import HOME
 from atowm.model import TASK_ACTIONS, Launch, Task
 from atowm.scopes.protocol import Request, parse_request
 
@@ -88,7 +89,7 @@ class Control:
             # Fix the local executable and keep peer arguments behind the separator.
             options = ["--cwd", directory] if directory else []
             argv = ["on-remote", *options, "--", *argv]
-            cwd = str(Path.home())
+            cwd = str(HOME)
         else:
             cwd = req.get("cwd", task.cwd)
             if not Path(cwd).is_absolute():
