@@ -7,6 +7,7 @@ import os
 import select
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -16,7 +17,7 @@ from datetime import UTC, datetime
 from itertools import batched
 from pathlib import Path
 
-BUFFER = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "sway-rewind"
+BUFFER = Path(os.environ.get("TMPDIR") or "/var/tmp") / f"sway-rewind-{os.getuid()}"
 FLUSH = BUFFER / "flush"
 RATE = 48000
 TIMESCALE = 1_000_000  # MP4 video ticks per second during audio capture.
@@ -181,7 +182,6 @@ def snapshot(destination: Path) -> None:
         except BaseException:
             shutil.rmtree(destination)
             raise
-    print(destination.resolve())
 
 
 def main() -> None:
@@ -200,7 +200,11 @@ def main() -> None:
     args = parser.parse_args()
     os.umask(0o077)
     try:
-        BUFFER.mkdir(parents=True, exist_ok=True)
+        BUFFER.mkdir(mode=0o700, exist_ok=True)
+        # The temporary directory is shared. Never follow a pre-planted link.
+        info = BUFFER.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise SystemExit(f"Unsafe buffer directory: {BUFFER}")
         if args.command == "record":
             if args.retention < 1 or args.fps < 1 or not 0 <= args.quality <= 51:
                 run.error("retention and fps must be positive and quality must be 0–51")

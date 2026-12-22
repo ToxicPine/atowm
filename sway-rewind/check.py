@@ -12,10 +12,10 @@ from pathlib import Path
 from typing import Any
 
 runtime = Path(os.environ["XDG_RUNTIME_DIR"])
-buffer = Path.home() / ".cache/sway-rewind"
+buffer = Path(os.environ["TMPDIR"]) / f"sway-rewind-{os.getuid()}"
 config = runtime / "config"
 config.write_text("xwayland disable\nswaybg_command -\noutput HEADLESS-2 mode 321x241\n")
-snapshot = ["sway-rewind", "snapshot", "saved video"]
+saved = Path("saved video")
 record = shlex.split(os.environ["command"])
 assert record[1:] == ["record", "--retention", "3", "--fps", "2", "--quality", "18", "--output", "HEADLESS-2"]
 
@@ -23,6 +23,15 @@ assert record[1:] == ["record", "--retention", "3", "--fps", "2", "--quality", "
 def stop(process: subprocess.Popen[bytes]) -> None:
     process.terminate()
     process.wait(timeout=5)
+
+
+def snapshot(destination: Path, error: bytes = b"") -> None:
+    result = subprocess.run(["sway-rewind", "snapshot", destination], capture_output=True)
+    assert result.stdout == b""
+    if error:
+        assert result.returncode and result.stderr.startswith(error) and result.stderr.count(b"\n") == 1
+    else:
+        assert result.returncode == 0 and result.stderr == b"", result.stderr
 
 
 def streams(path: Path) -> list[dict[str, Any]]:
@@ -58,8 +67,8 @@ def audio_check(stack: ExitStack) -> None:
         return output
 
     def save(name: str) -> list[Path]:
-        path = subprocess.check_output(["sway-rewind", "snapshot", name], text=True).strip()
-        return sorted(Path(path).glob("*.mp4"))
+        snapshot(Path(name))
+        return sorted(Path(name).glob("*.mp4"))
 
     def samples(path: Path) -> array[int]:
         video, audio = streams(path)
@@ -169,21 +178,28 @@ with ExitStack() as stack:
         assert sway.poll() is None
         time.sleep(0.05)
     os.environ["WAYLAND_DISPLAY"] = "wayland-1"
-    assert subprocess.run(snapshot).returncode != 0
+    buffer.symlink_to(runtime)
+    snapshot(saved, b"Unsafe buffer")
+    buffer.unlink()
+    buffer.mkdir(mode=0o700)
+    buffer.chmod(0o755)
+    snapshot(saved, b"Unsafe buffer")
+    buffer.rmdir()
+    snapshot(saved, b"No recorded segments")
     assert subprocess.run(["sway-rewind", "record", "--fps", "0"]).returncode != 0
 
-    recorder = subprocess.Popen(record)
+    recorder = subprocess.Popen(record, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     stack.callback(stop, recorder)
     while not list(buffer.glob("*.mp4")):
         assert recorder.poll() is None
         time.sleep(0.05)
     assert subprocess.run(record).returncode != 0
     time.sleep(1.25)
-    saved = Path(subprocess.check_output(snapshot, text=True).strip())
+    snapshot(saved)
     videos = sorted(saved.iterdir())
     assert len(videos) >= 2 and all(path.suffix == ".mp4" for path in videos)
     assert saved.stat().st_mode & 0o077 == buffer.stat().st_mode & 0o077 == 0
-    assert subprocess.run(snapshot).returncode != 0
+    snapshot(saved, b"Destination already exists")
     while any((buffer / path.name).exists() for path in videos):
         assert recorder.poll() is None
         time.sleep(0.1)
@@ -196,4 +212,5 @@ with ExitStack() as stack:
         subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", path, "-f", "null", "-"], check=True)
 
     stop(recorder)
+    assert recorder.communicate(timeout=5) == (b"", b"") and recorder.returncode == 0
     audio_check(stack)

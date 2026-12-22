@@ -10,8 +10,9 @@ From the repository root, start recording in a Sway session.
 nix run .#sway-rewind -- record
 ```
 
-In another terminal, save a snapshot to a **new** directory. The command prints
-its absolute path.
+In another terminal, choose a **new** directory for the snapshot. Relative and
+absolute paths work. Both commands are silent on success and report errors
+on stderr.
 
 ```sh
 nix run .#sway-rewind -- snapshot ./recent
@@ -60,11 +61,14 @@ their audio until they expire.
 ## Storage and privacy
 
 **Screen history and playback may contain sensitive information.** The private
-buffer lives in `$XDG_CACHE_HOME/sway-rewind` (normally
-`~/.cache/sway-rewind`). Disk use depends on screen activity, resolution and
-recording settings. Expired segments are removed as new ones finish, except
-during a snapshot copy. Stopping the recorder leaves the buffer on disk.
-Snapshots stay until you delete them.
+buffer lives in `/var/tmp/sway-rewind-<uid>` (mode `0700`). If `TMPDIR` is set,
+it replaces `/var/tmp`. Use the same temporary directory for both commands.
+Disk use varies with screen activity, resolution and recording settings.
+
+The recorder removes expired clips as it finishes new ones, except during a
+snapshot copy. Clips can survive stopping the recorder and rebooting, but
+system cleanup may remove them. Save snapshots outside temporary storage to
+keep them.
 
 ## Optional NixOS service
 
