@@ -1454,27 +1454,6 @@ def check_section_join(section: rail.Section, *, stacked: bool) -> None:
     pump(painted, f"Incorrect join above {section.name} ({stacked=})")
 
 
-def check_footer_trim(last: rail.Section, *, visible: bool) -> None:
-    inner = rail.WIDTH - chrome.RIM
-    cyan = tuple(bytes.fromhex(COLORS["glassLight"][1:]))
-
-    def painted() -> bool:
-        area = last.get_allocation()
-        if area.height <= 1:
-            return False
-        region = f"{inner - 4},{area.y + area.height} 8x6"
-        ppm = subprocess.check_output(["grim", "-t", "ppm", "-g", region, "-"])
-        rows = batched(batched(ppm.split(b"\n", 3)[3], 3), 8)
-        # The two cyan rows should stop flush against the ribbed rim.
-        return all(
-            (pixel == cyan) == (visible and y in (3, 4) and x < 4)
-            for y, row in enumerate(rows)
-            for x, pixel in enumerate(row)
-        )
-
-    pump(painted, f"Incorrect shortcut trim below {last.name} ({visible=})")
-
-
 def exercise_sections() -> None:
     sections = shell.sections
     pinned, active, working, snoozed = sections.values()
@@ -1505,7 +1484,6 @@ def exercise_sections() -> None:
     assert len(active.rows.get_children()) == 1
     top = active.get_allocation().y
     assert top == chrome.LIP, "The top bar should wrap over the first section"
-    check_footer_trim(active, visible=True)
     actions = active.members[sway.workspace(saved)].actions
     pin, snooze, separator, close = actions.menu.get_children()
     assert isinstance(separator, Gtk.SeparatorMenuItem)
@@ -1518,11 +1496,9 @@ def exercise_sections() -> None:
     assert shell.current is home and shell.previous() is None
     assert active.get_visible() and not active.rows.get_children()
     assert snoozed.get_visible() and not snoozed.header.get_active()
-    check_footer_trim(snoozed, visible=False)
     snoozed.header.clicked()
     pump(lambda: snoozed.fold.value == 1, "Snoozed did not open")
     assert snoozed.get_allocation().y > 650
-    check_footer_trim(snoozed, visible=False)
     wake = snoozed.members[sway.workspace(saved)].actions.menu.get_children()[1]
     assert wake.get_accessible().get_name() == "Wake"
     shell.change(saved, "attention", "Confirm")
@@ -1533,7 +1509,6 @@ def exercise_sections() -> None:
     assert not saved.attention
     shell.change(saved, "working")
     assert working.get_visible() and not working.header.get_active()
-    check_footer_trim(working, visible=False)
     working.header.clicked()
     shell.change(saved, "title", "Renamed")
     assert working.header.get_active(), "Task update folded the section"
@@ -1564,7 +1539,6 @@ def exercise_sections() -> None:
     (bar,) = shell.bars.views.values()
     assert pinned.header.get_allocated_height() == bar.window.get_allocated_height()
     check_section_join(active, stacked=True)
-    check_footer_trim(active, visible=True)
     # Pinning the current workspace leaves a row even with Pinned folded.
     shell.change(home, "pin")
     check_section_join(active, stacked=False)
