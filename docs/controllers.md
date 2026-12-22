@@ -93,9 +93,16 @@ The controller can use `atowm close` to close its workspace without a confirmati
 
 ## OpenCode example
 
-The [OpenCode plugin](examples/atowm.js) calls `atowmctl` for you. It follows one top-level conversation per OpenCode process. The session title becomes the workspace title, a busy turn starts the timer and permission requests appear in the notification inbox. The completion check means the turn ended without a session error. Check the conversation for the actual test results.
+Copy the [OpenCode 1.19 plugin](examples/atowm.js) to `~/.config/opencode/plugins/atowm.js` on the machine running OpenCode. It follows one top-level conversation per process. A busy turn starts the timer and permission requests appear in the notification inbox. The check mark means the turn ended without a session error. Check the conversation for the actual test results.
 
-To try it with OpenCode 1.19.3, copy the file to `~/.config/opencode/plugins/atowm.js` and start `opencode` in a local workspace terminal. The plugin requests the lock on startup. If another terminal owns it, OpenCode still runs without controlling the workspace. Once the session has a title, the plugin saves `kitty opencode --session <id>` for **Super+R**. Change `kitty` in the example if you use another terminal.
+For [multiple agent windows](../codex/README.md#multiple-windows), put `atowm-opencode` on the desktop machine’s `PATH`. The Codex integration includes it. You can also build it separately with `nix build .#codex.opencode` and use `result/bin`. One agent holds the controller lock and reports progress for all participating windows.
+
+- **Local project.** Run `opencode` as usual. The plugin starts the helper automatically. If the helper crashes, the plugin restarts it and sends the latest state for that window, even if the turn finished during the restart.
+- **SSH project.** Run `atowm-opencode` in a **local** terminal in the SSH workspace. The launcher runs OpenCode on the host and keeps the helper on the desktop. With zmx, the plugin retries its latest state after a connection loss, even if the turn ended offline.
+
+During an active turn, the remote plugin sends its current state every five seconds. After 20 seconds without a report the desktop clears any approval and shows the turn as stopped. If zmx brings the session back, the next report restores its current state.
+
+Without the helper or when started directly inside an ordinary SSH shell, the plugin uses `atowmctl` for single-controller reporting. If another terminal holds the lock, OpenCode still runs.
 
 ## Resume a session
 
