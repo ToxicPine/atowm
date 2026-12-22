@@ -23,7 +23,6 @@ from atowm.ui.widgets import (
     selection_index,
 )
 from atowm.workspaces.activity import RemoteLocation
-from atowm.workspaces.presets import Preset
 
 
 class Selector:
@@ -34,9 +33,9 @@ class Selector:
         ssh: Connections,
         choose: Callable[[str | None], None],
         browse: Callable[[Gtk.Button], None],
-        preset: Preset,
+        on_select: Callable[[str | None], None],
     ) -> None:
-        self.preset = preset
+        self.on_select = on_select
         self.projects = projects
         self.ssh = ssh
         self.choose = choose
@@ -115,16 +114,13 @@ class Selector:
             return
         self.index = row.get_index()
         self.position.set_text(position_text(self.index, len(self.options)))
-        self.update_actions()
+        self.on_select(self.options[self.index])
 
-    def update_actions(self) -> None:
-        path = self.options[self.index]
-        remote = path is not None and path.startswith("ssh://")
-        opens = path is None or remote
+    def update_actions(self, *, opens: bool, preset: bool) -> None:
         hints = [("↑↓", "Select")]
         if not opens:
             hints.append(("Ctrl+Enter", "Open"))
-        if self.preset.get("remote" if remote else "local"):
+        if preset:
             hints.append(("Shift+Enter", "Empty"))
         elif opens:
             hints.append(("Esc", "Close"))

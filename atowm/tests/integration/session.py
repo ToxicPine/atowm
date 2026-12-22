@@ -3182,7 +3182,7 @@ def exercise_presets() -> None:
         assert shell.form is None and shell.current is previous
 
     terminal = ["kitty", "bash", "--norc"]
-    with patch.object(shell, "default_preset", ""), patch.object(shell, "spawn") as spawn:
+    with patch.dict(shell.default_presets, clear=True), patch.object(shell, "spawn") as spawn:
         shell.action("home")
         assert shell.current.is_home and shell.current is not previous
         project = Create(shell)
@@ -3273,9 +3273,12 @@ def exercise_presets() -> None:
             pump(lambda: shell.current.id == empty.task_id, "Shift+Enter did not open SSH")
             assert shell.current.project == uri and shell.prompt is None
             launches.assert_not_called()
-            with patch.object(shell, "default_preset", "Coding"):
+            with patch.dict(shell.default_presets, remote="Coding"):
                 remote = Create(shell)
-            remote.choose(uri)
+            assert "Terminal" in remote.heading.get_text()
+            remote.selector.entry.set_text(uri)
+            assert "Coding" in remote.heading.get_text()
+            remote.selector.accept()
             pump(lambda: shell.current.id == remote.task_id, "SSH preset did not open")
             task = shell.current
             pump(lambda: len(sway.windows(sway.subtree(task))) == 3, "SSH layout did not finish")
@@ -4915,7 +4918,7 @@ with (
     shell = Shell(
         Path(os.environ["XDG_RUNTIME_DIR"]),
         presets={"Terminal": {"local": [{"localCommand": ["kitty", "bash", "--norc"]}]}},
-        default_preset="Terminal",
+        default_presets={"local": "Terminal"},
         status_items=["waterfall", "waterfall"],
         max_docked_rows=2,
         clipboard=ClipboardPolicy(enable=True),

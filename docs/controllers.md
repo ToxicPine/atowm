@@ -16,14 +16,15 @@ For SSH projects, [remote terminals and apps](remote.md#report-progress-from-the
 
 ## Workspace presets
 
-New workspaces start empty. Set `programs.atowm.defaultWorkspacePreset` to a preset name to open windows automatically. Home (**Super+Shift+N**) and local projects use `local`. SSH projects use `remote`. Omit either list to leave those workspaces empty.
+New workspaces start empty. Set `programs.atowm.defaultWorkspacePreset.local` for Home and local projects, and `.remote` for SSH projects. Each selects a named preset independently. Leave either unset to start those workspaces empty.
 
 Bind `nop atowm-new NAME` to preselect a different preset. Press **Shift+Enter** in the project picker to skip the preset once. For local projects, you can also choose **None** under **Preset** while reviewing the checkout.
 
 ```nix
 programs.atowm = {
   enable = true;
-  defaultWorkspacePreset = "Terminal";
+  defaultWorkspacePreset.local = "Terminal";
+  defaultWorkspacePreset.remote = "Coding";
   workspacePresets.Terminal.local = [ { localCommand = [ "kitty" ]; } ];
   workspacePresets.Coding = {
     local = [

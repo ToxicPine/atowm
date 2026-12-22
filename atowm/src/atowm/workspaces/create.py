@@ -41,9 +41,12 @@ class Create(Overlay):
         self.back.connect("clicked", self.show_picker)
         super().__init__(ui, "Workspace", "atowm-create", 528, ui.clear_form, title_button=self.back)
         ui.form = self
-        self.requested = preset or ui.default_preset
+        self.local = {name: p["local"] for name, p in ui.presets.items() if p.get("local")}
+        local = preset or ui.default_presets.get("local") or ""
+        remote = preset or ui.default_presets.get("remote") or ""
+        self.local_default = local if local in self.local else ""
+        self.remote_default = remote if ui.presets.get(remote, {}).get("remote") else ""
         self.heading.set_max_width_chars(24)
-        self.workspace_heading(self.requested)
         self.picking = True
         self.inspection: Future[Project] | None = None
         self.task_id = uid()
@@ -69,7 +72,7 @@ class Create(Overlay):
             projects.insert(0, ui.current.project)
         self.browser: FolderBrowser | None = None
         self.selector = Selector(
-            ui.catalogue, projects, ui.ssh, self.choose, self.browse, ui.presets.get(self.requested, {})
+            ui.catalogue, projects, ui.ssh, self.choose, self.browse, self.update_picker
         )
         self.header.add(self.selector.position)
         self.pages.add_named(self.selector.page, "pick")
@@ -102,10 +105,8 @@ class Create(Overlay):
             self.git.pack_start(field_group(caption, combo), True, True, 0)
         self.git.set_homogeneous(True)
 
-        self.local = {name: p["local"] for name, p in ui.presets.items() if p.get("local")}
         empty = "None (empty)" if "None" in self.local else "None"
         self.initial_app = picker((name, name or empty) for name in ("", *self.local))
-        self.local_default = self.requested if self.requested in self.local else ""
         self.initial_app.set_active_id(self.local_default)
         for combo in (self.choice, self.initial_app):
             for cell in combo.get_cells():
@@ -189,6 +190,12 @@ class Create(Overlay):
         self.heading.set_hexpand(bool(preset))
         self.heading.set_text(f"WORKSPACE  ·  {preset}" if preset else "WORKSPACE")
 
+    def update_picker(self, path: str | None) -> None:
+        remote = path is not None and path.startswith("ssh://")
+        preset = self.remote_default if remote else self.local_default
+        self.workspace_heading(preset)
+        self.selector.update_actions(opens=path is None or remote, preset=bool(preset))
+
     def show_picker(self, *_: object) -> None:
         if self.busy or self.closing:
             return
@@ -196,7 +203,7 @@ class Create(Overlay):
         self.project = None
         self.picking = True
         self.folder.set_reveal_child(False)
-        self.workspace_heading(self.requested)
+        self.update_picker(self.selector.selected_path())
         self.initial_app.set_active_id(self.local_default)
         self.selector.position.show()
         self.back.set_sensitive(False)
@@ -209,12 +216,11 @@ class Create(Overlay):
     def choose(self, path: str | None, *, empty: bool = False) -> None:
         if self.busy or self.closing or not self.picking:
             return
-        preset = "" if empty else self.requested
         if path is None:
-            self.dismiss(after=lambda: self.ui.home(preset))
+            self.dismiss(after=lambda: self.ui.home("" if empty else self.local_default))
             return
         if path.startswith("ssh://"):
-            self.create_remote(path, preset)
+            self.create_remote(path, "" if empty else self.remote_default)
             return
         if empty:
             self.initial_app.set_active(0)

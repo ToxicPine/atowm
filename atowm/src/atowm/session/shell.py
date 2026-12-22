@@ -73,10 +73,10 @@ class Shell:
         bar_options: BarOptions = BarOptions(),
         max_docked_rows: int = rail.DEFAULT_DOCKED_ROWS,
         presets: dict[str, Preset] | None = None,
-        default_preset: str | None = None,
+        default_presets: dict[str, str | None] | None = None,
     ) -> None:
         self.catalogue = Catalogue()
-        self.default_preset = default_preset or ""
+        self.default_presets = default_presets or {}
         self.presets = presets or {}
         self.starting: dict[int, Layout] = {}
         self.pending: dict[int, tuple[Task, int | None, subprocess.Popen[bytes]]] = {}
@@ -510,7 +510,7 @@ class Shell:
             self.close_workspace(self.current, confirm=True)
             return
         if action == "home":
-            return self.home(self.default_preset)
+            return self.home(self.default_presets.get("local") or "")
         if verb == "new":
             return self.create(preset)
         if action == "sidebar":
@@ -831,7 +831,7 @@ def run(config: Path | None) -> None:
             bar_options=BarOptions.from_settings(settings.get("topBar", {})),
             max_docked_rows=max_docked_rows,
             presets=settings.get("workspacePresets"),
-            default_preset=settings.get("defaultWorkspacePreset"),
+            default_presets=settings.get("defaultWorkspacePreset"),
         )
 
         def quit_session() -> bool:
