@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from atowm.ui.bindings import Gdk, Gtk
 from atowm.ui.overlay import Overlay, Results, SearchOverlay
-from atowm.ui.widgets import box, label, selection_index
+from atowm.ui.widgets import SHORTCUTS, KeyHints, box, label, selection_index
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -143,13 +143,16 @@ class PickerRows(Gtk.ListBox):
 class ChoicePicker(Overlay):
     """A live list of choices with a separate cursor and active checkmark."""
 
+    compact = True
+
     def __init__(
-        self, ui: Shell, title: str, namespace: str, width: int, monitor: Gdk.Monitor | None = None
+        self, ui: Shell, title: str, namespace: str, verb: str, monitor: Gdk.Monitor | None = None
     ) -> None:
-        super().__init__(ui, title, namespace, width, ui.clear_prompt, monitor)
+        super().__init__(ui, title, namespace, ui.clear_prompt, monitor)
         self.scroll = Results(ui.catalogue)
         self.rows = PickerRows(self.scroll)
         self.rows.set_can_focus(True)
+        self.choices: tuple[str, ...] = ()
         self.rows.set_activate_on_single_click(True)
         self.rows.connect("row-activated", lambda _, row: self.choose(row.get_index()))
         self.message = label("Checking…", "emptyState", 30)
@@ -160,6 +163,45 @@ class ChoicePicker(Overlay):
         fields.add(self.scroll)
         self.body.add(fields)
         self.page_size = 1
+        self.verb = verb
+        footer = box(spacing=12, style="actions")
+        self.hints = KeyHints(clip=True)
+        footer.pack_start(self.hints, True, True, 0)
+        footer.add(KeyHints(("Esc", "Close")))
+        self.body.add(footer)
+        self.window.connect("set-focus", lambda _, focus: self.update_hints(focus))
+
+    def replace_choices(
+        self, names: tuple[str, ...], rows: Sequence[Gtk.Widget], active: int = 0
+    ) -> None:
+        # The checkmark follows the device. The cursor follows the user's choice,
+        # including across a reorder, as long as the name remains unambiguous.
+        index = active
+        if selected := self.rows.get_selected_row():
+            current = self.choices[selected.get_index()]
+            if self.choices.count(current) == names.count(current) == 1:
+                index = names.index(current)
+        self.choices = names
+        self.rows.replace(rows, lambda widget: widget)
+        self.focus_order = (self.rows,) if names else ()
+        if names:
+            self.rows.select(index)
+        else:
+            self.close.grab_focus()
+        self.refit()
+
+    def unavailable(self, message: str) -> None:
+        self.message.set_text(message)
+        self.message.set_tooltip_text(message)
+        self.replace_choices((), ())
+
+    def update_hints(self, focus: Gtk.Widget | None) -> None:
+        if not self.choices:
+            self.hints.set_hints()
+        elif focus == self.close:
+            self.hints.set_hints(("Enter", "Close"), ("Tab", "List"))
+        else:
+            self.hints.set_hints(("↑↓", "Select"), ("Enter", self.verb), ("Tab", "Move"))
 
     def choose(self, index: int) -> None:
         raise NotImplementedError
@@ -167,29 +209,25 @@ class ChoicePicker(Overlay):
     def refit(self) -> None:
         super().refit()
         self.page_size = self.rows.fit(self.scroll.height_limit(self.window, self.body))
+        self.update_hints(self.window.get_focus())
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
+        if event.state & SHORTCUTS:
+            return super().key(win, event)
         key = event.keyval
-        if key in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
-            shortcuts = (
-                Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK | Gdk.ModifierType.SUPER_MASK
-            )
-            if event.state & shortcuts:
-                return False
-            win.set_focus_visible(True)
-            (self.rows if win.get_focus() == self.close else self.close).grab_focus()
-            return True
         if row := self.rows.get_selected_row():
             index = selection_index(key, row.get_index(), len(self.rows.entries), self.page_size)
             if index is not None:
                 self.rows.grab_focus()
                 self.rows.select(index)
                 return True
-            if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_space):
-                if win.get_focus() == self.close:
-                    self.dismiss()
-                else:
-                    self.choose(row.get_index())
+            if win.get_focus() != self.close and key in (
+                Gdk.KEY_Return,
+                Gdk.KEY_KP_Enter,
+                Gdk.KEY_space,
+                Gdk.KEY_KP_Space,
+            ):
+                self.choose(row.get_index())
                 return True
         return super().key(win, event)
 
@@ -200,7 +238,7 @@ class Picker[T](SearchOverlay):
     batch_size: int | None = None
 
     def __init__(self, ui: Shell, title: str, namespace: str, placeholder: str, verb: str) -> None:
-        hints = (("↑↓", "Select"), ("Enter", verb))
+        hints = (("↑↓", "Select"), ("Enter", verb), ("Tab", "Move"))
         super().__init__(ui, title, namespace, placeholder, hints)
         self.matches: list[T] = []
         self.rows = PickerRows(self.scroll)
@@ -213,7 +251,7 @@ class Picker[T](SearchOverlay):
         self.rows.set_placeholder(self.empty)
 
     def present(self, *actions: Gtk.Button) -> None:
-        self.focus_order = (self.entry, *actions, self.close)
+        self.focus_order = (self.entry, *actions)
         self.outer.show_all()
         self.limit = self.scroll.height_limit(self.window, self.body)
         self.filter()
@@ -270,43 +308,19 @@ class Picker[T](SearchOverlay):
     def selected(self, _: Gtk.ListBox, row: Gtk.ListBoxRow | None, /) -> None:
         self.set_position(row.get_index() if row else 0, len(self.matches) if row else 0)
 
-    def cycle_focus(self, backward: bool) -> None:
-        order: list[Gtk.Widget] = [w for w in self.focus_order if w.is_sensitive()]
-        focus = self.window.get_focus()
-        index = order.index(focus) if focus in order else 0
-        target = order[(index + (-1 if backward else 1)) % len(order)]
-        if target == self.entry:
-            self.entry.grab_focus_without_selecting()
-        else:
-            target.grab_focus()
-
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
+        if event.state & SHORTCUTS:
+            return super().key(win, event)
         key = event.keyval
         focus = win.get_focus()
-        if (index := selection_index(key, self.index, len(self.matches), self.page_size)) is not None:
+        if (
+            index := selection_index(key, self.index, len(self.matches), self.page_size, focus)
+        ) is not None:
             self.select(index)
             if focus != self.entry:
                 self.entry.grab_focus_without_selecting()
             return True
-        if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
-            if isinstance(focus, Gtk.Button):
-                focus.clicked()
-            else:
-                self.accept()
+        if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and not isinstance(focus, Gtk.Button):
+            self.accept()
             return True
-        shortcuts = (
-            Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK | Gdk.ModifierType.SUPER_MASK
-        )
-        if not event.state & shortcuts:
-            if key in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
-                self.cycle_focus(
-                    bool(event.state & Gdk.ModifierType.SHIFT_MASK) or key == Gdk.KEY_ISO_Left_Tab
-                )
-                return True
-            if isinstance(focus, Gtk.Button) and key in (Gdk.KEY_space, Gdk.KEY_KP_Space):
-                focus.clicked()
-                return True
-            if focus != self.entry and chr(Gdk.keyval_to_unicode(key)).isprintable():
-                # Let GTK deliver the first typed character without replacing the query.
-                self.entry.grab_focus_without_selecting()
         return super().key(win, event)

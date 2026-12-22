@@ -99,9 +99,9 @@ class GuideSurface(Gtk.Window):
             ):
                 continue
             if not rail:
-                for index, task in enumerate(workspaces):
+                for task in workspaces:
                     if sway.workspace(task) == desktop["name"]:
-                        self.identify(task, index)
+                        self.identify(task)
                         break
             self.shade_frames(desktop, geometry.x, geometry.y)
             self.panes = window_panes(desktop, {"x": geometry.x, "y": geometry.y}, focused)
@@ -115,7 +115,7 @@ class GuideSurface(Gtk.Window):
             self.overlay.set_opacity(0)
             Transition(self.overlay, self.overlay.set_opacity).play(1, FEEDBACK)
 
-    def identify(self, task: Task, index: int) -> None:
+    def identify(self, task: Task, index: int | None = None) -> None:
         for child in self.heading.get_children():
             child.destroy()
         state = self.ui.activity.status(task, show_time=False)
@@ -139,8 +139,9 @@ class GuideSurface(Gtk.Window):
                 branch.set_margin_start(6)
                 branch.set_spacing(self.heading.get_spacing())
                 self.heading.add(branch)
-        number = optical_label(self.ui.keys.badge(index % 9 + 1), "workspaceNumber")
-        self.heading.pack_end(number, False, False, 0)
+        if index is not None:
+            number = optical_label(self.ui.keys.badge(index % 9 + 1), "workspaceNumber")
+            self.heading.pack_end(number, False, False, 0)
         self.heading.show_all()
 
     def draw_shade(self, _: Gtk.DrawingArea, cr: cairo.Context) -> None:

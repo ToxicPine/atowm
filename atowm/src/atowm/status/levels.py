@@ -343,7 +343,7 @@ class Levels:
             if row.slider.mute:
                 order.append(row.slider.mute)
             order.append(row.slider.scale)
-        return [*order, self.panel.close]
+        return order
 
     def focus_selected(self) -> None:
         row = self.rows.get(self.selected) if self.selected else None
@@ -389,7 +389,7 @@ class Levels:
         current = self.index(focus)
         if focus in (self.back, self.panel.close) and key == Gdk.KEY_Down:
             current = -1
-        index = selection_index(key, current, len(self.rows), ROWS_PER_PAGE)
+        index = selection_index(key, current, len(self.rows), ROWS_PER_PAGE, focus)
         if index is None or not self.rows or self.failed:
             return False
         self.move(index, focus)

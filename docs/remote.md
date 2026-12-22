@@ -348,7 +348,8 @@ If the viewer crashes or the desktop restarts, an app can still be running
 on the host. Press **Super+Shift+R** to find displays without a viewer on
 this desktop. A viewer that’s already open reconnects on its own.
 
-- **From a remote workspace**, you see its project folder first. **Alt+2**
+- **From a remote workspace**, you see its project folder first. Hold
+  **Alt** to reveal the shortcut for expanding or collapsing the list. **Alt+2**
   shows windows from other folders on the same SSH account and port.
   **Alt+1** hides them. The workspace’s **⋯ → Recover remote windows…**
   menu opens the same picker.

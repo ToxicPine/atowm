@@ -15,7 +15,7 @@ from atowm.projects import short_path
 from atowm.ui.bindings import Gdk, Gtk, Pango
 from atowm.ui.overlay import Overlay
 from atowm.ui.picker import Picker
-from atowm.ui.widgets import TextLines, box, button, label
+from atowm.ui.widgets import TextLines, button, label
 from atowm.workspaces.activity import WorkspaceRow
 
 if TYPE_CHECKING:
@@ -165,32 +165,24 @@ class History(Picker[Launch]):
 
 
 class ConfirmClose(Overlay):
+    compact = True
+
     def __init__(self, ui: Shell, task: Task) -> None:
-        super().__init__(ui, "Close workspace", "atowm-close", 480, ui.clear_prompt)
+        super().__init__(ui, "Close workspace", "atowm-close", ui.clear_prompt)
         self.task = task
-        body = TextLines("fields")
-        body.add(label("Close every window here? Unsaved work may be lost."))
+        details = ["Unsaved work may be lost."]
         if task.remote:
-            body.add(label("This also closes remote windows in this workspace.", "path"))
+            details.append("This also closes remote windows in this workspace.")
         if ui.keys.first("history") and any(e.origin == task.id for e in ui.catalogue.history):
-            body.add(label(ui.keys.hint("history", "Reopen from History"), "path"))
-        self.body.add(body)
-        footer = box(spacing=8, style="actions")
-        footer.pack_start(box(), True, True, 0)
-        footer.add(button("Cancel", self.dismiss, style="secondary"))
-        self.confirm = button("Close workspace", self.accept, style="primary")
-        footer.add(self.confirm)
-        self.body.add(footer)
-        self.show(self.confirm)
+            details.append("You can reopen this workspace from History.")
+        self.body.add(
+            self.confirmation("Close every window here?", details, "Close workspace", self.accept)
+        )
+        self.focus_order = (self.cancel, self.confirm)
+        self.show(self.cancel)
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
-        if event.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
-            if win.get_focus() == self.confirm:
-                self.accept()
-            else:
-                self.dismiss()
-            return True
-        return super().key(win, event)
+        return self.confirmation_key(win, event)
 
     def accept(self, *_: object) -> None:
         def close() -> None:

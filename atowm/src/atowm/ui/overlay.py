@@ -2,32 +2,65 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
 import cairo
+from atowm_common.gtk import wrap_body
 from atowm_common.projects import DirectoryError
 
+from atowm.keybindings import Rows
 from atowm.session import outputs
 from atowm.theme.paint import bevel, fill
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.motion import ENTER, EXIT, FEEDBACK, RESIZE, Transition, ease_in, enabled, phase
-from atowm.ui.widgets import KeyHints, box, optical_label, position_text, search_entry
+from atowm.ui.widgets import (
+    SHORTCUTS,
+    KeyHints,
+    TextLines,
+    box,
+    button,
+    label,
+    navigation_key,
+    optical_label,
+    position_text,
+    search_entry,
+    set_class,
+)
 
 if TYPE_CHECKING:
     from atowm.model import Catalogue
     from atowm.session.shell import Shell
 
 
+GUTTER = 16
+
+
+class DialogFrame(Gtk.Box):
+    """Keep the frame independent of the natural width of its current page."""
+
+    def __init__(self) -> None:
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        self.get_style_context().add_class("workspace")
+        self.width = 1
+
+    def do_get_preferred_width(self) -> tuple[int, int]:
+        return self.width, self.width
+
+    def do_get_preferred_width_for_height(self, height: int) -> tuple[int, int]:
+        return self.width, self.width
+
+
 class Overlay:
+    compact = False
+
     def __init__(
         self,
         ui: Shell,
         title: str,
         namespace: str,
-        width: int,
         on_close: Callable[[], None],
         monitor: Gdk.Monitor | None = None,
         *,
@@ -35,8 +68,12 @@ class Overlay:
     ) -> None:
         self.ui = ui
         self.on_close = on_close
+        self.focus_order: tuple[Gtk.Widget | None, ...] = ()
+        self.search: Gtk.Entry | None = None
         self.error_id = 0
         self.busy = self.closing = False
+        self.held: set[int] = set()
+        self.repeated = False
         win = self.window = Gtk.Window(title=title, modal=True, decorated=False)
         win.set_visual(win.get_screen().get_rgba_visual())
         win.set_name("overlay")
@@ -48,14 +85,16 @@ class Overlay:
         Layer.set_exclusive_zone(win, -1)
         for edge in (Layer.Edge.LEFT, Layer.Edge.RIGHT, Layer.Edge.TOP, Layer.Edge.BOTTOM):
             Layer.set_anchor(win, edge, True)
-        win.connect("key-press-event", lambda w, e: self.busy or self.closing or self.key(w, e))
+        win.connect("key-press-event", self.press)
+        win.connect("key-release-event", self.release)
+        # The release goes elsewhere if another surface takes the keyboard.
+        win.connect("focus-out-event", lambda *_: self.held.clear())
         win.connect("delete-event", lambda *_: self.dismiss() or True)
         win.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
         win.connect("button-press-event", self.outside)
         outer = self.outer = box(True)
         win.add(outer)
-        frame = self.body = box(True, style="workspace")
-        self.preferred_width = width
+        frame = self.body = DialogFrame()
         self.fit_width()
         frame.set_halign(Gtk.Align.CENTER)
         frame.set_valign(Gtk.Align.CENTER)
@@ -67,7 +106,8 @@ class Overlay:
         frame.add(self.edge)
         self.header = box(spacing=16, style="workspaceTitle")
         self.caption = box(spacing=10)
-        self.heading = optical_label(title.upper(), "heading")
+        self.heading = optical_label(title.upper(), "heading", 40)
+        self.heading.set_hexpand(title_button is None)
         self.caption.add(self.heading)
         if title_button is not None:
             title_button.add(self.caption)
@@ -90,10 +130,15 @@ class Overlay:
         return monitor.get_geometry() if monitor else None
 
     def fit_width(self) -> None:
-        width = self.preferred_width
-        if output := self.output:
-            width = min(width, max(1, output.width - 32))
-        self.body.set_size_request(width, -1)
+        screen = output.width if (output := self.output) else 1024
+        if self.compact:
+            preferred = max(400, min(screen // 3, 480))
+        else:
+            preferred = max(588, min(screen // 2, 828))
+        width = min(preferred, max(1, screen - 2 * GUTTER))
+        if self.body.width != width:
+            self.body.width = width
+            self.body.queue_resize()
 
     def refit(self) -> None:
         """Update output-dependent dimensions after a monitor change."""
@@ -105,10 +150,125 @@ class Overlay:
         focus.grab_focus()
         self.transition.play(1, ENTER if enabled(self.ui.catalogue) else 0)
 
+    def confirmation(
+        self,
+        question: str,
+        details: Iterable[str],
+        action: str,
+        accept: Callable[[Gtk.Button], object],
+        back: Callable[[Gtk.Button], object] | None = None,
+    ) -> Gtk.Box:
+        page = box(True)
+        lines = TextLines("fields")
+        self.question = label(question, "taskTitle")
+        wrap_body(self.question)
+        lines.add(self.question)
+        for detail in details:
+            line = label(detail, "path")
+            wrap_body(line)
+            lines.add(line)
+        page.add(lines)
+        buttons = box(spacing=8, style="actions")
+        escape = "Back" if back else "Cancel"
+        buttons.pack_start(KeyHints(("Tab", "Move"), ("Esc", escape), clip=True), True, True, 0)
+        self.cancel = button("Cancel", back or self.dismiss, style="secondary")
+        self.confirm = button(action, accept, style="primary")
+        buttons.add(self.cancel)
+        buttons.add(self.confirm)
+        page.add(buttons)
+
+        # Keep the safe default visible even when the dialog opens from a click.
+        def changed(_: Gtk.Window, focus: Gtk.Widget | None) -> None:
+            for control in (self.cancel, self.confirm):
+                set_class(control, "current-field", focus is control)
+
+        self.window.connect("set-focus", changed)
+        return page
+
+    def confirmation_key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
+        key = navigation_key(event.keyval)
+        if key == Gdk.KEY_Escape:
+            self.cancel.clicked()
+            return True
+        if not event.state & SHORTCUTS and key in (Gdk.KEY_Left, Gdk.KEY_Right):
+            (self.cancel if key == Gdk.KEY_Left else self.confirm).grab_focus()
+            return True
+        # Bypass list shortcuts while a confirmation owns the dialog.
+        return Overlay.key(self, win, event)
+
+    def tab_order(self) -> Iterable[Gtk.Widget | None]:
+        return self.focus_order
+
+    def cycle_focus(self, backward: bool) -> None:
+        # A child may still be visible after a device or its whole page has gone away.
+        order = [w for w in (*self.tab_order(), self.close) if w and w.get_mapped() and w.is_sensitive()]
+        if not order:
+            return
+        if backward:
+            order.reverse()
+        focus = self.window.get_focus()
+        # Combo boxes delegate focus to an internal toggle.
+        index = next(
+            (i + 1 for i, w in enumerate(order) if focus and (focus == w or focus.is_ancestor(w))), 0
+        )
+        target = order[index % len(order)]
+        self.window.set_focus_visible(True)
+        if isinstance(target, Gtk.Entry):
+            target.grab_focus_without_selecting()
+        else:
+            target.grab_focus()
+
+    def press(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
+        """Let one press choose, go back or delete once, even if the key is held down."""
+        # The keycode survives a modifier released before its key.
+        self.repeated = event.hardware_keycode in self.held
+        self.held.add(event.hardware_keycode)
+        if self.busy or self.closing:
+            return True
+        if self.repeated:
+            if event.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_Escape):
+                return True
+            if event.keyval in (Gdk.KEY_space, Gdk.KEY_KP_Space, Gdk.KEY_Delete):
+                # Text fields keep native repeat, without reaching list actions.
+                return not isinstance(win.get_focus(), Gtk.Entry)
+        return self.key(win, event)
+
+    def release(self, _: Gtk.Window, event: Gdk.EventKey) -> bool:
+        self.held.discard(event.hardware_keycode)
+        return False
+
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
-        if event.keyval == Gdk.KEY_Escape:
+        key = event.keyval
+        if key in (Gdk.KEY_Tab, Gdk.KEY_KP_Tab, Gdk.KEY_ISO_Left_Tab):
+            # Don't let GTK's default Ctrl+Tab traversal escape the current page.
+            if not event.state & SHORTCUTS:
+                self.cycle_focus(
+                    key == Gdk.KEY_ISO_Left_Tab or bool(event.state & Gdk.ModifierType.SHIFT_MASK)
+                )
+            return True
+        if key == Gdk.KEY_Escape:
             self.dismiss()
             return True
+        if event.state & SHORTCUTS:
+            return False
+        focus = win.get_focus()
+        if isinstance(focus, Gtk.Button) and key in (
+            Gdk.KEY_Return,
+            Gdk.KEY_KP_Enter,
+            Gdk.KEY_space,
+            Gdk.KEY_KP_Space,
+        ):
+            if focus.is_sensitive():
+                focus.clicked()
+            return True
+        if (
+            self.search
+            and self.search.get_mapped()
+            and focus != self.search
+            and chr(Gdk.keyval_to_unicode(key)).isprintable()
+        ):
+            # Let GTK deliver the original character at the existing insertion point.
+            self.search.grab_focus_without_selecting()
         return False
 
     def notify_error(self, title: str, detail: str) -> None:
@@ -220,6 +380,7 @@ class VerticalScroll(Gtk.ScrolledWindow):
         self.set_overlay_scrolling(False)
 
     def scroll_key(self, key: int, step: int) -> bool:
+        key = navigation_key(key)
         adjustment = self.get_vadjustment()
         page = adjustment.get_page_size()
         if key in (Gdk.KEY_Home, Gdk.KEY_End):
@@ -271,7 +432,9 @@ class Results(VerticalScroll):
             self.get_vadjustment().set_value(rect.y - offset)
 
     def height_limit(self, window: Gtk.Window, body: Gtk.Box) -> int:
-        return self.available_height(window, body.get_preferred_height()[1] - self.get_preferred_height()[1])
+        return self.available_height(
+            window, body.get_preferred_height()[1] - self.get_preferred_height()[1]
+        )
 
     @staticmethod
     def available_height(window: Gtk.Window, frame: int) -> int:
@@ -328,14 +491,14 @@ class SearchOverlay(Overlay):
         title: str,
         namespace: str,
         placeholder: str,
-        hints: tuple[tuple[str, str], ...],
+        hints: Rows,
         monitor: Gdk.Monitor | None = None,
     ) -> None:
-        super().__init__(ui, title, namespace, 588, ui.clear_prompt, monitor)
+        super().__init__(ui, title, namespace, ui.clear_prompt, monitor)
         self.index = 0
         self.filling = False
         self.fields = box(True, 12, "fields")
-        self.entry = search_entry(placeholder)
+        self.entry = self.search = search_entry(placeholder)
         self.entry.get_accessible().set_name(placeholder.removesuffix("…"))
         self.fields.add(self.entry)
         self.scroll = Results(ui.catalogue)
@@ -343,13 +506,26 @@ class SearchOverlay(Overlay):
         self.body.add(self.fields)
         self.details = box(spacing=12)
         self.body.add(self.details)
-        footer = box(spacing=12, style="actions")
-        self.hints = KeyHints(*hints)
+        footer = self.footer = box(spacing=12, style="actions")
+        self.bindings = hints
+        self.hints = KeyHints(*hints, clip=True)
         footer.pack_start(self.hints, True, True, 0)
         footer.add(KeyHints(("Esc", "Close")))
         self.position = optical_label("", "position")
         self.header.add(self.position)
         self.body.add(footer)
+        self.window.connect_after("set-focus", lambda *_: self.update_hints())
+
+    def search_hints(self) -> Rows:
+        focus = self.window.get_focus()
+        if focus == self.close:
+            return (("Enter", "Close"), ("Tab", "Search"))
+        if isinstance(focus, Gtk.Button):
+            return (("Enter", "Activate"), ("Tab", "Move"))
+        return self.bindings if self.position.get_text() else (("Tab", "Move"),)
+
+    def update_hints(self) -> None:
+        self.hints.set_hints(*self.search_hints())
 
     def defer_rows(self, append_batch: Callable[[], bool]) -> None:
         """Schedule one batch per frame, always reading the latest matches."""
@@ -379,3 +555,4 @@ class SearchOverlay(Overlay):
     def set_position(self, index: int, count: int) -> None:
         self.index = index
         self.position.set_text(position_text(index, count))
+        self.update_hints()

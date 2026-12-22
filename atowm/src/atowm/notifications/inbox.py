@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from atowm_common.gtk import BODY_LINE, wrap_body
 
+from atowm.keybindings import Rows
 from atowm.notifications.feed import Notice
 from atowm.notifications.widgets import NoticeHeader, one_line
 from atowm.ui import glyphs
@@ -14,6 +15,7 @@ from atowm.ui.bindings import Gdk, Gtk
 from atowm.ui.motion import RESIZE, enabled
 from atowm.ui.overlay import SearchOverlay, VerticalScroll
 from atowm.ui.widgets import (
+    SHORTCUTS,
     TextLines,
     box,
     clipped_label,
@@ -217,15 +219,18 @@ class Inbox(SearchOverlay):
             return
         previous = self.by_id.get(self.selected)
         size = len(self.ids)
-        self.set_position(index, size)
         self.selected = self.ids[index] if size else 0
+        self.set_position(index, size)
         if refresh:
             self.populate()
         else:
             self.offset = None
             self.extend_to(index + 1)
         # An app can replace a focused row while reusing its notification ID.
-        if self.by_id.get(self.selected) is not previous and self.window.get_focus() != self.entry:
+        if self.by_id.get(self.selected) is not previous and self.window.get_focus() not in (
+            self.entry,
+            self.close,
+        ):
             self.entry.grab_focus_without_selecting()
         resize = refresh or self.scroll.resize_motion.tick is not None
         if size:
@@ -338,29 +343,40 @@ class Inbox(SearchOverlay):
 
         self.dismiss(after=activate)
 
-    def cycle_action(self, backward: bool) -> None:
+    def has_default(self) -> bool:
+        item = self.center.feed.history.get(self.selected)
+        return item is not None and "default" in dict(self.center.actions(item))
+
+    def search_hints(self) -> Rows:
+        if self.window.get_focus() == self.entry and self.has_default():
+            select, *actions = self.bindings
+            return (select, ("Enter", "Activate"), *actions)
+        return super().search_hints()
+
+    def tab_order(self) -> tuple[Gtk.Widget, ...]:
+        if not self.selected:
+            return (self.entry,)
         row = self.by_id[self.selected]
-        targets: list[Gtk.Widget] = [self.entry, *row.actions.get_children(), row.dismiss]
-        focus = self.window.get_focus()
-        index = targets.index(focus) if focus in targets else 0
-        target = targets[(index + (-1 if backward else 1)) % len(targets)]
-        if target != self.entry:
+        return (self.entry, *row.actions.get_children(), row.dismiss)
+
+    def cycle_focus(self, backward: bool) -> None:
+        super().cycle_focus(backward)
+        if self.selected and (focus := self.window.get_focus()) and focus.is_ancestor(self.rows):
             # Wheel scrolling can leave the selected notification off screen.
             self.offset = None
-            self.scroll.reveal(row)
-        target.grab_focus()
+            self.scroll.reveal(self.by_id[self.selected])
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
+        if event.state & SHORTCUTS:
+            return super().key(win, event)
         key = event.keyval
-        if self.selected and key in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
-            self.cycle_action(
-                bool(event.state & Gdk.ModifierType.SHIFT_MASK) or key == Gdk.KEY_ISO_Left_Tab
-            )
-            return True
-        if (index := selection_index(key, self.index, len(self.ids), self.page_size)) is not None:
+        if (
+            index := selection_index(key, self.index, len(self.ids), self.page_size, win.get_focus())
+        ) is not None:
             self.select(index)
+            self.entry.grab_focus_without_selecting()
             return True
-        if key == Gdk.KEY_Delete and self.selected:
+        if key == Gdk.KEY_Delete and self.selected and not event.state & Gdk.ModifierType.SHIFT_MASK:
             if win.get_focus() == self.entry and (
                 self.entry.get_selection_bounds()
                 or self.entry.get_position() < len(self.entry.get_text())
@@ -368,13 +384,8 @@ class Inbox(SearchOverlay):
                 return False
             self.remove(self.selected)
             return True
-        if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
-            focus = win.get_focus()
-            if isinstance(focus, Gtk.Button):
-                focus.clicked()
-            elif (item := self.center.feed.history.get(self.selected)) and "default" in dict(
-                self.center.actions(item)
-            ):
+        if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and not isinstance(win.get_focus(), Gtk.Button):
+            if self.has_default():
                 self.invoke(self.selected, "default")
             return True
         return super().key(win, event)

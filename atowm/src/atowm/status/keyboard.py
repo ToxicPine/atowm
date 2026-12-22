@@ -15,7 +15,7 @@ from atowm.status.device import Device, Report
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gtk
 from atowm.ui.picker import ChoicePicker
-from atowm.ui.widgets import ActionMenu, KeyHints, box, clipped_label, label
+from atowm.ui.widgets import ActionMenu, box, clipped_label, label
 
 if TYPE_CHECKING:
     from atowm.keybindings import Keybindings
@@ -161,51 +161,29 @@ class KeyboardButton(ActionMenu):
 
 class KeyboardPicker(ChoicePicker):
     def __init__(self, ui: Shell) -> None:
-        super().__init__(ui, "Keyboard input", "atowm-keyboard", 376)
+        super().__init__(ui, "Keyboard input", "atowm-keyboard", "Switch")
         self.device = ui.system.keyboard
         self.ticks: list[glyphs.Icon] = []
-        self.names: tuple[str, ...] = ()
-        footer = box(spacing=12, style="actions")
-        self.hints = KeyHints(clip=True)
-        footer.pack_start(self.hints, True, True, 0)
-        footer.add(KeyHints(("Esc", "Close")))
-        self.body.add(footer)
-        self.window.connect("set-focus", lambda _, focus: self.update_hints(focus))
         self.show(self.rows)
         unsubscribe = self.device.subscribe(self.display)
         self.window.connect("destroy", lambda _: unsubscribe())
 
-    def update_hints(self, focus: Gtk.Widget | None) -> None:
-        if focus == self.close:
-            self.hints.set_hints(("Tab", "Layouts"), ("Enter", "Close"))
-        elif self.names:
-            self.hints.set_hints(("↑↓", "Select"), ("Enter", "Switch"))
-        else:
-            self.hints.set_hints()
-
     def display(self, reading: Reading[Layouts]) -> None:
         if isinstance(reading, Unavailable):
-            self.names = ()
             self.ticks.clear()
-            self.message.set_text(reading.message)
-            self.message.set_tooltip_text(reading.message)
-            self.rows.replace((), lambda widget: widget)
+            self.unavailable(reading.message)
         else:
             state = reading.value
-            if state.names != self.names:
-                self.names = state.names
-                self.ticks = [glyphs.Icon(glyphs.CHECK, 18) for _ in self.names]
+            if state.names != self.choices:
+                self.ticks = [glyphs.Icon(glyphs.CHECK, 18) for _ in state.names]
                 rows = [layout_row(state, i, tick, 26) for i, tick in enumerate(self.ticks)]
-                self.rows.replace(rows, lambda widget: widget)
-                self.rows.select(state.active or 0)
+                self.replace_choices(state.names, rows, state.active or 0)
             for index, tick in enumerate(self.ticks):
                 active = state.active == index
                 tick.set_opacity(1 if active else 0)
                 row = self.rows.get_row_at_index(index)
                 if row:
                     row.get_accessible().set_description("Active layout" if active else "")
-        self.update_hints(self.window.get_focus())
-        self.refit()
 
     def choose(self, index: int) -> None:
         self.device.select(index)

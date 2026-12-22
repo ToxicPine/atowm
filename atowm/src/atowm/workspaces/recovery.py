@@ -10,11 +10,12 @@ from typing import TYPE_CHECKING
 from atowm_viewer import Target
 from atowm_viewer.client import RemoteSession, RequestError, Scan, sessions
 
+from atowm.keybindings import Rows
 from atowm.model import Task, remote_project, uid
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, GLib, Gtk, Pango
 from atowm.ui.picker import Picker
-from atowm.ui.widgets import TextLines, box, clipped_label, label
+from atowm.ui.widgets import ALT, SHIFT, SHORTCUTS, TextLines, box, clipped_label, label, watch_modifiers
 from atowm.workspaces.activity import Device, remote_path
 
 if TYPE_CHECKING:
@@ -80,7 +81,6 @@ class Recovery(Picker[RemoteSession]):
         self.device: Device | None = None
         self.endpoint: Target | None = None
         self.action = "Recover"
-        self.window.connect("set-focus", self.focus_changed)
 
         # An SSH request already in progress can outlive the picker. Never
         # retain the GTK tree until it times out, or touch it on a worker.
@@ -137,7 +137,10 @@ class Recovery(Picker[RemoteSession]):
         row.add(glyphs.Icon(glyphs.COLLAPSE if expanded else glyphs.EXPAND))
         text = clipped_label("", "appDetail", 46, tooltip_target=button)
         row.pack_start(text, True, True, 0)
-        row.add(label("Alt+1" if expanded else "Alt+2", "combo"))
+        shortcut = label("Alt+1" if expanded else "Alt+2", "combo")
+        shortcut.set_no_show_all(True)
+        row.add(shortcut)
+        watch_modifiers(button, lambda modifiers: shortcut.set_visible(modifiers == ALT))
         button.add(row)
         button.connect("clicked", lambda _: self.expand(not expanded))
         if expanded:
@@ -155,7 +158,7 @@ class Recovery(Picker[RemoteSession]):
             self.filter()
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
-        if self.project and event.state & Gdk.ModifierType.MOD1_MASK:
+        if self.project and event.state & (SHORTCUTS | SHIFT) == ALT:
             if event.keyval in (Gdk.KEY_1, Gdk.KEY_2):
                 self.expand(event.keyval == Gdk.KEY_2)
                 return True
@@ -265,13 +268,13 @@ class Recovery(Picker[RemoteSession]):
         empty = self.status(bool(matches), bool(words))
         self.limit = self.scroll.height_limit(self.window, self.body)
         self.replace(matches, empty, matches.index(keep) if keep in matches else 0)
-        self.focus_order = (self.entry, self.close)
+        self.focus_order = (self.entry,)
         if self.more.get_visible():
-            self.focus_order = (self.entry, self.more, self.close)
+            self.focus_order = (self.entry, self.more)
         elif count and self.expanded:
             first = self.rows.get_row_at_index(len(matches) - count)
             if first and (button := first.get_header()):
-                self.focus_order = (self.entry, button, self.close)
+                self.focus_order = (self.entry, button)
 
     def content(self, item: RemoteSession) -> SessionRow:
         return SessionRow(item, show_path=item.target != self.project)
@@ -306,19 +309,19 @@ class Recovery(Picker[RemoteSession]):
                 self.preview.add(self.device)
                 self.device.show()
         self.action = action
-        self.focus_changed(self.window, self.window.get_focus())
+        self.update_hints()
 
-    def focus_changed(self, _: Gtk.Window, focus: Gtk.Widget | None) -> None:
-        if focus is self.close:
-            self.hints.set_hints(("Tab", "Search"), ("Enter", "Close"))
-        elif isinstance(focus, Gtk.Button):
-            self.hints.set_hints(("Space", "Collapse" if self.expanded else "Expand"), ("↑↓", "Results"))
-        elif self.matches:
-            self.hints.set_hints(("↑↓", "Select"), ("Enter", self.action))
-        elif self.more.get_visible():
-            self.hints.set_hints(("Enter", "Show matches"))
-        else:
-            self.hints.set_hints()
+    def search_hints(self) -> Rows:
+        focus = self.window.get_focus()
+        if focus == self.close:
+            return super().search_hints()
+        if isinstance(focus, Gtk.Button):
+            return (("Enter", "Collapse" if self.expanded else "Expand"), ("Tab", "Move"))
+        if self.matches:
+            return (("↑↓", "Select"), ("Enter", self.action), ("Tab", "Move"))
+        if self.more.get_visible():
+            return (("Enter", "Show matches"), ("Tab", "Move"))
+        return (("Tab", "Move"),)
 
     def accept(self) -> None:
         if self.closing:

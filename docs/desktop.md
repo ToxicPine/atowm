@@ -1,6 +1,12 @@
 # Desktop
 
-In long dialog lists, scroll to browse without changing the selection. Use **↑ ↓** to move one row or **Page Up / Page Down** to move one screenful.
+In dialogs, **Tab** and **Shift+Tab** cycle forward and backward through available controls, including the title bar’s **×**. Press **Enter** or **Space** to activate a focused button. **Esc** goes back one page or closes the dialog. Holding down an action key won’t activate a second button or skip the next page.
+
+In a search dialog, typing from a button continues your query at the cursor. In Clipboard and Notifications, holding **Delete** while editing stops at the end of the query. Press it again to remove the selected item.
+
+Use **↑ ↓** to move one row or **Page Up / Page Down** to move one screenful. **Home** and **End** jump to the first and last rows. In a search field containing text, they move the cursor. On a slider, they set the minimum and maximum. The keypad works the same way with Num Lock off. Scroll to browse without changing the selection.
+
+Hold **Shift**, **Ctrl**, **Ctrl+Shift** or **Alt** to see shortcuts that use those keys in the current dialog. Release them to restore the ordinary hints.
 
 The shortcuts in this guide are defaults. [Change or disable them in NixOS](keybindings.md).
 
@@ -36,7 +42,7 @@ The controller can [capture, type and click in background windows](controllers.m
 
 ## Launch applications
 
-Press **Super+D** to browse installed applications on the focused monitor. Search by name, keyword, description or executable. If you move focus with **Tab**, typing returns you to the search box and continues your query. Use **↑ ↓** to select and **Enter** to launch, or click a result. **Esc** or a second **Super+D** closes the launcher. To [recover a remote window](remote.md#recover-a-running-app) after a viewer crash, press **Super+Shift+R** or choose **⋯ → Recover remote windows…** in the remote workspace’s sidebar menu.
+Press **Super+D** to browse installed applications on the focused monitor. Search by name, keyword, description or executable. Use **↑ ↓** to select and **Enter** to launch, or click a result. **Esc** or a second **Super+D** closes the launcher. To [recover a remote window](remote.md#recover-a-running-app) after a viewer crash, press **Super+Shift+R** or choose **⋯ → Recover remote windows…** in the remote workspace’s sidebar menu.
 
 The list comes from visible `.desktop` entries. To add a personal launcher, put its file in `~/.local/share/applications/`. Use **Super+Return** for commands without a desktop entry.
 
@@ -63,7 +69,7 @@ Wi-Fi and Mobile Data use NetworkManager. Bluetooth uses the first BlueZ adapter
 
 ## Sidebar and monitors
 
-The sidebar starts collapsed on the leftmost monitor. Click the ribbed tab near the bottom left or press **Super+B** to expand it. Click the tab beside the shortcuts to collapse it again. Both controls save your choice. When collapsed, the tab floats over the desktop and windows can use the full width.
+The sidebar starts collapsed on the leftmost monitor. Click the ribbed tab near the bottom left or press **Super+B** to expand or collapse it. Both controls save your choice. When collapsed, the tab floats over the desktop and windows can use the full width.
 
 **Super+Space** opens the workspace switcher on the focused monitor. Search by title, project, branch or status. Results update if a linked worktree changes branch while you search. Selecting a visible workspace moves focus to its monitor.
 
@@ -71,7 +77,9 @@ The sidebar starts collapsed on the leftmost monitor. Click the ribbed tab near 
 
 **Working** and **Snoozed** each show up to three rows when expanded. Scroll within either section to see the rest. On-screen workspaces count toward the limit. Short displays can show fewer rows. **Pinned** and **Active** use the available space.
 
-The toggle button and shortcut hints are both visible by default. Set `showToggleButton` to `false` to hide the tab in both states. The sidebar shortcut (default **Super+B**) still works if assigned. Set `showShortcutHints` to `false` to hide the shortcut hints at the bottom. This leaves keyboard help (default **Super+/**) available if assigned.
+Hold **Super** to see workspace numbers and, when space permits, the shortcuts for Workspace, Terminal, Apps and Help. Shortcuts remapped to other modifiers stay in the expanded sidebar. If you disable `guideHold`, all four hints stay there.
+
+Set `showToggleButton` to `false` to hide the tab in both states. Set `showShortcutHints` to `false` to hide the hints in both the sidebar and the guide. The sidebar and keyboard help shortcuts (**Super+B** and **Super+/** by default) still work if assigned.
 
 This NixOS example hides the button, keeps the hints and raises the row limit to five. Use a positive integer for the limit. Restart the session after rebuilding.
 
@@ -114,7 +122,7 @@ programs.atowm.topBar = {
 };
 ```
 
-Click the battery or press **Super+Shift+B** to see the modes the system offers. Click a mode or press **Enter** or **Space** to apply it. A failed change restores the previous checkmark and shows a temporary notification. If the service is unavailable, the picker shows a message and stays open so it can recover when the service returns.
+Click the battery or press **Super+Shift+B** to see the modes the system offers. The checkmark follows the active mode. If another app changes it, the highlight stays on the mode you were browsing as long as it’s still available. Click a mode or press **Enter** or **Space** to apply it. A failed change restores the previous checkmark and shows a temporary notification. If the service is unavailable, the picker shows a message and stays open so it can recover when the service returns.
 
 The module enables `services.power-profiles-daemon` by default unless another power manager is configured.
 
@@ -255,7 +263,7 @@ Right-click a title bar to add a terminal tab. Scroll over the strip to switch t
 
 ## Power and session
 
-On the installed desktop, use the [`session` shortcut](keybindings.md) (default **Super+Shift+E**). When several actions are available, use **↑/↓** or a row number to select one. The numeric keypad works too. Press **Enter** to choose, or click a row. If the selected action disappears, select again before pressing **Enter**.
+On the installed desktop, use the [`session` shortcut](keybindings.md) (default **Super+Shift+E**). Use **↑ ↓** to select an action. When several actions are available, hold **Alt** to see their numbers. Select by number with or without **Alt**, including on the numeric keypad. Release **Alt** and press **Enter** to choose, or click a row. If the selected action disappears, select again before pressing **Enter**.
 
 **Suspend** puts the computer to sleep immediately. **Log out**, **Restart** and **Power off** ask for confirmation. Press **Esc** to go back or close the menu. Logging out ends only this Sway session.
 
@@ -267,7 +275,7 @@ In the [nested desktop](../nested/README.md), **Super+Shift+E** still exits the 
 
 ## Close and reopen
 
-**Super+Shift+Q** asks for confirmation before closing the workspace. If this is the last workspace, atowm asks you to create another first. Closing a visible workspace on another monitor keeps focus where it is and leaves a Home workspace on that monitor.
+**Super+Shift+Q** asks for confirmation before closing the workspace. As in Power & session, **Cancel** starts focused. Press **Tab** or **→** and then **Enter** to confirm. If this is the last workspace, atowm asks you to create another first. Closing a visible workspace on another monitor keeps focus where it is and leaves a Home workspace on that monitor.
 
 If a window remains open, finish saving and try again. Branches and worktrees stay on disk.
 
@@ -296,11 +304,11 @@ Press **Super+Shift+V**. Search for copied text, or for `image`, `link`, `code` 
 | Key | Action |
 | --- | --- |
 | Ctrl+↑ ↓, Ctrl+Page Up / Down, Ctrl+Home / End | Scroll the preview without moving the selection |
-| Tab / Shift+Tab | Cycle through search, Restore, Pin and Delete |
+| Tab / Shift+Tab | Cycle through search, Restore, Pin, Delete and Close |
 | Ctrl+P | Pin or unpin the selected entry |
 | Delete | Remove the selected entry. In search, it first edits selected text or text after the cursor |
 | Ctrl+Shift+P | Pause or resume recording. The title shows when history is paused |
-| Ctrl+Shift+Delete, then Enter | Clear everything, including pins |
+| Ctrl+Shift+Delete | Review clearing all clips, including pins. Cancel starts focused. Press Tab or →, then Enter to clear |
 
 History stays in memory, is shared across workspaces and ends with the session. Copying the same content again moves it to the top and keeps its pin. Pinned entries never expire but count toward both limits, so a new copy is skipped when pins leave no room. Deleting or clearing leaves the current clipboard untouched.
 
@@ -316,7 +324,7 @@ Hover to pause the preview timers. With reduced motion enabled, previews show th
 
 Scroll to browse the stack. **Super+Esc** hides previews and **Super+I** opens the notification inbox. Search or use **↑ ↓** to select a message.
 
-Press **Enter** to run the default action. **Tab** and **Shift+Tab** cycle through search, the message’s actions and the **×** button. The focused action scrolls into view. Press **Enter** to activate it, or use **Delete** to dismiss the selected message. In the search field, **Delete** edits the query when text is selected or follows the cursor.
+Press **Enter** to run the default action. **Tab** and **Shift+Tab** cycle through search, the message’s actions, its dismiss button and the inbox’s close button. The focused action scrolls into view. Press **Enter** to activate it, or use **Delete** to dismiss the selected message. In the search field, **Delete** edits the query when text is selected or follows the cursor.
 
 The inbox keeps messages in memory until dismissal, withdrawal, eviction or logout. Transient messages skip history. If another service owns desktop notifications, atowm still shows workspace requests and errors. An error from the active dialog appears immediately while other previews stay paused.
 

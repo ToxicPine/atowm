@@ -78,7 +78,7 @@ class PowerProfiles(Device[Profiles]):
 
 class PowerMode(ChoicePicker):
     def __init__(self, ui: Shell, monitor: Gdk.Monitor | None) -> None:
-        super().__init__(ui, "Power mode", "atowm-power", 334, monitor)
+        super().__init__(ui, "Power mode", "atowm-power", "Apply", monitor)
         self.active = ""
         self.ticks: dict[str, glyphs.Icon] = {}
         self.device = ui.system.power
@@ -92,7 +92,7 @@ class PowerMode(ChoicePicker):
             title, detail, self.error_id, transient=True, dialog=self.window
         )
 
-    def rebuild(self, modes: tuple[str, ...]) -> None:
+    def rebuild(self, modes: tuple[str, ...], active: str) -> None:
         contents = []
         self.ticks.clear()
         theme = Gtk.IconTheme.get_default()
@@ -107,21 +107,18 @@ class PowerMode(ChoicePicker):
             self.ticks[mode] = glyphs.Icon(glyphs.CHECK, 18)
             content.add(self.ticks[mode])
             contents.append(content)
-        self.rows.replace(contents, lambda widget: widget)
-        self.refit()
+        self.replace_choices(modes, contents, modes.index(active))
 
     def display(self, reading: Reading[Profiles]) -> None:
         if isinstance(reading, Unavailable):
-            self.message.set_text(reading.message)
-            self.message.set_tooltip_text(reading.message)
             self.active = ""
-            if self.ticks:
-                self.rebuild(())
+            self.ticks.clear()
+            self.unavailable(reading.message)
             return
         state = reading.value
-        changed = state.available != tuple(self.ticks)
+        changed = state.available != self.choices
         if changed:
-            self.rebuild(state.available)
+            self.rebuild(state.available, state.active)
         if changed or state.active != self.active:
             self.mark(state.active)
 
@@ -132,8 +129,6 @@ class PowerMode(ChoicePicker):
             row = self.rows.get_row_at_index(index)
             if row:
                 row.get_accessible().set_description("Active power mode" if name == mode else "")
-            if name == mode:
-                self.rows.select(index)
 
     def choose(self, index: int) -> None:
-        self.device.select(tuple(self.ticks)[index])
+        self.device.select(self.choices[index])

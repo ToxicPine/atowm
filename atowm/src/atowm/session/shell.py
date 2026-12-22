@@ -586,6 +586,12 @@ class Shell:
         self.activity.worktrees.sync({task.cwd for task in self.catalogue.tasks if not task.remote})
         if isinstance(self.prompt, Switcher):
             self.prompt.refresh()
+        elif (
+            isinstance(self.prompt, (ConfirmClose, Launcher))
+            and self.prompt.task not in self.catalogue.tasks
+        ):
+            # A controller may finish shutdown while this dialog owns the keyboard.
+            self.prompt.dismiss()
 
         groups: dict[str, dict[str, Task]] = {name: {} for name in self.sections}
         for task in self.catalogue.tasks:

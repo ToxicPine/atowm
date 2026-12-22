@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING
 
 from atowm.reading import Absent, Reading, Unavailable
@@ -13,7 +13,7 @@ from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, Gtk, Layer
 from atowm.ui.motion import RESIZE, enabled
 from atowm.ui.overlay import Overlay
-from atowm.ui.widgets import KeyHints, TextLines, box, label, set_class
+from atowm.ui.widgets import SHORTCUTS, KeyHints, TextLines, box, label, navigation_key, set_class
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -36,10 +36,12 @@ class Tile(Gtk.ToggleButton):
         # A homogeneous stack reserves two lines even when the caption stands alone.
         self.labels = Gtk.Stack()
         self.labels.set_valign(Gtk.Align.CENTER)
-        self.single = label(name)
+        self.single = label(name, limit=16)
+        self.single.set_has_tooltip(False)
         self.labels.add_named(self.single, "single")
         lines = TextLines()
-        self.caption = label(name)
+        self.caption = label(name, limit=16)
+        self.caption.set_has_tooltip(False)
         # Let the grid allocate the available width, even for very long device names.
         self.detail = label("", "tileDetail", limit=1)
         lines.add(self.caption)
@@ -88,10 +90,7 @@ def tile_row_sizes(count: int) -> tuple[int, ...]:
 
 class Controls(Overlay):
     def __init__(self, ui: Shell, monitor: Gdk.Monitor | None) -> None:
-        super().__init__(ui, "System controls", "atowm-controls", 588, ui.clear_prompt, monitor)
-        self.held_keys: set[int] = set()
-        self.window.connect("key-release-event", self.release_key)
-        self.window.connect("focus-out-event", lambda *_: self.held_keys.clear())
+        super().__init__(ui, "System controls", "atowm-controls", ui.clear_prompt, monitor)
         self.stack = Gtk.Stack()
         if enabled(ui.catalogue):
             self.stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
@@ -127,14 +126,14 @@ class Controls(Overlay):
             self.volume.mute,
             self.volume.scale,
             self.audio.picker,
-            self.close,
         )
-        footer = box(spacing=18, style="actions")
-        self.hint = KeyHints()
+        footer = box(spacing=12, style="actions")
+        self.hint = KeyHints(clip=True)
         self.escape = KeyHints()
-        footer.add(self.hint)
+        footer.pack_start(self.hint, True, True, 0)
         footer.pack_end(self.escape, False, False, 0)
         self.body.add(footer)
+        self.window.connect("set-focus", self.update_hints)
         self.show_page(None)
 
         if target is not None and (bar := ui.bars.views.get(target)):
@@ -150,6 +149,7 @@ class Controls(Overlay):
         # Leave room for the frame around both the tile grid and the three-row device list.
         short = (output := self.output) is not None and output.height < 440
         set_class(self.stack, "short", short)
+        set_class(self.stack, "narrow", self.body.width < 448)
         self.home.set_spacing(12 if short else 16)
 
     @property
@@ -163,57 +163,54 @@ class Controls(Overlay):
         self.escape.set_hints(("Esc", "Back" if page else "Close"))
         self.close.set_tooltip_text("Close" if page else "Close  ·  Esc")
         if page:
-            if page.audio:
-                self.hint.set_hints(("↑↓", "Move"), ("Enter", "Select"))
-            else:
-                self.hint.set_text("Selection lasts until the panel closes.")
             self.stack.set_visible_child(page.page)
             page.focus_selected()
         else:
-            self.hint.set_hints(("Tab", "Move"), ("Space", "Toggle"), ("←→", "Adjust"))
             self.stack.set_visible_child(self.home)
             if previous:
                 (previous.picker if previous.picker.get_visible() else self.quiet).grab_focus()
 
-    def release_key(self, _: Gtk.Window, event: Gdk.EventKey) -> bool:
-        self.held_keys.discard(event.keyval)
-        return False
+    def update_hints(self, _: Gtk.Window, focus: Gtk.Widget | None) -> None:
+        page = self.page
+        hints = []
+        if focus == self.close:
+            hints.append(("Enter", "Close"))
+        elif page and focus == page.back:
+            hints.append(("Enter", "Back"))
+        elif isinstance(focus, Gtk.Scale):
+            hints.append(("←→", "Adjust"))
+        elif focus in (self.light.picker, self.audio.picker):
+            hints.append(("Enter", "Devices"))
+        elif page and any(focus == row.choose for row in page.rows.values()):
+            hints.append(("Enter", "Select"))
+        elif isinstance(focus, Gtk.Button):
+            hints.append(("Space", "Toggle"))
+        if page and focus and focus.is_ancestor(page.listing):
+            hints.append(("↑↓", "Device"))
+        hints.append(("Tab", "Move"))
+        if page == self.light:
+            hints.append(("", "Selection lasts until the panel closes."))
+        self.hint.set_hints(*hints)
+
+    def tab_order(self) -> Iterable[Gtk.Widget | None]:
+        return self.page.focus_order() if self.page else self.focus_order
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
+        if event.state & SHORTCUTS and event.keyval != Gdk.KEY_Escape:
+            return super().key(win, event)
         focus = win.get_focus()
+        key = navigation_key(event.keyval)
         if self.page:
-            if event.keyval == Gdk.KEY_Escape:
+            if key == Gdk.KEY_Escape:
                 self.show_page(None)
                 return True
-            if self.page.navigate(event.keyval, focus):
+            if self.page.navigate(key, focus):
                 return True
-        if event.keyval in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
-            # A device can disappear while the panel is open. Skip insensitive ancestors too.
-            widgets = self.page.focus_order() if self.page else self.focus_order
-            order: list[Gtk.Widget] = [
-                w for w in widgets if w is not None and w.is_sensitive() and w.get_visible()
-            ]
-            backward = event.keyval == Gdk.KEY_ISO_Left_Tab or event.state & Gdk.ModifierType.SHIFT_MASK
-            if backward:
-                order.reverse()
-            index = order.index(focus) + 1 if focus in order else 0
-            win.set_focus_visible(True)
-            order[index % len(order)].grab_focus()
-            return True
-        if isinstance(focus, Gtk.Button) and event.keyval in (
-            Gdk.KEY_space,
-            Gdk.KEY_Return,
-            Gdk.KEY_KP_Enter,
-        ):
-            if event.keyval not in self.held_keys:
-                self.held_keys.add(event.keyval)
-                focus.clicked()
-            return True
-        if isinstance(focus, Gtk.Scale) and event.keyval in (Gdk.KEY_Left, Gdk.KEY_Right):
+        if isinstance(focus, Gtk.Scale) and key in (Gdk.KEY_Left, Gdk.KEY_Right):
             # Step by a native tick on coarse backlights, even after rounding to percent.
             step = focus.get_adjustment().get_step_increment()
             tick = round(focus.get_value() / step)
-            direction = 1 if event.keyval == Gdk.KEY_Right else -1
+            direction = 1 if key == Gdk.KEY_Right else -1
             focus.set_value(round((tick + direction) * step))
             return True
         return super().key(win, event)

@@ -34,14 +34,14 @@ class Selector:
         choose: Callable[[str | None], None],
         browse: Callable[[Gtk.Button], None],
         on_select: Callable[[str | None], None],
-        home_hint: str,
     ) -> None:
-        self.home_hint = home_hint
         self.on_select = on_select
         self.projects = projects
         self.ssh = ssh
         self.choose = choose
         self.index = 0
+        self.opens = True
+        self.preset = False
         self.options: list[str | None] = []
         self.body = box(True, 12, "fields")
         search = box(spacing=8)
@@ -97,7 +97,7 @@ class Selector:
             return RemoteLocation(remote, self.ssh if path in self.projects else None)
         inner = box(spacing=10)
         name = "Home" if path is None else Path(path).name or path
-        detail = self.home_hint if path is None else short_path(path)
+        detail = "~" if path is None else short_path(path)
         if path and path.startswith("ssh://"):
             name = "Remote workspace"
         elif path is not None and path not in self.projects:
@@ -119,17 +119,26 @@ class Selector:
         self.on_select(self.options[self.index])
 
     def update_actions(self, *, opens: bool, preset: bool) -> None:
-        hints = [("↑↓", "Select")]
-        if not opens:
-            hints.append(("Ctrl+Enter", "Open"))
-        if preset:
-            hints.append(("Shift+Enter", "Empty"))
-        elif opens:
-            hints.append(("Esc", "Close"))
-        self.hint.set_hints(*hints)
+        self.opens, self.preset = opens, preset
         caption = "Open" if opens else "Continue"
         if self.go.get_label() != caption:
             self.go.set_label(caption)
+
+    def update_hints(self, focus: Gtk.Widget | None) -> None:
+        action = ("↑↓", "Select")
+        if focus is self.browse_button:
+            action = ("Enter", "Browse")
+        elif focus is self.go:
+            action = ("Enter", self.go.get_label())
+        elif isinstance(focus, Gtk.Button):
+            action = ("Enter", "Close")
+        self.hint.set_hints(
+            action,
+            ("Tab", "Move"),
+            ("Esc", "Close"),
+            ctrl=(("Ctrl+Enter", "Open"),) if not self.opens else (),
+            shift=(("Shift+Enter", "Empty"),) if self.preset else (),
+        )
 
     def selected_path(self) -> str | None:
         path = self.options[self.index]
@@ -140,8 +149,8 @@ class Selector:
     def accept(self) -> None:
         self.choose(self.selected_path())
 
-    def move(self, key: int) -> bool:
-        index = selection_index(key, self.index, len(self.options), self.page_size)
+    def move(self, key: int, focus: Gtk.Widget | None) -> bool:
+        index = selection_index(key, self.index, len(self.options), self.page_size, focus)
         if index is None:
             return False
         self.rows.select(index)
@@ -184,7 +193,7 @@ class FolderBrowser(Gtk.Box):
         self.add(footer)
 
     def refit(self, window: Gtk.Window) -> None:
-        # The old size request can still force the window beyond the new output.
+        # The frame owns the width. The native chooser can scroll horizontally.
         monitor = Layer.get_monitor(window)
         rect = monitor.get_geometry() if monitor else window.get_allocation()
-        self.view.set_size_request(min(760, max(1, rect.width - 68)), min(456, max(1, rect.height - 184)))
+        self.view.set_size_request(-1, min(456, max(1, rect.height - 184)))
