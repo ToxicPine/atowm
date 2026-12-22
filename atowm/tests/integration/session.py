@@ -2498,6 +2498,13 @@ def exercise_gestures(task: Task) -> None:
 
 def exercise_task_menu(workspace: rail.Row) -> None:
     trigger = workspace.actions
+
+    def settled() -> bool:
+        # New insets apply before GTK moves the trigger, and the menu opens where it was clicked.
+        right = trigger.translate_coordinates(workspace.get_toplevel(), trigger.get_allocated_width(), 0)
+        return right is not None and right[0] + trigger.offset == rail.WIDTH
+
+    pump(settled, "Task menu button did not settle")
     center = trigger.translate_coordinates(
         workspace.get_toplevel(), trigger.get_allocated_width() // 2, trigger.get_allocated_height() // 2
     )
