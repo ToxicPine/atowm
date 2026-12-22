@@ -129,10 +129,19 @@ def reference(keys: Keybindings) -> tuple[tuple[Shortcuts, ...], tuple[Shortcuts
                 ("inbox", "Notifications"),
                 ("hideNotifications", "Hide previews"),
                 ("sidebar", "Toggle sidebar"),
-                ("session", "Exit nested desktop" if keys.nested else "Power & session"),
-            ),
+            )
+            + (() if keys.nested else rows(("session", "Power & session"))),
         ),
     )
+    if keys.nested:
+        right += (
+            (
+                "Nested window",
+                rows(
+                    ("nestedFullscreen", "Toggle desktop fullscreen"), ("session", "Exit nested desktop")
+                ),
+            ),
+        )
     return left, right
 
 

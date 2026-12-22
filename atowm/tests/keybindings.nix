@@ -1,6 +1,7 @@
 { lib }:
 let
   resolve = args: import ../keybindings.nix ({ inherit lib; } // args);
+  resolveNested = overrides: import ../../nested/keybindings.nix { inherit lib overrides; };
   valid = args: (builtins.tryEval (builtins.deepSeq (resolve args) true)).success;
   default = resolve {};
   custom = resolve {
@@ -16,7 +17,7 @@ let
       panes = "Super+U";
     };
   };
-  nested = resolve { nested = true; overrides.launcher = "Super+Y"; };
+  nested = resolveNested { launcher = "Super+Y"; };
   has = config: line: builtins.elem line (lib.splitString "\n" config.sway);
 in
 assert has default "bindsym --no-repeat Mod4+Ctrl+space nop atowm-keyboard";
@@ -55,7 +56,14 @@ assert valid { overrides.launcher = "Super+Shift+V"; };
 assert valid { overrides = { history = null; launcher = "Super+R"; }; };
 assert !(valid { clipboard = true; overrides.launcher = "Super+Shift+V"; });
 assert !(valid { waterfall = true; overrides.launcher = "Super+Shift+X"; });
-assert !(valid { nested = true; overrides.launcher = "Alt+Super+C"; });
+assert !(valid { overrides.nestedFullscreen = "F11"; });
+assert !(default.labels ? nestedFullscreen);
+assert has nested "bindsym --no-repeat Mod4+Shift+f atowm_nested_fullscreen";
+assert lib.all (overrides: !(builtins.tryEval (resolveNested overrides)).success) [
+  { launcher = "Alt+Super+C"; }
+  { nestedFullscreen = "Super+F"; }
+  { fullscreen = "Super+Alt+Shift+F"; }
+];
 assert lib.all (overrides: !(valid { inherit overrides; })) [
   { launchre = "Super+Y"; }
   { launcher = "Mod4+Return"; }
