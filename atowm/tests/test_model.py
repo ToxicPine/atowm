@@ -92,10 +92,21 @@ class History(unittest.TestCase):
     def test_foreign_catalogue_is_refused_and_kept(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             c = Catalogue(Path(d))
-            c.add_home()
+            c.remember(Launch.from_task(c.add_home()))
             saved = json.loads(c.file.read_text())
-            tasks = saved.pop("tasks")
-            for data in (saved, {**saved, "tasks": [{**tasks[0], "agent": True}]}, []):
+            (task,), (launch,) = saved["tasks"], saved["history"]
+            unpinned = {k: v for k, v in task.items() if k != "pinned"}
+            undated = {k: v for k, v in launch.items() if k != "saved"}
+            for data in (
+                [],
+                {k: v for k, v in saved.items() if k != "tasks"},
+                {**saved, "theme": "dark"},
+                {**saved, "history": [undated]},
+                *(
+                    {**saved, "tasks": [entry]}
+                    for entry in (None, unpinned, {**task, "agent": True}, {**task, "status": "settled"})
+                ),
+            ):
                 text = json.dumps(data)
                 c.file.write_text(text)
                 with self.subTest(data=data), self.assertRaisesRegex(ValueError, "tasks.json"):

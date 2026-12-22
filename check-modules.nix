@@ -101,6 +101,7 @@ let
     imports = [ modules.workstation ];
     networking.firewall.enable = false;
   } { workstation = { enable = true; user = "example"; }; };
+  settingsOf = host: (pkgs.lib.findFirst (p: p ? settings) null host.services.displayManager.sessionPackages).settings;
   inherit (packages) kitty-theme nushell-theme waterfall;
 in
 assert import ./atowm/tests/keybindings.nix { inherit (pkgs) lib; };
@@ -221,7 +222,7 @@ pkgs.runCommand "atowm-module-check" {
   nativeBuildInputs = with pkgs; [
     gobject-introspection xvfb-run (python3.withPackages (p: [ p.pygobject3 ]))
   ];
-  buildInputs = [ pkgs.gtk4 pkgs.libadwaita pkgs.gsettings-desktop-schemas ];
+  buildInputs = [ pkgs.gtk4 pkgs.libadwaita pkgs.gsettings-desktop-schemas pkgs.gtk3 pkgs.gtk-layer-shell ];
 } ''
   test -x ${agent.serviceConfig.ExecStart}
   export HOME="$TMPDIR" GTK_A11Y=none GSK_RENDERER=cairo GSETTINGS_BACKEND=memory
@@ -229,5 +230,13 @@ pkgs.runCommand "atowm-module-check" {
   xvfb-run -a python3 ${./gtk4-theme/check.py} ${packages.palette} \
     ${packages.gtk4-theme}/share/atowm/gtk4.css ${./skydive/src/desktop/style.css} \
     ${sharing.environment.etc.${waterfallStyle}.source}
+  # The session refuses settings it does not know, so it must accept every option here.
+  for settings in ${settingsOf wm} ${settingsOf custom} ${settingsOf sharing}; do
+    ${packages.default.env}/bin/python -c '
+import sys
+from pathlib import Path
+from atowm.settings import Settings
+Settings.load(Path(sys.argv[1]), nested=False)' "$settings"
+  done
   touch "$out"
 ''

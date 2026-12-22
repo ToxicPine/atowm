@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from atowm.environment import HOME, Environment
+from atowm.settings import Settings
 
 
 class Startup(unittest.TestCase):
@@ -39,3 +40,21 @@ class Startup(unittest.TestCase):
         ):
             with self.subTest(name=name, value=value), self.assertRaisesRegex(ValueError, name):
                 Environment.read({**self.variables, name: value})
+
+    def test_refuse_unusable_settings(self) -> None:
+        with tempfile.NamedTemporaryFile("w+") as file:
+            for text, message in (
+                ("[]", "settings must be an object"),
+                ('{"clipboard": {"enable": "false"}}', "settings.clipboard.enable must be bool"),
+                ('{"clipboard": {"limit": true}}', "settings.clipboard.limit must be int"),
+                ('{"clipboard": {"size": 1}}', "settings.clipboard has unknown fields: size"),
+                ('{"topBar": {"clock": []}}', "settings.topBar.clock must be an object"),
+                ('{"notifications": {"limit": 1}}', "Invalid notification count"),
+            ):
+                file.seek(0)
+                file.truncate()
+                file.write(text)
+                file.flush()
+                with self.subTest(text=text), self.assertRaisesRegex(ValueError, message) as refused:
+                    Settings.load(Path(file.name), nested=False)
+                self.assertIn(file.name, str(refused.exception))

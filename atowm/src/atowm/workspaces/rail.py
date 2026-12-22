@@ -30,12 +30,8 @@ class Options:
     showShortcutHints: bool = True
 
     def __post_init__(self) -> None:
-        if type(self.maxDockedRows) is not int or self.maxDockedRows < 1:
-            raise ValueError("sidebar.maxDockedRows must be a positive integer")
-        if not isinstance(self.showToggleButton, bool):
-            raise ValueError("sidebar.showToggleButton must be a boolean")
-        if not isinstance(self.showShortcutHints, bool):
-            raise ValueError("sidebar.showShortcutHints must be a boolean")
+        if self.maxDockedRows < 1:
+            raise ValueError("sidebar.maxDockedRows must be positive")
 
 
 class Monitors:

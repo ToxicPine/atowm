@@ -18,6 +18,7 @@ from atowm_viewer import Target
 
 from atowm.environment import HOME
 from atowm.projects import short_path
+from atowm.schema import Shape, check
 
 TASK_ACTIONS = (*RUN_ACTIONS, "attention", "ack", "title", "remember", "close")
 _INACTIVE_STATES = get_args(InactiveState)
@@ -116,6 +117,8 @@ class Task:
         outcome = raw.pop("outcome") or "idle"
         if not is_inactive(outcome):
             raise ValueError(f"Unknown outcome: {outcome}")
+        if raw["status"] not in ("active", "snoozed"):
+            raise ValueError(f"Unknown status: {raw['status']}")
         return cls(**raw, run=outcome)
 
     @property
@@ -235,6 +238,34 @@ class Launch:
 
 _LAUNCH_FIELDS = tuple(f.name for f in fields(Launch))
 _encode = json.JSONEncoder(separators=(",", ":")).encode
+_SAVED: Shape = {
+    "projects": [str],
+    "history": [
+        {
+            "origin": str,
+            "title": str,
+            "project": str,
+            "cwd": str,
+            "command": [str],
+            "saved": (float, int),
+            "branch": str,
+        }
+    ],
+    "appearance": {str: bool},
+    "tasks": [
+        {
+            "id": str,
+            "title": str,
+            "project": str,
+            "cwd": str,
+            "command": [str],
+            "status": str,
+            "pinned": bool,
+            "attention": str,
+            "outcome": str,
+        }
+    ],
+}
 
 
 class Catalogue:
@@ -254,13 +285,13 @@ class Catalogue:
         """Refuse a file this version did not write. Saving over it would lose workspaces."""
         try:
             data = json.loads(self.file.read_text())
+            check(data, _SAVED, "catalogue")
             self.projects = data["projects"]
             self.history = [Launch(**entry) for entry in data["history"]]
             self.appearance = data["appearance"]
             self.tasks = [Task.restored(entry) for entry in data["tasks"]]
-        except (KeyError, TypeError, ValueError) as error:
-            detail = f"missing {error}" if isinstance(error, KeyError) else error
-            raise ValueError(f"Cannot read workspaces from {self.file}: {detail}") from error
+        except ValueError as error:
+            raise ValueError(f"Cannot read workspaces from {self.file}: {error}") from error
 
     def default_title(self, project: str, app: str) -> str:
         """Keep unnamed workspaces distinguishable under the same project label."""

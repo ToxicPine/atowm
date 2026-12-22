@@ -91,7 +91,7 @@ programs.atowm.sidebar = {
 };
 ```
 
-For `atowm session --config`, use the same settings in JSON.
+For `atowm session --config`, use the same settings in JSON. An unknown setting or a value of the wrong type stops the session with an error that names the file and the setting.
 
 ```json
 {
