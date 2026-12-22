@@ -2064,12 +2064,19 @@ def exercise_cooperative_close() -> None:
         run("key", str(dialog), "Return")
         pump(lambda: "keyboard key" in log.read_text(), "Could not answer the background dialog")
     assert not run("close", "cancel")
-    assert json.loads(run("close", "status"))["state"] == "open"
+    cancelled = json.loads(run("close", "status"))
+    assert cancelled["state"] == "open" and not any(w["close_requested"] for w in cancelled["remaining"])
+    assert not client.windows()[editor]["atowm_close_id"]
     # A shared client cannot be disconnected even if its other window moved
     # after the initial request. The original terminal is never a target.
     sway.command(f"[con_id={dialog}] move container to workspace {sway.workspace(home)}")
     assert b"outside" in run("close", "--force", reject=True)
     assert {owner, editor} == client.windows().keys()
+    # A failed force is not a polite pass. The surviving editor must get a
+    # fresh request after cancellation, even when its old dialog has moved.
+    assert not run("close", "begin")
+    pump(lambda: len(client.windows()) == 3, "Second close did not ask the editor again")
+    assert log.read_text().count("close requested") == 2
     sway.command(f"[con_id={dialog}] move container to workspace {sway.workspace(task)}")
     assert pending in shell.pending
     waiting = client.start("close", "status", "--wait", "5")
@@ -2087,9 +2094,18 @@ def exercise_cooperative_close() -> None:
     assert not run("close", "finish")
     assert json.loads(run("close", "status"))["state"] == "armed"
     assert task in shell.catalogue.tasks
+    # Reclaiming control supersedes an armed close, but the documented exit
+    # trap alone must leave completion in the hands of the terminal reaper.
+    assert not run("unlock")
+    assert task.id in shell.closing
+    assert not run("lock")
+    assert task.id not in shell.closing
+    assert not run("close", "begin")
+    assert not run("close", "finish")
     shell.open(task)
-    keys("exit", "-k", "Return")
+    keys("trap 'atowmctl unlock && touch close-unlocked' EXIT; exit", "-k", "Return")
     pump(lambda: task not in shell.catalogue.tasks, "Owner exit did not remove the workspace")
+    assert (Path(task.cwd) / "close-unlocked").exists()
     assert shell.current is home and task not in Catalogue().tasks
     print("Cooperative close, save dialog, pending launch and scoped force passed")
 

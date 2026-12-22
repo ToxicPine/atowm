@@ -41,12 +41,14 @@ class Control:
         if owner is not None:
             raise ValueError("Another application controls this workspace")
         self.lock_path(task).touch(mode=0o600, exist_ok=False)
+        # A fresh claim supersedes an armed close left by an exit hook.
+        self.ui.cancel_close(task)
         self.owners[task.id] = token
         # An earlier controller's exit hook cannot overwrite its successor's history.
         self.departed = {k: v for k, v in self.departed.items() if v[1] is not task}
 
-    def unlock(self, task: Task, *, exited: bool = False) -> None:
-        self.ui.cancel_close(task, exited=exited)
+    def unlock(self, task: Task) -> None:
+        self.ui.cancel_close(task, unlocking=True)
         self.ui.cancel_placements(task, self.owners[task.id])
         self.lock_path(task).unlink(missing_ok=True)
         del self.owners[task.id]
@@ -62,7 +64,7 @@ class Control:
         self.grants.pop(token, None)
         if self.owners.get(task.id) != token:
             return
-        self.unlock(task, exited=True)
+        self.unlock(task)
         # Allow a terminal's HUP/EXIT trap to finish after its process is reaped.
         now = time.monotonic()
         self.departed = {k: v for k, v in self.departed.items() if v[0] > now}

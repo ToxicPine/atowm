@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import secrets
 import subprocess
 from concurrent.futures import Future
 from pathlib import Path
@@ -35,6 +37,8 @@ class Cooperative:
 
     def __init__(self, ui: Shell, task: Task, host: subprocess.Popen[bytes]) -> None:
         self.ui, self.task, self.host = ui, task, host
+        self.close_id = secrets.randbelow(2**63 - 1) + 1
+        self.unasked: set[int] | None = None
         self.armed = False
         self.waiters: dict[Future[object], tuple[Status | None, int]] = {}
         self.forcing: Future[object] | None = None
@@ -66,37 +70,73 @@ class Cooperative:
                     id=w["id"],
                     app=w.get("app_id") or "",
                     title=w.get("name") or "",
-                    close_requested=w.get("atowm_close_requested", False),
+                    close_requested=active and w.get("atowm_close_id") == self.close_id,
                 )
                 for w in peers
             ],
             pending=[dict(pid=p.pid, app=Path(cast(list[str], p.args)[0]).name) for p in pending],
         )
 
-    def request_windows(self, *, force: bool) -> None:
-        # Only this snapshot gets requests. A late dialog or a window moved
-        # here while saving must remain available for the controller.
-        tree = sway.query("get_tree")
-        peers = self.peers(tree)
+    def request(self, ident: int) -> None:
+        try:
+            sway.edit(f"{selector(self.task, ident)} atowm_close request {self.close_id}")
+        except OutcomeUnknown:
+            # The request may already have reached the client. Never replay it.
+            if self.unasked is not None:
+                self.unasked.discard(ident)
+            raise
+        if self.unasked is not None:
+            self.unasked.discard(ident)
+        self.changed()
+
+    def begin(self) -> None:
+        if self.armed or self.unasked == set():
+            return
+        if not self.ui.can_close(self.task):
+            raise ValueError(self.ui.keys.last_workspace())
+        peers = self.peers(sway.query("get_tree"))
+        # A retry can only address the original windows still in scope.
+        # A new save dialog must never become a target during this pass.
+        ids = {w["id"] for w in peers}
+        if self.unasked is None:
+            self.unasked = ids
+        else:
+            self.unasked.intersection_update(ids)
+        self.ui.closing[self.task.id] = self
+        rejected = None
+        for node in peers:
+            ident = node["id"]
+            if ident not in self.unasked:
+                continue
+            try:
+                self.request(ident)
+            except OutcomeUnknown:
+                raise
+            except ValueError as error:
+                if any(w["id"] == ident for w in sway.windows(sway.subtree(self.task))):
+                    rejected = error
+                else:
+                    self.unasked.discard(ident)
+        if rejected:
+            raise rejected
+
+    def force(self) -> None:
+        peers = self.peers(sway.query("get_tree"))
         viewers = {p.pid for _, p in self.ui.viewers.values()}
-        if force and any(w["pid"] in viewers for w in peers):
+        if any(w["pid"] in viewers for w in peers):
             raise ValueError("Resolve remote windows before forcing a close")
         self.ui.closing[self.task.id] = self
-        command = "atowm_close force" if force else "atowm_close"
         for node in peers:
-            if not force and node.get("atowm_close_requested"):
-                continue
             ident = node["id"]
             try:
-                sway.edit(f"{selector(self.task, ident)} {command}")
+                sway.edit(f"{selector(self.task, ident)} atowm_close force")
             except OutcomeUnknown:
-                # Never replay an ambiguous request.
                 raise
             except ValueError:
                 # A single disconnect can remove several windows.
                 if any(w["id"] == ident for w in sway.windows(sway.subtree(self.task))):
                     raise
-        if force and self.ui.launching(self.task):
+        if self.ui.launching(self.task):
             # A launch may already have mapped while its new event is queued.
             mapped = {w["pid"] for w in sway.windows(sway.query("get_tree"))}
             for task, _, process in self.ui.pending.values():
@@ -108,22 +148,26 @@ class Cooperative:
 
     def status(self, wait: int) -> Status | Future[object]:
         current = self.snapshot()
-        if not wait or current["ready"] or current["state"] != "closing":
+        if not wait or current["ready"] or current["state"] == "open":
             return current
         return self.wait(wait, current)
 
     def finish(self, force: bool) -> Future[object] | None:
         if not self.ui.can_close(self.task):
             raise ValueError(self.ui.keys.last_workspace())
-        if force and not self.armed:
+        if force:
             if self.forcing:
                 return self.forcing
-            self.request_windows(force=True)
+            if self.armed and self.snapshot()["ready"]:
+                return None
+            # An explicit force may target windows that appeared after finish.
+            self.armed = False
+            self.force()
         if self.snapshot()["ready"]:
             self.armed = True
             self.changed()
             return None
-        if force and not self.armed:
+        if force:
             # Termination and placement cancellation complete asynchronously.
             # Never repeat the destructive pass, even when more windows arrive.
             self.forcing = self.wait(3, None)
@@ -147,8 +191,13 @@ class Cooperative:
         try:
             current = self.snapshot()
         except Exception as error:
-            self.stop(error)
+            self.fail_waiters(error)
             return
+        # Publish the transition before completing any waiter, regardless of
+        # whether status or force registered first.
+        if self.forcing and current["ready"] and self.ui.can_close(self.task):
+            self.armed = True
+            current["state"] = "armed"
         for reply, (previous, timer) in list(self.waiters.items()):
             if reply is not expired:
                 if previous == current or (previous is None and not current["ready"]):
@@ -157,20 +206,27 @@ class Cooperative:
             del self.waiters[reply]
             if previous is not None:
                 reply.set_result(current)
-            elif current["ready"] and self.ui.can_close(self.task):
-                self.armed = True
+            elif current["ready"] and self.armed:
                 self.forcing = None
                 reply.set_result(None)
             else:
                 self.forcing = None
                 reply.set_exception(ValueError(REMAINING))
 
-    def stop(self, error: Exception | None = None) -> None:
+    def fail_waiters(self, error: Exception) -> None:
         for reply, (_, timer) in self.waiters.items():
             GLib.source_remove(timer)
-            reply.set_exception(error or ValueError("Workspace close cancelled"))
+            reply.set_exception(error)
         self.waiters.clear()
         self.forcing = None
+
+    def stop(self) -> None:
+        self.fail_waiters(ValueError("Workspace close cancelled"))
+        try:
+            sway.command(f"atowm_close clear {self.close_id}")
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            # IPC failure must not strand the reservation or its owner lock.
+            logging.warning("Could not clear close requests: %s", error)
 
     def release(self, *, exited: bool = False) -> None:
         del self.ui.closing[self.task.id]
@@ -198,17 +254,10 @@ def coordinate(ui: Shell, task: Task, req: Request) -> object:
         if host is None:
             raise ValueError("Cannot identify the controller launch")
         job = Cooperative(ui, task, host)
-        if action == "status":
-            return job.snapshot()
         if action == "finish":
             raise ValueError("Run atowm close begin first")
-        if action == "begin":
-            if not ui.can_close(task):
-                raise ValueError(ui.keys.last_workspace())
-            job.request_windows(force=False)
-            return None
-    elif action == "begin":
-        return None
-    elif action == "status":
+    if action == "begin":
+        return job.begin()
+    if action == "status":
         return job.status(req.get("wait", 0))
     return job.finish(req.get("force", False))

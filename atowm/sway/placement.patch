@@ -58,7 +58,7 @@
 +	for (struct wlr_xdg_toplevel *parent = toplevel->parent;
 +			!placement.workspace && parent; parent = parent->parent) {
 +		struct sway_view *owner = view_from_wlr_xdg_surface(parent->base);
-+		if (owner && owner->atowm_close_requested && owner->surface && owner->container) {
++		if (owner && owner->atowm_close_id && owner->surface && owner->container) {
 +			struct sway_workspace *ws = owner->container->pending.workspace;
 +			if (ws && ws != seat_get_focused_workspace(input_manager_current_seat())) {
 +				placement.workspace = ws;
@@ -120,7 +120,7 @@
  	if (!sway_assert(view->surface == NULL, "cannot map mapped view")) {
  		return;
  	}
-+	view->atowm_close_requested = false;
++	view->atowm_close_id = 0;
 +	view->atowm_bound = placement != NULL;
  	view->surface = wlr_surface;
  	view_populate_pid(view);
@@ -216,7 +216,7 @@
  
  	bool using_csd;
 +	bool atowm_bound;
-+	bool atowm_close_requested;
++	int64_t atowm_close_id;
  
  	struct timespec urgent;
  	bool allow_request_urgent;
@@ -261,8 +261,8 @@
  
  static void ipc_json_describe_view(struct sway_container *c, json_object *object) {
  	json_object_object_add(object, "pid", json_object_new_int(c->view->pid));
-+	json_object_object_add(object, "atowm_close_requested",
-+			json_object_new_boolean(c->view->atowm_close_requested));
++	json_object_object_add(object, "atowm_close_id",
++			json_object_new_int64(c->view->atowm_close_id));
  
  	const char *app_id = view_get_app_id(c->view);
  	json_object_object_add(object, "app_id",

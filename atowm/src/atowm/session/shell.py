@@ -605,10 +605,10 @@ class Shell:
     def can_close(self, task: Task) -> bool:
         return any(t is not task and t.id not in self.closing for t in self.catalogue.tasks)
 
-    def cancel_close(self, task: Task, *, exited: bool = False) -> None:
+    def cancel_close(self, task: Task, *, unlocking: bool = False) -> None:
         job = self.closing.get(task.id)
-        if isinstance(job, Cooperative):
-            job.release(exited=exited)
+        if isinstance(job, Cooperative) and not (unlocking and job.armed):
+            job.release()
 
     def close_workspace(self, task: Task, *, confirm: bool = False) -> bool:
         if isinstance(self.closing.get(task.id), Closing) or task not in self.catalogue.tasks:
@@ -782,6 +782,10 @@ class Shell:
                     self.notifications.error("Application exited before opening a window", task.title)
                 if job := self.closing.get(task.id):
                     job.changed()
+            # Exit hooks can release the lock before the terminal is reaped.
+            job = self.closing.get(task.id)
+            if isinstance(job, Cooperative) and job.host is process:
+                job.release(exited=True)
             self.hosts.pop(token, None)
             self.control.ended(task, token)
 
@@ -814,8 +818,7 @@ class Shell:
         if op in EDITS or op in GESTURES or op in ("wm", "capture"):
             job = self.closing.get(task.id)
             if op == "wm" and req["action"] == "kill" and isinstance(job, Cooperative):
-                sway.edit(f"{native.selector(task, req['window'])} atowm_close")
-                job.changed()
+                job.request(req["window"])
                 return None
             return native.operate(task, req)
         if op not in ("tab", "split"):
