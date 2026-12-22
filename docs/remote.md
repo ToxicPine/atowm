@@ -231,8 +231,7 @@ atowmctl lock && (
 )
 ```
 
-The first terminal in an empty workspace already owns the lock. Repeating
-`lock` is safe. To hand control to a remote app, run `atowmctl unlock` in
+Repeating `lock` as the owner is safe. To hand control to a remote app, run `atowmctl unlock` in
 the current controller and `atowmctl lock` in the app. A second app cannot
 take the lock away. The lock follows the local terminal or viewer process,
 so a temporary VNC outage preserves ownership. A new viewer after a crash

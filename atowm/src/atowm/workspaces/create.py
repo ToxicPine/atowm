@@ -421,7 +421,7 @@ class Create(Overlay):
         try:
             argv = local_command(self.ui, entries[0])
         except (OSError, ValueError) as error:
-            self.dismiss_error("Could not launch controller", str(error))
+            self.dismiss_error("Could not launch application", str(error))
             return
 
         def prepare() -> Task:

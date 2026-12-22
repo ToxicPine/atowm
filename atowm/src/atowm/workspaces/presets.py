@@ -51,7 +51,6 @@ class Layout:
     def __init__(self, ui: Shell, task: Task, entries: list[Window]) -> None:
         self.ui, self.task, self.entries = ui, task, entries
         self.windows: dict[int, int] = {}
-        self.owner = ""
         self.index = 1
 
     def start(self) -> None:
@@ -61,10 +60,9 @@ class Layout:
         try:
             pid = self.launch(self.entries[0])
         except (ValueError, OSError) as error:
-            self.ui.notifications.error("Could not launch controller", str(error))
+            self.ui.notifications.error("Could not launch application", str(error))
             return
         if pid is not None and len(self.entries) > 1:
-            self.owner = self.ui.control.owners[self.task.id]
             self.ui.starting[pid] = self
 
     def launch(self, entry: Window, request: Request | None = None) -> int | None:
@@ -82,13 +80,10 @@ class Layout:
             argv = local_command(ui, entry)
 
         placement = Placement(task, request) if request else None
-        pid = ui.spawn(task, argv, placement=placement, controller=request is None, viewer=viewer)
+        pid = ui.spawn(task, argv, placement=placement, viewer=viewer)
         if placement:
             placement.result.add_done_callback(lambda result: GLib.idle_add(self.placed, result))
         return pid
-
-    def active(self) -> bool:
-        return self.ui.available(self.task) and self.ui.control.owners.get(self.task.id) == self.owner
 
     def mapped(self, window: int) -> None:
         self.windows[1] = window
@@ -96,7 +91,7 @@ class Layout:
 
     def advance(self) -> None:
         # Serialize reservations so each split and resize precedes the next.
-        while self.active() and self.index < len(self.entries):
+        while self.ui.available(self.task) and self.index < len(self.entries):
             entry = self.entries[self.index]
             self.index += 1
             anchor = entry.get("rightOf") or entry.get("below") or entry["tabWith"]
@@ -112,7 +107,7 @@ class Layout:
                 self.failed(error)
 
     def placed(self, result: Future[dict[str, int]]) -> None:
-        if not self.active():
+        if not self.ui.available(self.task):
             return
         try:
             window = result.result()["window"]

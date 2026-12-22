@@ -512,12 +512,10 @@ class Shell:
         if action in ("horizontal", "vertical"):
             sway.command({"horizontal": "split h", "vertical": "split v"}[action])
         tree = sway.query("get_tree") if action == "tab" else None
-        controller = task.id not in self.control.owners and self.empty(task, tree)
         self.spawn(
             task,
             terminal_command(task.project),
             anchor=sway.prepare_tab(tree) if tree is not None else None,
-            controller=controller,
         )
 
     def output(self, task: Task) -> str | None:
@@ -644,19 +642,16 @@ class Shell:
         """Run the initial command on explicit launch, independently of navigation."""
         self.open(task)
         if self.current is task and task.id not in self.closing:
-            self.spawn(task, task.command, controller=True)
-
-    def empty(self, task: Task, tree: sway.Node | None = None) -> bool:
-        return not self.launching(task) and not sway.windows(sway.subtree(task, tree))
+            self.spawn(task, task.command)
 
     def launching(self, task: Task) -> bool:
         return any(t is task for t, _, _ in self.pending.values()) or any(
             p.task is task for p in self.placements
         )
 
-    def cancel_placements(self, task: Task) -> None:
+    def cancel_placements(self, task: Task, token: str | None = None) -> None:
         for placement in self.placements:
-            if placement.task is task:
+            if placement.task is task and (token is None or placement.token == token):
                 placement.cancel()
 
     def new_viewer(self, task: Task, desktop: str, name: str) -> tuple[list[str], RemoteSession]:
@@ -684,7 +679,6 @@ class Shell:
         argv: list[str],
         *,
         anchor: int | None = None,
-        controller: bool = False,
         cwd: str | None = None,
         placement: Placement | None = None,
         viewer: RemoteSession | None = None,
@@ -696,9 +690,8 @@ class Shell:
         if viewer and viewer.session in self.viewers:
             return None
         cwd = cwd or task.cwd
-        variables: dict[str, str] = {}
+        variables = self.control.grant(task)
         try:
-            variables = self.control.grant(task, controller=controller)
             env = {**os.environ, **variables, "PWD": cwd}
             if remote:
                 env.update(remote.environment())
@@ -708,8 +701,7 @@ class Shell:
                 else subprocess.Popen(argv, cwd=cwd, start_new_session=True, env=env)
             )
         except (OSError, ValueError) as e:
-            if variables:
-                self.control.ended(task, variables["ATOWM_TOKEN"], launched=False)
+            self.control.ended(task, variables["ATOWM_TOKEN"])
             if placement:
                 placement.channel.close()
                 raise
@@ -728,7 +720,7 @@ class Shell:
             if not placement:
                 self.pending.pop(process.pid, None)
                 if self.starting.pop(process.pid, None) and self.available(task):
-                    self.notifications.error("Controller exited before opening a window", task.title)
+                    self.notifications.error("First application exited before opening a window", task.title)
                 if job := self.closing.get(task.id):
                     job.changed()
             self.control.ended(task, variables["ATOWM_TOKEN"])

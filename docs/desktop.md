@@ -16,7 +16,7 @@ For a local project, press **Super+N** and type a name, abbreviation or director
 
 You can also choose **Browse** to find a folder in the Workspace dialog. **Select** opens the project options. **Esc** returns to your search and keeps the query.
 
-Leave the name blank to use the preset name or **Terminal**. Additional unnamed workspaces in the same project get a number, such as **Terminal 2**. A new workspace starts idle in **Active**. The first window holds the [controller lock](controllers.md) and can rename the workspace with `atowmctl title -- "Fare checks"` and start its timer with `atowmctl working`.
+Leave the name blank to use the preset name or **Terminal**. Additional unnamed workspaces in the same project get a number, such as **Terminal 2**. A new workspace starts idle in **Active**. Run `atowmctl lock` in a terminal to [claim control](controllers.md), then use `atowmctl title -- "Fare checks"` to rename the workspace or `atowmctl working` to start its timer.
 
 | Checkout | What opens |
 | --- | --- |

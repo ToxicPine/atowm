@@ -1,8 +1,8 @@
 # Controllers
 
-Each workspace has one controller. The first terminal or configured app acquires the lock before it starts, including when reopening from history. Commands and agents launched inside that terminal inherit control. Other terminals opened through atowm get separate tokens.
+Workspaces start unlocked, including those reopened from History. Run `atowmctl lock` in any workspace terminal to claim control. Programs started there share its token. Other terminals get their own tokens.
 
-To switch controllers, close the first terminal or run `atowmctl unlock` in it. In the other terminal, run `atowmctl lock`. Repeating `lock` as the owner succeeds. Only the owner can release control, report status, remember or close the workspace, inspect windows or send input.
+Only the owner can report status, save history, close the workspace or control windows. Repeating `lock` as the owner succeeds. To hand off control, close the owning terminal or run `atowmctl unlock` there, then claim the lock elsewhere.
 
 The broker creates an empty, private lock file beside its socket and removes it when the owning app exits, even after a crash. Bash scripts that want to release control earlier can use an exit trap in the shell that should own it.
 
@@ -43,7 +43,7 @@ programs.atowm = {
 };
 ```
 
-This replaces `programs.atowm.controllers`. Move each command to a one-window preset like `Terminal` above. The first window takes the lock before launch, so programs started inside Kitty inherit control.
+This replaces `programs.atowm.controllers`. Move each command to a one-window preset like `Terminal` above.
 
 Each window sets exactly one target.
 
@@ -58,13 +58,14 @@ Remote targets belong only in `remote`. Local windows there start in your home d
 
 Windows are numbered from 1 and open in order. Each later window sets one of `rightOf`, `below` or `tabWith` to an earlier number. `size` is the new pane's percentage of its split.
 
-Use foreground applications that open their own tiled Wayland window. If one fails to open, the windows that reference it are skipped. Closing the workspace or releasing control stops the remaining launches. A preset runs only at creation, never when switching, reconnecting or resuming from History.
+Use foreground applications that open their own tiled Wayland window. If one fails to open, the windows that reference it are skipped. Closing the workspace stops the remaining launches. A preset runs only at creation, never when switching, reconnecting or resuming from History.
 
 ## Report task status
 
 Use [atowmctl](../tools/README.md) in shell hooks or import `atowm_tools` from Python. Both use the workspace inherited from the launching app. The desktop package includes `atowmctl`. To build just the client, run `nix build .#tools` from the repository root.
 
 ```sh
+atowmctl lock || exit 1
 atowmctl title -- "Review index rebuild"
 atowmctl working
 if make test; then
@@ -93,7 +94,7 @@ The controller can use `atowm close` to close its workspace without a confirmati
 
 The [OpenCode plugin](examples/atowm.js) calls `atowmctl` for you. It follows one top-level conversation per OpenCode process. The session title becomes the workspace title, a busy turn starts the timer and permission requests appear in the notification inbox. The completion check means the turn ended without a session error. Check the conversation for the actual test results.
 
-To try it with OpenCode 1.19.3, copy the file to `~/.config/opencode/plugins/atowm.js` and start `opencode` in the terminal holding the controller lock. Use a local process that inherits the workspace environment. Once the session has a title, the plugin saves `kitty opencode --session <id>` for **Super+R**. Change `kitty` in the example if you use another terminal.
+To try it with OpenCode 1.19.3, copy the file to `~/.config/opencode/plugins/atowm.js` and start `opencode` in a local workspace terminal. The plugin requests the lock on startup. If another terminal owns it, OpenCode still runs without controlling the workspace. Once the session has a title, the plugin saves `kitty opencode --session <id>` for **Super+R**. Change `kitty` in the example if you use another terminal.
 
 ## Resume a session
 
@@ -104,7 +105,7 @@ Open workspaces persist across logins. To save a separate entry in **Super+R** h
 This Bash exit hook saves a command to reopen the current checkout in Vim. It ignores further hangups during the save and disconnects from the closing terminal.
 
 ```bash
-trap '
+atowmctl lock && trap '
   trap "" HUP
   trap - EXIT
   exec atowm remember --title "Review sidebar" -- kitty vim atowm/src/atowm/workspaces/rail.py </dev/null >/dev/null 2>&1

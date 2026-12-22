@@ -42,11 +42,12 @@ class Remote(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             ui = Mock()
             control = Control(Path(folder) / "broker", ui, lambda f: f())
-            token = control.grant(Task("l", "Home", "", folder, ["kitty"]), controller=True)
+            token = control.grant(Task("l", "Home", "", folder, ["kitty"]))["ATOWM_TOKEN"]
+            control.prepare(dict(op="lock", token=token))
             with self.assertRaisesRegex(ValueError, "remote launch"):
-                control.prepare(dict(op="remember", remote=True, token=token["ATOWM_TOKEN"]))
+                control.prepare(dict(op="remember", remote=True, token=token))
             with self.assertRaisesRegex(ValueError, "workspace is local"):
-                control.prepare(dict(op="refresh-apps", token=token["ATOWM_TOKEN"]))
+                control.prepare(dict(op="refresh-apps", token=token))
             ui.catalogue.remember.assert_not_called()
             with self.assertRaises(ValueError):
                 Launch("a", "Bad", "ssh://-invalid", folder, ["false"]).recreate()
@@ -67,7 +68,8 @@ class Remote(unittest.TestCase):
             control = Control(Path(root) / "broker", ui, lambda f: f())
             control.start()
             self.addCleanup(control.close)
-            first = control.grant(task, controller=True)["ATOWM_TOKEN"]
+            first = control.grant(task)["ATOWM_TOKEN"]
+            control.prepare(dict(op="lock", token=first))
             grant = control.grant(task)
             with patch.dict(os.environ, grant, XDG_RUNTIME_DIR=root), reports() as path:
 
