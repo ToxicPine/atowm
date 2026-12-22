@@ -3,6 +3,7 @@
   program = "opencode";
   launcher = "atowm-opencode";
   title = "OpenCode";
+  icon = ./opencode.png;
   extras = [ "opencode" ];
   entry = ./ssh.py;
   # Prefer this launcher over the standalone 1.19 helper bundled with Codex.
