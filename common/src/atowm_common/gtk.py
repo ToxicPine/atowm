@@ -1,8 +1,7 @@
 """GTK 3 styles shared by the desktop and standalone viewer."""
 
-import tomllib
+import json
 from dataclasses import dataclass
-from importlib.resources import files
 from pathlib import Path
 
 import gi
@@ -30,8 +29,8 @@ class NoticeStyle:
     typing_limit: int
 
 
-with files("atowm_common").joinpath("ui.toml").open("rb") as source:
-    _theme = tomllib.load(source)
+# Nix compiles common/ui.toml, which the greeter shares.
+_theme = json.loads(Path(__file__).with_name("ui.json").read_text())
 
 NOTICE = NoticeStyle(**_theme["notice"])
 VIGNETTE: list[list[float]] = _theme["vignette"]["stops"]

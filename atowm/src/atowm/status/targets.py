@@ -8,9 +8,9 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 
 from atowm.reading import Failed, Reading, Ready, Unavailable
-from atowm.status import displays, system
+from atowm.status import audio, displays
 from atowm.status.capture import PipeWire, Sink
-from atowm.status.device import Device, Report, error_detail
+from atowm.status.device import Device, Level, Report, error_detail
 
 type Target = Sink | displays.Display
 
@@ -26,7 +26,7 @@ class Inventory:
         return next((o.display for o in self.outputs if o.origin == origin), None)
 
 
-class LevelDevice(Device[system.Level]):
+class LevelDevice(Device[Level]):
     def __init__(self, group: Targets, target: Target) -> None:
         self.group, self.target = group, target
         self.blocked = ""
@@ -43,7 +43,7 @@ class LevelDevice(Device[system.Level]):
             absent="No brightness control",
         )
 
-    def publish(self, reading: Reading[system.Level]) -> None:
+    def publish(self, reading: Reading[Level]) -> None:
         if self.blocked:
             # A probe started before the output went away cannot re-enable it.
             reading = Failed(self.blocked)
@@ -66,13 +66,13 @@ class LevelDevice(Device[system.Level]):
                 lambda: self.level(muted=muted), replace(self.current.value, muted=muted), key="mute"
             )
 
-    def level(self, percent: int | None = None, *, muted: bool | None = None) -> system.Level | None:
+    def level(self, percent: int | None = None, *, muted: bool | None = None) -> Level | None:
         target = self.target
         if self.stopped:
             raise ValueError("Device disconnected")
         if isinstance(target, Sink):
             self.group.check_sink(target)
-            return system.volume(target, percent, muted=muted)
+            return audio.volume(target, percent, muted=muted)
         if self.blocked:
             raise ValueError(self.blocked)
         if not target.connector:
@@ -113,7 +113,7 @@ class Targets(Device[Inventory]):
         if not sinks:
             return None
         try:
-            ident = system.default_sink()
+            ident = audio.default_sink()
         except (OSError, subprocess.SubprocessError, ValueError) as error:
             return Inventory(sinks, issue=error_detail(error))
         default = next((s for s in sinks if s.ident == ident), None)
@@ -203,7 +203,7 @@ class Targets(Device[Inventory]):
     def route(self, target: Sink) -> None:
         def select() -> Inventory:
             self.check_sink(target)
-            system.select_sink(target)
+            audio.select_sink(target)
             return Inventory(self.check_sink(target), target)
 
         if not isinstance(self.current, Unavailable):

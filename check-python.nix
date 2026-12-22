@@ -10,5 +10,6 @@ in runCommand "atowm-types" { nativeBuildInputs = [ ty ruff ]; } ''
   cd ${src}
   ty check --python ${devEnv} --error-on-warning .
   ruff check --no-cache .
+  ruff format --check --no-cache atowm/src common/src tools/src
   touch "$out"
 ''

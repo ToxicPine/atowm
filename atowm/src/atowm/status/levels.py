@@ -6,8 +6,9 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from atowm.reading import Failed, Reading, Unavailable
-from atowm.status import displays, system
+from atowm.status import displays
 from atowm.status.capture import Sink
+from atowm.status.device import Level
 from atowm.status.targets import Inventory, Target
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, Gtk, Pango
@@ -60,7 +61,7 @@ class Slider(Gtk.Box):
     def focus_changed(self, *_: object) -> None:
         set_class(self, "adjusting", self.scale.has_focus())
 
-    def display(self, level: system.Level | None) -> None:
+    def display(self, level: Level | None) -> None:
         self.set_sensitive(level is not None)
         with self.scale.handler_block(self.handler):
             step = max(1, 100 / level.maximum) if level else 1
@@ -84,7 +85,7 @@ ROW_HEIGHT = 72
 class LevelRow:
     def __init__(self, group: Levels, target: Target) -> None:
         self.group, self.target = group, target
-        self.level: system.Level | None = None
+        self.level: Level | None = None
         self.device = group.inventory.levels[target]
         self.widget = box(spacing=12, style="levelRow")
         self.widget.set_size_request(-1, ROW_HEIGHT)
@@ -141,7 +142,7 @@ class LevelRow:
         self.choose.set_tooltip_text(description)
         self.choose.get_accessible().set_name(description)
 
-    def settled(self, reading: Reading[system.Level]) -> None:
+    def settled(self, reading: Reading[Level]) -> None:
         if isinstance(reading, Unavailable) or not reading.pending:
             self.slider.get_style_context().remove_class("pulse")
             if self.group.selected == self.target:
@@ -151,7 +152,7 @@ class LevelRow:
         else:
             self.display(None, reading.message)
 
-    def display(self, level: system.Level | None, reason: str = "") -> None:
+    def display(self, level: Level | None, reason: str = "") -> None:
         self.level = level
         self.choose.set_sensitive(level is not None)
         self.slider.set_visible(level is not None)

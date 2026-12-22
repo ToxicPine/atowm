@@ -79,7 +79,7 @@ class Layout:
         else:
             argv = local_command(ui, entry)
 
-        placement = Placement(task, request) if request else None
+        placement = Placement(task, request, self.ui.environment.runtime) if request else None
         pid = ui.spawn(task, argv, placement=placement, viewer=viewer)
         if placement:
             placement.result.add_done_callback(lambda result: GLib.idle_add(self.placed, result))

@@ -2,23 +2,24 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import re
-import subprocess
 import threading
 from collections.abc import Callable
-from typing import TypedDict
+from typing import TypedDict, cast
 
-from atowm_common.sway import Input
+from atowm_common.sway import Input, Subscription
 from atowm_common.sway import Node as Node
 from atowm_common.sway import command as command
 from atowm_common.sway import edit as edit
 from atowm_common.sway import nodes as nodes
 from atowm_common.sway import query as query
+from atowm_common.sway import use as use
 from atowm_common.sway import windows as windows
 
 from atowm.model import Task
+
+EVENTS = ("workspace", "output", "input", "binding", "window", "shutdown", "tick")
 
 
 class Event(TypedDict, total=False):
@@ -150,7 +151,7 @@ class Events:
     ) -> None:
         self.dispatch, self.handler = dispatch, handler
         self.closed = threading.Event()
-        self.process: subprocess.Popen[bytes] | None = None
+        self.stream: Subscription | None = None
         self.thread = threading.Thread(target=self.listen, daemon=True, name="sway-events")
         self.thread.start()
 
@@ -161,37 +162,21 @@ class Events:
     def listen(self) -> None:
         # Sway sends a first tick after installing the subscription. Resync
         # then, so a change in the startup or reconnect gap cannot be missed.
-        command = [
-            "swaymsg",
-            "-r",
-            "-m",
-            "-t",
-            "subscribe",
-            '["workspace","output","input","binding","window","shutdown","tick"]',
-        ]
         delay = 0.25
         while not self.closed.is_set():
             try:
-                with subprocess.Popen(command, stdout=subprocess.PIPE) as process:
-                    self.process = process
-                    assert process.stdout
-                    try:
-                        if self.closed.is_set():
+                with Subscription(*EVENTS) as self.stream:
+                    if self.closed.is_set():
+                        return
+                    for event in self.stream:
+                        if event.get("first"):
+                            delay = 0.25
+                        self.dispatch(self.deliver, cast(Event, event))
+                        if event.get("change") == "exit":
                             return
-                        for line in process.stdout:
-                            event: Event = json.loads(line)
-                            if not isinstance(event, dict):
-                                raise ValueError("Invalid Sway event")
-                            if event.get("first"):
-                                delay = 0.25
-                            self.dispatch(self.deliver, event)
-                            if event.get("change") == "exit":
-                                return
-                    finally:
-                        process.terminate()
-                        self.process = None
             except (OSError, ValueError) as error:
-                logging.warning("Sway event stream interrupted: %s", error)
+                if not self.closed.is_set():
+                    logging.warning("Sway event stream interrupted: %s", error)
             if not self.closed.is_set():
                 self.dispatch(self.deliver, Event(change="disconnected"))
             self.closed.wait(delay)
@@ -199,6 +184,6 @@ class Events:
 
     def close(self) -> None:
         self.closed.set()
-        if process := self.process:
-            process.terminate()
+        if self.stream:
+            self.stream.close()
         self.thread.join(timeout=1)

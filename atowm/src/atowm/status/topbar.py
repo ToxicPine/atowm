@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from math import ceil, tau
 
@@ -279,7 +279,7 @@ class TopBars:
         catalogue: Catalogue,
         system: SystemState,
         action: Callable[[str, Gdk.Monitor], None],
-        status_items: list[str],
+        status_items: Iterable[str],
         *,
         options: BarOptions,
         keys: Keybindings = DEFAULTS,

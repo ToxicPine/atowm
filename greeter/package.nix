@@ -15,7 +15,7 @@ let
     systemctl = lib.getExe' systemd "systemctl";
   });
   palette = callPackage ../common/palette.nix { };
-  ui = builtins.fromTOML (builtins.readFile ../common/src/atowm_common/ui.toml);
+  ui = builtins.fromTOML (builtins.readFile ../common/ui.toml);
   artwork = callPackage ../art/boot-login.nix { };
   theme = runCommand "atowm-login-theme" { } ''
     mkdir -p "$out"

@@ -30,12 +30,8 @@ class Options:
     showShortcutHints: bool = True
 
     def __post_init__(self) -> None:
-        if type(self.maxDockedRows) is not int or self.maxDockedRows < 1:
-            raise ValueError("sidebar.maxDockedRows must be a positive integer")
-        if not isinstance(self.showToggleButton, bool):
-            raise ValueError("sidebar.showToggleButton must be a boolean")
-        if not isinstance(self.showShortcutHints, bool):
-            raise ValueError("sidebar.showShortcutHints must be a boolean")
+        if self.maxDockedRows < 1:
+            raise ValueError("sidebar.maxDockedRows must be positive")
 
 
 class Monitors:
@@ -239,8 +235,8 @@ class Rail(Gtk.Stack):
         self.window.set_visible(not collapsed or self.edge is not None)
 
 
-def task_actions(ui: Shell, task: Task) -> ActionMenu:
-    actions = ActionMenu("Task actions")
+def task_actions(ui: Shell, task: Task, offset: int) -> ActionMenu:
+    actions = ActionMenu("Task actions", offset=offset)
     actions.add_action(
         "Unpin" if task.pinned else "Pin", glyphs.PIN, lambda: ui.edit_workspace(task, "pin")
     )
@@ -282,11 +278,10 @@ class Row(Gtk.Box):
         self.open_button.add(details)
         self.open_button.connect("clicked", lambda _: ui.open(task))
         content.add(self.open_button)
-        self.actions = task_actions(ui, task)
+        self.actions = task_actions(ui, task, chrome.RIM + inset)
         self.actions.set_halign(Gtk.Align.END)
         self.actions.set_valign(Gtk.Align.START)
         self.actions.set_margin_end(inset)
-        self.actions.menu.set_property("rect-anchor-dx", chrome.RIM + inset)
         # Keep the project line outside the menu's anchor rectangle.
         self.actions.set_margin_top(27)
         content.add_overlay(self.actions)

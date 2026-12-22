@@ -228,7 +228,7 @@ Use a separate Wayland instance. Later windows opened through the same private W
 
 ## Controller protocol
 
-After upgrading, restart the session and use the matching CLI. The broker rejects obsolete display, tile and app arguments.
+Use the CLI from the same build as the running session. The broker rejects unknown operations and arguments.
 
 | Variable | Meaning |
 | --- | --- |

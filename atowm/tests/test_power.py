@@ -24,7 +24,9 @@ class PowerProfiles(unittest.TestCase):
         with patch.object(power, "call", side_effect=[GLib.Variant("()", ()), reply]):
             with self.assertRaisesRegex(ValueError, "did not confirm"):
                 power.profiles("balanced")
-        with patch.object(power, "call", side_effect=[GLib.Variant("()", ()), GLib.Error(), reply]) as bus:
+        with patch.object(
+            power, "call", side_effect=[GLib.Variant("()", ()), GLib.Error(), reply]
+        ) as bus:
             self.assertEqual(power.profiles("vendor-quiet").active, "vendor-quiet")
             self.assertEqual([c.args[3] for c in bus.call_args_list], ["Set", "GetAll", "GetAll"])
         props["ActiveProfile"] = GLib.Variant("s", "missing")

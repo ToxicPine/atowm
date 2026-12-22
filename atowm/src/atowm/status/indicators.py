@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from math import tau
 
@@ -13,7 +14,6 @@ from atowm.model import Catalogue
 from atowm.reading import Unavailable
 from atowm.status.capture import Source
 from atowm.status.device import Device, Report
-from atowm.status.devices import device_state
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gtk
 from atowm.ui.motion import FEEDBACK, Transition, enabled
@@ -29,14 +29,20 @@ INDICATORS = {
 class CaptureControl(Device[bool]):
     """Keep the previous slash until the privacy change is confirmed."""
 
-    def __init__(self, source: Source, pool: ThreadPoolExecutor, report: Report) -> None:
-        self.source = source
+    def __init__(
+        self,
+        source: Source,
+        pool: ThreadPoolExecutor,
+        report: Report,
+        operation: Callable[[bool | None], bool | None],
+    ) -> None:
+        self.source, self.operation = source, operation
         self.no_input = False
         super().__init__(
             pool,
             report,
             source.lower(),
-            lambda: None if self.no_input else device_state(source, None),
+            lambda: None if self.no_input else self.operation(None),
             absent="Camera service missing" if source == Source.CAMERA else "No microphone",
         )
 
@@ -54,7 +60,7 @@ class CaptureControl(Device[bool]):
             self.report(f"Could not change {self.name}", self.current.message)
         elif self.ready:
             target = not self.enabled
-            self.submit(lambda: device_state(self.source, target), target)
+            self.submit(lambda: self.operation(target), target)
 
     def confirmed_write(self, value: bool) -> bool:
         if not isinstance(self.current, Unavailable) and value != self.current.value:

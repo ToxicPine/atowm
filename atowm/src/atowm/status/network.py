@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 import socket
 import subprocess
@@ -13,6 +12,7 @@ from typing import TypedDict
 
 import netifaces
 
+from atowm.environment import UNTRANSLATED
 from atowm.status.dbus import PROPERTIES
 from atowm.status.dbus import call as read
 from atowm.ui.bindings import GLib
@@ -124,7 +124,7 @@ def wifi(name: str) -> Link:
             ["iw", "dev", name, "link"],
             stderr=subprocess.DEVNULL,
             timeout=1,
-            env={**os.environ, "LC_ALL": "C"},
+            env=UNTRANSLATED,
         )
     except (OSError, subprocess.SubprocessError):
         return Link("Wi-Fi")

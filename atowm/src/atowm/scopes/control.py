@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from atowm_common.protocol import MAX_REQUEST_BYTES, NotPlaced, OutcomeUnknown
 
+from atowm.environment import HOME
 from atowm.model import TASK_ACTIONS, Launch, Task
 from atowm.scopes.protocol import Request, parse_request
 
@@ -88,13 +89,15 @@ class Control:
             # Fix the local executable and keep peer arguments behind the separator.
             options = ["--cwd", directory] if directory else []
             argv = ["on-remote", *options, "--", *argv]
-            cwd = str(Path.home())
+            cwd = str(HOME)
         else:
             cwd = req.get("cwd", task.cwd)
             if not Path(cwd).is_absolute():
                 raise ValueError("A resume directory must be an absolute path")
         branch = "" if task.remote else self.ui.activity.worktrees.branch(cwd)
-        self.ui.catalogue.remember(Launch.from_task(task, cwd, req.get("title", ""), argv, branch=branch))
+        self.ui.catalogue.remember(
+            Launch.from_task(task, cwd, req.get("title", ""), argv, branch=branch)
+        )
         self.ui.history_changed()
 
     def prepare(self, req: Request) -> object:
@@ -197,11 +200,12 @@ class Control:
             daemon_threads = True
 
         self.server = Server(self.path, Handler)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        # close() wakes the listener itself, so an idle broker never needs to poll.
+        threading.Thread(target=self.server.serve_forever, args=(3600,), daemon=True).start()
 
     def close(self) -> None:
-        # On Linux shutting down the listener wakes serve_forever's poll
-        # immediately. Existing client sockets are independent of the listener.
+        # On Linux shutting down the listener wakes serve_forever immediately.
+        # Existing client sockets are independent of the listener.
         with suppress(OSError):
             self.server.socket.shutdown(socket.SHUT_RDWR)
         self.server.shutdown()

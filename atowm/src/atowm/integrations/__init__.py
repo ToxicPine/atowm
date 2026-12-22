@@ -1,6 +1,6 @@
 """Known optional integrations. Configuration selects names, never import paths."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from atowm.integrations.waterfall import Waterfall
 from atowm.keybindings import DEFAULTS, Keybindings
@@ -10,7 +10,7 @@ PROVIDERS: dict[str, type[StatusItem]] = {"waterfall": Waterfall}
 
 
 def load(
-    names: list[str], changed: Callable[[], None], keys: Keybindings = DEFAULTS
+    names: Iterable[str], changed: Callable[[], None], keys: Keybindings = DEFAULTS
 ) -> dict[str, StatusItem]:
     for name in names:
         if name not in PROVIDERS:

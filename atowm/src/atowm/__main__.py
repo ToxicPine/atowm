@@ -27,12 +27,25 @@ def main() -> None:
     sub.add_parser("status", help="show this workspace's title and live state as JSON")
     sub.add_parser("tree")
     close = sub.add_parser("close", help="close this workspace or coordinate its shutdown")
-    close.add_argument("action", nargs="?", choices=CLOSE_ACTIONS,
-                       help="begin closes peers, finish waits for your terminal to exit")
-    close.add_argument("--wait", type=int, metavar="SECONDS", default=argparse.SUPPRESS,
-                       help=f"wait for a status change (1–{MAX_CLOSE_WAIT} seconds)")
-    close.add_argument("--force", action="store_true", default=argparse.SUPPRESS,
-                       help="disconnect remaining local clients on finish (unsaved work may be lost)")
+    close.add_argument(
+        "action",
+        nargs="?",
+        choices=CLOSE_ACTIONS,
+        help="begin closes peers, finish waits for your terminal to exit",
+    )
+    close.add_argument(
+        "--wait",
+        type=int,
+        metavar="SECONDS",
+        default=argparse.SUPPRESS,
+        help=f"wait for a status change (1–{MAX_CLOSE_WAIT} seconds)",
+    )
+    close.add_argument(
+        "--force",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="disconnect remaining local clients on finish (unsaved work may be lost)",
+    )
     tab = sub.add_parser("tab")
     split = sub.add_parser("split")
     for p in (tab, split):
@@ -100,9 +113,13 @@ def main() -> None:
                 p.add_argument("steps", type=int, nargs="?", default=1, help="wheel steps (1–100)")
     args = parser.parse_args()
     if args.op == "session":
+        from atowm.environment import Environment
+
+        # Report a broken environment before loading GTK, which would fail on it too.
+        environment = Environment.read()
         from atowm.session.shell import run
 
-        return run(args.config)
+        return run(args.config, environment)
     # REMAINDER keeps the separator only when it is the first positional.
     # For split, argparse already consumes it after the axis.
     if args.op == "tab" and args.command[:1] == ["--"]:

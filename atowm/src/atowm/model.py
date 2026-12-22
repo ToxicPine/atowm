@@ -12,11 +12,13 @@ from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import Any, TypeIs, get_args
 
-from atowm_common import DEFAULT_TERMINAL as DEFAULT_TERMINAL
+from atowm_common import DEFAULT_TERMINAL
 from atowm_common.protocol import RUN_ACTIONS, InactiveState
 from atowm_viewer import Target
 
+from atowm.environment import HOME
 from atowm.projects import short_path
+from atowm.schema import Shape, check
 
 TASK_ACTIONS = (*RUN_ACTIONS, "attention", "ack", "title", "remember", "close")
 _INACTIVE_STATES = get_args(InactiveState)
@@ -108,13 +110,16 @@ class Task:
 
     @classmethod
     def for_remote(cls, task_id: str, project: str) -> Task:
-        return cls(task_id, "", project, str(Path.home()), terminal_command(project))
+        return cls(task_id, "", project, str(HOME), terminal_command(project))
 
     @classmethod
     def restored(cls, raw: dict[str, Any]) -> Task:
-        outcome = raw.get("outcome")
-        values = {k: v for k, v in raw.items() if k in _TASK_FIELDS}
-        return cls(**values, run=outcome if is_inactive(outcome) else "idle")
+        outcome = raw.pop("outcome") or "idle"
+        if not is_inactive(outcome):
+            raise ValueError(f"Unknown outcome: {outcome}")
+        if raw["status"] not in ("active", "snoozed"):
+            raise ValueError(f"Unknown status: {raw['status']}")
+        return cls(**raw, run=outcome)
 
     @property
     def remote(self) -> Target | None:
@@ -122,7 +127,7 @@ class Task:
 
     @property
     def is_home(self) -> bool:
-        return not self.project and self.cwd == str(Path.home())
+        return not self.project and self.cwd == str(HOME)
 
     @property
     def elapsed(self) -> str:
@@ -225,49 +230,68 @@ class Launch:
         # Exclude derived search fields. The synchronous encoder only reads argv.
         return {name: getattr(self, name) for name in _LAUNCH_FIELDS}
 
-    @classmethod
-    def restored(cls, raw: dict[str, Any]) -> Launch:
-        if not _LAUNCH_KEYS.issuperset(raw):
-            raw = {k: v for k, v in raw.items() if k in _LAUNCH_KEYS}
-        return cls(**raw)
-
     def recreate(self) -> Task:
         if self.project.startswith("ssh://"):
             Target.parse(self.project)
         return Task(uid(), self.title, self.project, self.cwd, self.command.copy())
 
 
-_TASK_FIELDS = frozenset(f.name for f in fields(Task) if f.name != "run")
 _LAUNCH_FIELDS = tuple(f.name for f in fields(Launch))
-_LAUNCH_KEYS = frozenset(_LAUNCH_FIELDS)
 _encode = json.JSONEncoder(separators=(",", ":")).encode
+_SAVED: Shape = {
+    "projects": [str],
+    "history": [
+        {
+            "origin": str,
+            "title": str,
+            "project": str,
+            "cwd": str,
+            "command": [str],
+            "saved": (float, int),
+            "branch": str,
+        }
+    ],
+    "appearance": {str: bool},
+    "tasks": [
+        {
+            "id": str,
+            "title": str,
+            "project": str,
+            "cwd": str,
+            "command": [str],
+            "status": str,
+            "pinned": bool,
+            "attention": str,
+            "outcome": str,
+        }
+    ],
+}
 
 
 class Catalogue:
-    def __init__(self, path: Path | None = None) -> None:
-        self.path = path or Path(os.getenv("XDG_STATE_HOME", Path.home() / ".local/state")) / "atowm"
-        self.file = self.path / "tasks.json"
-        data = json.loads(self.file.read_text()) if self.file.exists() else {}
-        # Upgrade the old default and bundled OpenCode hook. Leave custom
-        # controller commands alone, including terminal-specific options.
-        for group in ("tasks", "history"):
-            for entry in data.get(group, []):
-                match entry.get("command"):
-                    case ["foot"] | ["foot", "opencode", "--session", _]:
-                        if not remote_project(entry["project"]):
-                            entry["command"][0] = DEFAULT_TERMINAL
-        self.appearance: dict[str, bool] = data.get("appearance", {})
-        self.projects: list[str] = data.get("projects", [])
-        self.history = [Launch.restored(entry) for entry in data.get("history", [])]
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.file = path / "tasks.json"
+        self.projects: list[str] = []
+        self.history: list[Launch] = []
+        self.appearance: dict[str, bool] = {}
+        self.tasks: list[Task] = []
         self._history_snapshot: list[tuple[Launch, list[str]]] = []
         self._history_json = "[]"
-        self.tasks: list[Task] = []
-        for raw in data.get("tasks", []):
-            task = Task.restored(raw)
-            if task.status == "settled":  # Migrate old catalogues without launching anything.
-                self.history.append(Launch.from_task(task))
-            else:
-                self.tasks.append(task)
+        if self.file.exists():
+            self._restore()
+
+    def _restore(self) -> None:
+        """Refuse a file this version did not write. Saving over it would lose workspaces."""
+        try:
+            data = json.loads(self.file.read_text())
+            check(data, _SAVED, "catalogue")
+            self.projects = data["projects"]
+            self.history = [Launch(**entry) for entry in data["history"]]
+            self.appearance = data["appearance"]
+            self.tasks = [Task.restored(entry) for entry in data["tasks"]]
+        except ValueError as error:
+            raise ValueError(f"Cannot read workspaces from {self.file}: {error}") from error
 
     def default_title(self, project: str, app: str) -> str:
         """Keep unnamed workspaces distinguishable under the same project label."""
@@ -292,7 +316,7 @@ class Catalogue:
         self.add(task, register=True)
 
     def new_home(self) -> Task:
-        return Task(uid(), self.default_title("", "Home"), "", str(Path.home()), [DEFAULT_TERMINAL])
+        return Task(uid(), self.default_title("", "Home"), "", str(HOME), [DEFAULT_TERMINAL])
 
     def add_home(self) -> Task:
         task = self.new_home()

@@ -72,6 +72,12 @@ class CooperativeClose(unittest.TestCase):
             self.job.changed()
             self.assertIsNone(forced.result(timeout=0))
             for waiter in (before, after):
-                self.assertEqual(waiter.result(timeout=0), {
-                    "state": "armed", "ready": True, "remaining": [], "pending": [],
-                })
+                self.assertEqual(
+                    waiter.result(timeout=0),
+                    {
+                        "state": "armed",
+                        "ready": True,
+                        "remaining": [],
+                        "pending": [],
+                    },
+                )
