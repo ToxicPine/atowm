@@ -72,6 +72,7 @@ def reference(keys: Keybindings) -> tuple[tuple[Shortcuts, ...], tuple[Shortcuts
         (
             "Devices",
             rows(
+                ("keyboard", "Keyboard input"),
                 ("microphone", "Mute / unmute default microphone"),
                 ("camera", "Enable / disable cameras"),
             ),

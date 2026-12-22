@@ -11,9 +11,8 @@ from atowm.status.dbus import PROPERTIES, call
 from atowm.status.device import Device, Report
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, GLib, Gtk
-from atowm.ui.overlay import Overlay, Results
-from atowm.ui.picker import PickerRows
-from atowm.ui.widgets import box, clipped_label, label, selection_index
+from atowm.ui.picker import ChoicePicker
+from atowm.ui.widgets import box, clipped_label
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -77,24 +76,11 @@ class PowerProfiles(Device[Profiles]):
             self.submit(lambda: profiles(mode), replace(state, active=mode))
 
 
-class PowerMode(Overlay):
+class PowerMode(ChoicePicker):
     def __init__(self, ui: Shell, monitor: Gdk.Monitor | None) -> None:
-        super().__init__(ui, "Power mode", "atowm-power", 334, ui.clear_prompt, monitor)
-        self.scroll = Results(ui.catalogue)
-        self.rows = PickerRows(self.scroll)
-        self.rows.set_can_focus(True)
-        self.rows.set_activate_on_single_click(True)
-        self.rows.connect("row-activated", lambda _, row: self.choose(row.get_index()))
-        self.message = label("Checking…", "emptyState", 30)
-        self.message.set_size_request(-1, 40)
-        self.message.show()
-        self.rows.set_placeholder(self.message)
-        fields = box(True, style="fields")
-        fields.add(self.scroll)
-        self.body.add(fields)
+        super().__init__(ui, "Power mode", "atowm-power", 334, monitor)
         self.active = ""
         self.ticks: dict[str, glyphs.Icon] = {}
-        self.page_size = 1
         self.device = ui.system.power
         self.show(self.rows)
         self.window.set_focus_visible(monitor is None)
@@ -124,10 +110,6 @@ class PowerMode(Overlay):
         self.rows.replace(contents, lambda widget: widget)
         self.refit()
 
-    def refit(self) -> None:
-        super().refit()
-        self.page_size = self.rows.fit(self.scroll.height_limit(self.window, self.body))
-
     def display(self, reading: Reading[Profiles]) -> None:
         if isinstance(reading, Unavailable):
             self.message.set_text(reading.message)
@@ -155,28 +137,3 @@ class PowerMode(Overlay):
 
     def choose(self, index: int) -> None:
         self.device.select(tuple(self.ticks)[index])
-
-    def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
-        key = event.keyval
-        if key in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
-            shortcuts = (
-                Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK | Gdk.ModifierType.SUPER_MASK
-            )
-            if event.state & shortcuts:
-                return False
-            win.set_focus_visible(True)
-            (self.rows if win.get_focus() == self.close else self.close).grab_focus()
-            return True
-        if row := self.rows.get_selected_row():
-            index = selection_index(key, row.get_index(), len(self.ticks), self.page_size)
-            if index is not None:
-                self.rows.grab_focus()
-                self.rows.select(index)
-                return True
-            if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_space):
-                if win.get_focus() == self.close:
-                    self.dismiss()
-                else:
-                    self.choose(row.get_index())
-                return True
-        return super().key(win, event)

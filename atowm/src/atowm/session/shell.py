@@ -39,6 +39,7 @@ from atowm.session.ssh import Connections
 from atowm.session.targets import select_tab, tabs
 from atowm.status.capture import Source
 from atowm.status.controls import Controls
+from atowm.status.keyboard import KeyboardPicker
 from atowm.status.network import Connection
 from atowm.status.power import PowerMode
 from atowm.status.state import SystemState
@@ -173,7 +174,7 @@ class Shell:
             self.network_notice = 0
 
     def device_error(self, title: str, detail: str) -> None:
-        if isinstance(self.prompt, (Controls, PowerMode)) and not self.prompt.closing:
+        if isinstance(self.prompt, (Controls, PowerMode, KeyboardPicker)) and not self.prompt.closing:
             self.prompt.notify_error(title, detail)
         else:
             self.notifications.error(title, detail)
@@ -243,6 +244,10 @@ class Shell:
 
     def event(self, event: sway.Event) -> None:
         change = event.get("change")
+        if "input" in event:
+            if event["input"].get("type") == "keyboard":
+                self.system.schedule(self.system.keyboard.refresh)
+            return
         if change == "disconnected":
             self.desktops.supersede()
             if self.guide:
@@ -260,6 +265,8 @@ class Shell:
             self.desktops.refresh()
         if change in ("reload", "unspecified") or event.get("first"):
             self.system.schedule(self.system.light.refresh)
+        if change == "reload" or event.get("first"):
+            self.system.schedule(self.system.keyboard.refresh)
         if change == "reload":
             for item in self.bars.items.values():
                 item.reload()
@@ -465,6 +472,7 @@ class Shell:
                 or (action == "recover" and isinstance(self.prompt, Recovery))
                 or (action == "controls" and isinstance(self.prompt, Controls))
                 or (action == "session" and isinstance(self.prompt, SessionMenu))
+                or (action == "keyboard" and isinstance(self.prompt, KeyboardPicker))
                 or (action == "power" and isinstance(self.prompt, PowerMode))
                 or (action == "apps" and isinstance(self.prompt, Launcher))
                 or (action == "switch" and isinstance(self.prompt, Switcher))
@@ -491,6 +499,9 @@ class Shell:
                 )
             elif not self.system.session.nested:
                 self.prompt = SessionMenu(self)
+            return
+        if action == "keyboard" and not self.system.session.nested:
+            self.prompt = KeyboardPicker(self)
             return
         if action == "power":
             self.prompt = PowerMode(self, monitor)

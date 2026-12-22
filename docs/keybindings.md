@@ -34,7 +34,7 @@ control visibility independently. Keep a sidebar shortcut if you hide the toggle
 | Focus | `previousTab`, `nextTab`, `focusParent`, `focusChild`, `focusLeft`, `focusDown`, `focusUp`, `focusRight` |
 | Windows | `closeWindow`, `fullscreen`, `floating`, `tabbed`, `stacking`, `split` |
 | Move and resize | `moveLeft`, `moveDown`, `moveUp`, `moveRight`, `resizeLeft`, `resizeDown`, `resizeUp`, `resizeRight` |
-| Desktop | `help`, `sidebar`, `controls`, `power` (power mode), `session`, `inbox`, `hideNotifications`, `microphone`, `camera`, `clipboard` |
+| Desktop | `help`, `sidebar`, `controls`, `keyboard` (keyboard input), `power` (power mode), `session`, `inbox`, `hideNotifications`, `microphone`, `camera`, `clipboard` |
 
 Use one key with optional **Super**, **Alt**, **Ctrl** and **Shift** modifiers.
 Letters, digits, F1–F35, punctuation, navigation keys and common media keys

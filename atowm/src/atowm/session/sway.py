@@ -10,6 +10,7 @@ import threading
 from collections.abc import Callable
 from typing import TypedDict
 
+from atowm_common.sway import Input
 from atowm_common.sway import Node as Node
 from atowm_common.sway import command as command
 from atowm_common.sway import edit as edit
@@ -23,6 +24,7 @@ from atowm.model import Task
 class Event(TypedDict, total=False):
     change: str
     first: bool
+    input: Input
     binding: dict[str, str]
     current: Node
     container: Node
@@ -165,7 +167,7 @@ class Events:
             "-m",
             "-t",
             "subscribe",
-            '["workspace","output","binding","window","shutdown","tick"]',
+            '["workspace","output","input","binding","window","shutdown","tick"]',
         ]
         delay = 0.25
         while not self.closed.is_set():

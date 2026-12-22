@@ -150,15 +150,17 @@ def button(
 
 
 class ActionMenu(Gtk.MenuButton):
-    """Prefer the right of the trigger. GTK flips or slides the menu at screen edges."""
+    """GTK flips or slides the menu at screen edges."""
 
-    def __init__(self, title: str) -> None:
+    def __init__(
+        self, title: str, *, style: str = "menuTrigger", direction: Gtk.ArrowType = Gtk.ArrowType.RIGHT
+    ) -> None:
         super().__init__()
         self.set_label("⋯")
         self.set_tooltip_text(title)
         self.get_accessible().set_name(title)
-        self.get_style_context().add_class("menuTrigger")
-        self.set_direction(Gtk.ArrowType.RIGHT)
+        self.get_style_context().add_class(style)
+        self.set_direction(direction)
         self.menu = Gtk.Menu()
         self.menu.set_valign(Gtk.Align.START)
         self.menu.set_reserve_toggle_size(False)

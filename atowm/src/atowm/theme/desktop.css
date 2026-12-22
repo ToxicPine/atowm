@@ -133,6 +133,9 @@ button.grip, button.grip:hover, button.grip:active {
 .topbar #controlsButton.open { background: @selection; }
 /* An unavailable device control can still report active capture. */
 .topbar .indicators button.live:disabled { opacity: 1; }
+.topbar button.keyboard > label { color: @steelText; font-weight: 700; }
+.layoutCode, .actionMenu menuitem .layoutCode { color: @glassText; font-weight: 700; min-width: 21px; }
+.topbar button.keyboard:checked { background: @selection; }
 .topbar .battery image { color: @textSecondary; }
 .topbar .battery label { font-weight: 700; }
 .topbar .battery.low image, .topbar .battery.low label { color: @warning; }
