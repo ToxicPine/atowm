@@ -13,6 +13,7 @@ let
     overrides = cfg.keybindings;
     clipboard = cfg.clipboard.enable;
     takeAction = cfg.takeAction.enable;
+    tray = cfg.topBar.tray.enable;
     waterfall = cfg.waterfall.enable;
     session = true;
   };

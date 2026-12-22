@@ -127,6 +127,7 @@ def reference(keys: Keybindings) -> tuple[tuple[Shortcuts, ...], tuple[Shortcuts
                 ("controls", "System controls"),
                 ("power", "Power mode"),
                 ("inbox", "Notifications"),
+                ("tray", "Tray icons"),
                 ("hideNotifications", "Hide previews"),
                 ("sidebar", "Toggle sidebar"),
             )

@@ -14,6 +14,7 @@ from unittest.mock import patch
 from atowm.environment import Environment
 from atowm.reading import Absent
 from atowm.session import sway
+from atowm.session.launcher import Launcher
 from atowm.session.shell import Shell
 from atowm.theme import load_theme
 from atowm.tray import item, watcher
@@ -22,7 +23,7 @@ from atowm.tray.icon import Artwork, Source
 from atowm.tray.item import INTERFACE, MENU
 from atowm.tray.menu import Row
 from atowm.ui.bindings import Gio, GLib, Gtk
-from desktop import check_dividers, input_devices, pump, scroll_down
+from desktop import check_dividers, input_devices, keys, pump, scroll_down
 
 ITEM = f"""
 <node><interface name="{INTERFACE}">
@@ -216,6 +217,33 @@ def exercise_files(app: App, button: TrayButton) -> None:
         pump(lambda: not button.look.icon.symbolic, "Kept the old icon")
         ready.set()
         pump(lambda: button.look.icon.symbolic, "Missed the icon once its file was ready")
+
+
+def exercise_keyboard(shell: Shell, area: TrayArea) -> None:
+    """The shortcut opens the list even if the user has not touched the shell since login."""
+
+    def toggle() -> None:
+        keys("-M", "logo", "-k", "y", "-m", "logo")
+
+    toggle()
+    pump(lambda: area.keyboard and area.keyboard.list.menu, "Shortcut did not open the tray")
+    assert area.keyboard and (menu := area.keyboard.list.menu)
+    (row,) = menu.get_children()
+    assert isinstance(row, Gtk.MenuItem) and menu.get_selected_item() is row
+    rows = row.get_submenu()
+    assert isinstance(rows, Gtk.Menu)
+    pump(lambda: isinstance(rows.get_children()[0], Row), "Application menu is missing")
+    # The compositor would have closed the menu by now if it had refused it.
+    assert menu.get_mapped()
+    toggle()
+    pump(lambda: not area.is_open, "Shortcut did not close the tray")
+    toggle()
+    pump(lambda: area.keyboard and area.keyboard.list.menu, "Shortcut did not open the tray again")
+    keys("-M", "logo", "-k", "d", "-m", "logo")
+    pump(lambda: isinstance(shell.prompt, Launcher) and shell.prompt.window.is_active(), "No launcher")
+    assert not area.is_open and shell.prompt
+    shell.prompt.dismiss()
+    pump(lambda: shell.prompt is None, "Launcher did not close")
 
 
 def exercise_menu(app: App, button: TrayButton, reports: list[str]) -> None:
@@ -431,6 +459,7 @@ def exercise(environment: Environment) -> None:
         exercise_files(chat, button)
 
         with input_devices():
+            exercise_keyboard(shell, area)
             reports: list[str] = []
             with patch.object(button.item, "report", lambda title, _: reports.append(title)):
                 exercise_menu(chat, button, reports)

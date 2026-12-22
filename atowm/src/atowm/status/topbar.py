@@ -211,7 +211,7 @@ class TopBar:
             else None
         )
         self.clock = label("", "clock") if options.clock_enabled else None
-        self.tray = TrayArea(options.max_tray_icons) if options.tray_enabled else None
+        self.tray = TrayArea(keys, options.max_tray_icons) if options.tray_enabled else None
         self.refit(monitor.get_geometry().width)
 
         # The expanding network area separates the two ends of the bar.
@@ -343,6 +343,28 @@ class TopBars:
             bar.window.show_all()
         # A hotplug can straddle a minute boundary between timer ticks.
         self.refresh_clocks()
+
+    @property
+    def tray_open(self) -> bool:
+        return any(bar.tray and bar.tray.is_open for bar in self.views.values())
+
+    def close_tray(self) -> None:
+        for bar in self.views.values():
+            if bar.tray:
+                bar.tray.close()
+
+    def open_tray(self, monitor: Gdk.Monitor | None) -> str:
+        """Open the tray for the keyboard. Return the reason if there is nothing to open."""
+        if self.system.tray is None:
+            return "Tray icons are off."
+        reading = self.system.tray.current
+        if isinstance(reading, Unavailable):
+            return reading.message
+        bar = self.views.get(monitor) if monitor else None
+        if bar is None or bar.tray is None or not bar.tray.buttons:
+            return "No running app has one."
+        bar.tray.open()
+        return ""
 
     def workspaces(self, servers: dict[Gdk.Monitor, SSHConnection]) -> None:
         if servers == self.servers:

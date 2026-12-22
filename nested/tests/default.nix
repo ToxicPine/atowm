@@ -9,7 +9,7 @@ let
   # object IDs, so keep their own client-side logs out of the trace.
   traced = app.override (args: {
     # Check that host-safe Alt alternatives follow a reassigned action.
-    keybindings = lib.optionalAttrs (host == "gnome") { controls = "Super+Y"; };
+    keybindings = lib.optionalAttrs (host == "gnome") { controls = "Super+Y"; tray = null; };
     atowm = symlinkJoin {
       name = "atowm-test-session";
       paths = [ args.atowm ];

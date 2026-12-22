@@ -17,11 +17,12 @@ let
       panes = "Super+U";
     };
   };
-  nested = resolveNested { launcher = "Super+Y"; };
+  nested = resolveNested { launcher = "Super+Y"; tray = null; };
   has = config: line: builtins.elem line (lib.splitString "\n" config.sway);
 in
 assert has default "bindsym --no-repeat Mod4+Ctrl+space nop atowm-keyboard";
 assert nested.labels.keyboard == [];
+assert default.labels.tray == [ "Super+Y" ] && (resolve { tray = false; }).labels.tray == [];
 assert has default "bindsym Mod4 nop atowm-super-hold";
 assert has default "bindsym --release Mod4 nop atowm-super-release";
 assert has default "bindsym --no-repeat Mod4+d nop atowm-apps";

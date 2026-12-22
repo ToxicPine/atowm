@@ -202,6 +202,8 @@ Apps that run in the background, such as chat, sync and VPN clients, can show an
 
 In the **⌄** menu, highlight an app to open its menu. Selecting an app without a menu activates it.
 
+Press **Super+Y** to list every tray app on the focused monitor, including those with an icon in the bar. Use **↑ ↓** to browse, **→** or **Enter** to open an app’s menu, **←** to go back and **Esc** to close. Pressing the shortcut again also closes the list. It works over fullscreen windows. To change it, set [`tray`](keybindings.md#names).
+
 After you activate an app or choose an item from its menu, its window comes to the front if the app asks for focus within three seconds. An app that needs attention can switch to a different icon. Text that an app would show beside its icon, such as a network speed, appears in the tooltip. Icons disappear when an app exits or reports that it’s idle.
 
 Icons follow the same order as in GNOME: the app’s own icon folder, then the icon theme, then an image from the app. atowm prefers a symbolic version from the folder or theme and tints it to match the bar. Other icons keep their colors. If an app’s icon file is slow to load, the next best icon appears until it’s ready.

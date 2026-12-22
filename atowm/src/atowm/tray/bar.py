@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from atowm.keybindings import Keybindings
 from atowm.reading import Reading, State, Unavailable
+from atowm.session import outputs
+from atowm.theme import BAR_HEIGHT
 from atowm.tray.icon import SIZE, TrayIcon
 from atowm.tray.item import Item, Look, Point
 from atowm.tray.menu import AppMenu
@@ -160,14 +163,14 @@ class TrayButton(MenuTrigger):
 
 
 class Overflow(MenuTrigger):
-    """List hidden applications. Each row opens the same menu as its icon."""
+    """List applications by name. Each row opens the same menu as its icon."""
 
-    def __init__(self) -> None:
+    def __init__(self, keys: Keybindings) -> None:
         super().__init__(glyphs.Icon(glyphs.CHEVRON))
         self.buttons: tuple[TrayButton, ...] = ()
         self.connect("button-press-event", self.press)
         self.connect("clicked", lambda _: self.open(None))
-        self.set_tooltip_text("More applications")
+        self.set_tooltip_text(keys.hint("tray", "More applications"))
         self.get_accessible().set_name("More applications")
 
     def display(self, buttons: tuple[TrayButton, ...]) -> None:
@@ -224,17 +227,65 @@ class Overflow(MenuTrigger):
         return row
 
 
+class KeyboardList(Gtk.Window):
+    """Open the list of every application from a shortcut, at the same place as the icons.
+
+    Only a surface with keyboard focus can open a menu without a click. The bar never takes
+    focus, so an invisible strip in front of it does, for as long as the menu is open.
+    """
+
+    def __init__(self, area: TrayArea) -> None:
+        super().__init__(title="Tray icons", decorated=False)
+        bar = area.get_toplevel()
+        assert isinstance(bar, Gtk.Window)
+        self.set_visual(self.get_screen().get_rgba_visual())
+        self.get_style_context().add_class("topbar")
+        self.set_opacity(0)
+        self.set_size_request(-1, BAR_HEIGHT)
+        Layer.init_for_window(self)
+        Layer.set_namespace(self, "atowm-tray")
+        outputs.place(self, Layer.get_monitor(bar))
+        Layer.set_layer(self, Layer.Layer.OVERLAY)
+        Layer.set_keyboard_mode(self, Layer.KeyboardMode.EXCLUSIVE)
+        Layer.set_exclusive_zone(self, -1)
+        for edge in (Layer.Edge.LEFT, Layer.Edge.RIGHT, Layer.Edge.TOP):
+            Layer.set_anchor(self, edge, True)
+        self.list = Overflow(area.keys)
+        self.list.display(tuple(area.buttons.values()))
+        self.list.set_halign(Gtk.Align.END)
+        edge, _ = area.translate_coordinates(bar, area.get_allocated_width(), 0) or (0, 0)
+        self.list.set_margin_end(bar.get_allocated_width() - edge)
+        self.add(self.list)
+        self.focused = self.connect("notify::is-active", self.open)
+        self.show_all()
+
+    def open(self, *_: object) -> None:
+        self.disconnect(self.focused)
+        self.list.open(None)
+        if menu := self.list.menu:
+            menu.connect("hide", lambda _: self.close())
+            menu.select_first(False)
+
+    def close(self) -> None:
+        self.list.dismiss()
+        # The chosen row still needs its place on screen after the menu hides.
+        GLib.idle_add(self.destroy)
+
+
 class TrayArea(Gtk.Box):
     """Fill from the right in registration order, up to the limit and the space left in the bar.
 
     The minimum is one button, so other sections keep their full size first.
     """
 
-    def __init__(self, limit: int | None) -> None:
+    def __init__(self, keys: Keybindings, limit: int | None) -> None:
         super().__init__()
+        self.keys = keys
         self.limit = limit
         self.buttons: dict[Item, TrayButton] = {}
-        self.overflow = Overflow()
+        self.keyboard: KeyboardList | None = None
+        self.connect("unmap", lambda _: self.close())
+        self.overflow = Overflow(keys)
         self.overflow.show_all()
         self.add(self.overflow)
         self.set_no_show_all(True)
@@ -264,7 +315,29 @@ class TrayArea(Gtk.Box):
         if tuple(self.buttons) != old:
             self.queue_resize()
         kept = self.buttons.values()
-        self.overflow.display(tuple(button for button in self.overflow.buttons if button in kept))
+        for menu in (self.overflow, *((self.keyboard.list,) if self.keyboard else ())):
+            menu.display(tuple(button for button in menu.buttons if button in kept))
+
+    def open(self) -> None:
+        """List every application, shown or hidden, for the keyboard."""
+
+        def closed(_: Gtk.Widget) -> None:
+            self.keyboard = None
+
+        self.keyboard = KeyboardList(self)
+        self.keyboard.connect("destroy", closed)
+
+    @property
+    def is_open(self) -> bool:
+        return self.keyboard is not None or any(
+            trigger.menu for trigger in (self.overflow, *self.buttons.values())
+        )
+
+    def close(self) -> None:
+        if self.keyboard:
+            self.keyboard.close()
+        for trigger in (self.overflow, *self.buttons.values()):
+            trigger.dismiss()
 
     def do_get_preferred_width(self) -> tuple[int, int]:
         count = len(self.buttons)

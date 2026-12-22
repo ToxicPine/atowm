@@ -19,6 +19,7 @@ let
     new = null;
     inbox = null;
     history = null;
+    tray = null;
     guideHold = null;
   };
   swayConfig = app: bindings: writeText "test-sway.conf" ''

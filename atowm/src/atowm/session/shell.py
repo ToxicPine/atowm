@@ -471,7 +471,7 @@ class Shell:
                 self.guide.release()
             return
         if action == "super-hold":
-            if self.prompt or self.help or self.guide:
+            if self.prompt or self.help or self.guide or self.bars.tray_open:
                 return
             action = "workspaces"
         if step := WORKSPACE_STEPS.get(action):
@@ -490,6 +490,10 @@ class Shell:
                 return
         if action.startswith("guide-"):
             return
+        if self.bars.tray_open:
+            self.bars.close_tray()
+            if action == "tray":
+                return
         if action == "hide-notifications":
             if isinstance(self.prompt, Inbox):
                 self.prompt.dismiss()
@@ -605,6 +609,9 @@ class Shell:
                 for index, target in enumerate(group):
                     if target.selected:
                         return select_tab(tree, group[(index + step) % len(group)])
+            case "tray":
+                if reason := self.bars.open_tray(self.focused_monitor):
+                    self.notifications.error("No tray icons", reason, transient=True)
             case "terminal" | "tab" | "horizontal" | "vertical":
                 self.open_terminal(action)
             case _:
