@@ -1,9 +1,11 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from atowm.workspaces.action import infer, locate
+from atowm.workspaces.action_terminal import Attachment, Pending
 
 
 class TakeAction(unittest.TestCase):
@@ -47,3 +49,23 @@ class TakeAction(unittest.TestCase):
             self.assertEqual((plan.prompt, plan.suffix), ("Fix it", " and deploy"))
             with self.assertRaisesRegex(ValueError, "either"):
                 infer("/worktree /here Fix it", current, [])
+
+    def test_only_a_loaded_tui_can_start_the_staged_turn_once(self) -> None:
+        pending = Pending("target", [])
+        ready = dict(method="skills/list")
+
+        def resume(thread: str) -> Attachment:
+            client = Attachment(pending)
+            client.outgoing(dict(id=1, method="thread/resume", params=dict(threadId=thread)))
+            self.assertIsNone(client.outgoing(ready))
+            client.incoming(dict(id=1, result=dict(thread=dict(id=thread))))
+            return client
+
+        self.assertIsNone(resume("other").outgoing(ready))
+        client = resume("target")
+        self.assertIsNone(client.outgoing(dict(method="thread/turns/list")))
+        start = json.loads(client.outgoing(ready) or "{}")
+        self.assertEqual(start["method"], "turn/start")
+        self.assertEqual(start["params"], dict(threadId="target", input=[]))
+        # Reconnecting after sending but before a reply must not replay work.
+        self.assertIsNone(resume("target").outgoing(ready))

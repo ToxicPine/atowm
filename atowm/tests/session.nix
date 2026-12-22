@@ -87,7 +87,7 @@ let
     };
   in "${src}/${baseNameOf script}";
 in linkFarm "atowm-session-test" {
-  action = desktop "take-action" [ codex codex.codex ] defaults (withFixtures ./integration/take_action.py) 90;
+  action = desktop "take-action" [ codex ] defaults (withFixtures ./integration/take_action.py) 90;
   audio = check "audio" [ pipewire wireplumber ] defaults "timeout 40 python ${./integration/audio.py}";
   keybindings = desktop "keybindings" [] custom ./integration/keybindings.py 40;
   keyboard = desktop "keyboard" [] defaults (withFixtures ./integration/keyboard.py) 40;

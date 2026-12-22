@@ -49,6 +49,8 @@ in stdenvNoCC.mkDerivation {
     EOF
   '';
   preFixup = ''
+    makeWrapper ${env}/bin/python $out/bin/atowm-take-action \
+      --add-flags "-I -m atowm.workspaces.action_terminal"
     makeWrapper ${env}/bin/atowm $out/bin/atowm \
       "''${gappsWrapperArgs[@]}" --suffix XDG_DATA_DIRS : "${desktopData}" \
       --prefix PATH : "$out/bin:${lib.makeBinPath tools}"

@@ -59,7 +59,7 @@ Without a location, Take Action uses the current workspace folder. It checks pro
 
 The sidebar shows the new workspace. Codex stages the request, attaches its terminal UI, then starts work. If Codex asks you to trust a checkout or sign in, open that workspace to answer. Restoring the session from History resumes the conversation without submitting the request again.
 
-The workstation enables the [Codex launcher](../coding-harness/README.md) by default. On other NixOS installations set `programs.atowm.codex.enable = true;` and sign in to Codex.
+Take Action runs its own app-server using the standard `codex` command on your PATH. The workstation includes it. On other installations, install the Codex CLI and sign in. The optional Codex launcher and its daemon are independent.
 
 ## Launch applications
 

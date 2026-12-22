@@ -12,7 +12,6 @@ let
     inherit lib;
     overrides = cfg.keybindings;
     clipboard = cfg.clipboard.enable;
-    codex = cfg.codex.enable;
     waterfall = cfg.waterfall.enable;
     session = true;
   };

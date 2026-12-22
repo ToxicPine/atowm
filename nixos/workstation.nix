@@ -42,7 +42,6 @@ in {
       programs.atowm = {
         enable = mkDefault true;
         nushell.enable = mkDefault true;
-        codex.enable = mkDefault true;
         waterfall.enable = mkDefault true;
         plymouth.enable = mkDefault true;
         login.enable = mkDefault true;

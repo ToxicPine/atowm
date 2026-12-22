@@ -4,7 +4,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from atowm_common import DEFAULT_TERMINAL
 from atowm_harness.activity import Activity
@@ -18,30 +18,17 @@ APPROVALS = {
 }
 
 
-@dataclass
-class PendingTurn:
-    session: str
-    skills: list[dict[str, str]]
-    ident: str = field(default_factory=lambda: str(uuid4()))
-    sent: bool = False
-
-
 @dataclass(eq=False)
 class ConnectionState:
     """Request IDs are local to a connection and may be reused after reconnect."""
 
     pending: dict[int | str, tuple[str, str]] = field(default_factory=dict)
     resumes: set[int | str] = field(default_factory=set)
-    attached: str = ""
-    ready: bool = False
     pages: set[int | str] = field(default_factory=set)
 
 
 class Hooks:
-    def __init__(
-        self, send: Callable[[Activity, str, list[str]], None], initial: PendingTurn | None = None
-    ) -> None:
-        self.initial = initial
+    def __init__(self, send: Callable[[Activity, str, list[str]], None]) -> None:
         self.send = send
         self.threads: dict[str, str] = {}
         self.source: ConnectionState | None = None
@@ -80,8 +67,7 @@ class Hooks:
                 )
                 break
 
-    def observe(self, source: ConnectionState, outgoing: bool, data: str | bytes) -> bool:
-        """Consume only the reply to our own request, never a TUI frame."""
+    def observe(self, source: ConnectionState, outgoing: bool, data: str | bytes) -> None:
         message = json.loads(data)
         if outgoing:
             self.request(source, message)
@@ -89,39 +75,11 @@ class Hooks:
             self.event(source, message)
         else:
             self.reply(source, message)
-            if self.initial and message.get("id") == self.initial.ident:
-                return True
-        return False
-
-    def start_pending(self, source: ConnectionState) -> str | None:
-        initial = self.initial
-        if not initial or initial.sent or source.attached != initial.session or not source.ready:
-            return None
-        # Claim before I/O. Losing the reply must never cause a second submission.
-        initial.sent = True
-        message = dict(
-            id=initial.ident,
-            method="turn/start",
-            params=dict(threadId=initial.session, input=initial.skills),
-        )
-        self.request(source, message)
-        return json.dumps(message)
 
     def request(self, source: ConnectionState, message: dict[str, Any]) -> None:
         match message:
             case {"id": ident, "method": "thread/resume"}:
                 source.resumes.add(ident)
-                source.attached = ""
-                source.ready = False
-            # After resuming, the TUI hydrates the transcript, then requests
-            # the chat widget's goal and skill catalogue. A resume reply alone
-            # can still race that history load and hide the first turn.
-            case {"method": "thread/goal/get", "params": {"threadId": session}} if (
-                session == source.attached
-            ):
-                source.ready = True
-            case {"method": "skills/list"} if source.attached:
-                source.ready = True
             case {"id": ident, "method": "thread/turns/list", "params": {"threadId": session}}:
                 if session == self.session and self.turn:
                     source.pages.add(ident)
@@ -144,9 +102,6 @@ class Hooks:
                 self.completed(result.get("data", []))
         elif ident in source.pending:
             session, prompt = source.pending.pop(ident)
-            if "error" in message and self.initial and ident == self.initial.ident:
-                self.session = session
-                self.publish("failed")
             match result:
                 case {"turn": {"id": str(turn)}}:
                     self.threads[session] = self.threads[session] or prompt
@@ -160,8 +115,6 @@ class Hooks:
                     not thread.get("parentThreadId") and str(UUID(session)) == session
                 ):
                     self.threads[session] = thread.get("name") or thread.get("preview") or ""
-                    if resume:
-                        source.attached = session
                     if session == self.session and self.turn:
                         self.reconcile(source, thread, resume)
 

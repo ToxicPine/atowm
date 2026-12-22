@@ -1,4 +1,4 @@
-"""Real Sway, Kitty, Codex daemon and TUI with a local Responses fixture."""
+"""Real Sway, Kitty, private Codex app-server and TUI with a local Responses fixture."""
 
 import json
 import subprocess
@@ -82,10 +82,6 @@ class Responses(BaseHTTPRequestHandler):
 server = HTTPServer(("127.0.0.1", 0), Responses)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 codex = home / ".codex"
-(codex / "app-server-daemon").mkdir(parents=True)
-(codex / "app-server-daemon/settings.json").write_text(
-    '{"shutdownGraceSeconds":0,"updater":{"autoUpdateEnabled":false}}'
-)
 skill = codex / "skills" / "check-build"
 skill.mkdir(parents=True)
 (skill / "SKILL.md").write_text(
@@ -135,9 +131,9 @@ try:
     pump(lambda: task.outcome == "complete", "Codex did not finish")
     assert len(runs) == 1 and runs[0].count(prompt.encode()) == 1 and suggestion.encode() not in runs[0]
     assert b"Inspect the build log for failures" in runs[0]
-    assert task.command[-2] == "resume"
+    assert task.command[2:4] == ["codex", "resume"]
+    assert not (codex / "app-server-daemon").exists()
 finally:
     finish.set()
     shell.shutdown()
     server.shutdown()
-    subprocess.run(["codex", "app-server", "daemon", "stop"], check=False)

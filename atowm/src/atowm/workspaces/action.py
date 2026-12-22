@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import json
 import re
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 from uuid import UUID
 
 from atowm_common import DEFAULT_TERMINAL
@@ -16,6 +14,7 @@ from atowm.environment import HOME
 from atowm.model import Task, uid
 from atowm.projects import Project, directory, git, short_path
 from atowm.schema import check
+from atowm.workspaces.action_server import bridge, resume_command
 
 COMMANDS = {
     "/worktree": "Start in a fresh Git checkout",
@@ -25,29 +24,6 @@ COMMANDS = {
 }
 TOKEN = re.compile(r"(?<!\S)(?:\$[\w.-]*|/[a-z]*)$")
 PREFIX = re.compile(r"^(/\w+)(?:\s+|$)")
-
-
-def bridge(cwd: Path, op: str, **params: str) -> dict[str, Any]:
-    try:
-        result = subprocess.run(
-            ["atowm-codex-action"],
-            cwd=cwd,
-            input=json.dumps(dict(op=op, **params)),
-            capture_output=True,
-            text=True,
-            timeout=25,
-        )
-    except FileNotFoundError as error:
-        raise ValueError("Enable the atowm Codex launcher to use Take Action.") from error
-    except subprocess.TimeoutExpired as error:
-        raise ValueError("Codex took too long to respond.") from error
-    if result.returncode:
-        try:
-            detail = json.loads(result.stderr.splitlines()[-1])["error"]
-        except (IndexError, KeyError, ValueError, TypeError):
-            detail = "Check your Codex login and app-server."
-        raise ValueError(detail)
-    return json.loads(result.stdout)
 
 
 def locate(folder: str, current: Path, projects: list[str]) -> Path:
@@ -93,7 +69,7 @@ class Plan:
         if self.base:
             name = self.base.removeprefix("refs/heads/").removeprefix("refs/remotes/")
             return f"New worktree from {name}"
-        return self.branch or "Current folder"
+        return f"Checkout on {self.branch}" if self.branch else "Folder"
 
 
 def infer(text: str, current: Path, projects: list[str]) -> Plan:
@@ -154,7 +130,7 @@ def prepare(plan: Plan) -> tuple[Task, list[str]]:
         cwd = directory(checkout / folder.relative_to(root))
         staged = bridge(cwd, "stage", text=plan.prompt)
         session = str(UUID(staged["thread"]))
-        command = [DEFAULT_TERMINAL, "--", "atowm-codex", "resume", session]
+        command = resume_command(session)
         task = Task(task_id, " ".join(plan.prompt.split())[:72], str(folder), str(cwd), command)
         # History only resumes. The initial turn is exclusive to this first launch.
         launch = [
@@ -162,7 +138,7 @@ def prepare(plan: Plan) -> tuple[Task, list[str]]:
             "--class",
             "atowm-action",
             "--",
-            "atowm-codex-action",
+            "atowm-take-action",
             session,
             json.dumps(staged["skills"]),
         ]
