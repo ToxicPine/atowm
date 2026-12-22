@@ -16,13 +16,14 @@ For SSH projects, [remote terminals and apps](remote.md#report-progress-from-the
 
 ## Initial application
 
-Workspaces open in Kitty by default. Set `programs.atowm.controllers` to choose the initial app. **Open with** appears when multiple commands are configured and defaults to the first name alphabetically.
+Local projects open in Kitty by default. With multiple entries in `programs.atowm.controllers`, **Open with** defaults to the first name alphabetically. This example offers [Codex](../codex/README.md) and a terminal.
 
 ```nix
 programs.atowm = {
   enable = true;
+  codex.enable = true;
   controllers = {
-    Agent = [ "kitty" "codex" ];
+    Codex = [ "kitty" "--" "atowm-codex" ];
     Terminal = [ "kitty" ];
   };
 };
@@ -67,19 +68,9 @@ To try it with OpenCode 1.19.3, copy the file to `~/.config/opencode/plugins/ato
 
 ## Resume a session
 
-For an [SSH workspace](remote.md#resume-from-history), run `atowmctl remember -- vim forecast.py` on the host. Supply the remote program directly. History starts Kitty and SSH for you.
+Run `atowm remember` from the controller or its hook to save a launch for **Super+R**. The directory defaults to the caller’s current directory. Each save replaces the workspace’s previous entry. Closing the workspace leaves history unchanged.
 
-A command saved on the desktop runs locally, even in an SSH workspace. It
-gets the workspace’s `ATOWM_SSH_DESTINATION`, `ATOWM_SSH_PORT` and
-`ATOWM_REMOTE_PATH`. Prefix it with `on-remote` to run it on the host in the
-usual reconnecting SSH terminal.
-
-```sh
-atowmctl remember -- kitty -- atowm-codex resume "$SESSION_ID"
-atowmctl remember -- on-remote -- vim forecast.py
-```
-
-Open workspaces persist across logins. To save a separate entry in **Super+R** history, run `atowm remember` from the controller or its hook. This works the same way for Home, projects and worktrees. The directory defaults to the caller’s current directory. Calling `remember` again replaces the entry for that workspace. Closing the workspace leaves history unchanged.
+In [SSH workspaces](remote.md#resume-from-history), desktop commands run locally with the workspace’s SSH variables. Use `atowm remember -- on-remote -- vim forecast.py` to reopen Vim on the host.
 
 This Bash exit hook saves a command to reopen the current checkout in Vim. It ignores further hangups during the save and disconnects from the closing terminal.
 

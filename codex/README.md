@@ -1,57 +1,37 @@
 # Codex workspaces
 
-Enable the launcher in the ATOWM desktop module. To also offer Codex in the
-workspace creator, add a [controller](../docs/controllers.md#initial-application).
+Set `programs.atowm.codex.enable = true;` and run `atowm-codex login` if needed.
+Choose **Codex** in the launcher or run `atowm-codex` in the first terminal.
+Optionally, [start Codex when creating a local project](../docs/controllers.md#initial-application).
 
-```nix
-programs.atowm = {
-  enable = true;
-  codex.enable = true;
-  controllers = {
-    Codex = [ "kitty" "--" "atowm-codex" ];
-    Terminal = [ "kitty" ];
-  };
-};
-```
-
-Run `atowm-codex login` once. Then open **Codex** in the launcher or run
-`atowm-codex` in a workspace terminal. `nix run .#codex` works without the module.
+When Codex [controls the workspace](../docs/controllers.md), it reports progress
+and approval requests and saves the conversation for **Super+R**. The title
+can include the first 72 characters of your prompt.
 
 ## SSH projects
 
-The host needs a compatible Codex CLI with `codex login` done, a POSIX shell
-and key or agent authentication. It needs no ATOWM package or service.
-Check it with `ssh dev codex app-server proxy --help`.
+The host needs a compatible, signed-in Codex CLI, a POSIX shell and SSH key
+or agent access. Check with `ssh dev codex app-server proxy --help`.
+Press **Super+N**, enter `ssh://dev/home/sam/project` and choose **Codex**.
 
-In **Super+N** enter `ssh://dev/home/sam/project`, then launch **Codex**.
-Omit the path for the remote home. Outside a workspace, name the project
-yourself. `ATOWM_SSH_PORT` is optional.
+Outside ATOWM, supply the host and optional path directly. Set
+`ATOWM_SSH_PORT` for a custom port.
 
 ```sh
 ATOWM_SSH_DESTINATION=dev ATOWM_REMOTE_PATH=/home/sam/project atowm-codex
 ```
 
-## What runs where
+## Sessions
 
-The TUI always runs locally. The launcher starts or reuses the
-[native Codex daemon](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/app-server-daemon/README.md)
-on the project machine and gives each window its own proxy connection and
-working directory. SSH carries remote traffic over stdio. The workspace
-token stays with the launcher and existing Codex hooks stay in place.
+The TUI runs locally. Each window gets its own connection and working directory
+on the project machine’s [Codex daemon](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/app-server-daemon/README.md).
+SSH carries remote traffic. Existing Codex hooks and configuration stay intact.
 
-Clients with the same account and `CODEX_HOME` share the daemon’s startup
-environment, credentials and history. The daemon can update its own runtime
-and keeps running after a window closes. Stopping it disconnects every
-client. Its interface is experimental. Override the pinned CLI with
-`programs.atowm.codex.package` if needed.
+The daemon is experimental. Clients sharing an account and `CODEX_HOME` share
+credentials, history and the daemon’s startup environment. Closing a window
+leaves the daemon running. A disconnected turn can continue after the workspace
+timer stops. Check History before retrying.
 
-The launcher follows turns that this window starts in saved top-level
-conversations. It reports progress, approval requests, failures and
-completion, and **Super+R** resumes the conversation. The title can include
-the first 72 characters of your prompt, so keep secrets out of it. After a
-disconnect the workspace timer stops while the turn may continue. Check
-History before retrying.
-
-Local launches outside ATOWM, CLI commands such as `exec` and `login`, and
-local invocations beginning with a flag go straight to Codex without
-workspace reporting.
+Without an SSH target, launches outside ATOWM, commands like `exec` and `login`,
+and invocations starting with a flag bypass workspace reporting.
+Use `programs.atowm.codex.package` to override the CLI.

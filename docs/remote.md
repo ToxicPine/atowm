@@ -276,16 +276,12 @@ where you want the editor to start.
 atowmctl remember --title "Review forecast" -- vim forecast.py
 ```
 
-This saves one entry for the workspace. It runs nothing yet. Press **Super+R**
-on your computer to review the SSH login, folder and command. **Resume** opens
-a fresh local Kitty and runs `vim forecast.py` over SSH in the saved folder.
-Other terminal shortcuts still open at the workspace's project root.
-Omitting the command saves an SSH login. Keep secrets out of arguments
-because History stores them in plain text.
+Press **Super+R** to review the saved command and **Enter** to run it in a
+new Kitty window over SSH. Omit the command to save a login. History stores
+arguments in plain text, so keep secrets out of them.
 
-A command run or saved on the desktop is local and gets the workspace’s SSH
-variables. Prefix it with `on-remote` to open it on the host in a local
-Kitty window, whether directly, in a split or from History.
+Desktop commands run locally with the [workspace’s SSH variables](#add-a-local-wrapper).
+Use `on-remote` to run a command on the host.
 
 ```sh
 on-remote -- htop
@@ -305,10 +301,9 @@ printf '%s\n' '{"op":"remember","cwd":"/srv/weather","command":["vim","forecast.
 Saving uses the same connection and failure rules as setting the title.
 If the reply was lost, check **Super+R** before trying again.
 
-History saves host requests as local `on-remote` commands. Resume checks the
-local directory and executable. Kitty handles SSH authentication, retries and
-remote directory errors. Remote commands require a POSIX shell. If a program
-fails, Kitty keeps its output and exit status visible until you press **Enter**.
+Host requests are saved as `on-remote` commands. History checks the local
+directory and executable. If a remote command fails, Kitty shows the error
+until you press **Enter**. The host needs a POSIX shell.
 
 Once SSH may have started the command, reconnecting never submits it again.
 With zmx, Kitty can reattach to the running program. Without a surviving
