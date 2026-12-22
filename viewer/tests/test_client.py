@@ -36,6 +36,23 @@ SESSION = "a" * 32
 
 
 class Client(unittest.TestCase):
+    def test_workspace_environment(self) -> None:
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertIsNone(Target.from_environment())
+            for uri in ("ssh://dev", "ssh://me@[::1]:2222/a%20%3F%23%25"):
+                target = Target.parse(uri)
+                os.environ.update(target.environment())
+                self.assertEqual(Target.from_environment(), target)
+            for field, value in (
+                ("ATOWM_SSH_PORT", "0"),
+                ("ATOWM_SSH_PORT", "65536"),
+                ("ATOWM_SSH_DESTINATION", "-V"),
+                ("ATOWM_REMOTE_PATH", "relative"),
+                ("ATOWM_REMOTE_PATH", "/bad\n"),
+            ):
+                with patch.dict(os.environ, {field: value}), self.assertRaises(ValueError):
+                    Target.from_environment()
+
     def test_sessions_stay_on_the_queried_login(self) -> None:
         login = Target.parse("ssh://me@[::1]:2222")
         folder = Target.parse("ssh://me@[::1]:2222/a%20%3F%23%25")

@@ -22,7 +22,7 @@ from websockets.asyncio.server import unix_serve
 class Hooks(unittest.TestCase):
     def test_interleaved_clients(self) -> None:
         a, b = str(uuid4()), str(uuid4())
-        reports = Reports(remote=True)
+        reports = Reports()
         with patch.object(reports, "send", return_value=True) as send:
             first, other = AppServerHooks(reports.handle), AppServerHooks(Mock())
             for client, ident in ((first, a), (other, b)):
@@ -40,7 +40,7 @@ class Hooks(unittest.TestCase):
                 first.observe(False, json.dumps(dict(id=3, result={"turn": {"id": "auxiliary"}})))
             send.assert_any_call("title", value="Fix tabs")
             send.assert_any_call(
-                "remember", frontend=True, command=["kitty", "--", "atowm-codex", "resume", a]
+                "remember", cwd=os.getcwd(), command=["kitty", "--", "atowm-codex", "resume", a]
             )
             for thread in (b, a):
                 first.observe(
@@ -69,7 +69,7 @@ class Hooks(unittest.TestCase):
             )
 
     def test_failed_lock_and_lost_connection(self) -> None:
-        reports = Reports(remote=True)
+        reports = Reports()
         event = dict(hook_event_name="UserPromptSubmit", session_id=str(uuid4()), turn_id="a")
         with patch.object(reports, "send", return_value=False) as send:
             reports.handle(event)
@@ -106,7 +106,7 @@ class Hooks(unittest.TestCase):
                     env=dict(os.environ, ATOWM_CODEX_EVENTS=path),
                     check=True,
                 )
-            report = Reports(remote=False)
+            report = Reports()
             with patch.object(report, "send", return_value=True) as send:
                 report.handle(json.loads(receiver.recv(8192)))
                 self.assertEqual(report.transcript, str(transcript))
@@ -124,7 +124,7 @@ class Hooks(unittest.TestCase):
                 receiver.recv(1)
 
     def test_failure_at_exit_ignores_previous_and_incomplete_events(self) -> None:
-        reports = Reports(remote=False)
+        reports = Reports()
         with (
             tempfile.TemporaryDirectory() as root,
             patch.object(reports, "send", return_value=True) as send,

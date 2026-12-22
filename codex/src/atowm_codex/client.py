@@ -164,7 +164,7 @@ async def run(host: Target | None) -> int:
     assert current
     for sig in (signal.SIGHUP, signal.SIGTERM):
         asyncio.get_running_loop().add_signal_handler(sig, current.cancel)
-    reports = Reports(remote=host is not None)
+    reports = Reports()
     queue: asyncio.Queue[Message | None] = asyncio.Queue()
 
     async def consume() -> None:

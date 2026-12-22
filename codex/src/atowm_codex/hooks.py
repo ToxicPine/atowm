@@ -53,8 +53,7 @@ def main() -> None:
 class Reports:
     """One foreground conversation per wrapper. Never accept an executable from the peer."""
 
-    def __init__(self, remote: bool) -> None:
-        self.remote = remote
+    def __init__(self) -> None:
         self.session = self.turn = ""
         self.waiting = False
         self.cwd = ""
@@ -72,10 +71,7 @@ class Reports:
         title = " ".join(name.replace("\0", "").split())[:72] or "Codex"
         self.send("title", value=title)
         argv = [DEFAULT_TERMINAL, "--", "atowm-codex", "resume", self.session]
-        if self.remote:
-            self.send("remember", frontend=True, command=argv)
-        else:
-            self.send("remember", cwd=self.cwd, command=argv)
+        self.send("remember", cwd=self.cwd, command=argv)
 
     def handle(self, event: Message) -> None:
         session = event.get("session_id")

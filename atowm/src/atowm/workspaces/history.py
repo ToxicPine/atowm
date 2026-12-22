@@ -134,7 +134,7 @@ class History(Picker[Launch]):
             # A keyboard jump can precede the next allocation or scrollbar update.
             self.populate_page(self.index)
             entry = self.matches[self.index]
-            if remote_project(entry.project):
+            if remote_project(entry.project) and not entry.local_command:
                 self.location.set_text(entry.cwd or "~")
                 self.command.set_text(shlex.join(entry.command) if entry.command else "SSH login")
             else:
@@ -159,7 +159,7 @@ class History(Picker[Launch]):
 
         def prepare() -> Task:
             task = entry.recreate()
-            if target and not entry.frontend:
+            if target and not entry.local_command:
                 executable = entry.command[0] if entry.command else ""
                 check_project(target, control, cwd=entry.cwd, executable=executable)
                 return task

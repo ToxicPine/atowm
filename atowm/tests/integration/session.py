@@ -2703,6 +2703,25 @@ def exercise_remote() -> None:
                     resumed, [*terminal[:-1], "--cwd", saved.cwd, uri, "--", *argv], controller=True
                 )
         assert history.error_id not in shell.notifications.feed.history
+
+        # A desktop controller can resume locally even when the project is offline.
+        proof.unlink()
+        local = ["sh", "-c", 'env > "$HOME/backend-env"']
+        shell.control.remember(task, dict(op="remember", command=local, title="Local SSH client"))
+        shell.action("history")
+        history = shell.prompt
+        assert isinstance(history, History)
+        history.entry.set_text("Local SSH client")
+        with patch("atowm.workspaces.history.check_project") as probe:
+            history.accept()
+            pump(
+                lambda: proof.exists() and "ATOWM_SSH_PORT=2222" in proof.read_text(),
+                "History did not launch the local SSH client",
+            )
+            probe.assert_not_called()
+        assert shell.current.command == local and shell.current.remote == target
+        for key, value in target.environment().items():
+            assert f"{key}={value}" in proof.read_text().splitlines()
     print("Remote workspace, SSH status, discovery, viewer and history routing passed")
 
 

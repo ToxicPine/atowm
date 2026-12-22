@@ -191,7 +191,8 @@ class Launch:
     command: list[str]
     saved: float = field(default_factory=time.time)
     branch: str = ""
-    frontend: bool = False
+    # Older SSH history always describes a command on the host.
+    local_command: bool = False
 
     @classmethod
     def from_task(
@@ -202,11 +203,11 @@ class Launch:
         command: list[str] | None = None,
         *,
         branch: str = "",
-        frontend: bool = False,
+        local_command: bool = False,
     ) -> Launch:
         # History records the program and directory on the computer where
         # they run. The local Kitty wrapper belongs only to a live task.
-        remote = task.remote
+        remote = None if local_command else task.remote
         return cls(
             task.id,
             title.strip()[:160] or task.title,
@@ -214,7 +215,7 @@ class Launch:
             cwd or (remote.path if remote else task.cwd),
             list(command or ([] if remote else task.command)),
             branch=branch,
-            frontend=frontend,
+            local_command=local_command,
         )
 
     @cached_property
@@ -245,15 +246,12 @@ class Launch:
         if self.project.startswith("ssh://"):
             # Fail closed on a corrupt saved address. Never treat its argv as local.
             target = Target.parse(self.project)
+            if self.local_command is True:
+                return Task(uid(), self.title, self.project, self.cwd, self.command.copy())
             cwd = self.cwd if self.cwd != target.path else ""
             if cwd and (not cwd.startswith("/") or not cwd.isprintable()):
                 raise ValueError("Invalid remote directory")
-            if self.frontend is True:
-                if cwd or not self.command:
-                    raise ValueError("Expected a local frontend for the saved SSH project")
-                argv = self.command.copy()
-            else:
-                argv = terminal_command(self.project, cwd, self.command)
+            argv = terminal_command(self.project, cwd, self.command)
             return Task(uid(), self.title, self.project, str(Path.home()), argv)
         return Task(uid(), self.title, self.project, self.cwd, self.command.copy())
 

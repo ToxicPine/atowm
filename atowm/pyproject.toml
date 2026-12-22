@@ -13,6 +13,7 @@ dependencies = [
 ]
 
 [project.scripts]
+on-remote = "atowm.__main__:on_remote"
 atowm = "atowm.__main__:cli"
 
 [build-system]

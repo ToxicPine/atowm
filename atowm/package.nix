@@ -38,6 +38,8 @@ in stdenvNoCC.mkDerivation {
     ${palette.render} < ${./config/sway.conf} > "$out/share/atowm/sway.conf"
   '';
   preFixup = ''
+    makeWrapper ${env}/bin/on-remote "''${out}/bin/on-remote" \
+      --prefix PATH : "${lib.makeBinPath [ kitty viewer ]}"
     makeWrapper ${env}/bin/atowm $out/bin/atowm \
       "''${gappsWrapperArgs[@]}" --suffix XDG_DATA_DIRS : "${desktopData}" \
       --prefix PATH : "$out/bin:${lib.makeBinPath tools}"

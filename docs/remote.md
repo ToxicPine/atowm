@@ -283,11 +283,23 @@ Other terminal shortcuts still open at the workspace's project root.
 Omitting the command saves an SSH login. Keep secrets out of arguments
 because History stores them in plain text.
 
-The controller can also save a launch from a local SSH frontend with
-`atowm remember -- vim forecast.py`. The default directory in that case
-is the remote project. Use `--cwd /absolute/remote/path` to override it.
-Only the workspace supplies the SSH host, user and port. A hook on the
-other computer can use the forwarded socket without installing the tools.
+On the desktop, commands run locally with the original SSH environment.
+Use `on-remote --` to open a program on the host in a local Kitty window.
+It works directly, in a tab or split, and in a saved command.
+
+```sh
+on-remote -- htop
+atowm split horizontal -- on-remote -- vim forecast.py
+atowm remember -- on-remote --cwd /srv/weather -- vim forecast.py
+```
+
+If a local hook previously saved `atowm remember -- vim forecast.py` for
+remote execution, add `on-remote --` as above. Previously saved entries keep
+their original behavior. For local programs, `remember --cwd` sets the local
+working directory. Put `--cwd` after `on-remote` to change the remote directory.
+Only the workspace supplies the SSH host, user and port.
+
+A hook on the host can use the forwarded socket without installing the tools.
 
 ```sh
 printf '%s\n' '{"op":"remember","cwd":"/srv/weather","command":["vim","forecast.py"]}' | nc -U "$ATOWM_SOCKET"
@@ -296,11 +308,13 @@ printf '%s\n' '{"op":"remember","cwd":"/srv/weather","command":["vim","forecast.
 Saving uses the same connection and failure rules as setting the title.
 If the reply was lost, check **Super+R** before trying again.
 
-Resume checks the project and saved folder like a new workspace. It also
-looks for the executable on the host. A confirmed failure leaves History
-open with the same selection and an error notification. If the check
-cannot reach the host, Kitty can still authenticate or retry. Running a
-saved command requires a POSIX shell on the host. If the program starts
+For entries saved on the host, Resume checks the project, saved folder and
+remote executable. For entries saved locally, it checks the local directory
+and program. The program handles the SSH connection when it starts.
+A confirmed failure leaves History open with the same selection and an
+error notification. If the check cannot reach the host, Kitty can still
+authenticate or retry. Running a saved remote command requires a POSIX
+shell on the host. If the program starts
 and fails, Kitty keeps the output and exit status visible until you press
 **Enter**.
 

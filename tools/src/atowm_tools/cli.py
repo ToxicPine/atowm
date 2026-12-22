@@ -22,15 +22,7 @@ class Arguments(argparse.Namespace):
 
 def add_reports(add: Callable[..., argparse.ArgumentParser]) -> None:
     remember = add("remember", help="save a launch command in workspace history")
-    remember.add_argument(
-        "--cwd", help="resume directory (current folder, or remote project for local SSH frontends)"
-    )
-    remember.add_argument(
-        "--frontend",
-        action="store_true",
-        default=argparse.SUPPRESS,
-        help="resume a local application in this SSH workspace",
-    )
+    remember.add_argument("--cwd", help="resume directory on this machine (default: current folder)")
     remember.add_argument("--title", default="", help="suggest a workspace title")
     remember.add_argument("command", nargs=argparse.REMAINDER, help="-- executable [arguments...]")
     add("refresh-apps", help="refresh this SSH workspace’s remote applications and icons")
@@ -46,8 +38,8 @@ def add_reports(add: Callable[..., argparse.ArgumentParser]) -> None:
 def prepare_remember(args: argparse.Namespace) -> None:
     if args.command[:1] == ["--"]:
         args.command.pop(0)
-    if "ATOWM_REMOTE_PATH" in os.environ and os.getenv("ATOWM_TOKEN") != "remote":
-        # A local SSH frontend cannot resolve a path on the other computer.
+    if not args.command and "ATOWM_REMOTE_PATH" in os.environ and os.getenv("ATOWM_TOKEN") != "remote":
+        # A bare SSH login defaults to the remote project directory.
         if args.cwd is None:
             del args.cwd
     else:

@@ -19,7 +19,6 @@ class Request(TypedDict, total=False):
     position: str
     percent: int
     remote: bool
-    frontend: bool
     fork: bool
     wait_for_tiled: bool
     x: int
@@ -77,7 +76,7 @@ _OPTIONAL = {
     "drag": {"button"},
     "tab": {"anchor"},
     "split": {"anchor"},
-    "remember": {"command", "cwd", "title", "remote", "frontend"},
+    "remember": {"command", "cwd", "title", "remote"},
     **{op: {"value"} for op in (*RUN_ACTIONS, "attention", "ack")},
 }
 _OPERATIONS = (
@@ -108,7 +107,7 @@ def parse_request(data: object) -> Request:
             valid = isinstance(value, list) and all(valid_text(arg) for arg in value)
         elif name in ("anchor", "other", "window"):
             valid = type(value) is int and 0 < value < 2**32
-        elif name in _LAUNCH_OPTIONS or name in ("remote", "frontend"):
+        elif name in _LAUNCH_OPTIONS or name == "remote":
             valid = type(value) is bool
         elif name == "percent":
             valid = type(value) is int and 1 <= value <= 99
