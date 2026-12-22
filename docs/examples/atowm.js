@@ -1,36 +1,73 @@
-// OpenCode 1.19, one top-level session per terminal.
-import { execFile } from "node:child_process"
+// OpenCode 1.19, one top-level session per process.
+import { execFile, spawn } from "node:child_process"
+import { createConnection } from "node:net"
+import { once } from "node:events"
 import { promisify } from "node:util"
 
 const run = promisify(execFile)
 const ctl = (...args) => run("atowmctl", args, { timeout: 4000 })
 
+async function forward(line) {
+  const socket = createConnection(process.env.ATOWM_SOCKET)
+  socket.setTimeout(3000, () => socket.destroy(new Error("Report timed out")))
+  try {
+    socket.write(line)
+    let reply = ""
+    for await (const chunk of socket) {
+      reply += chunk
+      if (reply.includes("\n")) break
+    }
+    if (reply.trim() !== "ok") throw new Error("Missing acknowledgement")
+  } finally {
+    socket.destroy()
+  }
+}
+
 export const Atowm = async () => {
   if (!process.env.ATOWM_SOCKET || !process.env.ATOWM_TOKEN) return {}
 
   const remote = process.env.ATOWM_TOKEN === "remote"
-  const approvals = new Set()
-  let session, title, saved, retry, state = "idle"
-  let pending = Promise.resolve(), disposed = false, revision = 0
+  const forwarded = remote && process.env.ATOWM_OPENCODE === "1"
+  let helper
+  if (!remote && process.env.ATOWM_TASK) {
+    const child = spawn("atowm-opencode", ["--report"], { stdio: ["pipe", "ignore", "ignore"] })
+    child.stdin.on("error", () => {})
+    try {
+      await once(child, "spawn")
+      helper = child
+    } catch {} // Standalone installations can still report with atowmctl.
+  }
 
-  // A zmx session can outlive the SSH forward. Send only the latest snapshot
-  // after a failure, even when the last event before reconnect was completion.
+  const approvals = new Set()
+  let session, title = "", saved, retry, state = "idle"
+  let pending = Promise.resolve(), disposed = false, revision = 0
   function publish() {
     clearTimeout(retry)
     const current = ++revision
     pending = pending.then(async () => {
       if (current !== revision) return
-      const message = approvals.size ? "OpenCode needs your approval." : ""
-      const { stdout } = await ctl("share", state, "--", message)
-      if (stdout.trim() !== "owner" || !title || saved === title) return
-      const name = title
-      await ctl("title", "--", name)
-      // Never replay a history write when its reply was lost.
-      saved = name
-      await ctl("remember", "--", ...(remote ? [] : ["kitty"]), "opencode", "--session", session)
-    }).catch(error => {
-      if (!remote || disposed || current !== revision) return
-      if (error.stderr?.includes("Another application controls this workspace")) return
+      const approval = approvals.size > 0
+      const line = JSON.stringify({ session, title, state, approval }) + "\n"
+      if (helper) {
+        helper.stdin.write(line)
+        return
+      }
+      if (forwarded) return forward(line)
+
+      // An ordinary SSH shell has a private relay but no local workspace ID.
+      await ctl("lock")
+      await ctl(state)
+      if (approval) await ctl("attention", "--", "OpenCode needs your approval.")
+      else await ctl("ack")
+      if (title && saved !== title) {
+        saved = title
+        await ctl("title", "--", title)
+        await ctl("remember", "--", ...(remote ? [] : ["kitty"]), "opencode", "--session", session)
+      }
+    }).catch(() => {
+      // Only the agent channel accepts idempotent snapshots. Never replay
+      // individual controller commands after a lost SSH reply.
+      if (!forwarded || disposed || current !== revision) return
       retry = setTimeout(publish, 3000)
       retry.unref()
     })
@@ -43,7 +80,7 @@ export const Atowm = async () => {
         session ??= p.info.id
         const name = p.info.title?.trim()
         if (session !== p.info.id || !name || name.startsWith("New session - ") || name === title) return
-        title = name
+        title = name.slice(0, 160)
       } else if (!session || p.sessionID !== session) {
         return
       } else if (type === "permission.asked") {
@@ -60,7 +97,7 @@ export const Atowm = async () => {
       }
       publish()
     },
-    dispose() {
+    async dispose() {
       disposed = true
       clearTimeout(retry)
       if (state === "working" || approvals.size) {
@@ -68,7 +105,8 @@ export const Atowm = async () => {
         state = "stopped"
         publish()
       }
-      return pending
+      await pending
+      helper?.stdin.end()
     },
   }
 }

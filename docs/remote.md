@@ -236,11 +236,8 @@ Repeating `lock` as the owner is safe. To hand control to a remote app, run `ato
 the current controller and `atowmctl lock` in the app. A second app cannot
 take the lock away. The lock follows the local terminal or viewer process,
 so a temporary VNC outage preserves ownership. A new viewer after a crash
-needs to claim the lock again. The relay does not queue offline reports.
-
-[Shared reporting](controllers.md#share-progress-across-windows) follows the
-same local window across reconnects. The OpenCode example retries its latest
-state after a lost report, including a turn that ended while offline.
+needs to claim the lock again. Reports sent offline can fail and are never
+replayed automatically.
 
 **Where it works.** A terminal with a project path uses the host’s POSIX
 shell. A pathless address leaves reporting off by default.
@@ -265,7 +262,7 @@ directory (or home directory if unset) points the running shell at the new
 socket after each reconnect. A VNC app keeps one address in its private
 runtime directory and each new attachment reconnects it. The most recent attachment
 receives reports. Processes with access to that remote account can send
-them, so use a trusted account. The local relay accepts lock, share, unlock,
+them, so use a trusted account. The local relay accepts lock, unlock,
 title, run state, attention, acknowledgement, app refresh and a saved SSH launch.
 The real controller token stays local. The remote end cannot inspect windows,
 inject input, close the workspace or run a command on your computer.

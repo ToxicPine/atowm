@@ -9,7 +9,6 @@ class Request(TypedDict, total=False):
     op: str
     token: str
     value: str
-    state: str
     cwd: str
     title: str
     axis: str
@@ -53,7 +52,6 @@ BUTTONS = ("left", "middle", "right")
 DIRECTIONS = ("up", "down", "left", "right")
 GESTURES = frozenset({"key", "type", "click", "drag", "scroll"})
 _REQUIRED: dict[str, tuple[str, ...]] = {
-    "share": ("state",),
     "tab": ("command",),
     "split": ("command", "axis"),
     "title": ("value",),
@@ -74,7 +72,6 @@ POSITIONS = ("left", "right", "above", "below", "tab")
 EDITS = frozenset({"swap", "place", "resize"})
 _LAUNCH_OPTIONS = {"fork", "wait_for_tiled"}
 _OPTIONAL = {
-    "share": {"value"},
     "click": {"button", "count"},
     "drag": {"button"},
     "tab": {"anchor"},
@@ -108,8 +105,6 @@ def parse_request(data: object) -> Request:
     for name, value in fields.items():
         if name == "command":
             valid = isinstance(value, list) and all(valid_text(arg) for arg in value)
-        elif name == "state":
-            valid = value in RUN_ACTIONS
         elif name in ("anchor", "other", "window"):
             valid = type(value) is int and 0 < value < 2**32
         elif name in _LAUNCH_OPTIONS or name == "remote":

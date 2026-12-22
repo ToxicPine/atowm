@@ -142,7 +142,6 @@
           nativeBuildInputs = [ packages.tools packages.tools.env ];
         } ''
           python -I -m unittest discover -s ${./tools/tests} -v
-          ${pkgs.nodejs}/bin/node ${./tools/tests/opencode.mjs} ${./docs/examples/atowm.js}
           atowmctl --help >/dev/null
           touch "$out"
         '';

@@ -1,4 +1,4 @@
-"""Small commands for shell and agent hooks."""
+"""Small, silent-on-success commands for shell and agent hooks."""
 
 import argparse
 from collections.abc import Callable
@@ -15,7 +15,7 @@ TEXT_HELP = "use -- before text that starts with a dash"
 
 
 class Arguments(argparse.Namespace):
-    op: Report | Literal["share", "lock", "unlock", "remember", "refresh-apps"]
+    op: Report | Literal["lock", "unlock", "remember", "refresh-apps"]
     value: str
 
 
@@ -25,9 +25,6 @@ def add_reports(add: Callable[..., argparse.ArgumentParser]) -> None:
     remember.add_argument("--title", default="", help="suggest a workspace title")
     remember.add_argument("command", nargs=argparse.REMAINDER, help="-- executable [arguments...]")
     add("refresh-apps", help="refresh this SSH workspace’s remote applications and icons")
-    share = add("share", help="join shared reporting and publish this window’s current status")
-    share.add_argument("state", choices=RUN_ACTIONS)
-    share.add_argument("value", nargs="?", default="", metavar="ATTENTION", help=TEXT_HELP)
     add("lock")
     add("unlock")
     add("title").add_argument("value", metavar="TITLE", help=TEXT_HELP)
@@ -55,8 +52,6 @@ def main() -> None:
             case "remember":
                 prepare_remember(args)
                 request(vars(args), timeout=3)
-            case "share":
-                print(request(vars(args), timeout=3))
             case "refresh-apps":
                 refresh_apps()
             case "lock":

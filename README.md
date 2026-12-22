@@ -98,10 +98,9 @@ and alerts you if OpenCode needs approval. Press `Super+R` to
 [resume the conversation](docs/controllers.md#resume-a-session) later.
 
 The optional [Codex integration](codex/README.md) runs locally or connects
-to an SSH project. Codex and OpenCode can [share progress](docs/controllers.md#share-progress-across-windows)
-in separate terminals. Any window can request attention, and the timer runs
-until the last busy window finishes. The first participant sets the workspace
-title and saves its conversation for `Super+R`.
+to an SSH project. [Codex and OpenCode windows](codex/README.md#multiple-windows)
+can report progress together through one controller. Any window can request
+attention, and the timer runs until the last busy window finishes.
 
 ## Try it in a window
 

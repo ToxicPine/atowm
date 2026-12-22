@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
+from atowm_codex.activity import Activity
 from atowm_codex.client import tunnel
 from atowm_codex.hooks import ConnectionState, Hooks
 from atowm_viewer import Target
@@ -27,15 +28,10 @@ class Codex(unittest.IsolatedAsyncioTestCase):
                 thread["id"] = session
             hooks.observe(source, False, json.dumps(dict(result=dict(thread=thread))))
             params = dict(threadId=thread["id"], input=[dict(text="Test")])
-            for acquired in (None, "owner"):
-                send.return_value = acquired
-                hooks.observe(source, True, json.dumps(dict(id=1, method="turn/start", params=params)))
-                hooks.observe(source, False, '{"id":1,"result":{"turn":{"id":"turn"}}}')
-                if not acquired:
-                    rename = dict(threadId=thread["id"], threadName="Review")
-                    hooks.observe(
-                        source, False, json.dumps(dict(method="thread/name/updated", params=rename))
-                    )
+            hooks.observe(source, True, json.dumps(dict(id=1, method="turn/start", params=params)))
+            hooks.observe(source, False, '{"id":1,"result":{"turn":{"id":"turn"}}}')
+            rename = dict(threadId=thread["id"], threadName="Review")
+            hooks.observe(source, False, json.dumps(dict(method="thread/name/updated", params=rename)))
         for ident in (str(uuid4()), session):
             params = dict(threadId=ident, turnId="turn")
             hooks.observe(
@@ -45,16 +41,18 @@ class Codex(unittest.IsolatedAsyncioTestCase):
             hooks.observe(source, False, json.dumps(dict(method="turn/completed", params=done)))
         self.assertEqual(
             [c.args[0] for c in send.call_args_list],
-            ["share", "share", "title", "remember", "share", "share"],
+            [
+                Activity("working"),
+                Activity("working"),
+                Activity("working", "Codex needs your input."),
+                Activity("failed"),
+            ],
         )
-        self.assertEqual(send.call_args_list[2].kwargs["value"], "Review")
-        self.assertEqual(send.call_args_list[3].kwargs["command"][-1], session)
-
-        self.assertEqual(send.call_args_list[-2].kwargs["value"], "Codex needs your input.")
-        send.assert_called_with("share", state="failed", value="")
+        self.assertEqual(send.call_args.args[1], "Review")
+        self.assertEqual(send.call_args.args[2][-1], session)
 
     def test_reconnect_reconciles_only_the_locally_started_turn(self) -> None:
-        send = Mock(return_value="member")
+        send = Mock()
         hooks = Hooks(send)
         first, second, auxiliary = ConnectionState(), ConnectionState(), ConnectionState()
         session = str(uuid4())
@@ -66,7 +64,8 @@ class Codex(unittest.IsolatedAsyncioTestCase):
         hooks.observe(auxiliary, False, accepted)
         send.assert_not_called()
         hooks.observe(first, False, accepted)
-        send.assert_called_once_with("share", state="working", value="")
+        send.assert_called_once()
+        self.assertEqual(send.call_args.args[0], Activity("working"))
         request = dict(
             id=3, method="item/tool/requestUserInput", params=dict(threadId=session, turnId="mine")
         )
@@ -78,7 +77,7 @@ class Codex(unittest.IsolatedAsyncioTestCase):
         active = dict(type="active", activeFlags=["waitingOnApproval"])
         resumed = dict(thread=dict(thread, status=active, turns=[dict(id="other", status="completed")]))
         hooks.observe(second, False, json.dumps(dict(id=1, result=resumed)))
-        send.assert_called_with("share", state="working", value="Codex needs your input.")
+        self.assertEqual(send.call_args.args[0], Activity("working", "Codex needs your input."))
         done = dict(id="mine", status="completed")
         # A late event on the old transport must not clear the resumed request.
         event = dict(method="turn/completed", params=dict(threadId=session, turn=done))
@@ -86,15 +85,15 @@ class Codex(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(send.call_count, 3)
         resolved = dict(method="serverRequest/resolved", params=dict(threadId=session, requestId=3))
         hooks.observe(second, False, json.dumps(resolved))
-        send.assert_called_with("share", state="working", value="")
+        self.assertEqual(send.call_args.args[0], Activity("working", ""))
         active["activeFlags"] = []
         status = dict(method="thread/status/changed", params=dict(threadId=session, status=active))
         hooks.observe(second, False, json.dumps(status))
-        send.assert_called_with("share", state="working", value="")
+        self.assertEqual(send.call_args.args[0], Activity("working", ""))
         page = dict(id=2, method="thread/turns/list", params=dict(threadId=session))
         hooks.observe(second, True, json.dumps(page))
         hooks.observe(second, False, json.dumps(dict(id=2, result=dict(data=[done]))))
-        send.assert_called_with("share", state="complete", value="")
+        self.assertEqual(send.call_args.args[0], Activity("complete", ""))
         hooks.finish()
         self.assertEqual(send.call_count, 6)
 
@@ -105,7 +104,7 @@ class Codex(unittest.IsolatedAsyncioTestCase):
         hooks.observe(auxiliary, True, '{"id":1,"method":"thread/resume"}')
         history = dict(thread=dict(thread, turns=[dict(id="mine", status="interrupted")]))
         hooks.observe(auxiliary, False, json.dumps(dict(id=1, result=history)))
-        send.assert_called_with("share", state="stopped", value="")
+        self.assertEqual(send.call_args.args[0], Activity("stopped", ""))
 
     async def test_shared_daemon(self) -> None:
         # Substitute a shell for SSH. Use real Codex startup, proxy and thread creation.

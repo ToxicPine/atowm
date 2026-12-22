@@ -17,7 +17,6 @@ class ControllerOutput(unittest.TestCase):
         lost = '{"error": "Lost broker reply. Inspect state before retrying.", "outcome": "unknown"}'
         for name, run in (("atowm", cli), ("atowmctl", hook)):
             for args, reply, code, out, err in (
-                (["share", "working", "--", "-approval"], b'{"result":"member"}', 0, "member\n", ""),
                 (["refresh-apps"], b'{"result":null}', 0, "", ""),
                 (["refresh-apps"], offline.encode(), 1, "", offline),
                 (["refresh-apps"], local.encode(), 1, "", local),

@@ -1,13 +1,13 @@
 """Observe one Codex window across app-server connections. Only locally initiated turns own workspace state."""
 
 import json
-import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from uuid import UUID
 
 from atowm_common import DEFAULT_TERMINAL
-from atowm_tools.ipc import request
+
+from .activity import Activity
 
 APPROVALS = {
     "item/commandExecution/requestApproval",
@@ -16,14 +16,6 @@ APPROVALS = {
     "item/tool/requestUserInput",
     "mcpServer/elicitation/request",
 }
-
-
-def report(op: str, **fields: object) -> object:
-    # The broker checks controller ownership on every operation.
-    try:
-        return request({"op": op, **fields}, timeout=3)
-    except (ValueError, OSError):
-        return None
 
 
 @dataclass(eq=False)
@@ -36,28 +28,21 @@ class ConnectionState:
 
 
 class Hooks:
-    def __init__(self, send: Callable[..., object]) -> None:
+    def __init__(self, send: Callable[[Activity, str, list[str]], None]) -> None:
         self.send = send
         self.threads: dict[str, str] = {}
         self.source: ConnectionState | None = None
-        self.session = self.turn = self.saved = ""
+        self.session = self.turn = ""
+        self.activity = Activity("idle")
         self.waiting: set[int | str] = set()
 
-    def publish(self, state: str, waiting: bool = False) -> bool:
-        role = self.send("share", state=state, value="Codex needs your input." if waiting else "")
-        if role == "owner" and self.saved != self.session:
-            self.remember()
-        if role != "owner":
-            self.saved = ""
-        return role in ("owner", "member")
-
-    def remember(self) -> None:
-        self.saved = self.session
+    def publish(self, state: str, waiting: bool = False) -> None:
+        self.activity = Activity(state, "Codex needs your input." if waiting else "")
         name = self.threads[self.session]
-        self.send("title", value=" ".join(name.replace("\0", "").split())[:72] or "Codex")
+        title = " ".join(name.replace("\0", "").split())[:72] or "Codex"
         # Never accept a local command or directory from the host.
         argv = [DEFAULT_TERMINAL, "--", "atowm-codex", "resume", self.session]
-        self.send("remember", command=argv, cwd=os.getcwd())
+        self.send(self.activity, title, argv)
 
     def disconnected(self, source: ConnectionState) -> None:
         if self.source is source:
@@ -128,15 +113,14 @@ class Hooks:
                         self.waiting.clear()
                         self.source = source
                         self.session, self.turn = session, turn
-                        if not self.publish("working"):
-                            self.session = self.turn = ""
+                        self.publish("working")
             case False, {
                 "method": "thread/name/updated",
                 "params": {"threadId": thread, "threadName": str(name)},
             } if thread in self.threads and name.strip() and name != self.threads[thread]:
                 self.threads[thread] = name
-                if thread == self.saved and source is self.source:
-                    self.remember()
+                if thread == self.session and source is self.source:
+                    self.publish(self.activity.state, bool(self.activity.attention))
             case False, {"method": method, "params": {"threadId": thread} as params} as msg if (
                 thread == self.session and self.turn
             ):

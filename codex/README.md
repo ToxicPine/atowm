@@ -2,13 +2,25 @@
 
 Set `programs.atowm.codex.enable = true;` and run `atowm-codex login` if needed.
 Choose **Codex** in the launcher or run `atowm-codex` in a workspace terminal.
-Each Codex window [shares progress](../docs/controllers.md#share-progress-across-windows)
-with other Codex and OpenCode windows. Any pending approval takes priority.
-The workspace stays busy until the last running turn ends. A separate
-exclusive lock still blocks reporting. Codex retries on the next turn.
+Codex reports progress when you start a turn. The workspace title can
+include the first 72 characters of your prompt.
 
-The first participant sets the workspace title and saves its conversation
-for **Super+R**. The title can include the first 72 characters of your prompt.
+## Multiple windows
+
+Open a separate terminal for each Codex or [OpenCode](../docs/controllers.md#opencode-example)
+window. One agent takes the ordinary [controller lock](../docs/controllers.md).
+The others send their run state and attention message to that agent over a
+private local socket. Only the controller sets the title, saves its conversation
+for **Super+R** and reports the combined state to atowm.
+
+Any pending approval takes priority. Answering one window leaves other requests
+intact. The timer continues while any turn is running. Once work ends, a
+failed or stopped turn takes precedence over a green check.
+
+If the reporting agent exits, another can claim the lock and the remaining
+windows resend their state. Changing controllers can restart the timer.
+An agent leaves a lock you acquired manually in place. Release it with
+`atowmctl unlock` when you want another terminal to take over.
 
 ## SSH projects
 
@@ -31,10 +43,10 @@ SSH carries remote traffic. Existing Codex hooks and configuration stay intact.
 
 The daemon is experimental. Clients sharing an account and `CODEX_HOME` share
 credentials, history and the daemon’s startup environment. Closing a window
-leaves the daemon running. During a connection loss, the sidebar keeps the
-last known state. When the TUI reconnects, atowm checks the same turn in the
-resumed thread and its history. Closing the TUI stops tracking that turn.
-The daemon can still finish it, so check History before retrying.
+leaves the daemon running. While disconnected, the local integration keeps
+the last known state. When the TUI reconnects, it checks the resumed thread
+and turn history for a missed completion. Closing the TUI stops tracking the
+turn even if the daemon continues. Check History before retrying.
 
 Without an SSH target, launches outside ATOWM, commands like `exec` and `login`,
 and invocations starting with a flag bypass workspace reporting.
