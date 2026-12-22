@@ -1,40 +1,54 @@
 #!/usr/bin/env python3
-"""Keep a rolling screen recording on Sway."""
+"""Record the visible windows and events of a Sway session into rolling MKVs."""
 
 import argparse
 import fcntl
+import json
 import os
 import select
 import shutil
 import signal
 import stat
+import struct
 import subprocess
 import sys
 import time
 from collections.abc import Generator
-from contextlib import contextmanager, suppress
-from datetime import UTC, datetime
+from contextlib import closing, contextmanager, suppress
+from datetime import UTC, datetime, timedelta
+from fractions import Fraction
 from itertools import batched
 from pathlib import Path
+from typing import BinaryIO
+
+from compression import zstd
+
+# The packaged interpreter runs isolated from user site-packages.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import capture
+import tiles
+from atowm_common import sway
+from atowm_common.events import Reader, event_path
+from matroska import Muxer, Packet
 
 BUFFER = Path(os.environ.get("TMPDIR") or "/var/tmp") / f"sway-rewind-{os.getuid()}"
 FLUSH = BUFFER / "flush"
 RATE = 48000
-TIMESCALE = 1_000_000  # MP4 video ticks per second during audio capture.
+STAMP = "%Y%m%dT%H%M%S.%fZ"
 SAMPLE_BYTES = 4  # Stereo signed 16-bit PCM.
-FFMPEG = ["ffmpeg", "-loglevel", "error", "-nostdin", "-y"]
+Image = tuple[int, int, bytes]
 
 
 def prune(retention: int) -> None:
-    # A slow snapshot may defer deletion, but must never stall capture.
     with (BUFFER / "readers").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return
         cutoff = time.time() - retention
-        for path in BUFFER.glob("*.mp4"):
-            if path.stat().st_mtime <= cutoff:
+        # Let old-format history expire normally after an upgrade.
+        for path in BUFFER.iterdir():
+            if path.suffix in (".mkv", ".mp4") and path.stat().st_mtime <= cutoff:
                 path.unlink()
 
 
@@ -55,7 +69,7 @@ def playback(enabled: bool) -> Generator[int | None]:
     env = os.environ.copy()
     env.pop("PIPEWIRE_NODE", None)
     env.pop("PIPEWIRE_PROPS", None)
-    with subprocess.Popen(command, stdout=subprocess.PIPE, env=env) as process:
+    with subprocess.Popen(command, stdout=subprocess.PIPE, env=env, process_group=0) as process:
         assert process.stdout is not None
         try:
             # Buffer a second of PCM during slow frame grabs and segment cuts.
@@ -89,67 +103,322 @@ def collect(fd: int, pcm: bytearray, deadline: float, duration: float, *, final:
             break
         chunk = os.read(fd, size - len(pcm))
         if not chunk:
-            raise SystemExit("PipeWire playback capture stopped")
+            raise OSError("PipeWire playback capture stopped")
         pcm.extend(chunk)
 
 
-def mux(video: Path, pcm: bytearray, frames: int, destination: Path) -> None:
-    # If grim fell behind, spread the frames over the time actually captured.
-    ticks = round(len(pcm) * TIMESCALE / SAMPLE_BYTES / RATE / frames)
-    subprocess.run([
-        *FFMPEG, "-i", str(video), "-f", "s16le", "-ar", str(RATE), "-ac", "2", "-i", "-",
-        "-c:v", "copy", "-bsf:v", f"setts=ts=N*{ticks}:duration={ticks}",
-        "-c:a", "aac", "-f", "mp4", str(destination),
-    ], input=pcm, check=True)
-    video.unlink()
+def desktop(output: str | None) -> tuple[dict, dict[str, dict]]:
+    """Map visible Sway nodes to Wayland handles. Geometry is in logical pixels."""
+    outputs = {}
+    windows = {}
+    for screen in sway.query("get_tree")["nodes"]:
+        name = screen["name"]
+        workspace = screen.get("current_workspace")
+        if not workspace or (output and name != output):
+            continue
+        outputs[name] = {"workspace": workspace, "rect": screen["rect"]}
+        for window in sway.windows(screen):
+            if not window.get("visible"):
+                continue
+            rect, inner = window["rect"], window["window_rect"]
+            identifier = window.get("foreign_toplevel_identifier")
+            windows[identifier or f"unavailable-{window['id']}"] = {
+                "id": window["id"], "app": window.get("app_id"), "title": window.get("name"),
+                "output": name, "focused": window["focused"], "floating": window["type"] == "floating_con",
+                "rect": {**inner, "x": rect["x"] + inner["x"], "y": rect["y"] + inner["y"]},
+            }
+    if not outputs:
+        raise OSError(f"No active Sway output: {output or 'any'}")
+    return outputs, windows
+
+
+def filter_previews(event: dict, rect: dict) -> None:
+    """Filter both snapshots and page changes before storing any preview text."""
+    origin = [rect["x"], rect["y"]]
+
+    def local(cards: list[dict]) -> list[dict]:
+        return [card for card in cards if card.get("origin") == origin]
+
+    if event["event"] == "notifications":
+        event["value"] = local(event["value"])
+    elif event["event"] == "shell" and "notifications" in event["state"]:
+        state = event["state"]
+        state["notifications"] = local(state["notifications"])
+
+
+class Track:
+    """A sparse, independently decodable RGB stream for one window size."""
+
+    def __init__(self, mux: Muxer, window: dict, image: Image, quality: int) -> None:
+        self.width, self.height, _ = image
+        if max(self.width, self.height) > 65535 or len(image[2]) > 256 << 20:
+            raise ValueError("Window exceeds the RGB track size limit")
+        title = f"Window {window['id']} · {window['app'] or 'unknown'}"
+        self.index = mux.window(title, self.width, self.height)
+        self.quality = quality
+        self.previous: bytes | None = None
+        self.decoded: bytes | None = None
+        self.first = 0
+        self.last: Packet | None = None
+        self.encoder = zstd.ZstdCompressor(options={
+            zstd.CompressionParameter.window_log: min(27, max(20, (self.width * self.height * 6).bit_length())),
+            zstd.CompressionParameter.enable_long_distance_matching: 1,
+            zstd.CompressionParameter.checksum_flag: 1,
+        })
+
+    def encode(self, pts: int, raw: bytes, reference: bytes | None) -> Generator[Packet]:
+        pixels = raw
+        if self.quality and reference is not None:
+            pixels = tiles.reduce(self.width, self.height, raw, reference, self.quality) or raw
+        # Compare with what the reader actually saw, including any reduced
+        # regions. Otherwise a paused movie could remain coarse indefinitely.
+        if self.decoded is None:
+            runs = [(0, self.height)]
+            header = struct.pack(">II", self.width, self.height)
+        else:
+            runs = tiles.bands(self.width, self.height, pixels, self.decoded)
+            header = b""
+        self.decoded = pixels
+        if not runs:
+            return
+        stride = self.width * 3
+        rgb = memoryview(pixels)
+        # Text compresses well as literal rows. Photos benefit from prediction
+        # even with --quality 0, where there is no lossy reduction.
+        predict = pixels is not raw or tiles.photographic(raw)
+        chunks = [self.encoder.compress(header + struct.pack(">BI", predict, len(runs)))]
+        for top, count in runs:
+            chunks.append(self.encoder.compress(struct.pack(">II", top, count)))
+            rows = rgb[top * stride:(top + count) * stride]
+            chunks.append(self.encoder.compress(tiles.up_filter(stride, rows) if predict else rows))
+        # One flush per MKV block keeps Zstd history across scrolls. The last
+        # block also carries the end marker and checksum for the whole track.
+        chunks.append(self.encoder.flush(zstd.ZstdCompressor.FLUSH_BLOCK))
+        packet = Packet(self.index, pts, b"".join(chunks))
+        if self.last is not None:
+            self.last.duration = pts - self.last.pts
+            packet.reference = self.last.pts
+        self.last = packet
+        yield packet
+
+    def sample(self, pts: int, raw: bytes) -> Generator[Packet]:
+        previous = self.previous
+        if previous is None:
+            self.first = pts
+            self.previous = raw
+            return
+        same = raw == previous
+        if not same:
+            self.previous = raw
+        # One-sample lookahead avoids a huge full-quality first video frame.
+        if self.last is None:
+            yield from self.encode(self.first, previous, None if same else raw)
+        if not same:
+            yield from self.encode(pts, raw, previous)
+        elif self.decoded is not previous:
+            yield from self.encode(pts, previous, None)
+
+    def finish(self, end: int) -> Generator[Packet]:
+        if self.last is None:
+            yield from self.encode(self.first, self.previous, None)
+        self.last.duration = max(1, end - self.last.pts)
+        self.last.data += self.encoder.flush()
+
+
+class Clip:
+    """Delay muxing until all tracks have been discovered."""
+
+    def __init__(self, file: BinaryIO, stamp: datetime, args: argparse.Namespace) -> None:
+        self.mux = Muxer(file, stamp.isoformat())
+        self.quality = args.quality
+        self.tracks: dict[str, Track] = {}
+        self.events: list[tuple[int, dict]] = []
+        self.layout: dict = {}
+        self.pixels = self.size = 0
+        self.audio = None
+        self.samples = 0
+        if args.system_audio:
+            import av
+
+            codec = av.CodecContext.create("libopus", "w")
+            codec.sample_rate, codec.time_base = RATE, Fraction(1, RATE)
+            codec.format, codec.layout = "s16", "stereo"
+            codec.bit_rate, codec.options = 64000, {"compression_level": "3"}
+            codec.open()
+            self.audio = codec
+            self.delay = int.from_bytes(codec.extradata[10:12], "little")  # OpusHead pre-skip
+            self.audio_index = self.mux.opus(codec.extradata, round(self.delay * 1e9 / RATE))
+
+    def sound(self, pcm: memoryview | None) -> None:
+        if not self.audio:
+            return
+        frame = None
+        if pcm is not None:
+            if not pcm:
+                return
+            import av
+
+            frame = av.AudioFrame(format="s16", layout="stereo", samples=len(pcm) // SAMPLE_BYTES)
+            frame.planes[0].update(pcm)
+            frame.sample_rate, frame.pts, frame.time_base = RATE, self.samples, Fraction(1, RATE)
+            self.samples += frame.samples
+        for packet in self.audio.encode(frame):
+            pts = round((packet.pts + self.delay) * 1000 / RATE)
+            padding = self.audio.frame_size - packet.duration
+            self.mux.packets.append(Packet(
+                self.audio_index, pts, bytes(packet), padding_ns=round(padding * 1e9 / RATE),
+            ))
+
+    def video(self, packets: Generator[Packet]) -> None:
+        for packet in packets:
+            self.size += len(packet.data)
+            self.mux.packets.append(packet)
+
+    def sample(self, pts: int, outputs: dict, windows: dict, images: dict[str, Image], shell: dict) -> None:
+        for key, track in list(self.tracks.items()):
+            if key not in images or images[key][:2] != (track.width, track.height):
+                self.video(track.finish(pts))
+                del self.tracks[key]
+        for key, window in windows.items():
+            window["stream"] = None
+            if key not in images:
+                continue
+            image = images[key]
+            if key not in self.tracks:
+                self.tracks[key] = Track(self.mux, window, image, self.quality)
+                self.pixels += image[0] * image[1]
+            track = self.tracks[key]
+            window["stream"] = track.index
+            self.video(track.sample(pts, image[2]))
+        layout = {"outputs": outputs, "windows": list(windows.values())}
+        if not self.events:
+            self.events.append((0, {"event": "checkpoint", "shell": shell.copy(), **layout}))
+        elif layout != self.layout:
+            self.events.append((pts, {"event": "layout", **layout}))
+        self.layout = layout
+
+    def finish(self, end: int) -> None:
+        for track in self.tracks.values():
+            self.video(track.finish(end))
+        self.tracks.clear()
+        self.sound(None)
+        subs = self.mux.track(17, "S_TEXT/UTF8", "Desktop events (JSON)")
+        for i, (pts, event) in enumerate(self.events):
+            until = self.events[i + 1][0] if i + 1 < len(self.events) else end
+            payload = json.dumps(event, ensure_ascii=False, separators=(",", ":")).encode()
+            self.mux.packets.append(Packet(subs, pts, payload, max(1, until - pts)))
+        self.mux.finish(end)
 
 
 def record(args: argparse.Namespace) -> None:
-    capture = ["grim", "-c", "-t", "ppm"]
-    if args.output:
-        capture.extend(["-o", args.output])
-    partial = BUFFER / "current.part"
-    video = BUFFER / "video.part" if args.system_audio else partial
-    encode = [
-        *FFMPEG,
-        "-f", "image2pipe", "-framerate", str(args.fps), "-c:v", "ppm", "-i", "-",
-        "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-pix_fmt", "yuv420p",
-        "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-crf", str(args.quality),
-        *(["-video_track_timescale", str(TIMESCALE)] if args.system_audio else []),
-        "-f", "mp4", str(video),
-    ]
     with (BUFFER / "writer").open("a") as writer:
         try:
             fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise SystemExit("sway-rewind is already recording") from None
+        if not (directory := os.getenv("XDG_RUNTIME_DIR")):
+            raise ValueError("XDG_RUNTIME_DIR is not set")
+        runtime = Path(directory)
+        path = os.getenv("SWAYSOCK")
+        if not path:
+            # Services can inherit WAYLAND_DISPLAY without SWAYSOCK. Never
+            # guess which session to record if several compositors are running.
+            sockets = [p for p in runtime.glob("sway-ipc.*.sock") if p.is_socket()]
+            if len(sockets) != 1:
+                raise ValueError(f"Found {len(sockets)} Sway sockets. Set SWAYSOCK to select a session")
+            path = str(sockets[0])
+        sway.use(path)
+        partial = BUFFER / "current.mkv.part"
+        partial.unlink(missing_ok=True)
         prune(args.retention)
-        with playback(args.system_audio) as audio:
-            next_frame = time.monotonic()
-            seconds = min(5, args.retention)
+        events = event_path(runtime, os.getenv("WAYLAND_DISPLAY", "wayland-0"))
+        with playback(args.system_audio) as audio, closing(Reader(events)) as shell:
+            capture_loop(args, audio, partial, shell)
+
+
+def capture_loop(args: argparse.Namespace, audio: int | None, partial: Path, shell: Reader) -> None:
+    state: dict = {}
+    stopping = False
+
+    def stop(*_: object) -> None:
+        nonlocal stopping
+        stopping = True
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    seconds = min(30, args.retention)
+    deadline = time.monotonic()
+    images: dict[str, Image] = {}
+    while not stopping:
+        start = deadline
+        # The previous mux may have taken time. Audio and sample deadlines
+        # continue from the previous cut, so keep the UTC tag on that clock.
+        stamp = datetime.now(UTC) - timedelta(seconds=time.monotonic() - start)
+        pcm = bytearray()
+        failure = None
+        with partial.open("wb") as file:
+            clip = Clip(file, stamp, args)
             while True:
-                name = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ.mp4")
-                start = next_frame
-                pcm = bytearray()
-                with subprocess.Popen(encode, stdin=subprocess.PIPE) as encoder:
-                    frames = 0
-                    while frames < seconds * args.fps:
-                        frames += 1
-                        subprocess.run([*capture, "-"], stdout=encoder.stdin, check=True)
-                        next_frame = max(next_frame + 1 / args.fps, time.monotonic())
-                        if audio is not None:
-                            collect(audio, pcm, next_frame, next_frame - start)
-                        time.sleep(max(0, next_frame - time.monotonic()))
-                        if next_frame - start >= seconds or FLUSH.exists():
-                            break
-                if encoder.returncode:
-                    raise SystemExit("FFmpeg failed to encode the segment")
+                shell.connect()
+                now = time.monotonic()
+                elapsed = now - start
+                if clip.events and abs((datetime.now(UTC) - stamp).total_seconds() - elapsed) > 1:
+                    break
+                try:
+                    outputs, windows = desktop(args.output)
+                    changed = capture.grab(windows)
+                except (ValueError, OSError, subprocess.TimeoutExpired) as error:
+                    if not clip.events:
+                        raise
+                    failure = error
+                    break
+                images = {
+                    key: image for key in windows
+                    if (image := changed.get(key, images.get(key))) is not None
+                }
+                pts = round(elapsed * 1000) if clip.events else 0
+                clip.sample(pts, outputs, windows, images, state)
+                deadline = max(deadline + 1 / args.fps, time.monotonic())
+                duration = deadline - start
+                # Bound both encoded packet memory and encoder contexts during
+                # rapid window churn or a continuous resize.
+                cut = duration >= seconds or clip.size >= 32 << 20 or (
+                    clip.pixels >= 24_000_000 and len(clip.mux.tracks) > len(windows) + int(args.system_audio)
+                )
                 if audio is not None:
-                    collect(audio, pcm, next_frame, next_frame - start, final=True)
-                    mux(video, pcm, frames, partial)
-                partial.rename(BUFFER / name)
-                prune(args.retention)
-                FLUSH.unlink(missing_ok=True)
+                    try:
+                        collect(audio, pcm, deadline, duration, final=cut)
+                    except OSError as error:
+                        failure = error
+                    clip.sound(memoryview(pcm)[clip.samples * SAMPLE_BYTES:])
+                time.sleep(max(0, deadline - time.monotonic()))
+                for when, event in shell.updates():
+                    if args.output:
+                        filter_previews(event, outputs[args.output]["rect"])
+                    if event["event"] == "shell":
+                        state = event["state"].copy()
+                    else:
+                        state[event["event"]] = event["value"]
+                    offset = min(round(duration * 1000) - 1, round((when - start) * 1000))
+                    clip.events.append((max(pts, offset), event))
+                if failure or stopping or cut or FLUSH.exists():
+                    break
+            duration = deadline - start
+            if audio is not None:
+                if not failure:
+                    try:
+                        collect(audio, pcm, deadline, duration, final=True)
+                    except OSError as error:
+                        failure = error
+                if failure:
+                    pcm.extend(bytes(round(duration * RATE) * SAMPLE_BYTES - len(pcm)))
+                clip.sound(memoryview(pcm)[clip.samples * SAMPLE_BYTES:])
+            clip.finish(max(1, round(duration * 1000)))
+        partial.rename(BUFFER / (stamp.strftime(STAMP) + ".mkv"))
+        prune(args.retention)
+        FLUSH.unlink(missing_ok=True)
+        if failure and not stopping:
+            raise failure
 
 
 def flush() -> None:
@@ -167,18 +436,18 @@ def flush() -> None:
 
 
 def snapshot(destination: Path) -> None:
-    if destination.exists():
+    if destination.exists() or destination.is_symlink():
         raise SystemExit(f"Destination already exists: {destination}")
     flush()
     with (BUFFER / "readers").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_SH)
-        segments = sorted(BUFFER.glob("*.mp4"))
+        segments = sorted(BUFFER.glob("*.mkv"))
         if not segments:
             raise SystemExit("No recorded segments")
         destination.mkdir()
         try:
-            for batch in batched(segments, 512):
-                subprocess.run(["cp", "--reflink=auto", "--", *batch, destination], check=True)
+            for group in batched(segments, 256):
+                subprocess.run(["cp", "--reflink=auto", "--", *group, destination], check=True)
         except BaseException:
             shutil.rmtree(destination)
             raise
@@ -187,19 +456,37 @@ def snapshot(destination: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(prog="sway-rewind", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    run = commands.add_parser("record", help="continuously capture the screen")
+    run = commands.add_parser("record", help="record visible Sway windows and events")
     run.add_argument("--retention", type=int, default=1800, help="seconds to keep (default 1800)")
     run.add_argument("--fps", type=int, default=1, help="frames per second (default 1)")
-    run.add_argument("--quality", type=int, default=23, help="H.264 CRF, 0–51, lower is better (default 23)")
-    run.add_argument("--output", help="Sway output name (default all outputs together)")
+    run.add_argument("--quality", type=int, default=23, help=(
+        "0 keeps every pixel, 1–51 compress motion at reduced detail "
+        "(lower is clearer, default 23)"
+    ))
+    run.add_argument("--output", help="Sway output name (default all outputs)")
     run.add_argument(
         "--system-audio", action="store_true", help="include playback from the default PipeWire sink",
     )
-    save = commands.add_parser("snapshot", help="copy recent video to a new directory")
+    save = commands.add_parser("snapshot", help="copy recent MKVs to a new directory")
     save.add_argument("destination", type=Path)
+    extract = commands.add_parser("window", help="write one window sample from an MKV as PPM on stdout")
+    extract.add_argument("clip", type=Path)
+    extract.add_argument("stream", type=int, help="absolute stream index from a layout cue")
+    extract.add_argument("ms", type=int, help="milliseconds from the start of the clip")
     args = parser.parse_args()
     os.umask(0o077)
+    # Screen-only capture and snapshot copies never need to load FFmpeg.
+    errors = (OSError, ValueError, EOFError, struct.error, zstd.ZstdError, subprocess.SubprocessError)
+    if args.command == "window" or (args.command == "record" and args.system_audio):
+        import av
+
+        errors += (av.FFmpegError,)
     try:
+        if args.command == "window":
+            from window import ppm
+
+            sys.stdout.buffer.write(ppm(args.clip, args.stream, args.ms))
+            return
         BUFFER.mkdir(mode=0o700, exist_ok=True)
         # The temporary directory is shared. Never follow a pre-planted link.
         info = BUFFER.lstat()
@@ -208,11 +495,10 @@ def main() -> None:
         if args.command == "record":
             if args.retention < 1 or args.fps < 1 or not 0 <= args.quality <= 51:
                 run.error("retention and fps must be positive and quality must be 0–51")
-            signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
             record(args)
         else:
             snapshot(args.destination)
-    except (OSError, subprocess.CalledProcessError) as error:
+    except errors as error:
         raise SystemExit(str(error)) from error
     except KeyboardInterrupt:
         raise SystemExit(130) from None
