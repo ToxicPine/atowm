@@ -72,7 +72,13 @@ class Create(Overlay):
             projects.insert(0, ui.current.project)
         self.browser: FolderBrowser | None = None
         self.selector = Selector(
-            ui.catalogue, projects, ui.ssh, self.choose, self.browse, self.update_picker
+            ui.catalogue,
+            projects,
+            ui.ssh,
+            self.choose,
+            self.browse,
+            self.update_picker,
+            ui.keys.hint("home", "~"),
         )
         self.header.add(self.selector.position)
         self.pages.add_named(self.selector.page, "pick")

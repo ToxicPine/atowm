@@ -21,7 +21,6 @@ from atowm.projects import short_path
 TASK_ACTIONS = (*RUN_ACTIONS, "attention", "ack", "title", "remember", "close")
 _INACTIVE_STATES = get_args(InactiveState)
 SECTIONS = ("Pinned", "Active", "Working", "Snoozed")
-LAST_WORKSPACE = "Create another workspace first with Super+N or Super+Shift+N."
 
 
 def remote_project(uri: str) -> Target | None:
@@ -352,7 +351,7 @@ class Catalogue:
 
     def close(self, task: Task) -> None:
         if len(self.tasks) <= 1:
-            raise ValueError(LAST_WORKSPACE)
+            raise ValueError("Create another workspace first.")
         index = self.tasks.index(task)
         self.tasks.pop(index)
         try:

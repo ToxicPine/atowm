@@ -21,13 +21,15 @@ import cairo
 from atowm.clipboard.dialog import ClipboardDialog
 from atowm.clipboard.history import Policy as ClipboardPolicy
 from atowm.integrations.waterfall import NAME, PATH
+from atowm.keybindings import DEFAULTS, Keybindings
 from atowm.model import Catalogue, Launch, Task, Timer, terminal_command, uid
 from atowm.notifications.feed import Notice, Policy
 from atowm.notifications.inbox import Inbox
 from atowm.projects import Project
-from atowm.reading import Checking, Failed, Ready
+from atowm.reading import Absent, Checking, Failed, Ready
 from atowm.session import sway
 from atowm.session.launcher import Launcher
+from atowm.session.menu import SessionMenu
 from atowm.session.shell import Shell
 from atowm.session.ssh import Connection, Connections, login
 from atowm.session.targets import Pane, Tab, panes
@@ -36,6 +38,7 @@ from atowm.status import network as links
 from atowm.status.capture import Sink, Source
 from atowm.status.controls import Controls, tile_row_sizes
 from atowm.status.item import Status, StatusItem
+from atowm.status.login import Action
 from atowm.status.state import Radio
 from atowm.status.topbar import BarOptions, TopBar
 from atowm.theme import COLORS, NOTICE, chrome, load_theme
@@ -73,7 +76,6 @@ def pump(until: Callable[[], object], message: str, *, timeout: float = 10) -> N
 def exercise_clipboard() -> None:
     history = shell.clipboard
     assert history and not history.items
-    sway.command("bindsym --no-repeat Mod4+Shift+v nop atowm-clipboard")
     shortcut = ("-M", "logo", "-M", "shift", "-k", "v", "-m", "shift", "-m", "logo")
 
     def copy(data: bytes, mime: str = "text/plain") -> None:
@@ -399,6 +401,128 @@ def exercise_capture_controls() -> None:
             shell.system.capture.publish(Failed("PipeWire unavailable"))
             assert not first.button.get_style_context().has_class("live")
     print("Microphone and camera actions, external changes and cross-output state passed")
+
+
+def exercise_session_menu() -> None:
+    shortcut = ("-M", "logo", "-M", "shift", "-k", "e", "-m", "shift", "-m", "logo")
+    session = shell.system.session
+    caps = session.capabilities
+    suspend = caps[Action.SUSPEND]
+    restart = caps[Action.REBOOT]
+    poweroff = caps[Action.POWER_OFF]
+
+    def open_menu() -> SessionMenu:
+        keys(*shortcut)
+        pump(lambda: isinstance(shell.prompt, SessionMenu), "Session menu did not open")
+        assert isinstance(shell.prompt, SessionMenu)
+        return shell.prompt
+
+    with patch("atowm.status.login.perform") as perform:
+        # Like the radios, logind updates the session while the picker is closed.
+        # A burst should cause one read per capability and opening should add none.
+        with (
+            patch.object(suspend, "read", return_value="yes") as can_suspend,
+            patch.object(restart, "read", return_value="yes") as can_reboot,
+            patch.object(poweroff, "read", return_value="yes") as can_power_off,
+        ):
+            for _ in range(10):
+                shell.system.properties("org.freedesktop.login1.Manager", {"BlockInhibited"})
+            pump(
+                lambda: all(device.current == Ready("yes") for device in caps.values()),
+                "Missed logind updates with the session menu closed",
+            )
+            assert shell.prompt is None
+            menu = open_menu()
+            for read in (can_suspend, can_reboot, can_power_off):
+                read.assert_called_once_with()
+            assert not any(device.refresh in shell.system.pending for device in caps.values())
+        assert menu.rows.get_selected_row() == menu.rows.get_row_at_index(0)
+        assert all(number.get_visible() for number in menu.numbers.values())
+        keys("-k", "Tab")
+        assert menu.window.get_focus() == menu.close and "Close" in menu.hints.get_text()
+        keys("-k", "Tab", "-k", "KP_3", "-k", "Return", "-k", "Right")
+        assert menu.pending == Action.REBOOT and menu.window.get_focus() == menu.confirm
+        keys("-M", "ctrl", "-k", "Return", "-m", "ctrl")
+        assert menu.pending == Action.REBOOT and not menu.closing
+        perform.assert_not_called()
+        # A late capability failure must not redirect confirmation to Suspend.
+        restart.publish(Failed("Service unavailable"))
+        assert menu.pending is None and menu.rows.get_selected_row() is None
+        keys("-k", "Return")
+        perform.assert_not_called()
+        restart.publish(Ready("yes"))
+        assert menu.rows.get_selected_row() is None and "Enter" not in menu.hints.get_text()
+        for digit in ("0", "5", "KP_9"):
+            keys("-k", "1", "-k", digit, "-k", "Return")
+            assert menu.rows.get_selected_row() is None and not menu.closing
+        keys("-k", "2")
+        with (
+            patch.object(suspend, "read", return_value=None),
+            patch.object(restart, "read", return_value="yes"),
+            patch.object(poweroff, "read", return_value="challenge"),
+        ):
+            shell.system.signal("org.freedesktop.login1.Manager", "SessionNew", GLib.Variant("()", ()))
+            pump(lambda: suspend.current == Absent("Not supported"), "Missed logind session change")
+            pump(lambda: poweroff.current == Ready("challenge"), "Missed authentication change")
+        assert menu.actions == [Action.LOGOUT, Action.REBOOT, Action.POWER_OFF]
+        assert menu.numbers[Action.LOGOUT].get_text() == "1"
+        assert menu.rows.get_selected_row() == menu.rows.get_row_at_index(0)
+        keys("-k", "Up", "-k", "Return")
+        assert menu.pending == Action.POWER_OFF and menu.window.get_focus() == menu.cancel
+        keys("-k", "Escape", "-k", "2")
+        assert menu.pending is None and menu.rows.get_selected_row() == menu.rows.get_row_at_index(1)
+        keys("-k", "Return")
+        assert menu.pending == Action.REBOOT
+        restart.publish(Failed("Service unavailable"))
+        assert menu.pending is None and menu.actions == [Action.LOGOUT, Action.POWER_OFF]
+        assert menu.notes[Action.POWER_OFF].get_text() == "Authentication required"
+        assert not menu.notes[Action.POWER_OFF].get_layout().is_ellipsized()
+        keys("-k", "4", "-k", "Return")
+        assert shell.prompt == menu and menu.pending is None
+        perform.assert_not_called()
+        keys("-k", "1")
+        poweroff.publish(Absent("Not supported"))
+        assert menu.actions == [Action.LOGOUT]
+        assert not menu.numbers[Action.LOGOUT].get_visible() and "↑↓" not in menu.hints.get_text()
+        keys("-k", "Return")
+        assert menu.pending == Action.LOGOUT
+        keys("-k", "Return")
+        assert menu.pending is None
+        perform.assert_not_called()
+        menu.rows.emit("row-activated", menu.rows.get_row_at_index(0))
+        assert menu.pending == Action.LOGOUT
+        keys("-k", "Right", "-k", "Return")
+        pump(lambda: not shell.prompt and not session.busy, "Log out did not finish")
+        perform.assert_called_once_with(Action.LOGOUT)
+        assert not any(device.listeners for device in caps.values())
+        with patch.object(session, "busy", True), patch.object(shell.notifications, "error") as report:
+            shell.action("session")
+            assert shell.prompt is None
+            report.assert_called_once()
+        menu = open_menu()
+        assert not menu.numbers[Action.LOGOUT].get_visible() and "↑↓" not in menu.hints.get_text()
+        suspend.publish(Ready("yes"))
+        assert menu.numbers[Action.LOGOUT].get_visible() and menu.numbers[Action.LOGOUT].get_text() == "2"
+        assert menu.rows.get_selected_row() == menu.rows.get_row_at_index(1)
+        assert "↑↓" in menu.hints.get_text()
+        keys("-k", "Up", "-k", "Return")
+        pump(lambda: not shell.prompt and not session.busy, "Suspend did not finish")
+        assert perform.call_count == 2
+        perform.assert_called_with(Action.SUSPEND)
+        shell.action("help")
+        assert shell.help
+        menu = open_menu()
+        assert shell.help is None
+        keys("-k", "2", "-k", "Return")
+        assert menu.pending == Action.LOGOUT
+        menu.close.grab_focus()
+        keys("-k", "Return")
+        pump(lambda: shell.prompt is None, "Close did not dismiss confirmation")
+        assert perform.call_count == 2
+        open_menu()
+        keys(*shortcut)
+        pump(lambda: shell.prompt is None, "Shortcut did not toggle session menu")
+    print("Session availability, numbered selection, confirmation and suspend passed")
 
 
 def exercise_power_modes() -> None:
@@ -785,6 +909,7 @@ def exercise_topbar() -> None:
     assert bar.clock is not None and time.strptime(bar.clock.get_text(), "%H:%M")
     rect = sway.query("get_workspaces")[0]["rect"]
     assert rect["x"] == rail.WIDTH + 5 and rect["y"] == height + 5
+    assert shell.rail.handle is not None and shell.rail.edge is not None
     assert shell.rail.handle.get_accessible().get_name() == "Collapse sidebar"
     shell.rail.handle.clicked()
     pump(lambda: bar.window.get_allocated_width() == 1440, "Edge did not release space")
@@ -1454,6 +1579,75 @@ def check_section_join(section: rail.Section, *, stacked: bool) -> None:
     pump(painted, f"Incorrect join above {section.name} ({stacked=})")
 
 
+@contextmanager
+def input_devices() -> Iterator[None]:
+    # Headless wlroots has no input devices. Attach a test keyboard and pointer.
+    with subprocess.Popen(["test-devices"], stdout=subprocess.PIPE, text=True) as devices:
+        try:
+            assert devices.stdout and devices.stdout.readline().strip() == "ready"
+            yield
+        finally:
+            devices.terminate()
+
+
+def exercise_floating_toggle_row(sidebar: rail.Rail) -> None:
+    task = Task(uid(), "Project", "", str(Path.home()), ["kitty"])
+    ui = Mock(rail=sidebar, visible={})
+    ui.activity.content.return_value = Gtk.Label(label="Project\nWorkspace")
+    active = sidebar.sections["Active"]
+    active.sync(ui, {task.id: task}, animate=False)
+    row = active.members[task.id]
+    pump(lambda: row.get_allocated_width() > 1, "Workspace row did not appear")
+    # Click just inside the rim on the project line, well above the toggle.
+    point = row.translate_coordinates(sidebar.window, rail.WIDTH - chrome.RIM - 7, 15)
+    assert point is not None
+    with input_devices():
+        sway.command(f"seat seat0 cursor set {point[0]} {point[1]}")
+        pump(lambda: row.open_button.get_state_flags() & Gtk.StateFlags.PRELIGHT, "Dead row edge")
+        sway.command("seat seat0 cursor press button1")
+        sway.command("seat seat0 cursor release button1")
+        pump(lambda: ui.open.called, "Click at the right edge did not open the workspace")
+        ui.open.assert_called_once_with(task)
+        exercise_task_menu(row)
+
+
+def exercise_sidebar_options() -> None:
+    for button, hints, keys in (
+        (False, True, DEFAULTS), (True, False, DEFAULTS), (False, False, DEFAULTS),
+        (True, True, Keybindings({})), (False, True, Keybindings({})),
+    ):
+        options = rail.Options(showToggleButton=button, showShortcutHints=hints)
+        window = Gtk.Window(decorated=False)
+        Layer.init_for_window(window)
+        for edge in (Layer.Edge.LEFT, Layer.Edge.BOTTOM):
+            Layer.set_anchor(window, edge, True)
+        sidebar = rail.Rail(window, Catalogue(), lambda: sidebar.collapse(sidebar.expanded), options, keys)
+        window.add(sidebar)
+        sidebar.show_all()
+        try:
+            sidebar.collapse(True)
+            assert not sidebar.expanded and window.get_visible() == button
+            assert (sidebar.edge is not None) == (sidebar.handle is not None) == button
+            sidebar.collapse(False)
+            assert sidebar.expanded
+            last = next(w for w in reversed(sidebar.body.get_children()) if w.get_visible())
+            if hints and keys.legend():
+                assert isinstance(last, Gtk.Box)
+                (legend,) = last.get_children()
+                assert legend.get_margin_start() == legend.get_margin_end()
+                padding = legend.get_style_context().get_padding(legend.get_state_flags())
+                assert padding.left == padding.right
+            else:
+                assert last == sidebar.sections["Active"]
+                if sidebar.handle is not None:
+                    assert sidebar.handle.get_mapped()
+                    exercise_floating_toggle_row(sidebar)
+                    sidebar.handle.clicked()
+                    assert not sidebar.expanded
+        finally:
+            window.destroy()
+
+
 def exercise_sections() -> None:
     sections = shell.sections
     pinned, active, working, snoozed = sections.values()
@@ -2118,10 +2312,10 @@ def exercise_gestures(task: Task) -> None:
         client.close(ident)
 
 
-def exercise_task_menu(task: Task) -> None:
-    trigger = shell.sections[task.section].members[sway.workspace(task)].actions
+def exercise_task_menu(workspace: rail.Row) -> None:
+    trigger = workspace.actions
     center = trigger.translate_coordinates(
-        shell.window, trigger.get_allocated_width() // 2, trigger.get_allocated_height() // 2
+        workspace.get_toplevel(), trigger.get_allocated_width() // 2, trigger.get_allocated_height() // 2
     )
     assert center is not None
     x, y = center
@@ -2152,11 +2346,8 @@ def exercise_task_menu(task: Task) -> None:
 
 
 def exercise_background(task: Task, visible: Task) -> None:
-    # Headless wlroots has no input devices. Attach a test keyboard and pointer.
-    devices = subprocess.Popen(["test-devices"], stdout=subprocess.PIPE, text=True)
-    try:
-        assert devices.stdout and devices.stdout.readline().strip() == "ready"
-        exercise_task_menu(task)
+    with input_devices():
+        exercise_task_menu(shell.sections[task.section].members[sway.workspace(task)])
         run = Native(task).run
         window, second = sway.windows(sway.subtree(task))
         target = str(second["id"])
@@ -2229,10 +2420,7 @@ def exercise_background(task: Task, visible: Task) -> None:
             finally:
                 sentinel.terminate()
         print("Native background keyboard, pointer, capture and workspace boundaries passed")
-    finally:
-        devices.terminate()
-        devices.wait()
-        shell.open(task)
+    shell.open(task)
 
 
 def exercise() -> None:
@@ -4906,6 +5094,7 @@ def exercise_notifications() -> None:
 
 
 load_theme()
+exercise_sidebar_options()
 catalogue = Catalogue()
 catalogue.tasks.append(Task(uid(), "Saved", str(Path.home()), str(Path.home()), ["kitty"]))
 catalogue.save()
@@ -4920,8 +5109,9 @@ with (
         presets={"Terminal": {"local": [{"localCommand": ["kitty", "bash", "--norc"]}]}},
         default_presets={"local": "Terminal"},
         status_items=["waterfall", "waterfall"],
-        max_docked_rows=2,
+        sidebar_options=rail.Options(maxDockedRows=2),
         clipboard=ClipboardPolicy(enable=True),
+        keys=Keybindings(json.loads(os.environ["TEST_KEYS"])),
     )
     assert "ATOWM_LOGIN_ANIMATION" not in os.environ
     report.assert_called_once_with("Could not save Home workspace", "Disk full")
@@ -4932,6 +5122,7 @@ try:
     surfaces = [shell.window, *(bar.window for bar in shell.bars.views.values())]
     pump(lambda: all(w.get_opacity() == 1 for w in surfaces), "login fade did not complete")
     exercise_clipboard()
+    exercise_session_menu()
     exercise_network()
     exercise_glyphs()
     exercise_topbar()

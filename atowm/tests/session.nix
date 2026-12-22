@@ -1,8 +1,24 @@
-{ runCommand, atowm, remote, viewer, sway, makeFontsConf, dejavu_fonts, dbus, mesa, pipewire, wireplumber
+{ lib, writeText, runCommand, atowm, remote, viewer, sway, makeFontsConf, dejavu_fonts, dbus, mesa, pipewire, wireplumber
 , stdenv, wayland, wayland-scanner, wayland-protocols, wlroots_0_20, libxkbcommon
 , gdk-pixbuf, librsvg, orbitron, jetbrains-mono
 , gtk3, gtk-layer-shell, gtk-vnc, gobject-introspection, grim, wl-clipboard, wtype, util-linux, kitty, xmessage, gitMinimal, libnotify }:
 let
+  keys = overrides: import ../keybindings.nix { inherit lib overrides; clipboard = true; session = true; };
+  defaults = keys {};
+  custom = keys {
+    launcher = [ "Alt+F2" "Super+Y" ];
+    controls = "Alt+F3";
+    session = "Super+Shift+P";
+    sidebar = "Super+U";
+    new = null;
+    inbox = null;
+    history = null;
+    guideHold = null;
+  };
+  swayConfig = bindings: writeText "test-sway.conf" ''
+    include ${atowm}/share/atowm/base.conf
+    ${bindings.sway}
+  '';
   probe = runCommand "atowm-placement-probe" {
     nativeBuildInputs = [ stdenv.cc wayland-scanner ];
     buildInputs = [ wayland libxkbcommon ];
@@ -50,6 +66,10 @@ in runCommand "atowm-session-test" {
     ${librsvg}/lib/gdk-pixbuf-2.0/*/loaders/*.so > "$GDK_PIXBUF_MODULE_FILE"
   PATH=${pipewire}/bin:${wireplumber}/bin:$PATH \
     dbus-run-session --config-file=${dbus}/share/dbus-1/session.conf -- timeout 40 python ${./integration/audio.py}
-  dbus-run-session --config-file=${dbus}/share/dbus-1/session.conf -- bash ${./integration/session.sh} ${./integration/session.py} ${atowm}/share/atowm/sway.conf ${./integration/remote.py}
+  mkdir -m 700 "$TMPDIR/key-runtime"
+  XDG_RUNTIME_DIR="$TMPDIR/key-runtime" XDG_STATE_HOME="$TMPDIR/key-state" TEST_KEYS='${builtins.toJSON custom.labels}' \
+    dbus-run-session --config-file=${dbus}/share/dbus-1/session.conf -- bash ${./integration/session.sh} ${./integration/keybindings.py} ${swayConfig custom}
+  TEST_KEYS='${builtins.toJSON defaults.labels}' \
+    dbus-run-session --config-file=${dbus}/share/dbus-1/session.conf -- bash ${./integration/session.sh} ${./integration/session.py} ${swayConfig defaults} ${./integration/remote.py}
   touch "$out"
 ''

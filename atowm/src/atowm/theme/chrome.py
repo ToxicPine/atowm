@@ -90,7 +90,14 @@ def _join(cr: cairo.Context, x: int, y: int, gap: int | None, *, upper: bool) ->
 
 
 def band(
-    cr: cairo.Context, w: int, h: int, *, above: int | None, below: int | None, hover: bool
+    cr: cairo.Context,
+    w: int,
+    h: int,
+    *,
+    above: int | None,
+    below: int | None,
+    hover: bool,
+    count_inset: int,
 ) -> None:
     """The paired strokes follow the shoulder to the inner edge of the divider."""
     metal = ramp(
@@ -130,6 +137,7 @@ def band(
     # The upper trim occupies 6px and the lower trim 3px. Leave 2px of
     # exposed metal on either side of the count's three-pixel outline.
     y1, y2 = 6 + 3.5, h - 3 - 3.5
+    cr.translate(-count_inset, 0)
     plate(
         cr,
         "canvasInset",
@@ -172,12 +180,16 @@ def footer_trim(widget: Gtk.Widget, cr: cairo.Context) -> None:
     bevel(cr, "glassLight", (0, 4), (width, 4), width=2)
 
 
-def hints(widget: Gtk.Widget, cr: cairo.Context) -> None:
+def hints(widget: Gtk.Widget, cr: cairo.Context, notched: bool) -> None:
     w, h = widget.get_allocated_width(), widget.get_allocated_height()
     edge = ramp(h, (0, "accentBright"), (0.18, "glassEdge"), (0.85, "glassEdge"), (1, "accent"))
-    # Keep the notch parallel to the tab even if font metrics change.
-    inset = (h - GRIP_HEIGHT) / 2 + GRIP_SHOULDER - 1
-    notch = w - 16.5 + GRIP_INSET
+    right, corner = (w - 2.5, 6) if notched else (w - 1.5, 7)
+    notch = ()
+    if notched:
+        # Keep the notch parallel to the tab even if font metrics change.
+        inset = (h - GRIP_HEIGHT) / 2 + GRIP_SHOULDER - 1
+        x = w - 16.5 + GRIP_INSET
+        notch = ((x, inset), (x, h - inset))
     plate(
         cr,
         "glass",
@@ -185,16 +197,15 @@ def hints(widget: Gtk.Widget, cr: cairo.Context) -> None:
         (1.5, 7),
         (7, 1.5),
         (w - 7, 1.5),
-        (w - 2.5, 6),
-        (notch, inset),
-        (notch, h - inset),
-        (w - 2.5, h - 6),
+        (right, corner),
+        *notch,
+        (right, h - corner),
         (w - 7, h - 1.5),
         (7, h - 1.5),
         (1.5, h - 7),
         outline=True,
     )
-    line(cr, "glassLight", (1.5, 7), (7, 1.5), (w - 7, 1.5), (w - 2.5, 6))
+    line(cr, "glassLight", (1.5, 7), (7, 1.5), (w - 7, 1.5), (right, corner))
 
 
 def grip(widget: Gtk.Widget, cr: cairo.Context, collapsed: bool) -> None:

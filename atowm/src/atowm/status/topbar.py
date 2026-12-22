@@ -11,6 +11,7 @@ import cairo
 from atowm_common.colors import rgb
 
 from atowm import integrations
+from atowm.keybindings import DEFAULTS, Keybindings
 from atowm.model import Catalogue
 from atowm.reading import Failed, Reading, Unavailable
 from atowm.session import outputs
@@ -157,6 +158,7 @@ class TopBar:
         controls: dict[Source, CaptureControl],
         *,
         options: BarOptions,
+        keys: Keybindings = DEFAULTS,
     ) -> None:
         win = self.window = Gtk.Window(title="atowm status", decorated=False)
         Layer.init_for_window(win)
@@ -168,6 +170,7 @@ class TopBar:
         for edge in (Layer.Edge.LEFT, Layer.Edge.RIGHT, Layer.Edge.TOP):
             Layer.set_anchor(win, edge, True)
         Layer.auto_exclusive_zone_enable(win)
+        self.keys = keys
         self.options = options
         self.bar = bar = box(style="topbar")
         bar.set_size_request(-1, BAR_HEIGHT)
@@ -182,7 +185,7 @@ class TopBar:
         self.controls = Gtk.Button()
         self.controls.set_name("controlsButton")
         self.controls.set_can_focus(False)
-        self.controls.set_tooltip_text("System controls  ·  Super+C")
+        self.controls.set_tooltip_text(self.keys.hint("controls", "System controls"))
         self.controls.get_accessible().set_name("System controls")
         self.controls.add(glyphs.Icon(glyphs.SLIDERS))
         self.inbox = Gtk.Button()
@@ -191,11 +194,13 @@ class TopBar:
         self.bell = Bell()
         self.inbox.add(self.bell)
         indicators = box(style="indicators")
-        self.lamps = {source: Lamp(source, catalogue, controls.get(source)) for source in Source}
+        self.lamps = {source: Lamp(source, catalogue, controls.get(source), keys) for source in Source}
         for lamp in self.lamps.values():
             indicators.add(lamp.button or lamp)
         self.battery = (
-            BatteryIndicator(options.show_battery_percentage) if options.battery_enabled else None
+            BatteryIndicator(options.show_battery_percentage, keys.hint("power", "Change power mode"))
+            if options.battery_enabled
+            else None
         )
         self.clock = label("", "clock") if options.clock_enabled else None
         self.refit(monitor.get_geometry().width)
@@ -233,12 +238,12 @@ class TopBar:
         # Keep a laptop-only icon off desktops while making service failures
         # discoverable even when no battery reading can be displayed.
         issue = f"\nBattery · {reading.message}" if isinstance(reading, Failed) else ""
-        self.controls.set_tooltip_text("System controls  ·  Super+C" + issue)
+        self.controls.set_tooltip_text(self.keys.hint("controls", "System controls") + issue)
         self.controls.get_accessible().set_description(issue.strip())
 
     def unread(self, count: int, quiet: bool) -> None:
         self.bell.update(bool(count), quiet)
-        tip = f"Notifications  ·  {count} unread  ·  Super+I"
+        tip = self.keys.hint("inbox", f"Notifications  ·  {count} unread")
         if quiet:
             tip += "  ·  Do Not Disturb"
         self.inbox.set_tooltip_text(tip)
@@ -272,7 +277,9 @@ class TopBars:
         status_items: list[str],
         *,
         options: BarOptions,
+        keys: Keybindings = DEFAULTS,
     ) -> None:
+        self.keys = keys
         self.options = options
         self.catalogue = catalogue
         self.system = system
@@ -281,7 +288,7 @@ class TopBars:
         self.servers: dict[Gdk.Monitor, SSHConnection] = {}
         self.count = 0
         self.timer = 0
-        self.items = integrations.load(status_items, self.items_changed)
+        self.items = integrations.load(status_items, self.items_changed, keys)
         # Each lamp combines PipeWire, direct recorders and optional integrations.
         for source in (system.capture, system.recorder, *system.controls.values()):
             source.subscribe(lambda _: self.refresh_indicators())
@@ -293,7 +300,12 @@ class TopBars:
             self.views.pop(monitor).window.destroy()
         for monitor in monitors - self.views.keys():
             bar = self.views[monitor] = TopBar(
-                self.catalogue, monitor, self.items, self.system.controls, options=self.options
+                self.catalogue,
+                monitor,
+                self.items,
+                self.system.controls,
+                options=self.options,
+                keys=self.keys,
             )
             bar.inbox.connect("clicked", lambda _, target: self.action("inbox", target), monitor)
             bar.controls.connect("clicked", lambda _, target: self.action("controls", target), monitor)

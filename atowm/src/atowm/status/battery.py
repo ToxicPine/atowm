@@ -111,8 +111,9 @@ class BatteryMonitor(State[Battery]):
 
 
 class BatteryIndicator(Gtk.Button):
-    def __init__(self, show_percentage: bool) -> None:
+    def __init__(self, show_percentage: bool, hint: str) -> None:
         super().__init__()
+        self.hint = hint
         self.set_can_focus(False)
         row = Gtk.Box()
         self.add(row)
@@ -134,7 +135,7 @@ class BatteryIndicator(Gtk.Button):
             return
         self.icon.set_from_icon_name(battery.icon, Gtk.IconSize.MENU)
         self.percent.set_text(f"{battery.percent}%")
-        self.set_tooltip_text(f"Change power mode  ·  Super+Shift+B\n{battery.description}")
+        self.set_tooltip_text(f"{self.hint}\n{battery.description}")
         self.get_accessible().set_name(f"Change power mode · {battery.description}")
         set_class(self, "low", battery.warning >= 3)
         self.show()

@@ -74,7 +74,7 @@ class Guide:
     def badge(
         self, number: int, width: int = 48, height: int = 28, *, large: bool = False
     ) -> CornerNumber:
-        badge = CornerNumber(number, width, height, large=large)
+        badge = CornerNumber(self.ui.keys.badge(number), width, height, large=large)
         self.badges.append(badge)
         return badge
 

@@ -8,10 +8,18 @@ let
   # Only consult TLP's value when the user has overridden that default.
   explicitTlp = options.services.tlp.enable.highestPrio < (lib.mkDefault true).priority
     && config.services.tlp.enable;
+  bindings = import ./keybindings.nix {
+    inherit lib;
+    overrides = cfg.keybindings;
+    clipboard = cfg.clipboard.enable;
+    waterfall = cfg.waterfall.enable;
+    session = true;
+  };
   settings = pkgs.writeText "atowm.json" (builtins.toJSON {
     inherit (cfg) defaultWorkspacePreset workspacePresets;
     inherit (cfg) notifications sidebar statusItems topBar;
     inherit (cfg) clipboard;
+    keybindings = bindings.labels;
   });
   hostSway = config.programs.sway.package.override {
     sway-unwrapped = pkgs.callPackage ./sway { };
@@ -54,13 +62,12 @@ let
     in "output ${swayString output} bg ${source}";
   swayConfig = pkgs.writeText "atowm-sway.conf" ''
     include /etc/sway/config.d/nixos.conf
-    include ${cfg.package}/share/atowm/sway.conf
+    include ${cfg.package}/share/atowm/base.conf
+    ${bindings.sway}
     ${background "*" cfg.wallpaper}
     ${lib.concatStringsSep "\n" (lib.mapAttrsToList background cfg.wallpaper.outputs)}
     include ''${XDG_CONFIG_HOME:-$HOME/.config}/atowm/wallpaper.conf
-    bindsym Mod4+Shift+e exec ${pkgs.sway-unwrapped}/bin/swaynag -t warning -m 'End the atowm session and close all applications?' -b 'End session' 'swaymsg exit'
     exec ${cfg.package}/bin/atowm session --config ${settings}
-    ${lib.optionalString cfg.clipboard.enable "bindsym --no-repeat Mod4+Shift+v nop atowm-clipboard"}
     ${cfg.extraSwayConfig}
   '';
   start = pkgs.writeShellScriptBin "atowm-session" ''
@@ -102,10 +109,27 @@ in {
         description = "Wallpaper overrides by Sway output name or identifier. Omitted fields inherit the session settings.";
       };
     };
-    sidebar.maxDockedRows = lib.mkOption {
-      type = lib.types.ints.positive;
-      default = 3;
-      description = "Maximum rows before scrolling in each expanded bottom section (Working and Snoozed).";
+    sidebar = {
+      maxDockedRows = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 3;
+        description = "Maximum rows before scrolling in each expanded bottom section (Working and Snoozed).";
+      };
+      showToggleButton = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Show the sidebar toggle button in both expanded and collapsed states. Super+B always works.";
+      };
+      showShortcutHints = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Show the keyboard shortcut hints at the bottom of the expanded sidebar.";
+      };
+    };
+    polkitAgent.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Start a graphical polkit authentication agent with Sway. Disable this if another agent handles authentication.";
     };
     topBar = {
       clock = {
@@ -161,6 +185,16 @@ in {
         description = "Default preview lifetime in seconds of visible time.";
       };
     };
+    keybindings = lib.mkOption {
+      type = with lib.types; attrsOf (nullOr (either nonEmptyStr (nonEmptyListOf nonEmptyStr)));
+      default = {};
+      example = { launcher = [ "Super+D" "Alt+F2" ]; history = null; };
+      description = ''
+        Global shortcuts by action. A chord or ordered list replaces the defaults.
+        Null disables an action's shortcuts. The first chord appears in compact hints.
+        See docs/keybindings.md for action names and guide behavior.
+      '';
+    };
     extraSwayConfig = lib.mkOption {
       type = lib.types.lines;
       default = "";
@@ -169,7 +203,7 @@ in {
     };
   };
   config = lib.mkIf cfg.enable {
-    assertions = [{
+    assertions = builtins.seq bindings [{
       assertion = cfg.notifications.visible <= cfg.notifications.limit;
       message = "programs.atowm.notifications.visible cannot exceed the history limit.";
     }] ++ lib.mapAttrsToList (kind: name: {
@@ -187,6 +221,19 @@ in {
     # Keep Sway's other utilities and respect explicit package selections.
     programs.sway.extraPackages = lib.mkDefault
       (lib.remove pkgs.foot options.programs.sway.extraPackages.default);
+    systemd.user.services.atowm-polkit-agent = lib.mkIf cfg.polkitAgent.enable {
+      description = "Graphical polkit authentication agent for Sway";
+      wantedBy = [ "sway-session.target" ];
+      partOf = [ "sway-session.target" ];
+      serviceConfig = {
+        # GTK can lose the display before Sway's shutdown hook stops the target.
+        ExecCondition = "${pkgs.coreutils}/bin/test -S \${SWAYSOCK}";
+        ExecStart = "${pkgs.polkit_gnome}/libexec/polkit-gnome-authentication-agent-1";
+        Restart = "on-failure";
+        RestartSec = 1;
+        Slice = "session.slice";
+      };
+    };
     # Run just the camera monitors separately. Stopping this user service
     # withdraws their PipeWire nodes without restarting audio or desktop capture.
     services.pipewire.wireplumber.extraConfig = lib.mkIf userCameras {
