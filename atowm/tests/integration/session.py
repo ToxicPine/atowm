@@ -424,6 +424,22 @@ def exercise_session_menu() -> None:
         with patch.object(suspend, "refresh", side_effect=AssertionError("Read on open")):
             menu = open_menu()
         assert menu.rows.get_selected_row() == menu.rows.get_row_at_index(0)
+        assert all(number.get_visible() for number in menu.numbers.values())
+        keys("-k", "Tab")
+        assert menu.window.get_focus() == menu.close and "Close" in menu.hints.get_text()
+        keys("-k", "Tab", "-k", "KP_3", "-k", "Return", "-k", "Right")
+        assert menu.pending == Action.REBOOT and menu.window.get_focus() == menu.confirm
+        # A late capability failure must not redirect confirmation to Suspend.
+        restart.publish(Failed("Service unavailable"))
+        assert menu.pending is None and menu.rows.get_selected_row() is None
+        keys("-k", "Return")
+        perform.assert_not_called()
+        restart.publish(Ready("yes"))
+        assert menu.rows.get_selected_row() is None and "Enter" not in menu.hints.get_text()
+        for digit in ("0", "5", "KP_9"):
+            keys("-k", "1", "-k", digit, "-k", "Return")
+            assert menu.rows.get_selected_row() is None and not menu.closing
+        keys("-k", "2")
         with (
             patch.object(suspend, "read", return_value=None),
             patch.object(restart, "read", return_value="yes"),
@@ -443,19 +459,37 @@ def exercise_session_menu() -> None:
         assert menu.pending == Action.REBOOT
         restart.publish(Failed("Service unavailable"))
         assert menu.pending is None and menu.actions == [Action.LOGOUT, Action.POWER_OFF]
+        assert menu.notes[Action.POWER_OFF].get_text() == "Authentication required"
         assert not menu.notes[Action.POWER_OFF].get_layout().is_ellipsized()
         keys("-k", "4", "-k", "Return")
         assert shell.prompt == menu and menu.pending is None
         perform.assert_not_called()
-        keys("-k", "1", "-k", "Return")
+        keys("-k", "1")
+        poweroff.publish(Absent("Not supported"))
+        assert menu.actions == [Action.LOGOUT]
+        assert not menu.numbers[Action.LOGOUT].get_visible() and "↑↓" not in menu.hints.get_text()
+        keys("-k", "Return")
+        assert menu.pending == Action.LOGOUT
+        keys("-k", "Return")
+        assert menu.pending is None
+        perform.assert_not_called()
+        menu.rows.emit("row-activated", menu.rows.get_row_at_index(0))
         assert menu.pending == Action.LOGOUT
         keys("-k", "Right", "-k", "Return")
         pump(lambda: not shell.prompt and not session.busy, "Log out did not finish")
         perform.assert_called_once_with(Action.LOGOUT)
         assert not any(device.listeners for device in caps.values())
+        with patch.object(session, "busy", True), patch.object(shell.notifications, "error") as report:
+            shell.action("session")
+            assert shell.prompt is None
+            report.assert_called_once()
+        menu = open_menu()
+        assert not menu.numbers[Action.LOGOUT].get_visible() and "↑↓" not in menu.hints.get_text()
         suspend.publish(Ready("yes"))
-        open_menu()
-        keys("-k", "Return")
+        assert menu.numbers[Action.LOGOUT].get_visible() and menu.numbers[Action.LOGOUT].get_text() == "2"
+        assert menu.rows.get_selected_row() == menu.rows.get_row_at_index(1)
+        assert "↑↓" in menu.hints.get_text()
+        keys("-k", "Up", "-k", "Return")
         pump(lambda: not shell.prompt and not session.busy, "Suspend did not finish")
         assert perform.call_count == 2
         perform.assert_called_with(Action.SUSPEND)

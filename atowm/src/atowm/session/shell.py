@@ -479,7 +479,11 @@ class Shell:
             self.notifications.open(monitor=monitor)
             return
         if action == "session":
-            if not self.system.session.busy:
+            if self.system.session.busy:
+                self.notifications.error(
+                    "Power & session", "A request is already in progress.", transient=True
+                )
+            elif not self.system.session.nested:
                 self.prompt = SessionMenu(self)
             return
         if action == "power":

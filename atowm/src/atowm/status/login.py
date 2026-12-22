@@ -1,5 +1,6 @@
 """Session-owned logind capabilities and one-shot desktop actions."""
 
+import os
 from concurrent.futures import Future, ThreadPoolExecutor
 from enum import Enum
 from functools import partial
@@ -26,7 +27,9 @@ METHODS = {Action.SUSPEND: "Suspend", Action.REBOOT: "Reboot", Action.POWER_OFF:
 
 
 def capability(action: Action) -> str | None:
-    (answer,) = dbus.call(SERVICE, PATH, MANAGER, "Can" + METHODS[action], None, "(s)").unpack()
+    (answer,) = dbus.call(
+        SERVICE, PATH, MANAGER, "Can" + METHODS[action], None, "(s)", timeout_ms=3000
+    ).unpack()
     if answer == "no":
         raise PermissionError
     if answer == "na":
@@ -48,13 +51,21 @@ class SessionActions:
     def __init__(self, pool: ThreadPoolExecutor, report: Report) -> None:
         self.pool, self.report = pool, report
         self.busy = False
+        # A nested compositor shares the host system bus. Never offer or probe
+        # host power actions there, even when someone adds a custom binding.
+        self.nested = bool(os.getenv("ATOWM_NESTED"))
         self.capabilities = {
-            action: Device(pool, report, action.value, partial(capability, action), absent="Not supported")
+            action: Device(
+                pool, report, action.value, partial(capability, action), absent="Not supported"
+            )
             for action in METHODS
+            if not self.nested
         }
 
     def available(self, action: Action) -> bool:
-        return action is Action.LOGOUT or isinstance(self.capabilities[action].current, Ready)
+        return action is Action.LOGOUT or (
+            not self.nested and isinstance(self.capabilities[action].current, Ready)
+        )
 
     def request(self, action: Action) -> None:
         # A request may outlive the menu while polkit asks for authentication.
@@ -64,8 +75,12 @@ class SessionActions:
         if not self.available(action):
             self.report(f"Could not {action.value.lower()}", "This action is no longer available.")
             return
+        try:
+            future = self.pool.submit(perform, action)
+        except RuntimeError as error:
+            self.report(f"Could not {action.value.lower()}", str(error))
+            return
         self.busy = True
-        future = self.pool.submit(perform, action)
         future.add_done_callback(lambda result: GLib.idle_add(self.done, action, result))
 
     def done(self, action: Action, result: Future[None]) -> None:

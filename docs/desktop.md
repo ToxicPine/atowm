@@ -217,9 +217,11 @@ Right-click a title bar to add a terminal tab. Scroll over the strip to switch t
 
 ## Power and session
 
-On the installed desktop, press **Super+Shift+E**. Use **↑/↓** or the number shown beside a row to select an action, then press **Enter**. You can also click a row.
+On the installed desktop, press **Super+Shift+E**. When several actions are available, use **↑/↓** or a row number to select one. The numeric keypad works too. Press **Enter** to choose, or click a row. If the selected action disappears, select again before pressing **Enter**.
 
-**Suspend** puts the computer to sleep immediately. **Log out**, **Restart** and **Power off** ask for confirmation. Press **Esc** to go back or close the menu. Only available actions appear. Logging out ends only this Sway session.
+**Suspend** puts the computer to sleep immediately. **Log out**, **Restart** and **Power off** ask for confirmation. Press **Esc** to go back or close the menu. Logging out ends only this Sway session.
+
+Only available actions appear. If an action says **Authentication required**, a running polkit authentication agent is needed to approve it.
 
 In the [nested desktop](../nested/README.md), **Super+Shift+E** still exits the nested window.
 

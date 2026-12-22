@@ -47,12 +47,14 @@ class SessionMenu(Overlay):
         fields.add(self.scroll)
         self.rows = PickerRows(self.scroll)
         self.rows.set_can_focus(True)
+        self.rows.set_activate_on_single_click(True)
         self.actions: list[Action] = []
         self.numbers: dict[Action, Gtk.Label] = {}
         self.notes: dict[Action, Gtk.Label] = {}
         self.rows.connect("row-activated", lambda _, row: self.choose(self.actions[row.get_index()]))
         footer = box(spacing=12, style="actions")
-        footer.pack_start(KeyHints(("↑↓", "Select"), ("Enter", "Choose"), clip=True), True, True, 0)
+        self.hints = KeyHints(clip=True)
+        footer.pack_start(self.hints, True, True, 0)
         footer.add(KeyHints(("Esc", "Close")))
         self.menu.add(footer)
 
@@ -71,16 +73,29 @@ class SessionMenu(Overlay):
         buttons.add(self.confirm)
         self.review.add(buttons)
         self.window.connect("set-focus", self.focus_changed)
+        self.rows.connect("row-selected", lambda *_: self.update_hints(self.window.get_focus()))
 
         for device in self.session.capabilities.values():
             unsubscribe = device.subscribe(self.display)
             self.window.connect("destroy", lambda _, stop=unsubscribe: stop())
+        self.rows.select(0)
         self.show(self.rows)
         self.refit()
 
     def focus_changed(self, _: Gtk.Window, focus: Gtk.Widget | None) -> None:
         for control in (self.cancel, self.confirm):
             set_class(control, "current-field", focus is control)
+        self.update_hints(focus)
+
+    def update_hints(self, focus: Gtk.Widget | None) -> None:
+        if focus is self.close:
+            self.hints.set_hints(("Tab", "Actions"), ("Enter", "Close"))
+        elif self.rows.get_selected_row() is None:
+            self.hints.set_hints(("↑↓", "Select"))
+        elif len(self.actions) == 1:
+            self.hints.set_hints(("Enter", "Choose"))
+        else:
+            self.hints.set_hints(("↑↓", "Select"), ("Enter", "Choose"))
 
     def content(self, action: Action) -> Gtk.Box:
         row = box(spacing=12)
@@ -90,6 +105,7 @@ class SessionMenu(Overlay):
         note.set_xalign(1)
         row.pack_start(note, True, True, 0)
         self.numbers[action] = label("", "combo")
+        self.numbers[action].set_no_show_all(True)
         row.add(self.numbers[action])
         return row
 
@@ -103,21 +119,30 @@ class SessionMenu(Overlay):
         if actions != self.actions:
             row = self.rows.get_selected_row()
             selected = self.actions[row.get_index()] if row else None
+            for removed in set(self.actions).difference(actions):
+                del self.numbers[removed], self.notes[removed]
             self.actions = actions
             self.rows.replace(actions, self.content)
             for number, action in enumerate(actions, 1):
                 self.numbers[action].set_text(str(number))
+                self.numbers[action].set_visible(len(actions) > 1)
             if self.pending and self.pending not in actions:
                 self.back()
             self.refit()
-            self.rows.select(actions.index(selected) if selected in actions else 0)
+            # Only preselect on open. A disappearing confirmation must never
+            # redirect the next Enter to another action such as Suspend.
+            if selected in actions:
+                self.rows.select(actions.index(selected))
+            else:
+                self.rows.unselect_all()
+            self.update_hints(self.window.get_focus())
         for action, device in self.session.capabilities.items():
             if isinstance(device.current, Ready):
                 note = "Authentication required" if device.current.value == "challenge" else ""
                 self.notes[action].set_text(note)
 
     def choose(self, action: Action) -> None:
-        if self.pending or not self.session.available(action):
+        if self.closing or self.pending or not self.session.available(action):
             return
         if action is Action.SUSPEND:
             self.dismiss(after=lambda: self.session.request(action))
@@ -158,13 +183,21 @@ class SessionMenu(Overlay):
                 (self.cancel if key == Gdk.KEY_Left else self.confirm).grab_focus()
                 return True
             return False
+        shortcuts = (
+            Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK | Gdk.ModifierType.SUPER_MASK
+        )
+        if event.state & shortcuts:
+            return False
         if key in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
+            win.set_focus_visible(True)
             (self.rows if win.get_focus() == self.close else self.close).grab_focus()
             return True
-        if Gdk.KEY_1 <= key <= Gdk.KEY_4:
-            index = key - Gdk.KEY_1
+        # GDK maps both the number row and numeric keypad to the same digits.
+        digit = chr(Gdk.keyval_to_unicode(key))
+        if "0" <= digit <= "9":
+            index = int(digit) - 1
             self.rows.grab_focus()
-            if index < len(self.actions):
+            if len(self.actions) > 1 and 0 <= index < len(self.actions):
                 self.rows.select(index)
             else:
                 # Enter after a missing number must not run the previous selection.

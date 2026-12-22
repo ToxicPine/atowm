@@ -147,7 +147,8 @@ class SystemState:
             refresh()
 
     def refresh_session(self) -> None:
-        self.schedule(*(device.refresh for device in self.session.capabilities.values()))
+        if self.session.capabilities:
+            self.schedule(*(device.refresh for device in self.session.capabilities.values()))
 
     def signal(self, interface: str, member: str, args: GLib.Variant) -> None:
         if interface == login.MANAGER:

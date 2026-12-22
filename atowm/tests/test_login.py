@@ -19,7 +19,13 @@ class SessionRequests(unittest.TestCase):
                 bus.return_value = GLib.Variant("(s)", ("challenge",))
                 self.assertEqual(login.capability(action), "challenge")
                 bus.assert_called_once_with(
-                    login.SERVICE, login.PATH, login.MANAGER, "Can" + method, None, "(s)"
+                    login.SERVICE,
+                    login.PATH,
+                    login.MANAGER,
+                    "Can" + method,
+                    None,
+                    "(s)",
+                    timeout_ms=3000,
                 )
                 login.perform(action)
                 self.assertEqual(bus.call_args.args[3], method)
@@ -39,6 +45,25 @@ class SessionRequests(unittest.TestCase):
                 login.perform(Action.LOGOUT)
                 command.assert_called_once_with("exit")
             bus.assert_not_called()
+
+    def test_nested_session_cannot_request_host_power_actions(self) -> None:
+        pool = Mock(spec=ThreadPoolExecutor)
+        with patch.dict("os.environ", ATOWM_NESTED="1"):
+            session = SessionActions(pool, Mock())
+        self.assertFalse(session.capabilities)
+        for action in login.METHODS:
+            self.assertFalse(session.available(action))
+            session.request(action)
+        pool.submit.assert_not_called()
+
+    def test_submission_failure_leaves_session_idle(self) -> None:
+        pool = Mock(spec=ThreadPoolExecutor)
+        pool.submit.side_effect = RuntimeError("Executor stopped")
+        report = Mock()
+        session = SessionActions(pool, report)
+        session.request(Action.LOGOUT)
+        self.assertFalse(session.busy)
+        report.assert_called_once_with("Could not log out", "Executor stopped")
 
     def test_no_stale_or_queued_requests(self) -> None:
         pool = Mock(spec=ThreadPoolExecutor)
