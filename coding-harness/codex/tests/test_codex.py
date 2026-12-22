@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from atowm_codex.client import tunnel
-from atowm_codex.hooks import ConnectionState, Hooks
+from atowm_codex.hooks import ConnectionState, Hooks, PendingTurn
 from atowm_harness.activity import Activity
 from atowm_viewer import Target
 from websockets.asyncio.client import unix_connect
@@ -76,6 +76,26 @@ class Codex(unittest.IsolatedAsyncioTestCase):
         hooks.request(second, dict(id=2, method="thread/turns/list", params=dict(threadId=session)))
         hooks.reply(second, dict(id=2, result=dict(data=[done])))
         self.assertEqual(hooks.activity, Activity("complete"))
+
+    def test_staged_turn_waits_for_loaded_tui_and_never_replays(self) -> None:
+        session = str(uuid4())
+        hooks = Hooks(Mock(), PendingTurn(session, []))
+
+        def attach(thread: str) -> ConnectionState:
+            source = ConnectionState()
+            hooks.request(source, dict(id=1, method="thread/resume"))
+            hooks.reply(source, dict(id=1, result=dict(thread=dict(id=thread, ephemeral=False))))
+            self.assertIsNone(hooks.start_pending(source))
+            hooks.request(source, dict(method="skills/list"))
+            return source
+
+        self.assertIsNone(hooks.start_pending(attach(str(uuid4()))))
+        source = attach(session)
+        start = json.loads(hooks.start_pending(source) or "{}")
+        self.assertEqual(start["params"], dict(threadId=session, input=[]))
+        # The connection drops after sending the request, before any response.
+        hooks.disconnected(source)
+        self.assertIsNone(hooks.start_pending(attach(session)))
 
     async def test_shared_daemon(self) -> None:
         # Substitute a shell for SSH. Use real Codex startup, proxy and thread creation.

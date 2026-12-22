@@ -11,14 +11,14 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
-from atowm_harness.activity import Reporter
+from atowm_harness.activity import Activity, Reporter
 from atowm_viewer import Target, ssh_environment
 from websockets.asyncio.client import unix_connect
 from websockets.asyncio.connection import Connection
 from websockets.asyncio.server import unix_serve
 from websockets.exceptions import ConnectionClosed
 
-from .hooks import ConnectionState, Hooks
+from .hooks import ConnectionState, Hooks, PendingTurn
 
 
 @asynccontextmanager
@@ -71,8 +71,11 @@ async def relay(ui: Connection, stream: socket.socket, hooks: Hooks) -> None:
         async for data in source:
             # Reporting must never interrupt the app-server transport.
             with suppress(ValueError, TypeError, KeyError, AttributeError, RecursionError):
-                hooks.observe(connection, source is ui, data)
+                if hooks.observe(connection, source is ui, data):
+                    continue
             await destination.send(data)
+            if source is ui and (start := hooks.start_pending(connection)):
+                await destination.send(start)
 
     try:
         async with unix_connect(sock=stream, max_size=None, close_timeout=1) as server:
@@ -85,13 +88,20 @@ async def relay(ui: Connection, stream: socket.socket, hooks: Hooks) -> None:
         hooks.disconnected(connection)
 
 
-async def run(host: Target | None) -> int:
+async def run(host: Target | None, initial: PendingTurn | None = None) -> int:
     current = asyncio.current_task()
     assert current
     for sig in (signal.SIGHUP, signal.SIGTERM):
         asyncio.get_running_loop().add_signal_handler(sig, current.cancel)
     async with Reporter() as reporter, tunnel(host) as (cwd, first):
-        hooks = Hooks(reporter.update)
+        hooks = Hooks(reporter.update, initial)
+
+        def check_startup() -> None:
+            if initial and not hooks.session:
+                reporter.update(
+                    Activity("idle", "Check the Codex terminal for a startup prompt."), "", []
+                )
+
         with tempfile.TemporaryDirectory(dir="/tmp") as folder:
             path = str(Path(folder) / "client")
             ready = [first]
@@ -107,12 +117,16 @@ async def run(host: Target | None) -> int:
                 except* (ConnectionClosed, OSError, TimeoutError):
                     await ui.close(1011, "Codex connection closed")
 
+            reminder = asyncio.get_running_loop().call_later(8, check_startup) if initial else None
             try:
                 async with await unix_serve(connected, path, max_size=None, close_timeout=1):
-                    argv = ["codex", "--remote", "unix://" + path, "--cd", cwd, *sys.argv[1:]]
+                    args = ["resume", initial.session] if initial else sys.argv[1:]
+                    argv = ["codex", "--remote", "unix://" + path, "--cd", cwd, *args]
                     async with child(argv) as proc:
                         return await proc.wait()
             finally:
+                if reminder:
+                    reminder.cancel()
                 # A tunnel can disappear mid-turn. Only TUI exit ends reporting.
                 hooks.finish()
 
