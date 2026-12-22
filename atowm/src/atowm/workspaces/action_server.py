@@ -66,7 +66,10 @@ def archive(cwd: Path, session: str, options: ActionOptions) -> None:
 def stage(
     cwd: Path, text: str, options: ActionOptions, picked: dict[str, Path] | None = None
 ) -> tuple[str, list[dict[str, str]]]:
+    thread: str | None = None
+
     async def submit(server: Server) -> tuple[str, list[dict[str, str]]]:
+        nonlocal thread
         names = set(SKILL.findall(text))
         available = await skills(server, cwd) if names else {}
         for name, path in (picked or {}).items():
@@ -90,4 +93,16 @@ def stage(
         await server.call(requests.thread_name_set(threadId=thread, name=" ".join(text.split())[:72]))
         return thread, selected
 
-    return run(cwd, submit, home=options.codexHome)
+    try:
+        return run(cwd, submit, home=options.codexHome)
+    except Exception as error:
+        # The staging connection may have died after saving the thread.
+        # Its server has exited, so archive via a fresh connection.
+        if thread:
+            try:
+                archive(cwd, thread, options)
+            except (OSError, ValueError) as cleanup:
+                raise ValueError(
+                    f"{error} Could not archive unstarted Codex chat {thread}. {cleanup}"
+                ) from error
+        raise

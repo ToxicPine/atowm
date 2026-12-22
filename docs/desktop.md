@@ -65,7 +65,7 @@ For a new worktree, name a local branch or a known remote branch such as `origin
 
 Check the footer, then press **Enter** or click **Start**. If a pending check changes the destination, review the new details and press **Enter** again to confirm. No checkout is created during preview.
 
-If atowm can’t save the workspace, it asks Codex to archive the staged chat before any work starts. The dialog stays open. If a worktree was created, the footer shows its saved path. Press **Enter** to retry in that checkout without another fetch. If the display disconnects during creation, atowm finishes the accepted request or reports the error.
+If staging fails after Codex returns a chat ID or atowm can’t save the workspace, atowm asks Codex to archive the unstarted chat. The dialog stays open. If a worktree was created, the footer shows its saved path. Press **Enter** to retry in that checkout without another fetch. If the display disconnects during creation, atowm finishes the accepted request or reports the error.
 
 The new workspace appears in the sidebar while you stay where you are. Codex stages the request and opens its terminal UI. You may see “Start the staged request.” in the terminal. The model receives your original request once. If Codex asks you to trust a checkout or sign in, open that workspace to answer. History resumes the conversation without resubmitting the request.
 

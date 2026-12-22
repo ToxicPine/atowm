@@ -20,6 +20,7 @@ from atowm.projects import (
     RemoteBranch,
     Worktree,
     WorktreeBase,
+    WorktreeCreated,
     base_name,
     directory,
     git,
@@ -202,13 +203,19 @@ class Preparation:
         return self.created.get((plan.folder, plan.base)) if plan.base else None
 
     def prepare(self, plan: Plan, picked: dict[str, Path] | None = None) -> Prepared:
-        folder = directory(plan.folder)
-        if folder != plan.folder:
-            raise ValueError("The destination changed. Check the location and try again.")
+        folder = plan.folder
         tree = self.saved(plan)
+        if tree is None and directory(folder) != folder:
+            raise ValueError("The destination changed. Check the location and try again.")
         if plan.base:
             if tree is None:
-                tree = Project.inspect(folder).create_worktree(plan.base, uid(), preserve_subdir=True)
+                try:
+                    tree = Project.inspect(folder).create_worktree(
+                        plan.base, uid(), preserve_subdir=True
+                    )
+                except WorktreeCreated as error:
+                    self.created[folder, plan.base] = error.tree
+                    raise
                 self.created[folder, plan.base] = tree
             task_id = tree.task_id
             # Repository skills move with the checkout. Global skills stay put.

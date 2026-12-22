@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from atowm.autocomplete import Autocomplete
+from atowm.codex.client import Server
 from atowm.environment import Environment
 from atowm.session import sway
 from atowm.session.shell import Shell
@@ -119,7 +120,26 @@ trust_level = "trusted"
 )
 action = ActionOptions(enable=True, codexHome=str(codex), profile="work")
 # An explicit cwd on thread/start can silently trust a repository in workspace-write mode.
-stage(project, "Leave this request staged", action)
+call = Server.call
+
+
+async def lose_reply(server: Server, request: dict[str, object]) -> dict[str, object]:
+    result = await call(server, request)
+    if request["method"] == "thread/name/set":
+        raise ConnectionError("Lost the final staging reply")
+    return result
+
+
+with patch.object(Server, "call", lose_reply):
+    try:
+        stage(project, "Leave this request staged", action)
+    except ConnectionError:
+        pass
+    else:
+        raise AssertionError("Staging succeeded without its final reply")
+archived = codex / "archived_sessions"
+assert any("Leave this request staged" in p.read_text() for p in archived.glob("*.jsonl"))
+assert not runs
 assert str(project) not in (codex / "config.toml").read_text()
 with (codex / "config.toml").open("a") as config:
     config.write(f'[projects."{project}"]\ntrust_level = "trusted"\n')
@@ -168,7 +188,7 @@ try:
     ):
         keys("-k", "Return")
         pump(
-            lambda: any((codex / "archived_sessions").glob("*.jsonl")),
+            lambda: any(prompt in p.read_text() for p in archived.glob("*.jsonl")),
             "Chat was not archived",
             timeout=20,
         )

@@ -68,10 +68,16 @@ class TakeAction(unittest.TestCase):
             model.side_effect = TimeoutError
             plan = infer("/here Fix it", current, [], engine)
             self.assertEqual((plan.folder, plan.base, plan.prompt), (current, None, "Fix it"))
+
+    def test_broken_repository_is_not_treated_as_a_regular_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            current = Path(tmp).resolve()
             git(current, "init", "-q")
             (current / ".git/config").write_text("invalid config line\n")
             with self.assertRaisesRegex(ValueError, "config"):
-                infer("/here Fix it", current, [], engine)
+                infer("/here Fix it", current, [], Autocomplete())
+
+    def test_leading_commands_leave_paths_and_skill_punctuation_intact(self) -> None:
         self.assertEqual(parse("/tmp check the logs"), (set(), "/tmp check the logs"))
         for draft in ("/worktree /here Fix it", "/review /worktree", "/reveiw", "/"):
             with self.assertRaises(DraftError):
@@ -121,6 +127,7 @@ class TakeAction(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "offline"):
                 launch.prepare(plan)
             remote.rename(offline)
+            folder.rmdir()
             git(root, "update-ref", "-d", "refs/remotes/origin/main")
             task = launch.prepare(plan).task
             self.assertEqual((Path(task.cwd) / "file").read_text(), "updated")
