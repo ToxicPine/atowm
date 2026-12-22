@@ -67,14 +67,12 @@ class Create(Overlay):
         self.selector = Selector(ui.catalogue, projects, ui.ssh, self.choose, self.browse)
         self.header.add(self.selector.position)
         self.pages.add_named(self.selector.page, "pick")
-        details = box(True)
+        self.details = details = box(True)
         self.pages.add_named(details, "details")
         # The checkout and application fields can both be present. Tighten
         # only the gaps between groups on short outputs, keeping controls full size.
-        monitor = Layer.get_monitor(self.window)
-        short = monitor is not None and monitor.get_geometry().height < 504
-        set_class(details, "short", short)
-        body = box(True, 12 if short else 16, "fields")
+        self.fields = body = box(True, style="fields")
+        self.fit_details()
         details.add(body)
 
         self.title = Gtk.Entry()
@@ -137,6 +135,18 @@ class Create(Overlay):
         self.outer.show_all()
         self.selector.present(self.window, self.body)
         self.show(self.selector.entry)
+
+    def fit_details(self) -> None:
+        monitor = Layer.get_monitor(self.window)
+        short = monitor is not None and monitor.get_geometry().height < 504
+        set_class(self.details, "short", short)
+        self.fields.set_spacing(12 if short else 16)
+
+    def refit(self) -> None:
+        self.fit_details()
+        self.selector.refit(self.window)
+        if self.browser:
+            self.browser.refit(self.window)
 
     def browse(self, _: Gtk.Button) -> None:
         if self.browser is None:

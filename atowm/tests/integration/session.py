@@ -19,7 +19,7 @@ from unittest.mock import ANY, Mock, patch
 import cairo
 from atowm.integrations.waterfall import NAME, PATH
 from atowm.model import Catalogue, Launch, Task, Timer, terminal_command, uid
-from atowm.notifications.feed import Notice
+from atowm.notifications.feed import Notice, Policy
 from atowm.notifications.inbox import Inbox
 from atowm.projects import Project
 from atowm.reading import Checking, Failed, Ready
@@ -3393,6 +3393,81 @@ def exercise_waterfall() -> None:
     print("Waterfall status actions, transitions and provider loss passed")
 
 
+def exercise_live_scaling(monitor: Gdk.Monitor) -> None:
+    def resize(scale: float, height: int) -> None:
+        width = round(1440 / scale)
+        sway.command(f"output HEADLESS-2 mode 1440x900 scale {scale} position -{width} 0")
+        pump(lambda: monitor.get_geometry().height == height, "Logical output height did not change")
+
+    def fits(child: Gtk.Widget, parent: Gtk.Widget, height: int) -> bool:
+        pos = child.translate_coordinates(parent, 0, 0)
+        return bool(pos and pos[1] >= 0 and pos[1] + child.get_allocated_height() <= height)
+
+    resize(1.25, 720)
+    stack = shell.notifications.previews
+    with patch.object(stack.feed, "policy", Policy(visible=6, timeout=30)):
+        ids = [shell.notifications.push(Notice("Scale", f"Build {i}", "Finished")) for i in range(12)]
+        pump(lambda: len(stack.cards) == 6 and stack.window.get_allocated_height() > 514, "Short stack")
+        resize(1.75, 514)
+        pump(
+            lambda: len(stack.cards) == 4 and stack.window.get_allocated_height() <= 514 - 30,
+            "Preview stack did not shrink",
+        )
+        resize(1.25, 720)
+        pump(lambda: list(stack.cards) == ids[:6], "Queued previews did not return")
+        stack.hide()
+
+    shell.action("inbox")
+    inbox = shell.prompt
+    assert isinstance(inbox, Inbox)
+    inbox.select(8)
+    selected = inbox.by_id[inbox.selected]
+    pump(lambda: selected.get_mapped() and inbox.scroll.get_allocated_height() > 350, "Inbox too short")
+    resize(1.75, 514)
+    pump(
+        lambda: inbox.scroll.get_allocated_height() < 300
+        and fits(selected, inbox.scroll, inbox.scroll.get_allocated_height()),
+        "Inbox selection scrolled out of view",
+    )
+    assert inbox.by_id[inbox.selected] == selected
+    inbox.dismiss()
+    pump(lambda: shell.prompt is None, "Inbox stayed open")
+    for ident in ids:
+        shell.notifications.remove(ident)
+
+    resize(1.25, 720)
+    shell.create()
+    form = shell.form
+    assert form
+    selector = form.selector
+    selector.projects.extend(f"/project/{n}" for n in range(20))
+    selector.filter()
+    selector.rows.select(10)
+    page = selector.page_size
+    selector.browse_button.clicked()
+    browser = form.browser
+    assert browser
+    pump(lambda: browser.select.get_mapped() and form.body.get_allocated_height() > 514, "No browser")
+    resize(1.75, 514)
+    pump(lambda: fits(browser.select, form.window, 514), "Folder chooser actions off screen")
+    form.show_picker()
+    pump(lambda: selector.go.get_mapped() and fits(selector.go, form.window, 514), "Picker off screen")
+    assert selector.page_size < page and selector.index == 10
+    resize(1.25, 720)
+    pump(lambda: selector.page_size == page and selector.index == 10, "Project picker lost its place")
+    form.dismiss()
+    pump(lambda: shell.form is None, "Picker stayed open")
+
+    shell.action("help")
+    help_dialog = shell.help
+    assert help_dialog
+    pump(lambda: help_dialog.body.get_allocated_width() > 822, "Help did not open wide")
+    resize(1.75, 514)
+    pump(lambda: help_dialog.body.get_allocated_width() < 822, "Help did not reflow")
+    help_dialog.dismiss()
+    pump(lambda: shell.help is None and not stack.feed.paused, "Help stayed open")
+
+
 def exercise_scaling(first: Gdk.Monitor, second: Gdk.Monitor) -> None:
     # Change the logical extent as well as the buffer scale. Keep the right
     # edge of the scaled monitor at x=0 throughout.
@@ -3476,6 +3551,8 @@ def exercise_scaling(first: Gdk.Monitor, second: Gdk.Monitor) -> None:
         finally:
             client.terminate()
     pump(lambda: not window(), "Mixed-DPI client stayed mapped")
+    with patch.dict(shell.catalogue.appearance, motion=False):
+        exercise_live_scaling(second)
     sway.command("output HEADLESS-2 mode 1280x720 scale 1 position -1280 0")
     pump(lambda: shell.window.get_scale_factor() == 1, "Sidebar retained high-DPI buffers")
     print("Fractional scaling and window moves passed")

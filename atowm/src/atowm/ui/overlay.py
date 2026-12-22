@@ -83,6 +83,9 @@ class Overlay:
         self.transition = Transition(win, self.pose)
         self.pose(0)
 
+    def refit(self) -> None:
+        """Update any output-dependent dimensions after a monitor change."""
+
     def show(self, focus: Gtk.Widget) -> None:
         self.ui.notifications.previews.cover(self.window)
         self.window.show_all()
@@ -238,9 +241,12 @@ class Results(VerticalScroll):
             self.get_vadjustment().set_value(rect.y - offset)
 
     def height_limit(self, window: Gtk.Window, body: Gtk.Box) -> int:
+        return self.available_height(window, body.get_preferred_height()[1] - self.get_preferred_height()[1])
+
+    @staticmethod
+    def available_height(window: Gtk.Window, frame: int) -> int:
         monitor = Layer.get_monitor(window)
         height = monitor.get_geometry().height if monitor else 720
-        frame = body.get_preferred_height()[1] - self.get_preferred_height()[1]
         # The content limit excludes the two border pixels.
         return max(80, min(624, height - 32) - frame) - 2
 

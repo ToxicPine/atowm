@@ -8,7 +8,7 @@ from pathlib import Path
 from atowm.model import Catalogue, remote_project
 from atowm.projects import matches, short_path
 from atowm.session.ssh import Connections
-from atowm.ui.bindings import Gtk, Pango
+from atowm.ui.bindings import Gtk, Layer, Pango
 from atowm.ui.overlay import Results
 from atowm.ui.picker import PickerRows
 from atowm.ui.widgets import (
@@ -63,9 +63,15 @@ class Selector:
         self.page.add(footer)
 
     def present(self, window: Gtk.Window, body: Gtk.Box) -> None:
-        self.limit = self.scroll.height_limit(window, body)
+        # Measure while the picker is visible. Later the stack may be showing the browser.
+        self.frame = body.get_preferred_height()[1] - self.scroll.get_preferred_height()[1]
+        self.limit = self.scroll.available_height(window, self.frame)
         self.filter()
         self.entry.connect("changed", self.filter)
+
+    def refit(self, window: Gtk.Window) -> None:
+        self.limit = self.scroll.available_height(window, self.frame)
+        self.page_size = self.rows.fit(self.limit)
 
     def filter(self, *_: object) -> None:
         query = self.entry.get_text().strip()
@@ -149,15 +155,12 @@ class FolderBrowser(Gtk.Box):
         self.chooser.set_current_folder(str(Path.home()))
         # The native places pane can request more than the monitor width.
         # Bound its natural size and allow narrow outputs to pan the chooser.
-        view = Gtk.ScrolledWindow()
-        view.set_overlay_scrolling(False)
-        view.set_size_request(
-            min(760, max(1, window.get_allocated_width() - 68)),
-            min(456, max(1, window.get_allocated_height() - 184)),
-        )
-        view.add(self.chooser)
+        self.view = Gtk.ScrolledWindow()
+        self.view.set_overlay_scrolling(False)
+        self.refit(window)
+        self.view.add(self.chooser)
         fields = box(True, style="fields")
-        fields.add(view)
+        fields.add(self.view)
         self.add(fields)
 
         def accept(_: Gtk.Widget) -> None:
@@ -171,3 +174,9 @@ class FolderBrowser(Gtk.Box):
         self.select = button("Select", accept, style="primary")
         footer.add(self.select)
         self.add(footer)
+
+    def refit(self, window: Gtk.Window) -> None:
+        # The old size request can still force the window beyond the new output.
+        monitor = Layer.get_monitor(window)
+        rect = monitor.get_geometry() if monitor else window.get_allocation()
+        self.view.set_size_request(min(760, max(1, rect.width - 68)), min(456, max(1, rect.height - 184)))

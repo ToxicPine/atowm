@@ -171,6 +171,7 @@ class Inbox(SearchOverlay):
         viewport.add(self.rows)
         self.scroll.add(viewport)
         self.rows.connect("size-allocate", self.reveal)
+        self.scroll.connect("size-allocate", self.reveal)
         self.outer.show_all()
         self.refit()
         self.filter(preserve=True)

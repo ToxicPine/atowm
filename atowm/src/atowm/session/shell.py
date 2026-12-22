@@ -41,7 +41,7 @@ from atowm.theme import load_theme
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.guide import Guide
 from atowm.ui.motion import Transition, enabled
-from atowm.ui.overlay import Overlay, SearchOverlay
+from atowm.ui.overlay import Overlay
 from atowm.ui.shortcuts import Help
 from atowm.workspaces import rail
 from atowm.workspaces.activity import Activity
@@ -169,11 +169,12 @@ class Shell:
                     self.notifications.end_review()
                 overlay.window.destroy()
                 overlay.on_close()
-            elif isinstance(overlay, SearchOverlay) and not overlay.closing:
+            elif overlay and not overlay.closing:
                 overlay.refit()
         previews = self.notifications.previews
-        if previews.window.get_visible() and Layer.get_monitor(previews.window) not in monitors:
-            previews.unmap()
+        if previews.window.get_visible():
+            if Layer.get_monitor(previews.window) not in monitors:
+                previews.unmap()
             previews.render()
         outputs.place(self.window, outputs.leftmost(display))
         self.bars.sync(monitors)
