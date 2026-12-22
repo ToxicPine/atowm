@@ -47,6 +47,7 @@ class Create(Overlay):
         if preset:
             self.heading.set_ellipsize(Pango.EllipsizeMode.END)
             self.heading.set_max_width_chars(24)
+            self.heading.set_hexpand(True)
         self.picking = True
         self.inspection: Future[Project] | None = None
         self.task_id = uid()

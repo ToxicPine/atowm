@@ -2981,6 +2981,7 @@ def exercise_presets() -> None:
         assert shell.current is previous
         form.choose(str(Path.home() / "keyboard"))
         pump(lambda: form.project, "Project inspection failed")
+        assert not form.heading.get_layout().is_ellipsized(), "Short preset name was clipped"
         form.mode.set_active_id("existing")
         form.choice.set_active_id(str(Path.home() / "review"))
         form.create()
