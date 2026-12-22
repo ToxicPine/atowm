@@ -283,9 +283,9 @@ Other terminal shortcuts still open at the workspace's project root.
 Omitting the command saves an SSH login. Keep secrets out of arguments
 because History stores them in plain text.
 
-On the desktop, commands run locally with the original SSH environment.
-Use `on-remote --` to open a program on the host in a local Kitty window.
-It works directly, in a tab or split, and in a saved command.
+A command run or saved on the desktop is local and gets the workspace’s SSH
+variables. Prefix it with `on-remote` to open it on the host in a local
+Kitty window, whether directly, in a split or from History.
 
 ```sh
 on-remote -- htop
@@ -293,11 +293,9 @@ atowm split horizontal -- on-remote -- vim forecast.py
 atowm remember -- on-remote --cwd /srv/weather -- vim forecast.py
 ```
 
-If a local hook previously saved `atowm remember -- vim forecast.py` for
-remote execution, add `on-remote --` as above. Previously saved entries keep
-their original behavior. For local programs, `remember --cwd` sets the local
-working directory. Put `--cwd` after `on-remote` to change the remote directory.
-Only the workspace supplies the SSH host, user and port.
+`remember --cwd` sets the local directory and `on-remote --cwd` the remote
+one. Only the workspace supplies the SSH host, user and port. Entries saved
+by an earlier version still run on the host.
 
 A hook on the host can use the forwarded socket without installing the tools.
 
@@ -308,15 +306,13 @@ printf '%s\n' '{"op":"remember","cwd":"/srv/weather","command":["vim","forecast.
 Saving uses the same connection and failure rules as setting the title.
 If the reply was lost, check **Super+R** before trying again.
 
-For entries saved on the host, Resume checks the project, saved folder and
-remote executable. For entries saved locally, it checks the local directory
-and program. The program handles the SSH connection when it starts.
+Resume checks the project, saved folder and executable on the host, or
+only the local directory and program for an entry saved on the desktop.
 A confirmed failure leaves History open with the same selection and an
 error notification. If the check cannot reach the host, Kitty can still
 authenticate or retry. Running a saved remote command requires a POSIX
-shell on the host. If the program starts
-and fails, Kitty keeps the output and exit status visible until you press
-**Enter**.
+shell on the host. If the program starts and fails, Kitty keeps the output
+and exit status visible until you press **Enter**.
 
 Once SSH may have started the command, reconnecting never submits it again.
 With zmx, Kitty can reattach to the running program. Without a surviving

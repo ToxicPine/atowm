@@ -45,6 +45,7 @@ class Client(unittest.TestCase):
                 self.assertEqual(Target.from_environment(), target)
             for field, value in (
                 ("ATOWM_SSH_PORT", "0"),
+                ("ATOWM_SSH_PORT", "ssh"),
                 ("ATOWM_SSH_PORT", "65536"),
                 ("ATOWM_SSH_DESTINATION", "-V"),
                 ("ATOWM_REMOTE_PATH", "relative"),

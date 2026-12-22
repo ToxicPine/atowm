@@ -244,15 +244,14 @@ class Launch:
 
     def recreate(self) -> Task:
         if self.project.startswith("ssh://"):
-            # Fail closed on a corrupt saved address. Never treat its argv as local.
+            # Fail closed on a corrupt saved address. Only an explicit flag makes its argv local.
             target = Target.parse(self.project)
-            if self.local_command is True:
-                return Task(uid(), self.title, self.project, self.cwd, self.command.copy())
-            cwd = self.cwd if self.cwd != target.path else ""
-            if cwd and (not cwd.startswith("/") or not cwd.isprintable()):
-                raise ValueError("Invalid remote directory")
-            argv = terminal_command(self.project, cwd, self.command)
-            return Task(uid(), self.title, self.project, str(Path.home()), argv)
+            if self.local_command is not True:
+                cwd = self.cwd if self.cwd != target.path else ""
+                if cwd and (not cwd.startswith("/") or not cwd.isprintable()):
+                    raise ValueError("Invalid remote directory")
+                argv = terminal_command(self.project, cwd, self.command)
+                return Task(uid(), self.title, self.project, str(Path.home()), argv)
         return Task(uid(), self.title, self.project, self.cwd, self.command.copy())
 
 

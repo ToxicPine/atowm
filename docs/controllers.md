@@ -69,20 +69,15 @@ To try it with OpenCode 1.19.3, copy the file to `~/.config/opencode/plugins/ato
 
 For an [SSH workspace](remote.md#resume-from-history), run `atowmctl remember -- vim forecast.py` on the host. Supply the remote program directly. History starts Kitty and SSH for you.
 
-Commands saved on the desktop run locally, including in SSH workspaces.
-The process gets the workspace’s `ATOWM_SSH_DESTINATION`, `ATOWM_SSH_PORT`
-and `ATOWM_REMOTE_PATH`. Use `on-remote` to open a program in the normal
-reconnecting SSH terminal. For example, run either of these on the desktop
-to save a resume command.
+A command saved on the desktop runs locally, even in an SSH workspace. It
+gets the workspace’s `ATOWM_SSH_DESTINATION`, `ATOWM_SSH_PORT` and
+`ATOWM_REMOTE_PATH`. Prefix it with `on-remote` to run it on the host in the
+usual reconnecting SSH terminal.
 
 ```sh
 atowmctl remember -- kitty -- atowm-codex resume "$SESSION_ID"
 atowmctl remember -- on-remote -- vim forecast.py
 ```
-
-The first command starts the local Codex TUI with its SSH backend. The second
-opens Vim on the host. Existing SSH history and commands saved through the
-forwarded reporting socket continue to run on the host.
 
 Open workspaces persist across logins. To save a separate entry in **Super+R** history, run `atowm remember` from the controller or its hook. This works the same way for Home, projects and worktrees. The directory defaults to the caller’s current directory. Calling `remember` again replaces the entry for that workspace. Closing the workspace leaves history unchanged.
 

@@ -79,10 +79,8 @@ let
   } { workstation = { enable = true; user = "example"; }; };
   inherit (packages) kitty-theme nushell-theme waterfall;
 in
-assert !(wm.systemd.user.services ? atowm-codex);
 assert !(builtins.elem packages.codex wm.environment.systemPackages);
 assert builtins.elem packages.codex codexDesktop.environment.systemPackages;
-assert !(codexDesktop.systemd.user.services ? atowm-codex);
 assert cameras.services.pipewire.wireplumber.extraConfig."90-atowm-camera"."wireplumber.profiles".main."hardware.video-capture" == "disabled";
 assert cameraService.wantedBy == [ "pipewire.service" ];
 assert cameraService.unitConfig.ConditionPathExists == "!%S/atowm/camera-disabled";

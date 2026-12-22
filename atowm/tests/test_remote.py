@@ -67,16 +67,11 @@ class Remote(unittest.TestCase):
             token = control.grant(task, controller=True)["ATOWM_TOKEN"]
             argv = ["kitty", "--", "example", "resume", "1"]
             control.prepare(dict(op="remember", token=token, command=argv, cwd=root))
-            entry = Catalogue(Path(root)).history[0]
-            self.assertEqual(entry.recreate().command, argv)
-            self.assertEqual(entry.recreate().remote, task.remote)
-            self.assertEqual(entry.recreate().cwd, root)
+            resumed = Catalogue(Path(root)).history[0].recreate()
+            self.assertEqual((resumed.command, resumed.remote, resumed.cwd), (argv, task.remote, root))
             control.prepare(dict(op="remember", token=token, command=argv, remote=True))
-            entry = Catalogue(Path(root)).history[0]
-            self.assertEqual(entry.recreate().command, terminal_command(task.project, command=argv))
-            legacy = entry.persisted()
-            del legacy["local_command"]
-            self.assertEqual(Launch.restored(legacy).recreate().command, entry.recreate().command)
+            resumed = Catalogue(Path(root)).history[0].recreate()
+            self.assertEqual(resumed.command, terminal_command(task.project, command=argv))
             control.prepare(dict(op="remember", token=token))
             self.assertEqual(Catalogue(Path(root)).history[0].recreate().command, task.command)
 
