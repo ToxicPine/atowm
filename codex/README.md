@@ -1,7 +1,8 @@
 # Codex workspaces
 
 Set `programs.atowm.codex.enable = true;` and run `atowm-codex login` if needed.
-Choose **Codex** in the launcher or run `atowm-codex` in the first terminal.
+Choose **Codex** in the launcher or run `atowm-codex` in a workspace terminal.
+Codex requests control for that terminal when a turn starts.
 
 When Codex [controls the workspace](../docs/controllers.md), it reports progress
 and approval requests and saves the conversation for **Super+R**. The title

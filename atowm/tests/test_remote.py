@@ -56,7 +56,8 @@ class Remote(unittest.TestCase):
             ui = Mock(catalogue=Catalogue(Path(root)))
             control = Control(Path(root) / "broker", ui, lambda f: f())
             task = Task.for_remote("r", "ssh://lab/work")
-            token = control.grant(task, controller=True)["ATOWM_TOKEN"]
+            token = control.grant(task)["ATOWM_TOKEN"]
+            control.prepare(dict(op="lock", token=token))
             argv = ["kitty", "--", "example", "resume", "1"]
             control.prepare(dict(op="remember", token=token, command=argv, cwd=root))
             resumed = Catalogue(Path(root)).history[0].recreate()
