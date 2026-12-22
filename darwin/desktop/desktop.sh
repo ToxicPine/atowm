@@ -9,13 +9,22 @@ fail() {
 }
 
 run() {
+  # launchd provides neither, and terminals start with both.
+  cd "${HOME}" || fail 1 "cannot enter ${HOME}"
+  if [[ -z ${LANG:-} ]]; then
+    LANG=$(/usr/bin/defaults read -g AppleLocale 2>/dev/null) || LANG=
+    LANG=${LANG%%@*}.UTF-8
+    [[ -d /usr/share/locale/${LANG} ]] || LANG=C.UTF-8
+    export LANG
+  fi
   exec wawona-desktop --fullscreen --capture-keys --pc-modifiers \
-    --title atowm --icon "${ATOWM_ICON}" -- "${ATOWM_SESSION}"
+    --title atowm --icon "${ATOWM_ICON:?}" -- "${ATOWM_SESSION:?}"
 }
 
 enable() {
   local package
-  package=$(dirname "$(dirname "$(realpath "$0")")")
+  package=$(realpath "$0")
+  package=${package%/bin/*}
   mkdir -p "${state}" "$(dirname "${agent}")"
   # Keep this version through garbage collection.
   nix-store --realise "${package}" --add-root "${installed}" >/dev/null 2>&1 ||
