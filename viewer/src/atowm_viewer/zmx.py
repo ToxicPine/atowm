@@ -59,9 +59,8 @@ def close(target: Target, session: str, control: str = "none") -> None:
         _send(target, control, session)
 
 
-def flush(target: Target, control: str) -> bool:
-    """Return False only when a delivery failed and needs backoff."""
-    directory = pending(target)
+def flush(directory: Path | None, target: Target, control: str) -> bool:
+    """Deliver a pending queue. Return False only when that failed and needs backoff."""
     if not directory:
         return True
     try:
