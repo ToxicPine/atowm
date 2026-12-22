@@ -265,19 +265,18 @@ with ExitStack() as stack:
     recorder = subprocess.Popen(record, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     stack.callback(stop, recorder)
     client = stack.enter_context(listener.accept()[0])
-    # Both outputs can occupy the same coordinates, or trade places between
-    # samples. Only the name identifies the intended output. Unknown stays private.
-    notice = {"title": "brief", "output": "HEADLESS-2"}
-    private = [{"title": "other output", "output": "HEADLESS-1"}, {"title": "unknown", "output": None}]
-    initial = {"notifications": private, "quiet": False}
+    initial = {"quiet": False}
     client.send(json.dumps({"time": time.monotonic(), "event": "shell", "state": initial}).encode())
     client.send(json.dumps({"time": time.monotonic(), "event": "quiet", "value": True}).encode())
     swaycmd("output HEADLESS-1 position 321 0; output HEADLESS-2 position 0 0")
-    for value in [[notice, *private], []]:
+    # Even with --output and quiet mode, each delivery is an independent
+    # event. Replacements share the ID and never become checkpoint state.
+    notice = {"id": 1, "source": "Build", "title": "Job", "body": "started", "urgent": False}
+    deliveries = [notice, {**notice, "body": "Done\n" + "details " * 80}]
+    for value in deliveries:
         client.send(json.dumps({
-            "time": time.monotonic(), "event": "notifications", "value": value,
+            "time": time.monotonic(), "event": "notification", "value": value,
         }).encode())
-        time.sleep(0.05)
     while not list(buffer.glob("*.mkv")):
         assert recorder.poll() is None
         time.sleep(0.05)
@@ -296,10 +295,10 @@ with ExitStack() as stack:
     assert list(buffer.glob("*.mkv"))
     assert streams(videos[0])[0]["codec_name"] == "subrip"  # empty desktop
     first = events(videos[0])
-    assert next(e["state"] for e in first if e["event"] == "shell") == {"quiet": False, "notifications": []}
+    assert next(e["state"] for e in first if e["event"] == "shell") == initial
     assert next(e["value"] for e in first if e["event"] == "quiet") is True
-    assert events(videos[1])[0]["shell"] == {"quiet": True, "notifications": []}
-    assert [e["value"] for e in first if e["event"] == "notifications"] == [[notice], []]
+    assert events(videos[1])[0]["shell"] == {"quiet": True}
+    assert [e["value"] for p in videos for e in events(p) if e["event"] == "notification"] == deliveries
     assert all(e["event"] == "checkpoint" for e in [events(p)[0] for p in videos])
     video, subs = streams(videos[-1])
     assert video["codec_type"] == "video" and subs["codec_name"] == "subrip"
@@ -317,8 +316,8 @@ with ExitStack() as stack:
     assert ppm == rgb
     failed = subprocess.run(["sway-rewind", "window", videos[-1], str(subs["index"]), "0"], capture_output=True)
     assert failed.returncode == 1 and not failed.stdout and b"No window stream" in failed.stderr
-    # A malformed optional page must not abort the whole recording during output filtering.
-    client.send(json.dumps({"time": time.monotonic(), "event": "notifications", "value": [None]}).encode())
+    # A malformed notification disconnects the reader without aborting window recording.
+    client.send(json.dumps({"time": time.monotonic(), "event": "notification", "value": None}).encode())
     listener.close()
     client.close()
 

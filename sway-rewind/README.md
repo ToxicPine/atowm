@@ -34,11 +34,11 @@ ffprobe -v error -show_entries format_tags=START_UTC,SWAY_REWIND:stream=index,co
 ffmpeg -v error -i "$clip" -map 0:s:0 -c copy -f srt -
 ```
 
-For example, find notification changes, including the state at a clip boundary.
+For example, extract each notification received during the clip.
 
 ```sh
 ffmpeg -v error -i "$clip" -map 0:s:0 -c copy -f srt - |
-  jq -Rc 'fromjson? | objects | select(.event == "notifications" or .event == "shell" or .event == "checkpoint")'
+  jq -Rc 'fromjson? | objects | select(.event == "notification") | .value'
 ```
 
 Find the window's `stream` in the most recent layout or checkpoint at the
@@ -84,7 +84,7 @@ share a timestamp. A cue's end does not undo the change.
 | `checkpoint` | Start with `outputs`, `windows` and the most recent `shell` state, empty if unavailable. |
 | `layout` | Replace `outputs` and `windows`. Rectangles use Sway logical desktop coordinates. |
 | `shell` | Replace the shell state with `state` on connection or disconnection. |
-| `notifications` | Replace the preview list with `value`. An empty list clears it. |
+| `notification` | Read one delivery from `value` with `id`, `source`, `title`, `body` and `urgent`. A replacement reuses the ID. |
 | `quiet` | Set Do Not Disturb to the boolean `value`. |
 | `network`, `volume`, `battery` | Replace that reading with `value`. |
 | `capture` | Replace the `screen`, `mic` and `camera` activity readings together. |
@@ -111,12 +111,13 @@ track. Logical and pixel sizes can differ on scaled outputs.
 The recorder uses persistent Wayland image-copy sessions. An idle window
 can leave a capture pending indefinitely without blocking the other windows.
 Sway layout and focus are sampled at the selected rate. Changes that occur
-entirely between samples can be missed. ATOWM separately reports visible
-notification previews and status changes, including volume, mute, battery,
-connectivity, signal strength, capture activity and Do Not Disturb. Changes
-use the shell's timestamps even between video samples. The shell coalesces
-updates to the same topic within one GTK main-loop turn. Stock Sway works
-without this optional feed.
+entirely between samples can be missed. ATOWM timestamps notification
+deliveries and status changes independently of the video sampling rate.
+The shell can combine successive changes to the same reading within one
+GTK main-loop turn. Notifications stay in order, including replacements.
+They appear only in the clip where they arrived. Connecting or reconnecting
+restores current readings without replaying messages from the inbox.
+Stock Sway works without this optional feed.
 
 ### Reading the RGB track directly
 
@@ -152,7 +153,7 @@ scrolling text. Each clip starts fresh and needs no earlier recording.
 | `--max-size-mib` | `4096` | Budget for completed MKVs in MiB, keeping at least the newest unexpired clip |
 | `--fps` | `1` | Maximum target sampling rate, a positive integer |
 | `--quality` | `23` | 0 keeps every captured pixel. 1–51 progressively reduce motion detail. |
-| `--output` | All | Restrict to windows assigned to one Sway output and previews on that output |
+| `--output` | All | Restrict window capture to one Sway output. All desktop events remain session-wide. |
 | `--system-audio` | Off | Include stereo playback from the default PipeWire sink |
 
 Text and controls usually stay at full quality. The recorder looks for
@@ -181,15 +182,16 @@ available. Audio is 48 kHz stereo Opus. The recorder never selects a microphone.
 **A visible window is captured in full, including portions covered by other
 windows or extending beyond the selected output.** Sway's visibility flag
 excludes hidden workspaces and inactive tabs. The cursor, shell animations,
-wallpaper and layer surfaces are omitted. Notification text comes from
-the displayed preview, which may include more characters than fit onscreen.
-With `--output`, only previews with that exact Wayland output name are stored.
-An unidentified preview is omitted even if its position matches the output.
-The feed excludes queued and suppressed previews, inbox counts, network names
-and addresses. Status and audio are session-wide even with `--output`.
+wallpaper and layer surfaces are omitted.
+
+**Notifications, status and optional audio are session-wide even with
+`--output`.** ATOWM supplies notification text as received, including messages
+suppressed by Do Not Disturb or never displayed. This can include sensitive
+content such as login codes. Scrolling and dismissing notifications produce
+no events. The feed excludes inbox counts, network names and addresses.
 
 **Recording continues while locked.** App windows behind the lock screen,
-preview text and optional playback can still be recorded. The lock surface
+notification text and optional playback can still be recorded. The lock surface
 itself, including its password prompt, is outside window capture. Recording
 does not add a screen capture lamp. Stop the recorder before a private session.
 

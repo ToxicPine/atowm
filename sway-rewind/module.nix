@@ -30,7 +30,7 @@ in {
       type = lib.types.nullOr lib.types.nonEmptyStr;
       default = null;
       example = "eDP-1";
-      description = "Capture whole visible windows assigned to this Sway output, or null for all outputs.";
+      description = "Capture whole visible windows assigned to this Sway output, or null for all outputs. Desktop events and audio remain session-wide.";
     };
   };
 

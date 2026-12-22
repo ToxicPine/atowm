@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import capture
 import tiles
 from atowm_common import sway
-from atowm_common.events import Reader, event_path
+from atowm_common.events import STATE_TOPICS, Reader, event_path
 from matroska import Muxer, Packet
 
 BUFFER = Path(os.environ.get("TMPDIR") or "/var/tmp") / f"sway-rewind-{os.getuid()}"
@@ -147,19 +147,6 @@ def desktop(output: str | None) -> tuple[dict, dict[str, dict]]:
 def grab(windows: dict[str, dict]) -> tuple[dict[str, Image | None], set[str]]:
     """Return changed images and the windows still showing pre-resize pixels."""
     return capture.grab({key: (w["rect"]["width"], w["rect"]["height"]) for key, w in windows.items()})
-
-
-def filter_previews(event: dict, output: str) -> None:
-    """Filter both snapshots and page changes before storing any preview text."""
-
-    def local(cards: list[dict]) -> list[dict]:
-        return [card for card in cards if card.get("output") == output]
-
-    if event["event"] == "notifications":
-        event["value"] = local(event["value"])
-    elif event["event"] == "shell" and "notifications" in event["state"]:
-        state = event["state"]
-        state["notifications"] = local(state["notifications"])
 
 
 class Track:
@@ -424,11 +411,9 @@ def capture_loop(args: argparse.Namespace, audio: int | None, partial: Path, she
                     clip.sound(memoryview(pcm)[clip.samples * SAMPLE_BYTES:])
                 time.sleep(max(0, deadline - time.monotonic()))
                 for when, event in shell.updates():
-                    if args.output:
-                        filter_previews(event, args.output)
                     if event["event"] == "shell":
                         state = event["state"].copy()
-                    else:
+                    elif event["event"] in STATE_TOPICS:
                         state[event["event"]] = event["value"]
                     offset = min(round(duration * 1000) - 1, round((when - start) * 1000))
                     clip.events.append((max(pts, offset), event))
@@ -496,7 +481,7 @@ def main() -> None:
         "0 keeps every pixel, 1–51 compress motion at reduced detail "
         "(lower is clearer, default 23)"
     ))
-    run.add_argument("--output", help="Sway output name (default all outputs)")
+    run.add_argument("--output", help="restrict window capture only (notifications, status and audio are session-wide)")
     run.add_argument(
         "--system-audio", action="store_true", help="include playback from the default PipeWire sink",
     )
