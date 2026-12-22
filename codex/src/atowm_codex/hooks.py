@@ -112,6 +112,7 @@ class AppServerHooks:
 
     def __init__(self, emit: Callable[[Message], object]) -> None:
         self.emit = emit
+        self.threads: dict[str, str] = {}
         self.pending: dict[int | str, tuple[str, str]] = {}
         self.session = self.turn = ""
         self.waiting: set[int | str] = set()
@@ -121,17 +122,24 @@ class AppServerHooks:
 
     def observe(self, outgoing: bool, data: str | bytes) -> None:
         match outgoing, json.loads(data):
+            # Codex also starts temporary threads for titles and recaps. Only
+            # follow persisted, top-level threads returned to this client.
+            case False, {"result": {"thread": {"id": str(s), "ephemeral": False} as thread}} if (
+                not thread.get("parentThreadId")
+            ):
+                self.threads[s] = thread.get("name") or thread.get("preview") or ""
             case True, {
                 "id": ident,
                 "method": "turn/start",
                 "params": {"threadId": str(s), "input": list(items)},
-            }:
+            } if s in self.threads:
                 text = next((i["text"] for i in items if isinstance(i.get("text"), str)), "")
-                self.pending[ident] = s, text[:256]
+                self.pending[ident] = s, (self.threads[s] or text)[:256]
             case False, {"id": ident} as reply if "method" not in reply and ident in self.pending:
                 session, prompt = self.pending.pop(ident)
                 match reply:
                     case {"result": {"turn": {"id": str(turn)}}}:
+                        self.threads[session] = prompt
                         self.session, self.turn = session, turn
                         self.waiting.clear()
                         self.event("UserPromptSubmit", prompt)
@@ -139,7 +147,10 @@ class AppServerHooks:
                 thread == self.session
             ):
                 match method, params:
-                    case "thread/name/updated", {"threadName": str(name)} if name.strip():
+                    case "thread/name/updated", {"threadName": str(name)} if (
+                        name.strip() and name != self.threads[thread]
+                    ):
+                        self.threads[thread] = name
                         self.event("Rename", name)
                     case "turn/completed", {"turn": {"id": turn, "status": status}} if turn == self.turn:
                         self.event(

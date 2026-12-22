@@ -25,9 +25,18 @@ class Hooks(unittest.TestCase):
         with patch.object(reports, "send", return_value=True) as send:
             first, other = AppServerHooks(reports.handle), AppServerHooks(Mock())
             for client, ident in ((first, a), (other, b)):
+                thread_info = dict(id=ident, ephemeral=False)
+                client.observe(False, json.dumps(dict(id=0, result={"thread": thread_info})))
                 params = {"threadId": ident, "input": [{"type": "text", "text": "Fix\n  tabs"}]}
                 client.observe(True, json.dumps(dict(id=1, method="turn/start", params=params)))
                 client.observe(False, json.dumps(dict(id=1, result={"turn": {"id": "turn"}})))
+            for extra in (dict(ephemeral=True), dict(ephemeral=False, parentThreadId=a)):
+                ident = str(uuid4())
+                thread = dict(id=ident, **extra)
+                first.observe(False, json.dumps(dict(id=2, result={"thread": thread})))
+                params = {"threadId": ident, "input": [{"text": "Generate a title"}]}
+                first.observe(True, json.dumps(dict(id=3, method="turn/start", params=params)))
+                first.observe(False, json.dumps(dict(id=3, result={"turn": {"id": "auxiliary"}})))
             send.assert_any_call("title", value="Fix tabs")
             send.assert_any_call(
                 "remember", frontend=True, command=["kitty", "--", "atowm-codex", "resume", a]

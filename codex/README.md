@@ -63,8 +63,9 @@ The controlling window reports the first prompt as the title (up to 72
 characters), starts the timer on submission and requests attention for
 approvals. A stop hook or successful remote turn reports completion.
 The remote observer also follows explicit thread renames, failures and
-interruptions. It correlates turns started by this client with server
-replies. Losing the connection clears its active status. A remote turn may
+interruptions. It tracks turns started by this client in saved, top-level
+conversations. Temporary title generation and subagents cannot replace
+the resume entry. Losing the connection clears its active status. A remote turn may
 still be running. Reopen with **Super+R** to inspect it.
 
 The title and session ID are saved in local workspace history. Keep secrets
