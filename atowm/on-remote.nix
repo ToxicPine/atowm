@@ -1,5 +1,9 @@
-{ writeTextFile, runtimeShell, shellcheck-minimal, kitty, viewer }:
-writeTextFile {
+{ lib, stdenv, writeTextFile, runtimeShell, shellcheck-minimal, kitty, foot, viewer }:
+let
+  # Keep this in step with CLOSING_TERMINAL in atowm_common.
+  terminal = if stdenv.isDarwin then lib.getExe foot
+    else "${kitty}/bin/kitty -o close_on_child_death=yes";
+in writeTextFile {
   name = "on-remote";
   destination = "/bin/on-remote";
   executable = true;
@@ -12,7 +16,7 @@ writeTextFile {
       shift 2
     fi
     if [[ ''${1-} == -- ]]; then shift; fi
-    exec ${kitty}/bin/kitty -o close_on_child_death=yes ${viewer}/bin/atowm-ssh @workspace -- "$@"
+    exec ${terminal} ${viewer}/bin/atowm-ssh @workspace -- "$@"
   '';
   checkPhase = ''
     ${shellcheck-minimal}/bin/shellcheck --norc -x --enable=all --severity=style "''${target}"

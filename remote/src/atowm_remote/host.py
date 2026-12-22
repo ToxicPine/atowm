@@ -11,7 +11,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from atowm_common import sway
+from atowm_common import macos, sway
 from atowm_common.cli import Parser, fail
 from atowm_common.desktop import command
 
@@ -90,10 +90,10 @@ def host() -> None:
     )
     assert events.stdout
     child = None
-    if app.get_commandline():
-        child = subprocess.Popen(command(app), cwd=app.get_string("Path") or None)
+    if not isinstance(app, macos.Application) and not app.get_commandline():
+        app.launch([], None)  # Over D-Bus.
     else:
-        app.launch([], None)
+        child = subprocess.Popen(command(app), cwd=app.get_string("Path") or None)
 
     # Allow slow starts and short gaps between a splash screen and the main
     # window. Re-check the tree on events instead of relying on a launcher PID.

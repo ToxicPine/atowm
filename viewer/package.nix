@@ -23,7 +23,7 @@ in stdenvNoCC.mkDerivation {
   '';
   meta = {
     mainProgram = "atowm-viewer";
-    platforms = lib.platforms.linux;
+    platforms = lib.platforms.linux ++ lib.platforms.darwin;
     description = "Reconnecting GTK VNC viewer for SSH workspaces";
   };
 }

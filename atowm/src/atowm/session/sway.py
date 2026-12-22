@@ -84,6 +84,15 @@ def focus_path(root: Node) -> list[Node]:
     return []
 
 
+def latest(app_id: str, root: Node) -> Node | None:
+    """Return an application's most recently focused window."""
+    children = {n["id"]: n for n in root.get("nodes", []) + root.get("floating_nodes", [])}
+    if not children:
+        return root if root.get("app_id") == app_id else None
+    order = (children[i] for i in root.get("focus", []) if i in children)
+    return next(filter(None, (latest(app_id, child) for child in order)), None)
+
+
 def prepare_tab(tree: Node) -> int | None:
     """Wrap just the focused tile, or reuse its existing title strip."""
     path = focus_path(tree)

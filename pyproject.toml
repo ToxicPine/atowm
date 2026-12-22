@@ -48,7 +48,7 @@ dev = ["ty==0.0.38", "ruff==0.15.14"]
 [tool.uv]
 config-settings-package = { pygobject-stubs = { config = "Gtk3,Gdk3" } }
 
-# The stubs import no native code during static analysis on non-Linux hosts.
+# The stubs import no native code during static analysis.
 [[tool.uv.dependency-metadata]]
 name = "pygobject-stubs"
 version = "2.20.0"

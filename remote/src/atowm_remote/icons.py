@@ -10,7 +10,7 @@ from typing import NamedTuple
 import gi
 from atowm_common import icons
 from atowm_common.colors import rgb
-from atowm_common.desktop import GioUnix, installed
+from atowm_common.desktop import Application, installed
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
@@ -43,7 +43,7 @@ class Artwork:
         self.theme = Gtk.IconTheme.new()
         self.theme.set_custom_theme(theme_name())
 
-    def lookup(self, app: GioUnix.DesktopAppInfo) -> Source | None:
+    def lookup(self, app: Application) -> Source | None:
         icon = app.get_icon()
         if not icon:
             return None

@@ -1,5 +1,6 @@
 """One Sway reservation per anchored launch, independent of foreground routing."""
 
+import contextlib
 import os
 import re
 import secrets
@@ -7,6 +8,7 @@ import select
 import signal
 import socket
 import subprocess
+import sys
 from concurrent.futures import Future
 from pathlib import Path
 
@@ -16,6 +18,30 @@ from atowm.model import Task
 from atowm.scopes.native import selector
 from atowm.scopes.protocol import Request
 from atowm.session import sway
+
+# Darwin has no local sequenced packets. Each side sends one short message.
+CHANNEL = socket.SOCK_STREAM if sys.platform == "darwin" else socket.SOCK_SEQPACKET
+
+
+def first_reply(channel: socket.socket, process: subprocess.Popen[bytes], timeout: int) -> bool:
+    """Wait for a reply or for the process to end. A reply wins a tie."""
+    if sys.platform == "darwin":
+        with contextlib.closing(select.kqueue()) as queue:
+            watches = [
+                select.kevent(channel, select.KQ_FILTER_READ),
+                select.kevent(process.pid, select.KQ_FILTER_PROC, fflags=select.KQ_NOTE_EXIT),
+            ]
+            # A process that already ended is reported as an error event.
+            events = queue.control(watches, len(watches), timeout)
+            return any(event.filter == select.KQ_FILTER_READ for event in events)
+    pidfd = os.pidfd_open(process.pid)
+    try:
+        poll = select.poll()
+        poll.register(channel, select.POLLIN)
+        poll.register(pidfd, select.POLLIN)
+        return channel.fileno() in dict(poll.poll(timeout * 1000))
+    finally:
+        os.close(pidfd)
 
 
 class Placement:
@@ -34,7 +60,7 @@ class Placement:
         # the compositor lacks the extension or the anchor is no longer valid.
         # The broker and compositor share the user's private runtime directory.
         path = runtime / (self.display + ".ctl")
-        with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as listener:
+        with socket.socket(socket.AF_UNIX, CHANNEL) as listener:
             listener.bind(str(path))
             try:
                 listener.listen(1)
@@ -75,15 +101,8 @@ class Placement:
         if self.fork:
             self.channel.settimeout(16)
         else:
-            pidfd = os.pidfd_open(process.pid)
-            try:
-                poll = select.poll()
-                poll.register(self.channel, select.POLLIN)
-                poll.register(pidfd, select.POLLIN)
-                if self.channel.fileno() not in dict(poll.poll(16_000)):
-                    self.cancel()
-            finally:
-                os.close(pidfd)
+            if not first_reply(self.channel, process, 16):
+                self.cancel()
             self.channel.settimeout(4)
         packet = self.channel.recv(257)
         if len(packet) > 256:

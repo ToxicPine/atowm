@@ -3,15 +3,21 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 
 from atowm.reading import Checking, Failed, Reading, Ready, Unavailable
-from atowm.status import audio, displays
+from atowm.status import displays
 from atowm.status.capture import PipeWire, Sink
 from atowm.status.device import Device, Level, Report, error_detail
+
+if sys.platform == "darwin":
+    from atowm.status import macos as audio
+else:
+    from atowm.status import audio
 
 type Target = Sink | displays.Display
 
