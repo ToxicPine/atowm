@@ -157,7 +157,8 @@ try:
     dialog = shell.prompt
     # Only the action home has a provider. The empty preview home requires login.
     pump(lambda: isinstance(dialog.access.current, Absent), "Missing sign-in prompt", timeout=20)
-    assert f"CODEX_HOME={preview}" in dialog.path.get_text()
+    assert f"CODEX_HOME={preview}" in dialog.hints.get_text()
+    assert dialog.path.get_text() == "~"
     with (
         patch.object(Autocomplete, "complete") as complete,
         patch.object(dialog.preparation, "prepare") as prepare,
@@ -200,7 +201,9 @@ try:
     pump(lambda: dialog.error_id and not dialog.busy, "Missing sign-out notification", timeout=20)
     notice = shell.notifications.feed.history[dialog.error_id]
     assert "Sign in to Codex" in notice.body and "401" not in notice.body
-    assert f"CODEX_HOME={codex}" in dialog.path.get_text()
+    assert f"CODEX_HOME={codex}" in dialog.hints.get_text()
+    assert dialog.path.get_text() == "~/src/example"
+    assert dialog.status.get_text() == "New worktree from main"
     assert dialog.text() == draft and not dialog.start.get_sensitive() and not dialog.suffix
     assert not runs and not (home / ".atowm/worktrees").exists()
     config.write_text(provider)

@@ -185,20 +185,6 @@ class TakeAction(Overlay):
         Gtk.render_layout(view.get_style_context(), cr, x + 1, y, layout)
 
     def show_location(self) -> None:
-        reading = self.access.current
-        if isinstance(reading, SignIn):
-            self.status.set_text(reading.message)
-            prefix = f"CODEX_HOME={shlex.quote(reading.home)} " if reading.home else ""
-            self.path.set_text(f"Run {prefix}codex login in a terminal.")
-            return
-        if isinstance(reading, Failed):
-            self.status.set_text(reading.message)
-            self.path.set_text(reading.detail)
-            return
-        if not isinstance(reading, Ready):
-            self.status.set_text("Checking Codex sign-in…")
-            self.path.set_text(short_path(str(self.current)))
-            return
         tree = self.preparation.saved(self.plan) if self.plan else None
         folder = tree.path / tree.subdir if tree else self.folder
         previous, _ = self.destination
@@ -219,10 +205,12 @@ class TakeAction(Overlay):
         self.dismissed = False
         self.highlight(text)
         self.suggest()
-        if (
-            not self.available
-            or not text.strip()
-            or (TOKEN.fullmatch(text.strip()) and (self.matches or text.strip() in ("/", "$")))
+        if not self.available and text.strip():
+            # Keep the last verified destination visible while previews are paused.
+            self.status.set_text(self.destination[1])
+            return
+        if not text.strip() or (
+            TOKEN.fullmatch(text.strip()) and (self.matches or text.strip() in ("/", "$"))
         ):
             self.preview.cancel()
             self.folder, self.detail = self.home or (self.current, "Current folder")
@@ -385,10 +373,16 @@ class TakeAction(Overlay):
         self.page = self.rows.fit(min(190, self.scroll.height_limit(self.window, self.body)))
 
     def update_hints(self) -> None:
-        if self.window.get_focus() != self.editor:
+        reading = self.access.current
+        if isinstance(reading, SignIn):
+            prefix = f"CODEX_HOME={shlex.quote(reading.home)} " if reading.home else ""
+            self.hints.set_note(f"Run {prefix}codex login to sign in.")
+        elif isinstance(reading, Failed):
+            self.hints.set_note(f"{reading.message} {reading.detail}".strip())
+        elif not isinstance(reading, Ready):
+            self.hints.set_note("Checking Codex sign-in…")
+        elif self.window.get_focus() != self.editor:
             self.hints.set_hints(("Enter", "Activate"), ("Tab", "Move"))
-        elif not self.available:
-            self.hints.set_hints(("Shift+Enter", "New line"), ("Esc", "Close"))
         elif self.matches:
             self.hints.set_hints(("↑↓", "Select"), ("Enter/Tab", "Insert"), ("Esc", "Back"))
         else:
