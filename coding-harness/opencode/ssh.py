@@ -1,23 +1,23 @@
-"""Run the native OpenCode TUI against a private server on the SSH host."""
+"""Attach each OpenCode TUI to a local or SSH service."""
 
 import asyncio
 import json
+import os
 import re
 import secrets
 import shlex
 import signal
-import socket
 import sys
 import tempfile
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
+import json5
 from atowm_harness.activity import Reporter
 from atowm_harness.plugins import PluginSession, main
 from atowm_harness.reports import OPENCODE
 from atowm_viewer import Target, ssh_environment
-from atowm_viewer.terminal import choose
 
 
 async def stop(proc: asyncio.subprocess.Process) -> None:
@@ -31,61 +31,117 @@ async def stop(proc: asyncio.subprocess.Process) -> None:
             await proc.wait()
 
 
-@asynccontextmanager
-async def tunnel(
-    target: Target, plugin: Path, folder: Path,
-) -> AsyncIterator[tuple[str, str, asyncio.subprocess.Process]]:
+async def connect(
+    target: Target, plugin: Path, folder: Path, proxy: asyncio.StreamWriter, token: str,
+) -> None:
     control = str(folder / "ssh")
     script = (plugin / "connect.sh").read_text()
     command = target.ssh_args(
         "-M", "-oControlPersist=no", control=control, command="sh -c " + shlex.quote(script),
     )
-    password = secrets.token_urlsafe(32)
     env = ssh_environment()
     pipe = asyncio.subprocess.PIPE
-    ssh = await asyncio.create_subprocess_exec(
-        *command, stdin=pipe, stdout=pipe, env=env, start_new_session=True,
+    connected = False
+    while True:
+        # SIGKILL can leave both sockets behind in this window's private directory.
+        Path(control).unlink(missing_ok=True)
+        (folder / "service").unlink(missing_ok=True)
+        stderr = asyncio.subprocess.DEVNULL if connected else None
+        ssh = await asyncio.create_subprocess_exec(
+            *command, stdin=pipe, stdout=pipe, stderr=stderr, env=env, start_new_session=True,
+        )
+        try:
+            assert ssh.stdin and ssh.stdout
+            ssh.stdin.write(f"{target.path}\n".encode())
+            async with asyncio.timeout(30):
+                directory = (await ssh.stdout.readline()).decode().removesuffix("\n")
+                url = (await ssh.stdout.readline()).decode().strip()
+                password = (await ssh.stdout.readline()).decode().removesuffix("\n")
+                if not directory.startswith("/") or not directory.isprintable() or not password:
+                    raise OSError("Could not start OpenCode on the SSH host")
+                address = re.fullmatch(r"http://127\.0\.0\.1:([0-9]{1,5})", url)
+                if not address or not 0 < int(address[1]) <= 65535:
+                    raise ValueError("Expected a loopback OpenCode service")
+                forward = target.ssh_args(
+                    "-O", "forward", "-L", f"{folder}/service:127.0.0.1:{address[1]}",
+                    control=control, mode="probe",
+                )
+                add = await asyncio.create_subprocess_exec(
+                    *forward, env=env, stdin=asyncio.subprocess.DEVNULL, stderr=stderr,
+                )
+                try:
+                    if await add.wait():
+                        raise OSError("Could not forward the OpenCode service")
+                finally:
+                    await stop(add)
+                config = dict(directory=directory, password=password, token=token)
+                proxy.write(json.dumps(config).encode() + b"\n")
+                await proxy.drain()
+                connected = True
+            await ssh.wait()
+        except (OSError, ValueError, TimeoutError):
+            if not connected:
+                raise
+        finally:
+            await stop(ssh)
+        # Only reconnect the transport. The TUI owns the event subscription
+        # and stays alive, so neither a prompt nor a command is replayed.
+        await asyncio.sleep(2)
+
+
+def install_tui(plugin: Path, env: dict[str, str]) -> None:
+    # OpenCode merges CLI config objects but replaces arrays. Preserve the
+    # effective plugin list when adding this window's observer.
+    config = Path(env.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "opencode"
+    file = Path(env.get("OPENCODE_CONFIG_DIR") or config) / "cli.json"
+    content = json5.loads(env.get("OPENCODE_CLI_CONFIG_CONTENT") or "{}")
+    if not isinstance(content, dict):
+        raise ValueError("Invalid OpenCode CLI configuration")
+    if "plugins" not in content and file.is_file():
+        settings = json5.loads(file.read_text())
+        if isinstance(settings, dict):
+            content["plugins"] = settings.get("plugins", [])
+    plugins = content.setdefault("plugins", [])
+    if not isinstance(plugins, list):
+        raise ValueError("Expected a list of OpenCode TUI plugins")
+    plugins.append(str(plugin / "tui"))
+    env["OPENCODE_CLI_CONFIG_CONTENT"] = json.dumps(content)
+
+
+@asynccontextmanager
+async def backend(
+    target: Target | None, plugin: Path, folder: Path, env: dict[str, str],
+) -> AsyncIterator[tuple[list[str], list[asyncio.Task]]]:
+    if not target:
+        # The local CLI starts and reconnects to its own service by default.
+        yield [], []
+        return
+    token = secrets.token_urlsafe(32)
+    proxy = await asyncio.create_subprocess_exec(
+        plugin / "node", plugin / "proxy.mjs", cwd=folder, env=ssh_environment(),
+        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, start_new_session=True,
     )
+    assert proxy.stdin and proxy.stdout
+    tunnel = asyncio.create_task(connect(target, plugin, folder, proxy.stdin, token))
+    ready = asyncio.create_task(proxy.stdout.readline())
+    closed = asyncio.create_task(proxy.wait())
+    tasks = {tunnel, ready, closed}
     try:
-        assert ssh.stdin and ssh.stdout
-        ssh.stdin.write(f"{target.path}\n{folder}\n{password}\n".encode())
-        async with asyncio.timeout(30):
-            ready = await ssh.stdout.readline()
-            if not ready:
-                raise OSError("Could not start OpenCode on the SSH host")
-            # Only forward a loopback port, even if the host sends an unexpected URL.
-            match json.loads(ready):
-                case {"url": str(url)} if address := re.fullmatch(r"http://127\.0\.0\.1:([0-9]{1,5})", url):
-                    port = int(address[1])
-                case _:
-                    raise ValueError("Invalid OpenCode server address")
-            if not 0 < port <= 65535:
-                raise ValueError("Invalid OpenCode server port")
-            with socket.socket() as sock:
-                sock.bind(("127.0.0.1", 0))
-                local = sock.getsockname()[1]
-            # Install the forward on the connection that owns this exact server.
-            forward = target.ssh_args(
-                "-O", "forward", "-L", f"127.0.0.1:{local}:127.0.0.1:{port}",
-                control=control, mode="probe",
-            )
-            add = await asyncio.create_subprocess_exec(*forward, env=env, stdin=asyncio.subprocess.DEVNULL)
-            try:
-                if await add.wait():
-                    raise OSError("Could not forward the OpenCode server")
-            finally:
-                await stop(add)
-        yield f"http://127.0.0.1:{local}", password, ssh
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        if tunnel.done():
+            tunnel.result()
+        if not ready.done() or not (url := ready.result().decode().strip()):
+            raise OSError("OpenCode proxy failed to start")
+        env["OPENCODE_PASSWORD"] = token
+        yield ["--server", url], [tunnel, closed]
     finally:
-        if ssh.stdin:
-            ssh.stdin.close()
-        with suppress(TimeoutError):
-            await asyncio.wait_for(ssh.wait(), 3)
-        await stop(ssh)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await stop(proxy)
 
 
-async def hybrid(target: Target, plugin: Path, args: list[str]) -> int | str:
-    """Return the client exit code, or the last session ID if the tunnel dropped."""
+async def interactive(target: Target | None, plugin: Path, args: list[str]) -> int:
     current = asyncio.current_task()
     assert current
     loop = asyncio.get_running_loop()
@@ -95,30 +151,22 @@ async def hybrid(target: Target, plugin: Path, args: list[str]) -> int | str:
         window = PluginSession(OPENCODE, reporter, None)
         with tempfile.TemporaryDirectory(dir="/tmp") as temp:
             folder = Path(temp).resolve()
-            # Give the client its own discovery directory. Never use a local
-            # home or checkout as the initial directory on the server.
-            plugins = folder / ".opencode/plugins"
-            plugins.mkdir(parents=True)
-            (plugins / "atowm").symlink_to(plugin / "tui")
             path = str(folder / "hooks")
+            env = ssh_environment() | {"ATOWM_AGENT_HOOK": path}
+            install_tui(plugin, env)
             async with (
                 await asyncio.start_unix_server(window.receive, path, limit=8192),
-                tunnel(target, plugin, folder) as (url, password, ssh),
+                backend(target, plugin, folder, env) as (flags, watchers),
             ):
-                env = ssh_environment() | {"OPENCODE_PASSWORD": password, "ATOWM_AGENT_HOOK": path}
                 ui = await asyncio.create_subprocess_exec(
-                    "opencode", "--server", url, *args, env=env, cwd=folder,
+                    "opencode", *flags, *args, env=env, cwd=folder if target else None,
                 )
                 loop.add_signal_handler(signal.SIGINT, lambda: None)
                 try:
-                    async with asyncio.TaskGroup() as tasks:
-                        client = tasks.create_task(ui.wait())
-                        server = tasks.create_task(ssh.wait())
-                        _, pending = await asyncio.wait((client, server), return_when=asyncio.FIRST_COMPLETED)
-                        for task in pending:
-                            task.cancel()
-                    if client.cancelled():
-                        return window.session
+                    client = asyncio.create_task(ui.wait())
+                    await asyncio.wait([client, *watchers], return_when=asyncio.FIRST_COMPLETED)
+                    if not client.done():
+                        raise OSError("OpenCode proxy exited")
                     status = client.result()
                     return status if status >= 0 else 128 - status
                 finally:
@@ -130,22 +178,11 @@ def launch() -> None:
     target = Target.from_environment()
     # Subcommands such as "run" resolve files against the invoking process's
     # cwd, so keep those on the host. Only the interactive UI runs locally.
-    if not target or (args and not args[0].startswith("-")) or args == ["--report"]:
+    if (args and not args[0].startswith("-")) or args == ["--report"]:
         return main()
-    session = ""
-    if len(args) >= 2 and args[0] in (OPENCODE.resume, "-s") and OPENCODE.accepts(args[1]):
-        session = args[1]
-    while True:
-        result = asyncio.run(hybrid(target, Path(plugin), args))
-        if isinstance(result, int):
-            sys.exit(result)
-        # A second disconnect can happen before the next turn sends an event.
-        session = result or session
-        print("OpenCode SSH connection closed.", file=sys.stderr)
-        if choose(("Enter", "Resume session" if session else "Reconnect")) != "enter":
-            sys.exit(1)
-        # An interrupted prompt may already have reached the host.
-        args = [OPENCODE.resume, session] if session else []
+    if not target and (not os.getenv("ATOWM_TOKEN") or not os.getenv("ATOWM_SOCKET")):
+        return main()
+    sys.exit(asyncio.run(interactive(target, Path(plugin), args)))
 
 
 if __name__ == "__main__":

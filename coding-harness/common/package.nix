@@ -1,4 +1,4 @@
-{ lib, runCommand, makeWrapper, openssh, pythonSet, writeText, plugin, cli }:
+{ lib, runCommand, makeWrapper, nodejs, openssh, pythonSet, writeText, plugin, cli }:
 let
   env = pythonSet.mkVirtualEnv "atowm-harness-env" { atowm-harness = spec.extras or [ ]; };
   hook = script: { type = "command"; command = "${env}/bin/python -I ${script}"; timeout = 2; };
@@ -9,7 +9,7 @@ let
     license = "MIT";
     description = "Report turn activity to the ATOWM workspace.";
   });
-  spec = plugin { inherit lib hook manifest writeText; };
+  spec = lib.callPackageWith { inherit lib hook manifest writeText nodejs; } plugin { };
   inherit (spec) program title launcher install;
 in runCommand launcher {
   nativeBuildInputs = [ makeWrapper ];
