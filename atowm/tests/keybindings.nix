@@ -5,7 +5,7 @@ let
   default = resolve {};
   custom = resolve {
     clipboard = true;
-    session = "logout";
+    session = true;
     overrides = {
       session = "shift+Mod4+P";
       launcher = [ "Alt+F2" "Ctrl+Super+D" ];
@@ -27,7 +27,9 @@ assert has default "bindsym Mod4+h focus left";
 assert has default "bindsym Mod4+Ctrl+Down resize grow height 24 px or 3 ppt";
 assert default.labels.clipboard == [] && default.labels.session == [];
 assert has custom "bindsym --no-repeat Mod4+Shift+v nop atowm-clipboard";
-assert has custom "bindsym Mod4+Shift+p logout";
+assert has custom "bindsym --no-repeat Mod4+Shift+p nop atowm-session";
+assert !(lib.hasInfix "atowm-session" (resolve { session = true; overrides.session = null; }).sway);
+assert !(lib.hasInfix "atowm-session" nested.sway);
 assert custom.labels.session == [ "Super+Shift+P" ];
 assert has custom "bindsym --no-repeat Mod1+F2 nop atowm-apps";
 assert has custom "bindsym --no-repeat Mod4+Ctrl+d nop atowm-apps";

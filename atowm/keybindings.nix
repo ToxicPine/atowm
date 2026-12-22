@@ -1,5 +1,5 @@
 # Resolve once, before either Sway or the shell sees a shortcut.
-{ lib, overrides ? {}, nested ? false, session ? null, clipboard ? false, waterfall ? false }:
+{ lib, overrides ? {}, nested ? false, session ? false, clipboard ? false, waterfall ? false }:
 let
   bind = keys: command: { inherit keys command; };
   action = keys: name: bind keys "nop atowm-${name}";
@@ -50,8 +50,9 @@ let
     nextPage = action "Super+0" "0";
     hideNotifications = action "Super+Esc" "hide-notifications";
     clipboard = (action "Super+Shift+V" "clipboard") // { enabled = clipboard; };
-    session = (repeat (bind "Super+Shift+E" (if nested then "exit" else session))) // {
-      enabled = nested || session != null;
+    session = (bind "Super+Shift+E" (if nested then "exit" else "nop atowm-session")) // {
+      enabled = nested || session;
+      repeat = nested;
     };
   } // lib.genAttrs (map (n: "workspace${n}") digits) (name:
     let n = lib.removePrefix "workspace" name; in action "Super+${n}" n

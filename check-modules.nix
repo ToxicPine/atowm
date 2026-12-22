@@ -25,6 +25,7 @@ let
   in (builtins.tryEval (builtins.deepSeq presets true)).success;
   terminal = { localCommand = [ "kitty" ]; };
   wm = evaluate modules.wm { enable = true; };
+  agent = wm.systemd.user.services.atowm-polkit-agent;
   codexDesktop = evaluate modules.wm { enable = true; codex.enable = true; };
   kitty = evaluate modules.kitty { kitty.enable = true; };
   shell = evaluate modules.nushell { nushell.enable = true; };
@@ -34,6 +35,7 @@ let
   custom = evaluate modules.default {
     enable = true;
     kitty.enable = false;
+    polkitAgent.enable = false;
     keybindings = { launcher = [ "Super+Y" "Alt+F2" ]; history = null; };
     defaultWorkspacePreset = { local = "Dev"; remote = "Monitor"; };
     workspacePresets.Monitor.remote = [ { remoteCommand = [ "htop" ]; } ];
@@ -109,6 +111,10 @@ assert !(builtins.tryEval (builtins.length (evaluate modules.wm {
 }).assertions)).success;
 assert !(builtins.elem packages.codex wm.environment.systemPackages);
 assert builtins.elem packages.codex codexDesktop.environment.systemPackages;
+assert wm.security.polkit.enable;
+assert agent.wantedBy == [ "sway-session.target" ] && agent.partOf == agent.wantedBy;
+assert !(custom.systemd.user.services ? atowm-polkit-agent);
+assert !(inactive.systemd.user.services ? atowm-polkit-agent);
 assert cameras.services.pipewire.wireplumber.extraConfig."90-atowm-camera"."wireplumber.profiles".main."hardware.video-capture" == "disabled";
 assert cameraService.wantedBy == [ "pipewire.service" ];
 assert cameraService.unitConfig.ConditionPathExists == "!%S/atowm/camera-disabled";
@@ -214,6 +220,7 @@ pkgs.runCommand "atowm-module-check" {
   ];
   buildInputs = [ pkgs.gtk4 pkgs.libadwaita pkgs.gsettings-desktop-schemas ];
 } ''
+  test -x ${agent.serviceConfig.ExecStart}
   export HOME="$TMPDIR" GTK_A11Y=none GSK_RENDERER=cairo GSETTINGS_BACKEND=memory
   export XDG_DATA_DIRS="$GSETTINGS_SCHEMAS_PATH:$XDG_DATA_DIRS"
   xvfb-run -a python3 ${./gtk4-theme/check.py} ${packages.palette} \

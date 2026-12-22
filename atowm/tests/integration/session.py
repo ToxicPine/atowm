@@ -26,9 +26,10 @@ from atowm.model import Catalogue, Launch, Task, Timer, terminal_command, uid
 from atowm.notifications.feed import Notice, Policy
 from atowm.notifications.inbox import Inbox
 from atowm.projects import Project
-from atowm.reading import Checking, Failed, Ready
+from atowm.reading import Absent, Checking, Failed, Ready
 from atowm.session import sway
 from atowm.session.launcher import Launcher
+from atowm.session.menu import SessionMenu
 from atowm.session.shell import Shell
 from atowm.session.ssh import Connection, Connections, login
 from atowm.session.targets import Pane, Tab, panes
@@ -37,6 +38,7 @@ from atowm.status import network as links
 from atowm.status.capture import Sink, Source
 from atowm.status.controls import Controls, tile_row_sizes
 from atowm.status.item import Status, StatusItem
+from atowm.status.login import Action
 from atowm.status.state import Radio
 from atowm.status.topbar import BarOptions, TopBar
 from atowm.theme import COLORS, NOTICE, chrome, load_theme
@@ -399,6 +401,128 @@ def exercise_capture_controls() -> None:
             shell.system.capture.publish(Failed("PipeWire unavailable"))
             assert not first.button.get_style_context().has_class("live")
     print("Microphone and camera actions, external changes and cross-output state passed")
+
+
+def exercise_session_menu() -> None:
+    shortcut = ("-M", "logo", "-M", "shift", "-k", "e", "-m", "shift", "-m", "logo")
+    session = shell.system.session
+    caps = session.capabilities
+    suspend = caps[Action.SUSPEND]
+    restart = caps[Action.REBOOT]
+    poweroff = caps[Action.POWER_OFF]
+
+    def open_menu() -> SessionMenu:
+        keys(*shortcut)
+        pump(lambda: isinstance(shell.prompt, SessionMenu), "Session menu did not open")
+        assert isinstance(shell.prompt, SessionMenu)
+        return shell.prompt
+
+    with patch("atowm.status.login.perform") as perform:
+        # Like the radios, logind updates the session while the picker is closed.
+        # A burst should cause one read per capability and opening should add none.
+        with (
+            patch.object(suspend, "read", return_value="yes") as can_suspend,
+            patch.object(restart, "read", return_value="yes") as can_reboot,
+            patch.object(poweroff, "read", return_value="yes") as can_power_off,
+        ):
+            for _ in range(10):
+                shell.system.properties("org.freedesktop.login1.Manager", {"BlockInhibited"})
+            pump(
+                lambda: all(device.current == Ready("yes") for device in caps.values()),
+                "Missed logind updates with the session menu closed",
+            )
+            assert shell.prompt is None
+            menu = open_menu()
+            for read in (can_suspend, can_reboot, can_power_off):
+                read.assert_called_once_with()
+            assert not any(device.refresh in shell.system.pending for device in caps.values())
+        assert menu.rows.get_selected_row() == menu.rows.get_row_at_index(0)
+        assert all(number.get_visible() for number in menu.numbers.values())
+        keys("-k", "Tab")
+        assert menu.window.get_focus() == menu.close and "Close" in menu.hints.get_text()
+        keys("-k", "Tab", "-k", "KP_3", "-k", "Return", "-k", "Right")
+        assert menu.pending == Action.REBOOT and menu.window.get_focus() == menu.confirm
+        keys("-M", "ctrl", "-k", "Return", "-m", "ctrl")
+        assert menu.pending == Action.REBOOT and not menu.closing
+        perform.assert_not_called()
+        # A late capability failure must not redirect confirmation to Suspend.
+        restart.publish(Failed("Service unavailable"))
+        assert menu.pending is None and menu.rows.get_selected_row() is None
+        keys("-k", "Return")
+        perform.assert_not_called()
+        restart.publish(Ready("yes"))
+        assert menu.rows.get_selected_row() is None and "Enter" not in menu.hints.get_text()
+        for digit in ("0", "5", "KP_9"):
+            keys("-k", "1", "-k", digit, "-k", "Return")
+            assert menu.rows.get_selected_row() is None and not menu.closing
+        keys("-k", "2")
+        with (
+            patch.object(suspend, "read", return_value=None),
+            patch.object(restart, "read", return_value="yes"),
+            patch.object(poweroff, "read", return_value="challenge"),
+        ):
+            shell.system.signal("org.freedesktop.login1.Manager", "SessionNew", GLib.Variant("()", ()))
+            pump(lambda: suspend.current == Absent("Not supported"), "Missed logind session change")
+            pump(lambda: poweroff.current == Ready("challenge"), "Missed authentication change")
+        assert menu.actions == [Action.LOGOUT, Action.REBOOT, Action.POWER_OFF]
+        assert menu.numbers[Action.LOGOUT].get_text() == "1"
+        assert menu.rows.get_selected_row() == menu.rows.get_row_at_index(0)
+        keys("-k", "Up", "-k", "Return")
+        assert menu.pending == Action.POWER_OFF and menu.window.get_focus() == menu.cancel
+        keys("-k", "Escape", "-k", "2")
+        assert menu.pending is None and menu.rows.get_selected_row() == menu.rows.get_row_at_index(1)
+        keys("-k", "Return")
+        assert menu.pending == Action.REBOOT
+        restart.publish(Failed("Service unavailable"))
+        assert menu.pending is None and menu.actions == [Action.LOGOUT, Action.POWER_OFF]
+        assert menu.notes[Action.POWER_OFF].get_text() == "Authentication required"
+        assert not menu.notes[Action.POWER_OFF].get_layout().is_ellipsized()
+        keys("-k", "4", "-k", "Return")
+        assert shell.prompt == menu and menu.pending is None
+        perform.assert_not_called()
+        keys("-k", "1")
+        poweroff.publish(Absent("Not supported"))
+        assert menu.actions == [Action.LOGOUT]
+        assert not menu.numbers[Action.LOGOUT].get_visible() and "↑↓" not in menu.hints.get_text()
+        keys("-k", "Return")
+        assert menu.pending == Action.LOGOUT
+        keys("-k", "Return")
+        assert menu.pending is None
+        perform.assert_not_called()
+        menu.rows.emit("row-activated", menu.rows.get_row_at_index(0))
+        assert menu.pending == Action.LOGOUT
+        keys("-k", "Right", "-k", "Return")
+        pump(lambda: not shell.prompt and not session.busy, "Log out did not finish")
+        perform.assert_called_once_with(Action.LOGOUT)
+        assert not any(device.listeners for device in caps.values())
+        with patch.object(session, "busy", True), patch.object(shell.notifications, "error") as report:
+            shell.action("session")
+            assert shell.prompt is None
+            report.assert_called_once()
+        menu = open_menu()
+        assert not menu.numbers[Action.LOGOUT].get_visible() and "↑↓" not in menu.hints.get_text()
+        suspend.publish(Ready("yes"))
+        assert menu.numbers[Action.LOGOUT].get_visible() and menu.numbers[Action.LOGOUT].get_text() == "2"
+        assert menu.rows.get_selected_row() == menu.rows.get_row_at_index(1)
+        assert "↑↓" in menu.hints.get_text()
+        keys("-k", "Up", "-k", "Return")
+        pump(lambda: not shell.prompt and not session.busy, "Suspend did not finish")
+        assert perform.call_count == 2
+        perform.assert_called_with(Action.SUSPEND)
+        shell.action("help")
+        assert shell.help
+        menu = open_menu()
+        assert shell.help is None
+        keys("-k", "2", "-k", "Return")
+        assert menu.pending == Action.LOGOUT
+        menu.close.grab_focus()
+        keys("-k", "Return")
+        pump(lambda: shell.prompt is None, "Close did not dismiss confirmation")
+        assert perform.call_count == 2
+        open_menu()
+        keys(*shortcut)
+        pump(lambda: shell.prompt is None, "Shortcut did not toggle session menu")
+    print("Session availability, numbered selection, confirmation and suspend passed")
 
 
 def exercise_power_modes() -> None:
@@ -4998,6 +5122,7 @@ try:
     surfaces = [shell.window, *(bar.window for bar in shell.bars.views.values())]
     pump(lambda: all(w.get_opacity() == 1 for w in surfaces), "login fade did not complete")
     exercise_clipboard()
+    exercise_session_menu()
     exercise_network()
     exercise_glyphs()
     exercise_topbar()

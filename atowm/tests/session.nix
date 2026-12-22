@@ -3,11 +3,12 @@
 , gdk-pixbuf, librsvg, orbitron, jetbrains-mono
 , gtk3, gtk-layer-shell, gtk-vnc, gobject-introspection, grim, wl-clipboard, wtype, util-linux, kitty, xmessage, gitMinimal, libnotify }:
 let
-  keys = overrides: import ../keybindings.nix { inherit lib overrides; clipboard = true; };
+  keys = overrides: import ../keybindings.nix { inherit lib overrides; clipboard = true; session = true; };
   defaults = keys {};
   custom = keys {
     launcher = [ "Alt+F2" "Super+Y" ];
     controls = "Alt+F3";
+    session = "Super+Shift+P";
     sidebar = "Super+U";
     new = null;
     inbox = null;

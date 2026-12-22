@@ -142,6 +142,17 @@ def _wifi(cr: cairo.Context) -> None:
         cr.arc(0, 8, radius, -pi * 0.75, -pi * 0.25)
 
 
+def _power(cr: cairo.Context) -> None:
+    cr.arc(0, 1, 10, -pi / 3, 4 * pi / 3)
+    path(cr, ((0, -12), (0, 0)))
+
+
+def _logout(cr: cairo.Context) -> None:
+    path(cr, ((0, -10), (-10, -10), (-10, 10), (0, 10)))
+    path(cr, ((-3, 0), (11, 0)))
+    path(cr, ((6, -5), (11, 0), (6, 5)))
+
+
 def _moon(cr: cairo.Context) -> None:
     cr.arc(0, 0, 10, 0.25, 1.5 * pi - 0.25)
     cr.arc_negative(6, -6, 9.25, 2.73, 1.16)
@@ -290,6 +301,8 @@ SUN = Glyph(_sun)
 SOUND = Glyph(lambda cr: _speaker(cr, muted=False))
 MUTED = Glyph(lambda cr: _speaker(cr, muted=True))
 WIFI = Glyph(_wifi, scale=1.25)
+POWER = Glyph(_power)
+LOGOUT = Glyph(_logout)
 MOON = Glyph(_moon, scale=1.25)
 BLUETOOTH = Glyph(
     lambda cr: path(cr, ((-7, -6), (6, 5.5), (0, 11), (0, -11), (6, -5.5), (-7, 6))),

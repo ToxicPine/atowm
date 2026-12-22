@@ -7,7 +7,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 from atowm.reading import Failed, Ready, State, Unavailable
-from atowm.status import dbus, displays, network, power, system
+from atowm.status import dbus, displays, login, network, power, system
 from atowm.status.battery import BatteryMonitor
 from atowm.status.capture import PipeWire, Snapshot, Source, direct_recorder
 from atowm.status.device import Device, Report
@@ -16,7 +16,6 @@ from atowm.status.indicators import CaptureControl
 from atowm.status.targets import Targets
 from atowm.ui.bindings import GLib
 
-LOGIN = "org.freedesktop.login1"
 OBJECTS = "org.freedesktop.DBus.ObjectManager"
 HOTPLUG = ((OBJECTS, "InterfacesAdded"), (OBJECTS, "InterfacesRemoved"))
 
@@ -61,6 +60,7 @@ class SystemState:
         self.wifi = Radio(self.pool, report, "Wi-Fi", lambda on: system.wireless(on))
         self.mobile = Radio(self.pool, report, "Mobile Data", lambda on: system.mobile(on))
         self.bluetooth = Radio(self.pool, report, "Bluetooth", lambda on: system.bluetooth(on))
+        self.session = login.SessionActions(self.pool, report)
         self.power = power.PowerProfiles(self.pool, report)
         self.link = Device[network.Connection](self.pool, report, "network", network.connection)
         self.devices = (
@@ -68,6 +68,7 @@ class SystemState:
             self.mobile,
             self.bluetooth,
             self.power,
+            *self.session.capabilities.values(),
             self.link,
             self.light,
             self.audio,
@@ -105,7 +106,14 @@ class SystemState:
                 properties=(power.SERVICE,),
             ),
             dbus.Watch(
-                LOGIN, lambda: None, self.signal, events=((LOGIN + ".Manager", "PrepareForSleep"),)
+                login.SERVICE,
+                self.refresh_session,
+                self.signal,
+                path=login.PATH,
+                properties=(login.MANAGER,),
+                events=tuple(
+                    (login.MANAGER, name) for name in ("PrepareForSleep", "SessionNew", "SessionRemoved")
+                ),
             ),
         ]
         self.light.refresh()
@@ -138,9 +146,15 @@ class SystemState:
         for refresh in pending:
             refresh()
 
+    def refresh_session(self) -> None:
+        if self.session.capabilities:
+            self.schedule(*(device.refresh for device in self.session.capabilities.values()))
+
     def signal(self, interface: str, member: str, args: GLib.Variant) -> None:
-        if interface == LOGIN + ".Manager" and member == "PrepareForSleep":
-            if not args.unpack()[0]:
+        if interface == login.MANAGER:
+            if member in ("SessionNew", "SessionRemoved"):
+                self.refresh_session()
+            elif member == "PrepareForSleep" and not args.unpack()[0]:
                 self.resumed()
                 self.reconcile()
         elif interface == OBJECTS and member in ("InterfacesAdded", "InterfacesRemoved"):
@@ -156,7 +170,9 @@ class SystemState:
             self.properties(name, set(changed).union(invalidated))
 
     def properties(self, name: str, keys: set[str]) -> None:
-        if name == network.NM:
+        if name == login.MANAGER and keys & {"BlockInhibited", "DelayInhibited"}:
+            self.refresh_session()
+        elif name == network.NM:
             common = keys & {"Devices", "NetworkingEnabled"}
             if common or keys & {"WirelessEnabled", "WirelessHardwareEnabled"}:
                 self.schedule(self.wifi.refresh)

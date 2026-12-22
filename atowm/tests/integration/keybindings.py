@@ -9,6 +9,7 @@ from pathlib import Path
 
 from atowm.keybindings import Keybindings
 from atowm.session.launcher import Launcher
+from atowm.session.menu import SessionMenu
 from atowm.session.shell import Shell
 from atowm.theme import load_theme
 from atowm.ui.bindings import Gtk
@@ -23,9 +24,12 @@ def labels(widget: Gtk.Widget) -> Iterator[str]:
             yield from labels(child)
 
 
-def press(key: str, modifier: str = "logo") -> None:
+def press(key: str, modifier: str = "logo", *, shift: bool = False) -> None:
+    stroke = ["-k", key]
+    if shift:
+        stroke = ["-M", "shift", *stroke, "-m", "shift"]
     with subprocess.Popen(
-        ["wtype", "-s", "100", "-M", modifier, "-k", key, "-m", modifier, "-s", "300"]
+        ["wtype", "-s", "100", "-M", modifier, *stroke, "-m", modifier, "-s", "300"]
     ) as keyboard:
         while keyboard.poll() is None:
             while Gtk.events_pending():
@@ -56,9 +60,16 @@ try:
     bar = next(iter(shell.bars.views.values()))
     assert "Alt+F3" in (bar.controls.get_tooltip_text() or "")
     assert "Super+I" not in (bar.inbox.get_tooltip_text() or "")
+    press("e", shift=True)
+    assert not shell.prompt
+    press("p", shift=True)
+    assert isinstance(shell.prompt, SessionMenu)
+    press("p", shift=True)
+    assert not shell.prompt
     press("slash")
     assert shell.help
     shown = set(labels(shell.help.scroll))
+    assert {"Power & session", "Super+Shift+P"} <= shown and "Super+Shift+E" not in shown
     assert {"Alt+F2 or Super+Y", "Alt+F3", "Super+U"} <= shown
     assert not {"Super+D", "Super+B", "Super+N", "Super+R", "Workspace history", "Hold Super"} & shown
     # Every displayed global shortcut comes from this session's resolved choices.

@@ -32,6 +32,7 @@ from atowm.session import outputs, sway
 from atowm.session.closing import Closing
 from atowm.session.desktops import Desktops
 from atowm.session.launcher import Launcher, LocalApps
+from atowm.session.menu import SessionMenu
 from atowm.session.placement import Placement
 from atowm.session.ssh import Connections
 from atowm.session.targets import select_tab, tabs
@@ -461,6 +462,7 @@ class Shell:
                 (action == "history" and isinstance(self.prompt, History))
                 or (action == "recover" and isinstance(self.prompt, Recovery))
                 or (action == "controls" and isinstance(self.prompt, Controls))
+                or (action == "session" and isinstance(self.prompt, SessionMenu))
                 or (action == "power" and isinstance(self.prompt, PowerMode))
                 or (action == "apps" and isinstance(self.prompt, Launcher))
                 or (action == "switch" and isinstance(self.prompt, Switcher))
@@ -479,6 +481,14 @@ class Shell:
             return
         if action == "inbox":
             self.notifications.open(monitor=monitor)
+            return
+        if action == "session":
+            if self.system.session.busy:
+                self.notifications.error(
+                    "Power & session", "A request is already in progress.", transient=True
+                )
+            elif not self.system.session.nested:
+                self.prompt = SessionMenu(self)
             return
         if action == "power":
             self.prompt = PowerMode(self, monitor)
