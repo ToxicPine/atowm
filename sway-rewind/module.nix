@@ -20,6 +20,7 @@ in {
       default = 23;
       description = "H.264 constant rate factor. Lower values improve quality and increase size.";
     };
+    systemAudio = lib.mkEnableOption "recording playback from the default PipeWire sink";
     output = lib.mkOption {
       type = lib.types.nullOr lib.types.nonEmptyStr;
       default = null;
@@ -38,7 +39,8 @@ in {
         ExecStart = utils.escapeSystemdExecArgs ([
           (lib.getExe package) "record"
           "--retention" cfg.retention "--fps" cfg.fps "--quality" cfg.quality
-        ] ++ lib.optionals (cfg.output != null) [ "--output" cfg.output ]);
+        ] ++ lib.optionals (cfg.output != null) [ "--output" cfg.output ]
+          ++ lib.optional cfg.systemAudio "--system-audio");
         Restart = "on-failure";
         RestartSec = 5;
       };

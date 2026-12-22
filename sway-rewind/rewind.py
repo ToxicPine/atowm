@@ -4,15 +4,24 @@
 import argparse
 import fcntl
 import os
+import select
 import shutil
+import signal
 import subprocess
+import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from itertools import batched
 from pathlib import Path
 
 BUFFER = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "sway-rewind"
 FLUSH = BUFFER / "flush"
+RATE = 48000
+TIMESCALE = 1_000_000  # MP4 video ticks per second during audio capture.
+SAMPLE_BYTES = 4  # Stereo signed 16-bit PCM.
+FFMPEG = ["ffmpeg", "-loglevel", "error", "-nostdin", "-y"]
 
 
 def prune(retention: int) -> None:
@@ -28,17 +37,81 @@ def prune(retention: int) -> None:
                 path.unlink()
 
 
+@contextmanager
+def playback(enabled: bool) -> Iterator[int | None]:
+    if not enabled:
+        yield None
+        return
+
+    # WirePlumber selects the default sink's monitor and follows sink changes.
+    # Ignore saved routing overrides and wait unlinked if there is no sink.
+    command = [
+        "pw-record", "--raw", "--rate", str(RATE), "--channels", "2", "--format", "s16",
+        "--latency", "20ms", "--properties",
+        "{ stream.capture.sink=true node.dont-move=true node.linger=true node.always-process=true }", "-",
+    ]
+    # In particular, PIPEWIRE_NODE can override sink capture with a source serial.
+    env = os.environ.copy()
+    env.pop("PIPEWIRE_NODE", None)
+    env.pop("PIPEWIRE_PROPS", None)
+    with subprocess.Popen(command, stdout=subprocess.PIPE, env=env) as process:
+        assert process.stdout is not None
+        try:
+            # Give the graph a chance to link before starting the video clock.
+            # A missing sink must never hold up screen recording.
+            select.select([process.stdout], [], [], 0.1)
+            yield process.stdout.fileno()
+        finally:
+            process.terminate()
+
+
+def collect(fd: int, pcm: bytearray, deadline: float, duration: float, *, final: bool = False) -> None:
+    # Keep one continuous stream across clips. Leave any samples past this
+    # frame in the pipe, and fill time without a connected sink with silence.
+    # PipeWire delivers blocks independently of the frame clock. Tolerate
+    # 100 ms of scheduling jitter and wait one block at a segment cut.
+    offset = len(pcm)
+    if final:
+        deadline += 0.025
+    size = round(duration * RATE) * SAMPLE_BYTES
+    while len(pcm) < size:
+        timeout = max(0, deadline - time.monotonic())
+        if not select.select([fd], [], [], timeout)[0]:
+            # A sink may have first appeared partway through the frame.
+            missing = size - len(pcm)
+            if final or missing > RATE * SAMPLE_BYTES // 10:
+                pcm[offset:offset] = bytes(missing)
+            break
+        chunk = os.read(fd, size - len(pcm))
+        if not chunk:
+            raise SystemExit("PipeWire playback capture stopped")
+        pcm.extend(chunk)
+
+
+def mux(video: Path, pcm: bytearray, frames: int, destination: Path) -> None:
+    # If grim fell behind, spread the frames over the time actually captured.
+    ticks = round(len(pcm) * TIMESCALE / SAMPLE_BYTES / RATE / frames)
+    subprocess.run([
+        *FFMPEG, "-i", str(video), "-f", "s16le", "-ar", str(RATE), "-ac", "2", "-i", "-",
+        "-c:v", "copy", "-bsf:v", f"setts=ts=N*{ticks}:duration={ticks}",
+        "-c:a", "aac", "-f", "mp4", str(destination),
+    ], input=pcm, check=True)
+    video.unlink()
+
+
 def record(args: argparse.Namespace) -> None:
     capture = ["grim", "-c", "-t", "ppm"]
     if args.output:
         capture.extend(["-o", args.output])
     partial = BUFFER / "current.part"
+    video = BUFFER / "video.part" if args.system_audio else partial
     encode = [
-        "ffmpeg", "-loglevel", "error", "-nostdin", "-y",
+        *FFMPEG,
         "-f", "image2pipe", "-framerate", str(args.fps), "-c:v", "ppm", "-i", "-",
         "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-pix_fmt", "yuv420p",
         "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-crf", str(args.quality),
-        "-f", "mp4", str(partial),
+        *(["-video_track_timescale", str(TIMESCALE)] if args.system_audio else []),
+        "-f", "mp4", str(video),
     ]
     with (BUFFER / "writer").open("a") as writer:
         try:
@@ -46,23 +119,32 @@ def record(args: argparse.Namespace) -> None:
         except BlockingIOError:
             raise SystemExit("sway-rewind is already recording") from None
         prune(args.retention)
-        next_frame = time.monotonic()
-        seconds = min(5, args.retention)
-        while True:
-            name = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ.mp4")
-            end = next_frame + seconds
-            with subprocess.Popen(encode, stdin=subprocess.PIPE) as encoder:
-                for _ in range(seconds * args.fps):
-                    subprocess.run([*capture, "-"], stdout=encoder.stdin, check=True)
-                    next_frame = max(next_frame + 1 / args.fps, time.monotonic())
-                    time.sleep(max(0, next_frame - time.monotonic()))
-                    if next_frame >= end or FLUSH.exists():
-                        break
-            if encoder.returncode:
-                raise SystemExit("FFmpeg failed to encode the segment")
-            partial.rename(BUFFER / name)
-            prune(args.retention)
-            FLUSH.unlink(missing_ok=True)
+        with playback(args.system_audio) as audio:
+            next_frame = time.monotonic()
+            seconds = min(5, args.retention)
+            while True:
+                name = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ.mp4")
+                start = next_frame
+                pcm = bytearray()
+                with subprocess.Popen(encode, stdin=subprocess.PIPE) as encoder:
+                    frames = 0
+                    while frames < seconds * args.fps:
+                        frames += 1
+                        subprocess.run([*capture, "-"], stdout=encoder.stdin, check=True)
+                        next_frame = max(next_frame + 1 / args.fps, time.monotonic())
+                        if audio is not None:
+                            collect(audio, pcm, next_frame, next_frame - start)
+                        time.sleep(max(0, next_frame - time.monotonic()))
+                        if next_frame - start >= seconds or FLUSH.exists():
+                            break
+                if encoder.returncode:
+                    raise SystemExit("FFmpeg failed to encode the segment")
+                if audio is not None:
+                    collect(audio, pcm, next_frame, next_frame - start, final=True)
+                    mux(video, pcm, frames, partial)
+                partial.rename(BUFFER / name)
+                prune(args.retention)
+                FLUSH.unlink(missing_ok=True)
 
 
 def flush() -> None:
@@ -106,6 +188,9 @@ def main() -> None:
     run.add_argument("--fps", type=int, default=1, help="frames per second (default 1)")
     run.add_argument("--quality", type=int, default=23, help="H.264 CRF, 0–51, lower is better (default 23)")
     run.add_argument("--output", help="Sway output name (default all outputs together)")
+    run.add_argument(
+        "--system-audio", action="store_true", help="include playback from the default PipeWire sink",
+    )
     save = commands.add_parser("snapshot", help="copy recent video to a new directory")
     save.add_argument("destination", type=Path)
     args = parser.parse_args()
@@ -115,6 +200,7 @@ def main() -> None:
         if args.command == "record":
             if args.retention < 1 or args.fps < 1 or not 0 <= args.quality <= 51:
                 run.error("retention and fps must be positive and quality must be 0–51")
+            signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
             record(args)
         else:
             snapshot(args.destination)
