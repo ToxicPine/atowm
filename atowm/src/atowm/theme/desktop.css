@@ -186,3 +186,24 @@ button.grip, button.grip:hover, button.grip:active {
   color: @textStrong;
   -gtk-icon-shadow: 0 2px 6px alpha(@shadow, .72);
 }
+/* Under an icon: the app, then where it came from. An outline keeps the text
+ * legible over any window without a plate. */
+#guide .appCaption label {
+  color: @textSecondary;
+  text-shadow: 0 0 2px @shadow, 0 1px 3px @shadow, 0 0 6px @shadow;
+}
+#guide .appCaption .appName { font-weight: bold; color: @textStrong; }
+#guide .appCaption image, #guide .appCaption .glyph {
+  color: @textSecondary;
+  -gtk-icon-shadow: 0 1px 2px @shadow;
+}
+/* The same box as the tag Sway draws in the title, lit above the veil. */
+#guide .originTag {
+  background: linear-gradient(mix(@glass, @glassLight, .18) 5px, @glass 5px, @glass 19px, shade(@glass, .85) 19px);
+  border: 1px solid @glassLight;
+  /* A pixel less on the right absorbs GTK's rounding of the name. */
+  padding: 0 6px 0 7px;
+}
+#guide .originTag label { font-weight: 600; color: @glassHighlight; }
+#guide .originTag.cursor { border-color: @focus; }
+#guide .originTag.cursor label, #guide .appCaption .cursor label { color: @focus; }

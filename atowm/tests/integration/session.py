@@ -56,7 +56,7 @@ from atowm.ui.widgets import Wheel
 from atowm.workspaces import rail
 from atowm.workspaces.activity import Branch, Device, RemoteLocation, StatusIcon, WorkspaceRow
 from atowm.workspaces.create import Create
-from atowm.workspaces.guide_surface import GuideSurface, application_icon
+from atowm.workspaces.guide_surface import GuideSurface, application
 from atowm.workspaces.history import ConfirmClose, History
 from atowm.workspaces.recovery import Recovery
 from atowm.workspaces.switcher import Switcher
@@ -2681,7 +2681,7 @@ def exercise() -> None:
     assert tabs()[0]["nodes"][0]["id"] == right["id"]
     group_id = tabs()[0]["id"]
     assert len(panes(sway.query("get_tree"))) == 2
-    fallback = application_icon("missing.example.application")
+    _, fallback = application("missing.example.application")
     assert (
         isinstance(fallback, Gio.ThemedIcon)
         and "application-x-executable-symbolic" in fallback.get_names()
