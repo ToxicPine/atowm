@@ -199,11 +199,12 @@ class Control:
             daemon_threads = True
 
         self.server = Server(self.path, Handler)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        # close() wakes the listener itself, so an idle broker never needs to poll.
+        threading.Thread(target=self.server.serve_forever, args=(3600,), daemon=True).start()
 
     def close(self) -> None:
-        # On Linux shutting down the listener wakes serve_forever's poll
-        # immediately. Existing client sockets are independent of the listener.
+        # On Linux shutting down the listener wakes serve_forever immediately.
+        # Existing client sockets are independent of the listener.
         with suppress(OSError):
             self.server.socket.shutdown(socket.SHUT_RDWR)
         self.server.shutdown()

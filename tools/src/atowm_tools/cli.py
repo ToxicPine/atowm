@@ -2,7 +2,6 @@
 
 import argparse
 from collections.abc import Callable
-from pathlib import Path
 from typing import Literal
 
 from atowm_common.cli import Parser, fail
@@ -35,6 +34,9 @@ def add_reports(add: Callable[..., argparse.ArgumentParser]) -> None:
 
 
 def prepare_remember(args: argparse.Namespace) -> None:
+    # Agents run the other commands on every turn. Keep their startup short.
+    from pathlib import Path
+
     if args.command[:1] == ["--"]:
         args.command.pop(0)
     try:
