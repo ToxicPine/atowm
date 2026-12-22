@@ -90,7 +90,14 @@ def _join(cr: cairo.Context, x: int, y: int, gap: int | None, *, upper: bool) ->
 
 
 def band(
-    cr: cairo.Context, w: int, h: int, *, above: int | None, below: int | None, hover: bool
+    cr: cairo.Context,
+    w: int,
+    h: int,
+    *,
+    above: int | None,
+    below: int | None,
+    hover: bool,
+    count_inset: int,
 ) -> None:
     """The paired strokes follow the shoulder to the inner edge of the divider."""
     metal = ramp(
@@ -130,6 +137,7 @@ def band(
     # The upper trim occupies 6px and the lower trim 3px. Leave 2px of
     # exposed metal on either side of the count's three-pixel outline.
     y1, y2 = 6 + 3.5, h - 3 - 3.5
+    cr.translate(-count_inset, 0)
     plate(
         cr,
         "canvasInset",

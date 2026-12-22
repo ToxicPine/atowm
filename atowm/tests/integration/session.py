@@ -1478,12 +1478,12 @@ def exercise_sidebar_options() -> None:
                 assert legend.get_margin_start() == legend.get_margin_end()
                 padding = legend.get_style_context().get_padding(legend.get_state_flags())
                 assert padding.left == padding.right
-            elif sidebar.handle is not None:
-                assert last == sidebar.handle
-                sidebar.handle.clicked()
-                assert not sidebar.expanded
             else:
                 assert last == sidebar.sections["Active"]
+                if sidebar.handle is not None:
+                    assert sidebar.handle.get_mapped()
+                    sidebar.handle.clicked()
+                    assert not sidebar.expanded
         finally:
             window.destroy()
 

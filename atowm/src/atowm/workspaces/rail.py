@@ -64,8 +64,9 @@ class Monitors:
 class RailBody(Gtk.Box):
     """Paint the frame in one coordinate space, under the native GTK controls."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, floating_grip: bool = False) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        self.content_inset = chrome.GRIP_WIDTH - chrome.RIM if floating_grip else 0
         self.set_size_request(WIDTH, -1)
         self.get_style_context().add_class("rail")
         self._headers: list[Gtk.Widget] = []
@@ -115,6 +116,7 @@ class RailBody(Gtk.Box):
                 above=y - bands[i - 1][2] if i else None,
                 below=bands[i + 1][1] - end if i + 1 < len(bands) else None,
                 hover=bool(header.get_state_flags() & Gtk.StateFlags.PRELIGHT),
+                count_inset=self.content_inset,
             )
             cr.restore()
 
@@ -186,27 +188,33 @@ class Rail(Gtk.Stack):
         super().__init__()
         self.window = window
         self.set_homogeneous(False)
-        self.body = RailBody()
+        self.body = RailBody(floating_grip=options.showToggleButton and not options.showShortcutHints)
         self.sections = {name: Section(name, catalogue, options.maxDockedRows) for name in SECTIONS}
         for name, group in self.sections.items():
             self.body.add_section(group, group.header, expand=name == "Active")
         self.handle = grip(toggle, collapsed=False) if options.showToggleButton else None
+        opened: Gtk.Widget = self.body
         if options.showShortcutHints:
             self.body.add(footer_trim(self.sections["Working"], self.sections["Snoozed"]))
             self.body.add(footer(self.handle))
         elif self.handle is not None:
+            # Keep counts and task menus clear. The scrollbar runs behind the grip.
+            for section in self.sections.values():
+                section.count.set_margin_end(self.body.content_inset)
+            opened = Gtk.Overlay()
+            opened.add(self.body)
             self.handle.set_halign(Gtk.Align.END)
-            self.handle.set_margin_top(10)
+            self.handle.set_valign(Gtk.Align.END)
             self.handle.set_margin_bottom(10)
-            self.body.add(self.handle)
-        self.add_named(self.body, "open")
+            opened.add_overlay(self.handle)
+        self.add_named(opened, "open")
         self.edge = grip(toggle, collapsed=True) if options.showToggleButton else None
         if self.edge is not None:
             self.add_named(self.edge, "collapsed")
 
     @property
     def expanded(self) -> bool:
-        return self.window.get_visible() and self.get_visible_child() == self.body
+        return self.window.get_visible() and self.get_visible_child_name() == "open"
 
     def collapse(self, collapsed: bool) -> None:
         Layer.set_exclusive_zone(self.window, -1 if collapsed else WIDTH)
@@ -253,6 +261,7 @@ class Row(Gtk.Box):
         self.gutter.set_size_request(3, -1)
         self.add(self.gutter)
         content = Gtk.Overlay()
+        content.set_margin_end(ui.rail.body.content_inset)
         self.open_button = Gtk.Button()
         self.open_button.add(ui.activity.content(task))
         self.open_button.connect("clicked", lambda _: ui.open(task))
