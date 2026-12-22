@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import cairo
+from atowm_common.projects import DirectoryError
 
 from atowm.model import Task
 from atowm.projects import short_path
@@ -29,7 +30,7 @@ from atowm.ui.widgets import (
     selection_index,
     set_class,
 )
-from atowm.workspaces.action import COMMANDS, TOKEN, Plan, infer, prepare
+from atowm.workspaces.action import COMMANDS, TOKEN, DraftError, Plan, infer, prepare
 from atowm.workspaces.action_server import skill_hints
 
 if TYPE_CHECKING:
@@ -40,6 +41,9 @@ class TakeAction(Overlay):
     def __init__(self, ui: Shell) -> None:
         super().__init__(ui, "Take Action", "atowm-action", ui.clear_prompt)
         self.current = Path(ui.current.cwd)
+        self.folder = self.current
+        self.detail = "Folder"
+        self.requested = False
         self.projects = ui.catalogue.projects.copy()
         self.preview = Debounced(ui.pool, ui.autocomplete.debounceMs, self.analyze, self.preview_ready)
         self.plan: Plan | None = None
@@ -82,8 +86,9 @@ class TakeAction(Overlay):
         self.body.add(fields)
 
         summary = TextLines("summary")
-        self.status = clipped_label("Folder", "status", 1)
-        self.path = clipped_label(short_path(str(self.current)), "destination", 1)
+        self.status = clipped_label(self.detail, "status", 1)
+        self.path = clipped_label("", "destination", 1)
+        self.show_location()
         self.path.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         summary.add(self.status)
         summary.add(self.path)
@@ -123,9 +128,15 @@ class TakeAction(Overlay):
         layout.set_ellipsize(Pango.EllipsizeMode.END)
         Gtk.render_layout(view.get_style_context(), cr, x + 1, y, layout)
 
+    def show_location(self) -> None:
+        self.status.set_text(self.detail)
+        self.path.set_text(short_path(str(self.folder)))
+
     def changed(self, *_: object) -> None:
         text = self.text()
         self.plan = None
+        self.requested = False
+        self.start.set_label("Start")
         self.start.set_sensitive(bool(text.strip()))
         self.dismissed = False
         self.buffer.remove_tag(self.token, *self.buffer.get_bounds())
@@ -141,36 +152,50 @@ class TakeAction(Overlay):
             TOKEN.fullmatch(text.strip()) and (self.matches or text.strip() in ("/", "$"))
         ):
             self.preview.cancel()
-            self.path.set_text(short_path(str(self.current)))
-            self.status.set_text("Folder")
+            self.folder, self.detail = self.current, "Folder"
         else:
-            # Keep the last verified location visible while the draft changes,
-            # including when a skill picker opens midway through a request.
-            if not self.path.get_text() or self.status.get_text() == "Folder":
-                self.status.set_text("Checking location…")
             self.preview.schedule(text)
+        self.show_location()
 
     def analyze(self, text: str) -> Plan:
-        return infer(text, self.current, self.projects, self.ui.autocomplete)
+        return infer(text, self.current, self.projects, self.ui.autocomplete, self.folder)
 
     def preview_ready(self, result: Future[Plan]) -> None:
         if self.closing or self.busy or not self.window.get_realized():
             return
+        requested, self.requested = self.requested, False
+        self.start.set_label("Start")
+        self.start.set_sensitive(True)
         try:
-            self.plan = result.result()
+            plan = result.result()
         except (OSError, ValueError) as error:
-            self.status.set_text(str(error))
-            self.path.set_text("")
+            if isinstance(error, DraftError):
+                self.status.set_text(str(error))
+            elif isinstance(error, DirectoryError):
+                super().notify_error("Cannot open project", "Choose an accessible folder.")
+            elif requested or not self.error_id:
+                super().notify_error("Could not check the location", str(error))
+            self.update_hints()
             return
-        self.status.set_text(self.plan.detail)
-        self.path.set_text(short_path(str(self.plan.folder)))
-        self.suggest()
+        changed = (self.folder, self.detail) != (plan.folder, plan.detail)
+        self.plan = plan
+        self.folder, self.detail = plan.folder, plan.detail
+        self.show_location()
+        # Enter may have arrived before the latest inference. Never start in
+        # a different folder or checkout until the user has seen the change.
+        if requested and changed:
+            self.start.set_label("Confirm")
+        if not self.matches:
+            self.suggest()
+        if requested and not changed:
+            self.submit()
 
     def suggest(self, *_: object) -> None:
         text, cursor = self.text(), self.cursor()
         self.suffix = ""
         choices: dict[str, str] = {}
         if self.dismissed:
+            self.update_hints()
             return
         if not self.buffer.get_has_selection() and (match := TOKEN.search(text[:cursor])):
             token = match[0]
@@ -205,7 +230,8 @@ class TakeAction(Overlay):
         try:
             self.skills = {"$" + k: " ".join(v.split()) for k, v in result.result().items()}
         except (OSError, ValueError) as error:
-            self.notify_error("Could not load Codex skills", str(error))
+            self.skills = None
+            super().notify_error("Could not load Codex skills", str(error))
             return
         self.suggest()
 
@@ -229,7 +255,7 @@ class TakeAction(Overlay):
         elif self.matches:
             self.hints.set_hints(("↑↓", "Select"), ("Tab", "Insert"), ("Esc", "Back"))
         else:
-            first = ("Tab", "Complete") if self.suffix else ("Enter", "Start")
+            first = ("Tab", "Complete") if self.suffix else ("Enter", self.start.get_label() or "Start")
             self.hints.set_hints(
                 first,
                 ("Shift+Enter", "New line"),
@@ -272,23 +298,31 @@ class TakeAction(Overlay):
         return super().key(win, event)
 
     def notify_error(self, title: str, detail: str) -> None:
+        # Recheck before retrying if a folder or branch disappeared after the preview.
         self.start.set_label("Start")
-        if not self.plan:
-            self.status.set_text("Folder")
+        self.plan = None
+        self.preview.schedule(self.text())
         super().notify_error(title, detail)
 
     def submit(self, *_: object) -> None:
         text = self.text()
-        if not text.strip():
+        if self.requested or not text.strip():
             return
-        self.preview.cancel()
-        self.start.set_label("Starting…")
-        existing = self.preview.in_flight(text)
         plan = self.plan
+        if not plan:
+            self.requested = True
+            self.start.set_label("Checking…")
+            self.start.set_sensitive(False)
+            self.update_hints()
+            self.preview.flush(text)
+            return
+        self.start.set_label("Starting…")
 
         def resolve() -> tuple[Task, list[str]]:
-            latest = plan or (existing.result() if existing else self.analyze(text))
-            return prepare(latest)
+            try:
+                return prepare(plan)
+            except DirectoryError as error:
+                raise ValueError("The destination changed. Check the location and try again.") from error
 
         def register(result: tuple[Task, list[str]]) -> None:
             task, _ = result

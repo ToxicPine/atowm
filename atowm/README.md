@@ -30,7 +30,7 @@ List a dialog’s controls in `focus_order`, or override `tab_order()` for a cha
 
 Call [`ui.autocomplete.complete(text, cwd)`](src/atowm/autocomplete.py) in the worker pool. Read `.suffix` for the optional continuation. To interpret the same draft in one request, pass `instructions`, a mapping of extra `fields` to `str`, `bool` or `int`, and any string `context` the model needs. The result exposes these validated values in `.fields`. [Take Action](src/atowm/workspaces/action.py) uses them to resolve a folder and checkout locally.
 
-For GTK editors, create one [Debounced](src/atowm/ui/debounce.py) per field with the pool, `ui.autocomplete.debounceMs`, a worker function and a GTK callback. Call `schedule(text)` on edits and `cancel()` on clear or dismissal. The callback receives a future for the latest draft. Submission can reuse `in_flight(text)` for an exact match.
+For GTK editors, create one [Debounced](src/atowm/ui/debounce.py) per field with the pool, `ui.autocomplete.debounceMs`, a worker function and a GTK callback. Call `schedule(text)` on edits and `cancel()` on clear or dismissal. The callback receives a future for the latest draft. Call `flush(text)` on submission to skip the remaining delay and reuse any matching request already in progress.
 
 The desktop [client](src/atowm/codex/client.py) uses typed request builders generated from `codex app-server generate-json-schema --experimental`. To add a method or field, update [the selected fields](generate_codex.py). From the repository root, regenerate with the pinned CLI using `nix build .#codex-requests && cp result atowm/src/atowm/codex/requests.py`. The Nix `types` check compares that output with the checked-in copy.
 

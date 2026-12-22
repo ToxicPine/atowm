@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import UUID
 
 from atowm_common import DEFAULT_TERMINAL
+from atowm_common.projects import DirectoryError, DirectoryIssue
 
 from atowm.autocomplete import Autocomplete
 from atowm.environment import HOME
@@ -33,11 +34,15 @@ TOKEN = re.compile(r"(?<!\S)(?:\$[\w.-]*|/[a-z]*)$")
 PREFIX = re.compile(r"^(/\w+)(?:\s+|$)")
 
 
+class DraftError(ValueError):
+    """A correction the user can make in the editor."""
+
+
 def locate(folder: str, current: Path, projects: list[str]) -> Path:
     if not folder:
         return directory(current)
     if not folder.isprintable() or "://" in folder:
-        raise ValueError("Choose a local directory.")
+        raise DraftError("Choose a local directory.")
     path = Path(folder)
     if path.is_absolute() or folder.startswith("~"):
         return directory(path)
@@ -59,36 +64,46 @@ def locate(folder: str, current: Path, projects: list[str]) -> Path:
             except OSError:
                 continue
     if len(candidates) > 1:
-        raise ValueError(f"Several folders match {folder}. Include the full path.")
+        raise DraftError(f"Several folders match {folder}. Include the full path.")
     return directory(next(iter(candidates), current / folder))
+
+
+def checkout_detail(project: Project, base: str | None) -> str:
+    if base:
+        name = base.removeprefix("refs/heads/").removeprefix("refs/remotes/")
+        return f"New worktree from {name}"
+    if project.branch:
+        return f"Checkout on {project.branch}"
+    if project.branches or project.worktrees:
+        return "Checkout on detached HEAD"
+    return "Folder"
 
 
 @dataclass(frozen=True)
 class Plan:
     folder: Path
-    branch: str
+    detail: str
     base: str | None
     prompt: str
     suffix: str
 
-    @property
-    def detail(self) -> str:
-        if self.base:
-            name = self.base.removeprefix("refs/heads/").removeprefix("refs/remotes/")
-            return f"New worktree from {name}"
-        return f"Checkout on {self.branch}" if self.branch else "Folder"
 
-
-def infer(text: str, current: Path, projects: list[str], autocomplete: Autocomplete) -> Plan:
+def infer(
+    text: str,
+    current: Path,
+    projects: list[str],
+    autocomplete: Autocomplete,
+    previous: Path | None = None,
+) -> Plan:
     prompt = text.strip()
     commands = set()
     while (match := PREFIX.match(prompt)) and match[1] in COMMANDS:
         commands.add(match[1])
         prompt = prompt[match.end() :]
     if "/here" in commands and "/worktree" in commands:
-        raise ValueError("Choose either /here or /worktree.")
+        raise DraftError("Choose either /here or /worktree.")
     if not prompt and "/review" not in commands:
-        raise ValueError("Describe what Codex should do.")
+        raise DraftError("Describe what Codex should do.")
     if "/review" in commands:
         prompt = (
             "Review the uncommitted changes. Report findings without editing files. " + prompt
@@ -105,8 +120,22 @@ def infer(text: str, current: Path, projects: list[str], autocomplete: Autocompl
     data = result.fields
     here = "/here" in commands
     if data["ambiguous"] and not here:
-        raise ValueError("Include one project name or a full folder path.")
-    path = locate("" if here else data["folder"].strip(), current, projects)
+        raise DraftError("Include one project name or a full folder path.")
+    folder = "" if here else data["folder"].strip()
+    try:
+        path = locate(folder, current, projects)
+    except DirectoryError as error:
+        # A partial project name is common while typing. Keep a verified folder,
+        # but always use the new draft's prompt, checkout instructions and suffix.
+        if not folder or error.issue != DirectoryIssue.MISSING:
+            raise
+        if previous and previous != current:
+            try:
+                path = directory(previous)
+            except DirectoryError:
+                path = directory(current)
+        else:
+            path = directory(current)
     project = Project.inspect(path)
     base = None
     if "/worktree" in commands or (data["fresh"] and not here and "/review" not in commands):
@@ -120,16 +149,19 @@ def infer(text: str, current: Path, projects: list[str], autocomplete: Autocompl
             None,
         )
         if not base:
-            raise ValueError(f"Choose an existing base branch in {short_path(str(path))}.")
-    return Plan(path, project.branch, base, prompt, result.suffix)
+            raise DraftError(f"Choose an existing base branch in {short_path(str(path))}.")
+    return Plan(path, checkout_detail(project, base), base, prompt, result.suffix)
 
 
 def prepare(plan: Plan) -> tuple[Task, list[str]]:
     task_id = uid()
-    folder = directory(plan.folder)
+    project = Project.inspect(plan.folder)
+    folder = project.path
+    if folder != plan.folder or checkout_detail(project, plan.base) != plan.detail:
+        raise ValueError("The checkout changed. Check the location and try again.")
     if plan.base:
         root = Path(git(folder, "rev-parse", "--show-toplevel").rstrip("\n"))
-        checkout = Project.inspect(folder).checkout("new", plan.base, task_id)
+        checkout = project.checkout("new", plan.base, task_id)
     else:
         checkout = root = folder
     try:

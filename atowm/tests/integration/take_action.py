@@ -48,9 +48,10 @@ class Responses(BaseHTTPRequestHandler):
         request = self.rfile.read(int(self.headers["Content-Length"]))
         if json.loads(request)["model"] == "gpt-6.2-astra":
             previews.append(request)
+            folder = "example" if prompt.encode() in request else ""
             answer = json.dumps(
                 dict(
-                    folder="example",
+                    folder="unknown" if b"example repo" in request else folder,
                     fresh=True,
                     base="main",
                     ambiguous=False,
@@ -119,12 +120,18 @@ try:
     pump(lambda: dialog.matches, "Missing skill", timeout=20)
     keys("-k", "Tab")
     assert dialog.text() == "/worktree $check-build "
-    keys(prompt)
-    pump(lambda: dialog.suffix, "Missing completion", timeout=20)
+    # Submit before the debounce expires. A change of destination must be
+    # visible before we can create a checkout or send the request.
+    keys(prompt, "-k", "Return")
+    pump(lambda: dialog.start.get_label() == "Confirm", "Unseen destination", timeout=20)
     assert json.loads(previews[-1])["reasoning"]["effort"] == "medium"
     assert dialog.path.get_text() == "~/src/example"
     assert "New worktree from main" in dialog.status.get_text()
     assert not runs and not (home / ".atowm/worktrees").exists()
+    keys(" repo")
+    pump(lambda: dialog.suffix, "Missing completion", timeout=20)
+    assert dialog.path.get_text() == "~/src/example"
+    assert dialog.status.get_text() == "New worktree from main"
     with patch("atowm.workspaces.action.uid", return_value="abcdef123456"):
         keys("-k", "Return")
         pump(lambda: len(shell.catalogue.tasks) == 2, "Workspace did not open", timeout=20)
@@ -135,7 +142,8 @@ try:
     assert sway.windows(sway.subtree(task))
     finish.set()
     pump(lambda: task.outcome == "complete", "Codex did not finish")
-    assert len(runs) == 1 and runs[0].count(prompt.encode()) == 1 and suggestion.encode() not in runs[0]
+    assert len(runs) == 1 and runs[0].count((prompt + " repo").encode()) == 1
+    assert suggestion.encode() not in runs[0]
     assert json.loads(runs[0])["model"] == "gpt-6.2-sol"
     assert b"Inspect the build log for failures" in runs[0]
     assert task.command[2:4] == ["codex", "resume"]

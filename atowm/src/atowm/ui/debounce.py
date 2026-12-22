@@ -32,8 +32,11 @@ class Debounced[T]:
         self.latest = text
         self.timer = GLib.timeout_add(self.delay, self.start)
 
-    def in_flight(self, text: str) -> Future[T] | None:
-        return self.running if self.draft == text else None
+    def flush(self, text: str) -> None:
+        """Request the latest value now, reusing any matching computation."""
+        self.cancel()
+        self.latest = text
+        self.start()
 
     def start(self) -> None:
         self.timer = 0

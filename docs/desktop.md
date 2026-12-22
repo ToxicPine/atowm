@@ -55,7 +55,9 @@ Type `$` to find enabled Codex skills or start with `/` for commands. Use **↑ 
 | `/review` | Ask Codex to review uncommitted changes without editing |
 | `/plan` | Ask Codex for a plan without changing files |
 
-Without a location, Take Action uses the current workspace folder. It checks project names against saved projects and nearby directories. If the name is ambiguous or the folder is missing, enter a full path. The preview never creates a checkout.
+Take Action checks project names against saved projects and nearby directories. If a folder cannot be found, the footer keeps the last verified folder for this draft, or the current workspace folder if there is no previous match. Without a location, it uses the current workspace. For ambiguous names, enter a full path.
+
+**Enter** starts the task in the folder and checkout shown below the editor. If a pending check changes either one, the button changes to **Confirm**. Review the updated details and press **Enter** again to start. The preview never creates a checkout.
 
 The sidebar shows the new workspace. Codex stages the request, attaches its terminal UI, then starts work. If Codex asks you to trust a checkout or sign in, open that workspace to answer. Restoring the session from History resumes the conversation without submitting the request again.
 
