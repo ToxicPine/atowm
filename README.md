@@ -156,6 +156,12 @@ Set `programs.atowm.kitty.enable = false;` to keep your own terminal styling.
 
 Disable any other display manager before enabling the login module.
 
+## Standalone screen history
+
+[**sway-rewind**](sway-rewind) keeps a rolling screen recording on any Sway
+desktop. Run `nix run .#sway-rewind -- record` and save recent video from
+another terminal with `nix run .#sway-rewind -- snapshot ./recent`.
+
 ## Development
 
 Run `nix develop` from the repository root and `nix flake check` on Linux. The
