@@ -45,7 +45,8 @@ class Control:
         # An earlier controller's exit hook cannot overwrite its successor's history.
         self.departed = {k: v for k, v in self.departed.items() if v[1] is not task}
 
-    def unlock(self, task: Task) -> None:
+    def unlock(self, task: Task, *, exited: bool = False) -> None:
+        self.ui.cancel_close(task, exited=exited)
         self.ui.cancel_placements(task, self.owners[task.id])
         self.lock_path(task).unlink(missing_ok=True)
         del self.owners[task.id]
@@ -61,7 +62,7 @@ class Control:
         self.grants.pop(token, None)
         if self.owners.get(task.id) != token:
             return
-        self.unlock(task)
+        self.unlock(task, exited=True)
         # Allow a terminal's HUP/EXIT trap to finish after its process is reaped.
         now = time.monotonic()
         self.departed = {k: v for k, v in self.departed.items() if v[0] > now}
@@ -124,6 +125,8 @@ class Control:
             return None
         if op == "status":
             return task.snapshot()
+        if op == "close" and ("action" in req or req.get("force")):
+            return self.ui.window_request(task, req)
         if op in TASK_ACTIONS:
             if op == "remember":
                 self.remember(task, req)
@@ -157,11 +160,12 @@ class Control:
                 raise ValueError("Broker timed out before dispatch") from None
             raise OutcomeUnknown("Request still running. Inspect state before retrying.") from None
         if isinstance(result, Future):
-            # Only this connection waits for the client to map. GTK must keep
-            # dispatching window events, close requests and lock handoffs.
+            # Only the socket thread waits for placement or a close status change.
             try:
                 return result.result(timeout=25)
             except TimeoutError:
+                if req["op"] == "close":
+                    raise OutcomeUnknown("Close status timed out. Check again.") from None
                 raise OutcomeUnknown(
                     "Placement reply timed out. Inspect windows before retrying."
                 ) from None

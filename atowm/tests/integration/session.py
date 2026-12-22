@@ -2078,6 +2078,70 @@ class Native:
         pump(lambda: ident not in self.windows(), "Placed client did not exit")
 
 
+def exercise_cooperative_close() -> None:
+    home = shell.current
+    task = shell.catalogue.add_home()
+    shell.open(task)
+    shell.spawn(task, ["kitty", "-o", "confirm_os_window_close=-1", "bash", "--norc"])
+    pump(lambda: sway.windows(sway.subtree(task)), "Missing controller terminal")
+    claim_control(task)
+    client = Native(task)
+    owner = next(iter(client.windows()))
+    log = Path(task.cwd) / "close-probe"
+    shell.spawn(task, ["placement-probe", str(log), "save"])
+    pump(lambda: len(client.windows()) == 2, "Missing editor")
+    editor, = client.windows().keys() - {owner}
+    pending = shell.spawn(task, ["sleep", "60"])
+    assert pending
+    shell.open(home)
+    run = client.run
+    assert not run("close", "begin")
+    pump(lambda: len(client.windows()) == 3, "Save dialog did not appear")
+    dialog, = client.windows().keys() - {owner, editor}
+    assert not run("close", "begin")
+    status = json.loads(run("close", "status"))
+    assert not status["ready"] and status["pending"] == [{"pid": pending, "app": "sleep"}]
+    peers = {w["id"]: w for w in status["remaining"]}
+    assert set(peers) == {editor, dialog} and peers[editor]["close_requested"]
+    assert peers[dialog]["title"] == "Save changes?" and not peers[dialog]["close_requested"]
+    assert b"remain" in run("close", "finish", reject=True)
+    assert b"closing" in run("tab", "--anchor", str(owner), "kitty", reject=True)
+    assert log.read_text().count("close requested") == 1
+    # claim_control uses a temporary wtype keyboard. Attach the test seat afterwards.
+    with input_devices():
+        run("key", str(dialog), "Return")
+        pump(lambda: "keyboard key" in log.read_text(), "Could not answer the background dialog")
+    assert not run("close", "cancel")
+    assert json.loads(run("close", "status"))["state"] == "open"
+    # A shared client cannot be disconnected even if its other window moved
+    # after the initial request. The original terminal is never a target.
+    sway.command(f"[con_id={dialog}] move container to workspace {sway.workspace(home)}")
+    assert b"outside" in run("close", "--force", reject=True)
+    assert {owner, editor} == client.windows().keys()
+    sway.command(f"[con_id={dialog}] move container to workspace {sway.workspace(task)}")
+    assert pending in shell.pending
+    waiting = client.start("close", "status", "--wait", "5")
+    assert not run("close", "finish", "--force")
+    # The waiter may have observed the window closing before the launcher exited.
+    assert not json.loads(client.finish(waiting))["remaining"]
+    assert pending not in shell.pending
+    assert client.windows().keys() == {owner} and shell.current is home
+    assert not run("close", "cancel")
+    assert not run("close", "begin")
+    assert not run("unlock")
+    assert task.id not in shell.closing
+    assert not run("lock")
+    assert not run("close", "begin")
+    assert not run("close", "finish")
+    assert json.loads(run("close", "status"))["state"] == "armed"
+    assert task in shell.catalogue.tasks
+    shell.open(task)
+    keys("exit", "-k", "Return")
+    pump(lambda: task not in shell.catalogue.tasks, "Owner exit did not remove the workspace")
+    assert shell.current is home and task not in Catalogue().tasks
+    print("Cooperative close, save dialog, pending launch and scoped force passed")
+
+
 def exercise_layout(client: Native, anchor: int, tab: int, pane: int, foreign: int) -> None:
     run, group = client.run, client.group
     a, b, c = map(str, (anchor, tab, pane))
@@ -5135,6 +5199,7 @@ try:
     exercise_subscription()
     with input_devices():
         exercise_home()
+    exercise_cooperative_close()
     exercise_sections()
     exercise()
     exercise_help()

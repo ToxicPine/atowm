@@ -15,9 +15,10 @@ if TYPE_CHECKING:
 
 
 class Closing:
-    def __init__(self, ui: Shell, task: Task) -> None:
+    def __init__(self, ui: Shell, task: Task, *, requested: bool = False) -> None:
         self.ui, self.task = ui, task
-        self.requested = self.waiting = False
+        self.requested = requested
+        self.waiting = False
         self.deadline = time.monotonic() + 10
         self.timer = 0
 
@@ -71,6 +72,9 @@ class Closing:
                 raise ValueError("Some windows are still open. Finish saving and try closing again.")
             if target := self.ui.replacement(task):
                 sway.switch(target)
+            # A client may have mapped during output selection or switching.
+            if sway.windows(sway.subtree(task)) or self.ui.launching(task):
+                raise ValueError("A window opened while closing. Review the workspace and try again.")
             self.ui.control.forget(task)
             self.ui.catalogue.close(task)
             self.ui.notifications.acknowledge(task)

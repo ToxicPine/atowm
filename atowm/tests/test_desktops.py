@@ -217,3 +217,23 @@ class ClosingEvents(unittest.TestCase):
             shell.catalogue.close.assert_not_called()
             job.stop()
             remove.assert_called_with(4)
+
+    def test_armed_close_never_requests_a_late_dialog_or_removes_its_workspace(self) -> None:
+        from atowm.model import Task
+        from atowm.session.closing import Closing
+
+        shell = Mock(closing={})
+        shell.launching.return_value = False
+        shell.replacement.return_value = None
+        task = Task("123456789abc", "Editor", "/tmp", "/tmp", [])
+        job = Closing(shell, task, requested=True)
+        late = {"nodes": [{"pid": 22, "id": 57}]}
+        with (
+            patch.object(sway, "subtree", side_effect=[{}, late]),
+            patch.object(sway, "command") as command,
+        ):
+            job.check()
+        command.assert_not_called()
+        shell.catalogue.close.assert_not_called()
+        shell.control.forget.assert_not_called()
+        shell.notifications.error.assert_called_once()

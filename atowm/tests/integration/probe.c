@@ -165,7 +165,14 @@ static void state(void *data, struct xdg_toplevel *top, int32_t w, int32_t h, st
 	}
 }
 
+static struct xdg_toplevel *open_window(struct xdg_toplevel *parent, const char *mode);
+
 static void quit(void *data, struct xdg_toplevel *top) {
+	if (data) {
+		puts("close requested");
+		xdg_toplevel_set_title(open_window(top, "floating"), "Save changes?");
+		return;
+	}
 	exit(0);
 }
 
@@ -178,7 +185,7 @@ static struct xdg_toplevel *open_window(struct xdg_toplevel *parent, const char 
 	struct xdg_toplevel *top = xdg_surface_get_toplevel(xdg);
 	if (!strcmp(mode, "modern") || !strcmp(mode, "popup")) popup_parent = xdg;
 	static const struct xdg_toplevel_listener listener = { state, quit };
-	xdg_toplevel_add_listener(top, &listener, NULL);
+	xdg_toplevel_add_listener(top, &listener, !strcmp(mode, "save") ? top : NULL);
 	xdg_toplevel_set_title(top, "Placement probe");
 	if (parent) xdg_toplevel_set_parent(top, parent);
 	if (!strcmp(mode, "modern")) {
