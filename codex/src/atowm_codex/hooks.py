@@ -3,6 +3,7 @@
 import json
 import os
 import socket
+import stat
 import sys
 from collections.abc import Callable
 from typing import Any
@@ -32,7 +33,16 @@ def main() -> None:
         if event.get("agent_id") or event.get("hook_event_name") not in EVENTS:
             return
         data = {k: event.get(k) for k in ("hook_event_name", "session_id", "turn_id", "cwd")}
-        data["prompt"] = event.get("prompt", "")[:256]
+        if event["hook_event_name"] == "UserPromptSubmit":
+            # Ephemeral sessions have no saved transcript or valid resume command.
+            transcript = event.get("transcript_path")
+            if not transcript:
+                return
+            data["prompt"] = event.get("prompt", "")[:256]
+            data["transcript"] = transcript
+            # Record the offset before returning control to Codex. A quick failure
+            # may already have been written by the time the wrapper runs.
+            data["offset"] = os.path.getsize(transcript)
         with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as channel:
             channel.settimeout(1)
             channel.sendto(json.dumps(data).encode(), path)
@@ -48,6 +58,8 @@ class Reports:
         self.session = self.turn = ""
         self.waiting = False
         self.cwd = ""
+        self.transcript = ""
+        self.offset = 0
 
     def send(self, op: str, **fields: object) -> bool:
         try:
@@ -85,6 +97,8 @@ class Reports:
                 self.cwd = event.get("cwd") or os.getcwd()
                 self.remember(event.get("prompt") or "Codex")
             self.turn = turn
+            self.transcript = event.get("transcript", "")
+            self.offset = event.get("offset", 0)
             self.send("working")
         elif session == self.session and kind == "Rename":
             self.remember(event["prompt"])
@@ -97,10 +111,45 @@ class Reports:
                     self.send("ack")
                     self.waiting = False
                 if kind != "PostToolUse":
-                    self.turn = ""
+                    self.turn = self.transcript = ""
                     self.send({"Stop": "complete", "Failed": "failed", "Interrupt": "stopped"}[kind])
 
+    def check_failure(self) -> None:
+        """Codex skips Stop on model errors. Only a terminal event rules out retries."""
+        if not self.transcript:
+            return
+        try:
+            info = os.stat(self.transcript)
+            if not stat.S_ISREG(info.st_mode) or info.st_size <= self.offset:
+                return
+            with open(self.transcript, "rb") as stream:
+                stream.seek(self.offset)
+                for line in stream:
+                    if not line.endswith(b"\n"):
+                        break  # Retry an incomplete JSON line on the next read.
+                    self.offset += len(line)
+                    if b'"task_complete"' not in line:
+                        continue
+                    try:
+                        record = json.loads(line)
+                    except ValueError:
+                        continue
+                    match record:
+                        case {
+                            "type": "event_msg",
+                            "payload": {"type": "task_complete", "turn_id": turn, "error": error},
+                        } if turn == self.turn and error:
+                            self.handle(
+                                dict(hook_event_name="Failed", session_id=self.session, turn_id=turn)
+                            )
+                            return
+        except OSError:
+            # Removing a session while the TUI is open must not stop other hooks.
+            self.transcript = ""
+
     def close(self) -> None:
+        # A noninteractive client can exit before the first periodic read.
+        self.check_failure()
         if self.waiting:
             self.send("ack")
         if self.turn:

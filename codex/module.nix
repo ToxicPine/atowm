@@ -3,8 +3,8 @@
 let
   cfg = config.programs.atowm.codex;
   server = pkgs.runCommand "atowm-codex-server" { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
-    mkdir -p "$out/bin"
-    makeWrapper ${pkgs.python3}/bin/python "$out/bin/atowm-codex-server" \
+    mkdir -p "''${out}/bin"
+    makeWrapper ${pkgs.python3}/bin/python "''${out}/bin/atowm-codex-server" \
       --add-flags "-I ${./server.py}" --prefix PATH : "${lib.makeBinPath [ cfg.package pkgs.systemd ]}"
   '';
 in {

@@ -75,12 +75,18 @@ Inspect startup failures with `journalctl --user -u atowm-codex`.
 The controlling window reports the first prompt as the title (up to 72
 characters), starts the timer on submission and requests attention for
 approvals. Interrupting a turn clears attention and stops the timer.
-A stop hook or successful remote turn reports completion.
-The remote observer also follows explicit thread renames, failures and
-interruptions. It tracks turns started by this client in saved, top-level
-conversations. Temporary title generation and subagents cannot replace
-the resume entry. Losing the connection clears its active status. A remote turn may
-still be running. Reopen with **Super+R** to inspect it.
+A stop hook or successful remote turn reports completion. For local model
+errors, Codex can skip the stop hook. While a local turn is active, the
+wrapper checks new records in that session's transcript for a final error
+on the same turn. It sends only the failure status to ATOWM. Ephemeral
+sessions, temporary title generation and subagents leave the title and
+resume entry untouched.
+
+The remote observer follows explicit thread renames, failures and interruptions
+for turns started by this client in saved, top-level conversations. Losing the
+connection clears the workspace's active status. The TUI may keep showing a
+spinner while reconnecting, and the remote turn may still be running.
+Reopen with **Super+R** to inspect it before retrying.
 
 The title and session ID are saved in local workspace history. Keep secrets
 out of the first prompt. Resume opens the local TUI against the original

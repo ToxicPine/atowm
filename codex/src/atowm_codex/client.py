@@ -168,7 +168,14 @@ async def run(host: Target | None) -> int:
     queue: asyncio.Queue[Message | None] = asyncio.Queue()
 
     async def consume() -> None:
-        while (event := await queue.get()) is not None:
+        while True:
+            try:
+                event = await asyncio.wait_for(queue.get(), 1 if reports.transcript else None)
+            except TimeoutError:
+                await asyncio.to_thread(reports.check_failure)
+                continue
+            if event is None:
+                break
             await asyncio.to_thread(reports.handle, event)
         await asyncio.to_thread(reports.close)
 
