@@ -2133,8 +2133,12 @@ def exercise_cooperative_close() -> None:
     shell.control.lock(task, token)
 
     run("close", "begin")
+    # The controller can finish while the sidebar's close confirmation owns the keyboard.
+    shell.close_workspace(task, confirm=True)
+    assert isinstance(shell.prompt, ConfirmClose) and shell.prompt.task is task
     run("key", str(owner), "Return")
     pump(lambda: task not in shell.catalogue.tasks, "Owner exit did not remove the workspace")
+    pump(lambda: shell.prompt is None, "Closed workspace kept the keyboard in its confirmation")
     assert (Path(task.cwd) / "close-unlocked").exists()
     assert shell.current is home and task not in Catalogue().tasks
     print("Cooperative close, save dialog, pending launch and scoped force passed")
