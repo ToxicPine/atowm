@@ -310,5 +310,9 @@ bool window_open(struct wlr_backend *backend) {
 		libdecor_frame_set_fullscreen(window.frame, NULL);
 	}
 	libdecor_frame_map(window.frame);
-	return wl_display_flush(display) >= 0 || errno == EAGAIN;
+	if (wl_display_flush(display) < 0 && errno != EAGAIN) {
+		sway_log_errno(SWAY_ERROR, "Lost the host display during startup");
+		return false;
+	}
+	return true;
 }

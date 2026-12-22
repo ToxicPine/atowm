@@ -26,6 +26,12 @@
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
+  # The Wayland core, native window and app bridge for macOS.
+  inputs.wawona = {
+    url = "github:ToxicPine/Wawona/atowm";
+    flake = false;
+  };
+
   inputs.agent-browser-skills = {
     url = "github:vercel-labs/agent-browser/main";
     flake = false;
@@ -81,6 +87,9 @@
       toolsFor = build ./tools/package.nix;
       kittyThemeFor = build ./kitty-theme/package.nix;
       nushellThemeFor = build ./nushell-theme/package.nix;
+      # The desktop's own dependencies, ported where nixpkgs stops at Linux.
+      desktopFor = pkgs: if pkgs.stdenv.isDarwin
+        then import ./darwin { inherit lib pkgs; inherit (inputs) wawona; } else pkgs;
     in {
       lib = { mkPackage = packageFor; mkTools = toolsFor; };
       overlays.default = final: _: {
@@ -123,24 +132,26 @@
           name = "atowm-theme";
           paths = with self.packages.${system}; [ gtk4-theme kitty-theme nushell-theme ];
         };
-      } // lib.optionalAttrs (pkgs.stdenv.isLinux || system == "aarch64-darwin")
-        ((lib.genAttrs agentNames (name: agentFor pkgs name (cliFor pkgs name))) // {
-          codex-requests = pkgs.runCommand "atowm-codex-requests.py" {
-            nativeBuildInputs = [ (cliFor pkgs "codex") ];
-          } ''
-            export HOME="$TMPDIR"
-            ${pkgs.python3.interpreter} -I ${./atowm/generate_codex.py} > "$out"
-          '';
-        })
-      // lib.optionalAttrs pkgs.stdenv.isLinux {
-        default = packageFor pkgs;
-        remote = remoteFor pkgs;
-        viewer = viewerFor pkgs;
-        sway = pkgs.callPackage ./atowm/sway { };
-        nested = pkgs.callPackage ./nested/package.nix {
+      } // lib.optionalAttrs (pkgs.stdenv.isLinux || system == "aarch64-darwin") (let
+        desktop = desktopFor pkgs;
+      in lib.genAttrs agentNames (name: agentFor pkgs name (cliFor pkgs name)) // {
+        codex-requests = pkgs.runCommand "atowm-codex-requests.py" {
+          nativeBuildInputs = [ (cliFor pkgs "codex") ];
+        } ''
+          export HOME="$TMPDIR"
+          ${pkgs.python3.interpreter} -I ${./atowm/generate_codex.py} > "$out"
+        '';
+        default = packageFor desktop;
+        viewer = viewerFor desktop;
+        sway = desktop.callPackage ./atowm/sway { };
+        nested = desktop.callPackage ./nested/package.nix {
           inherit (self.packages.${system}) sway palette;
           atowm = self.packages.${system}.default;
         };
+      }) // lib.optionalAttrs (system == "aarch64-darwin") {
+        inherit (desktopFor pkgs) wawona-desktop wawona-app;
+      } // lib.optionalAttrs pkgs.stdenv.isLinux {
+        remote = remoteFor pkgs;
         plymouth = pkgs.callPackage ./plymouth-theme/theme.nix { };
         greeter = pkgs.callPackage ./greeter/package.nix {
           sessions = [{ name = "atowm"; command = [ "/run/current-system/sw/bin/atowm-session" ]; }];
@@ -205,14 +216,15 @@
         inherit (self.packages.${system}) remote viewer;
         app = self.packages.${system}.default;
         inherit (pkgs.stdenv) isLinux;
+        desktop = isLinux || system == "aarch64-darwin";
         python = [ pkgs.uv pkgs.ty pkgs.ruff pkgs.gitMinimal ];
         env = { UV_PYTHON = pkgs.python3.interpreter; UV_PYTHON_DOWNLOADS = "never"; };
       in {
         default = pkgs.mkShell {
           packages = python ++ [ pkgs.nushell ]
-            ++ (if isLinux then [ remote ] ++ app.runtimeTools ++ [ app.devEnv ] else [ pkgs.python3 ]);
-          inputsFrom = lib.optionals isLinux [ app viewer ];
-          env = env // lib.optionalAttrs isLinux {
+            ++ (if desktop then lib.optional isLinux remote ++ app.runtimeTools ++ [ app.devEnv ] else [ pkgs.python3 ]);
+          inputsFrom = lib.optionals desktop [ app viewer ];
+          env = env // lib.optionalAttrs desktop {
             UV_NO_SYNC = "1";
             UV_PROJECT_ENVIRONMENT = "${app.devEnv}";
             TY_PYTHON = "${app.devEnv}";

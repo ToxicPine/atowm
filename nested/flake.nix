@@ -5,9 +5,10 @@
 
   outputs = { self, atowm, nixpkgs }:
     let
-      each = nixpkgs.lib.genAttrs [ "aarch64-linux" "x86_64-linux" ];
+      linux = [ "aarch64-linux" "x86_64-linux" ];
+      each = nixpkgs.lib.genAttrs linux;
     in {
-      packages = each (system: {
+      packages = nixpkgs.lib.genAttrs (linux ++ [ "aarch64-darwin" ]) (system: {
         default = atowm.packages.${system}.nested;
       });
       checks = each (system: nixpkgs.lib.genAttrs [ "gnome" "kde" "sway" ] (host:

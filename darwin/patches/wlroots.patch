@@ -1,0 +1,43 @@
+Share keymaps as unlinked files. Clients map them privately, which Darwin
+refuses for POSIX shared memory.
+--- a/util/shm.c	2026-12-22 19:52:31
++++ b/util/shm.c	2026-12-22 19:52:31
+@@ -1,5 +1,7 @@
+ #include <errno.h>
+ #include <fcntl.h>
++#include <limits.h>
++#include <stdlib.h>
+ #include <string.h>
+ #include <sys/mman.h>
+ #include <sys/stat.h>
+@@ -57,22 +59,23 @@
+ }
+ 
+ bool allocate_shm_file_pair(size_t size, int *rw_fd_ptr, int *ro_fd_ptr) {
+-	char name[] = RANDNAME_PATTERN;
+-	int rw_fd = excl_shm_open(name);
++	char name[PATH_MAX];
++	size_t len = confstr(_CS_DARWIN_USER_TEMP_DIR, name, sizeof(name));
++	if (len == 0 || strlcat(name, "wlroots-XXXXXX", sizeof(name)) >= sizeof(name)) {
++		return false;
++	}
++	int rw_fd = mkostemp(name, O_CLOEXEC);
+ 	if (rw_fd < 0) {
+ 		return false;
+ 	}
+ 
+-	// CLOEXEC is guaranteed to be set by shm_open
+-	int ro_fd = shm_open(name, O_RDONLY, 0);
++	int ro_fd = open(name, O_RDONLY | O_CLOEXEC);
++	unlink(name);
+ 	if (ro_fd < 0) {
+-		shm_unlink(name);
+ 		close(rw_fd);
+ 		return false;
+ 	}
+ 
+-	shm_unlink(name);
+-
+ 	// Make sure the file cannot be re-opened in read-write mode (e.g. via
+ 	// "/proc/self/fd/" on Linux)
+ 	if (fchmod(rw_fd, 0) != 0) {

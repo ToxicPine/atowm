@@ -1,0 +1,29 @@
+Find a client's parent through sysctl, since Darwin has no /proc.
+--- a/sway/desktop/launcher.c
++++ b/sway/desktop/launcher.c
+@@ -1,5 +1,8 @@
+ #include <stdlib.h>
+ #include <string.h>
++#ifdef __APPLE__
++#include <sys/sysctl.h>
++#endif
+ #include <wlr/types/wlr_xdg_activation_v1.h>
+ #include "sway/input/seat.h"
+ #include "sway/output.h"
+@@ -18,6 +21,16 @@
+  * Returns the parent pid or NULL if the parent pid cannot be determined.
+  */
+ static pid_t get_parent_pid(pid_t child) {
++#ifdef __APPLE__
++	struct kinfo_proc process;
++	size_t size = sizeof(process);
++	int query[] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, child };
++	if (sysctl(query, 4, &process, &size, NULL, 0) != 0 || size == 0) {
++		return -1;
++	}
++	pid_t ppid = process.kp_eproc.e_ppid;
++	return ppid > 0 && ppid != child ? ppid : -1;
++#endif
+ 	pid_t parent = -1;
+ 	char file_name[100];
+ 	char *buffer = NULL;

@@ -1,7 +1,10 @@
-{ lib, callPackage, symlinkJoin, atowm, sway, palette, libdecor, runCommand, writeText
+{ lib, stdenv, callPackage, symlinkJoin, atowm, sway, palette, libdecor, runCommand, writeText
 , writeTextFile, runtimeShell, shellcheck-minimal
-, dbus, kitty, makeFontsConf, dejavu_fonts, orbitron, jetbrains-mono, swaybg, keybindings ? {} }:
+, dbus, kitty, foot, makeFontsConf, dejavu_fonts, orbitron, jetbrains-mono, swaybg, keybindings ? {}
+# Only macOS has these.
+, wawona-desktop ? null, wawona-app ? null, foot-config ? null }:
 let
+  inherit (stdenv) isDarwin;
   # The Cairo plugin shares the host connection. The GTK plugin would open
   # a second connection to Sway itself during startup.
   framePatch = runCommand "atowm-frame.patch" { } ''
@@ -47,6 +50,8 @@ let
   settings = writeText "nested-session.json" (builtins.toJSON {
     keybindings = bindings.labels;
   });
+  # macOS applications copy to its pasteboard, Wayland ones to Sway.
+  clipboard = lib.optionalString isDarwin "exec ${lib.getExe wawona-app} --clipboard";
   config = writeText "nested-sway.conf" ''
     include ${atowm}/share/atowm/base.conf
     ${bindings.sway}
@@ -55,34 +60,54 @@ let
     # Neither warps nor confinement can move the host pointer.
     mouse_warping none
     seat * pointer_constraint disable
+    ${clipboard}
     exec ${atowm}/bin/atowm session --config ${settings}
   '';
-  launcher = writeTextFile {
-    name = "atowm-nested";
-    destination = "/bin/atowm-nested";
+  # GLib would otherwise wait for launchd to own the session bus.
+  busConfig = if isDarwin then runCommand "atowm-session-bus.conf" { } ''
+    sed 's|<listen>.*</listen>|<listen>unix:tmpdir=/tmp</listen>|' ${dbus}/share/dbus-1/session.conf > "$out"
+  '' else "${dbus}/share/dbus-1/session.conf";
+  script = name: environment: text: writeTextFile {
+    inherit name;
+    destination = "/bin/${name}";
     executable = true;
     text = ''
       #!${runtimeShell}
       set -euo pipefail
-      export PATH="${lib.makeBinPath [ compositor atowm dbus kitty swaybg ]}:''${PATH}"
-      export ATOWM_CONFIG=${config}
-      export ATOWM_NESTED=1
-      export ATOWM_DBUS_CONFIG=${dbus}/share/dbus-1/session.conf
-      export FONTCONFIG_FILE=${fonts}
-    '' + builtins.readFile ./run.sh;
+    '' + lib.concatMapAttrsStringSep "" (key: value: "export ${key}=${value}\n") environment + text;
     checkPhase = ''
       ${runtimeShell} -n "''${target}"
       ${shellcheck-minimal}/bin/shellcheck --norc -x --enable=all --severity=style "''${target}"
     '';
+    meta.mainProgram = name;
   };
+  session = script (if isDarwin then "atowm-nested-session" else "atowm-nested") ({
+    PATH = "\"${lib.makeBinPath [ compositor atowm dbus swaybg (if isDarwin then foot else kitty) ]}:\${PATH}\"";
+    ATOWM_CONFIG = config;
+    ATOWM_NESTED = "1";
+    ATOWM_DBUS_CONFIG = busConfig;
+    FONTCONFIG_FILE = fonts;
+  } // lib.optionalAttrs isDarwin {
+    XDG_CONFIG_DIRS = foot-config;
+    # There is no DRM device. Sway draws with the CPU into shared memory.
+    WLR_RENDERER = "pixman";
+    GDK_BACKEND = "wayland";
+  }) (builtins.readFile ./run.sh);
   desktop = callPackage ./packaging { inherit palette; };
+  # macOS has no Wayland display to join, so bring one. Option is Super there,
+  # which leaves Command shortcuts to applications.
+  launcher = if isDarwin then script "atowm-nested" { } ''
+    exec ${lib.getExe wawona-desktop} --title atowm --capture-keys --pc-modifiers \
+      --icon ${desktop}/share/icons/hicolor/512x512/apps/atowm-nested.png \
+      -- ${lib.getExe session} "$@"
+  '' else session;
 in symlinkJoin {
   name = "atowm-nested";
   paths = [ launcher desktop ];
-  passthru = { inherit compositor fonts; };
+  passthru = { inherit compositor fonts session; };
   meta = {
-    description = "Run the atowm desktop in a Wayland window";
+    description = "Run the atowm desktop in a window";
     mainProgram = "atowm-nested";
-    platforms = lib.platforms.linux;
+    platforms = lib.platforms.linux ++ lib.platforms.darwin;
   };
 }
