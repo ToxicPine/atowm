@@ -6,62 +6,69 @@ import signal
 import sys
 import tempfile
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from atowm_tools.ipc import request
 from websockets.asyncio.server import ServerConnection, unix_serve
 from websockets.exceptions import ConnectionClosed
 
-from atowm.codex.client import app_server
-from atowm.codex.requests import turn_start
-from atowm.environment import INHERITED
-from atowm.workspaces.action_server import resume_command
+from atowm.codex.client import app_server, codex_environment
+from atowm.workspaces.action_server import ActionOptions
+
+# The TUI displays its initial prompt. Keep the private draft out of argv
+# and use the staged thread ID to scope this single-use instruction.
+START = "Start the staged request."
 
 
 @dataclass
 class Pending:
     session: str
     skills: list[dict[str, str]]
-    ident: str = field(default_factory=lambda: str(uuid4()))
     sent: bool = False
 
 
 class Attachment:
-    """Each connection must resume the staged thread before it can start it."""
+    """Correlate this TUI's session changes and preserve its own turn request IDs."""
 
     def __init__(self, pending: Pending) -> None:
         self.pending = pending
-        self.resume: str | int | None = None
-        self.attached = False
+        self.switches: set[str | int] = set()
+        self.session: str | None = None
+        self.start_id: str | int | None = None
 
-    def outgoing(self, message: dict[str, Any]) -> str | None:
-        pending = self.pending
-        if pending.sent:
-            return None
+    def outgoing(self, message: dict[str, Any]) -> bool:
+        """Return true only when replacing the initial prompt with staged input."""
         method = message.get("method")
-        thread = message.get("params", {}).get("threadId")
-        if method == "thread/resume":
-            self.resume = message["id"] if thread == pending.session else None
-            self.attached = False
-        # The TUI loads history after resume. Its chat widget requests the
-        # goal and skills once it has finished hydrating that transcript.
-        if self.attached and (
-            method == "skills/list" or (method == "thread/goal/get" and thread == pending.session)
-        ):
-            # Claim before I/O. Reconnecting after a lost reply cannot replay it.
-            pending.sent = True
-            request = turn_start(threadId=pending.session, input=pending.skills)
-            return json.dumps(dict(id=pending.ident, **request))
-        return None
+        if method in ("thread/resume", "thread/start", "thread/fork"):
+            self.switches.add(message["id"])
+        if method != "turn/start":
+            return False
+        params = message["params"]
+        items = params["input"]
+        if len(items) != 1 or items[0].get("text") != START:
+            return False
+        if self.session != self.pending.session or params["threadId"] != self.session:
+            raise ValueError("Unexpected thread for staged request")
+        if self.pending.sent:
+            raise ValueError("The staged request was already sent")
+        self.pending.sent = True
+        self.start_id = message["id"]
+        params["input"] = self.pending.skills
+        return True
 
-    def incoming(self, message: dict[str, Any]) -> None:
-        if self.resume is not None and message.get("id") == self.resume and "method" not in message:
-            self.resume = None
-            thread = message.get("result", {}).get("thread", {})
-            self.attached = thread.get("id") == self.pending.session
+    def switched(self, message: dict[str, Any]) -> bool:
+        ident = message.get("id")
+        if "method" in message or ident not in self.switches:
+            return False
+        self.switches.remove(ident)
+        thread = message.get("result", {}).get("thread", {})
+        if not thread.get("id") or thread.get("ephemeral") or thread.get("parentThreadId"):
+            return False
+        self.session = str(UUID(thread["id"]))
+        return True
 
 
 async def report(events: asyncio.Queue[dict[str, object]]) -> None:
@@ -72,7 +79,7 @@ async def report(events: asyncio.Queue[dict[str, object]]) -> None:
             await asyncio.to_thread(request, event, timeout=3)
 
 
-async def run(pending: Pending) -> int:
+async def run(pending: Pending, options: ActionOptions) -> int:
     owner = asyncio.current_task()
     assert owner
     loop = asyncio.get_running_loop()
@@ -81,7 +88,8 @@ async def run(pending: Pending) -> int:
     cwd = Path.cwd()
     events: asyncio.Queue[dict[str, object]] = asyncio.Queue()
     events.put_nowait(dict(op="lock"))
-    events.put_nowait(dict(op="remember", command=resume_command(pending.session), cwd=str(cwd)))
+    session = pending.session
+    events.put_nowait(dict(op="remember", command=options.resume(session), cwd=str(cwd)))
     reminder = loop.call_later(
         8, events.put_nowait, dict(op="attention", value="Check the terminal for a startup prompt.")
     )
@@ -90,30 +98,50 @@ async def run(pending: Pending) -> int:
     async def connected(ui: ServerConnection) -> None:
         nonlocal working
         attachment = Attachment(pending)
-        async with app_server(cwd) as server:
+        async with app_server(cwd, options.codexHome) as server:
 
             async def forward() -> None:
                 async for data in ui:
-                    start = attachment.outgoing(json.loads(data))
-                    await server.send(data)
-                    if start:
-                        await server.send(start)
+                    message = json.loads(data)
+                    try:
+                        changed = attachment.outgoing(message)
+                    except ValueError as error:
+                        await ui.send(
+                            json.dumps(
+                                dict(id=message["id"], error=dict(code=-32602, message=str(error)))
+                            )
+                        )
+                        continue
+                    await server.send(json.dumps(message) if changed else data)
 
             async def receive() -> None:
-                nonlocal working
+                nonlocal working, session
                 async for line in server.reader:
                     message = json.loads(line)
-                    attachment.incoming(message)
-                    if message.get("id") == pending.ident and "method" not in message:
+                    if attachment.switched(message) and attachment.session != session:
+                        assert attachment.session
+                        session = attachment.session
+                        if working is ui:
+                            working = None
+                            events.put_nowait(dict(op="stopped"))
+                        events.put_nowait(dict(op="ack"))
+                        events.put_nowait(
+                            dict(op="remember", command=options.resume(session), cwd=str(cwd))
+                        )
+                    if (
+                        attachment.start_id is not None
+                        and message.get("id") == attachment.start_id
+                        and "method" not in message
+                    ):
+                        attachment.start_id = None
                         reminder.cancel()
                         events.put_nowait(dict(op="ack"))
                         if "error" in message:
                             events.put_nowait(dict(op="failed"))
                             events.put_nowait(dict(op="attention", value=message["error"]["message"]))
-                        continue
                     await ui.send(line.decode())
                     params = message.get("params", {})
-                    if params.get("threadId") != pending.session:
+                    if params.get("threadId") != session:
                         continue
                     match message.get("method"):
                         case "turn/started":
@@ -154,14 +182,15 @@ async def run(pending: Pending) -> int:
             path = str(Path(folder) / "tui")
             async with await unix_serve(connected, path, max_size=None, close_timeout=1):
                 tui = await asyncio.create_subprocess_exec(
-                    "codex",
+                    *options.codex(),
                     "--remote",
                     "unix://" + path,
                     "--cd",
                     str(cwd),
                     "resume",
                     pending.session,
-                    env={k: v for k, v in INHERITED.items() if not k.startswith("ATOWM_")},
+                    START,
+                    env=codex_environment(options.codexHome),
                 )
                 try:
                     return await tui.wait()
@@ -177,6 +206,7 @@ async def run(pending: Pending) -> int:
 
 if __name__ == "__main__":
     try:
-        sys.exit(asyncio.run(run(Pending(str(UUID(sys.argv[1])), json.loads(sys.argv[2])))))
+        pending = Pending(str(UUID(sys.argv[1])), json.loads(sys.argv[2]))
+        sys.exit(asyncio.run(run(pending, ActionOptions(**json.loads(sys.argv[3])))))
     except (asyncio.CancelledError, KeyboardInterrupt):
         sys.exit(130)

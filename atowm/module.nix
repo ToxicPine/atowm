@@ -18,7 +18,7 @@ let
   settings = pkgs.writeText "atowm.json" (builtins.toJSON {
     inherit (cfg) defaultWorkspacePreset workspacePresets;
     inherit (cfg) notifications sidebar statusItems topBar;
-    inherit (cfg) autocomplete clipboard;
+    inherit (cfg) autocomplete takeAction clipboard;
     keybindings = bindings.labels;
   });
   hostSway = config.programs.sway.package.override {
@@ -30,6 +30,11 @@ let
     default = null;
     example = "Dev";
     description = "Default preset for ${projects}. Leave unset to start empty.";
+  };
+  codexHome = purpose: lib.mkOption {
+    type = lib.types.nullOr (lib.types.strMatching "/.+");
+    default = null;
+    description = "Absolute Codex home for ${purpose}. Leave unset to inherit CODEX_HOME.";
   };
   wallpaperOptions = defaults: {
     image = lib.mkOption {
@@ -154,7 +159,16 @@ in {
         showPercentage = lib.mkEnableOption "the charge percentage beside the battery icon";
       };
     };
+    takeAction = {
+      codexHome = codexHome "Take Action skills and sessions";
+      profile = lib.mkOption {
+        type = lib.types.nullOr (lib.types.strMatching "[a-zA-Z0-9_-]+");
+        default = null;
+        description = "Codex CLI profile for the Take Action terminal and History.";
+      };
+    };
     autocomplete = {
+      codexHome = codexHome "draft previews";
       model = lib.mkOption {
         type = lib.types.nonEmptyStr;
         default = "gpt-6-luna";

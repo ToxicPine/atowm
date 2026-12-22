@@ -3,15 +3,20 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from uuid import uuid4
 
 from atowm.autocomplete import Autocomplete
-from atowm.workspaces.action import infer, locate, prepare
-from atowm.workspaces.action_terminal import Attachment, Pending
+from atowm.projects import git
+from atowm.workspaces.action import DraftError, Preparation, infer, locate, parse
+from atowm.workspaces.action_server import SKILL, ActionOptions
+from atowm.workspaces.action_terminal import START, Attachment, Pending
 
 
 class TakeAction(unittest.TestCase):
     def test_missing_inference_reuses_only_a_live_folder_and_never_an_old_prompt(self) -> None:
-        response = dict(folder="/missing", ambiguous=False, fresh=False, base="", suffix="", confidence=0)
+        response = dict(
+            folder="/missing", ambiguous=False, fresh=False, base="", suffix="", confidence=0
+        )
         with (
             tempfile.TemporaryDirectory() as tmp,
             patch("atowm.autocomplete.run", return_value=json.dumps(response)),
@@ -27,7 +32,7 @@ class TakeAction(unittest.TestCase):
             previous.rmdir()
             # A folder disappearing after preview must never silently redirect a launch.
             with self.assertRaises(ValueError):
-                prepare(plan)
+                Preparation(ActionOptions()).prepare(plan)
             self.assertEqual(infer("Third", current, [], engine, previous).folder, current)
 
     def test_project_lookup_rejects_ambiguous_names_and_missing_paths(self) -> None:
@@ -40,6 +45,9 @@ class TakeAction(unittest.TestCase):
                 folder.mkdir(parents=True)
             with patch("atowm.workspaces.action.HOME", home):
                 self.assertEqual(locate("example", current, []), sibling)
+                alias = home / "example"
+                alias.symlink_to(sibling)
+                self.assertEqual(locate("example", current, [str(sibling), str(alias)]), sibling)
                 with self.assertRaisesRegex(ValueError, "Several folders"):
                     locate("example", current, [str(sibling), str(other)])
                 with self.assertRaisesRegex(ValueError, "Directory not found"):
@@ -47,47 +55,85 @@ class TakeAction(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "local directory"):
                     locate("ssh://dev/project", current, [])
 
-    def test_explicit_checkout_wins_and_uncertain_text_is_never_submitted(self) -> None:
-        response = dict(
-            folder="/missing",
-            ambiguous=True,
-            fresh=True,
-            base="main",
-            suffix=" and deploy",
-            confidence=0.84,
-        )
-        autocomplete = Autocomplete()
+    def test_explicit_location_bypasses_an_unavailable_or_ambiguous_model(self) -> None:
+        engine = Autocomplete()
+        with tempfile.TemporaryDirectory() as tmp, patch("atowm.autocomplete.run") as model:
+            current = Path(tmp).resolve()
+            model.return_value = json.dumps(
+                dict(folder="", ambiguous=True, fresh=True, base="", suffix="", confidence=0)
+            )
+            with self.assertRaisesRegex(DraftError, "one project"):
+                infer("Fix it", current, [], engine)
+            model.side_effect = TimeoutError
+            plan = infer("/here Fix it", current, [], engine)
+            self.assertEqual((plan.folder, plan.base, plan.prompt), (current, None, "Fix it"))
+        for draft in ("/worktree /here Fix it", "/review /worktree", "/reveiw", "/"):
+            with self.assertRaises(DraftError):
+                parse(draft)
+        self.assertEqual(SKILL.findall("Run ($demo:Go), then $check-build."), ["demo:Go", "check-build"])
+
+    def test_fresh_checkout_validates_the_base_and_survives_a_staging_retry(self) -> None:
+        response = dict(folder="", ambiguous=False, fresh=True, base="main", suffix="", confidence=0)
         with (
             tempfile.TemporaryDirectory() as tmp,
-            patch("atowm.autocomplete.run", side_effect=lambda *a, **kw: json.dumps(response)),
+            patch("atowm.projects.HOME", Path(tmp).resolve()),
+            patch("atowm.autocomplete.run", return_value=json.dumps(response)),
+            patch(
+                "atowm.workspaces.action.stage",
+                side_effect=[TimeoutError("offline"), (str(uuid4()), [])],
+            ),
         ):
-            current = Path(tmp).resolve()
-            with self.assertRaisesRegex(ValueError, "one project"):
-                infer("Fix it", current, [], autocomplete)
-            plan = infer("/here Fix it", current, [], autocomplete)
-            self.assertEqual((plan.folder, plan.base, plan.suffix), (current, None, ""))
-            response["confidence"] = 0.99
-            plan = infer("/here Fix it", current, [], autocomplete)
-            self.assertEqual((plan.prompt, plan.suffix), ("Fix it", " and deploy"))
-            with self.assertRaisesRegex(ValueError, "either"):
-                infer("/worktree /here Fix it", current, [], autocomplete)
+            root = Path(tmp).resolve() / "repo"
+            root.mkdir()
+            git(root, "init", "-q", "-b", "main")
+            git(
+                root,
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=a@b",
+                "commit",
+                "--allow-empty",
+                "-qm",
+                "Initial",
+            )
+            (root / "untracked").mkdir()
+            with self.assertRaisesRegex(DraftError, "containing untracked"):
+                infer("Fix it", root / "untracked", [], Autocomplete())
+            plan = infer("Fix it", root, [], Autocomplete())
+            launch = Preparation(ActionOptions())
+            with self.assertRaisesRegex(ValueError, "offline"):
+                launch.prepare(plan)
+            task, _ = launch.prepare(plan)
+            branches = git(root, "branch", "--format=%(refname:short)", "--list", "atowm/*")
+            self.assertEqual(branches.splitlines(), [f"atowm/{task.id}"])
 
     def test_only_a_loaded_tui_can_start_the_staged_turn_once(self) -> None:
-        pending = Pending("target", [])
-        ready = dict(method="skills/list")
+        target, other = str(uuid4()), str(uuid4())
+        pending = Pending(target, [dict(type="skill", name="fix", path="/fix")])
 
         def resume(thread: str) -> Attachment:
             client = Attachment(pending)
             client.outgoing(dict(id=1, method="thread/resume", params=dict(threadId=thread)))
-            self.assertIsNone(client.outgoing(ready))
-            client.incoming(dict(id=1, result=dict(thread=dict(id=thread))))
+            client.switched(dict(id=1, result=dict(thread=dict(id=thread))))
             return client
 
-        self.assertIsNone(resume("other").outgoing(ready))
-        client = resume("target")
-        self.assertIsNone(client.outgoing(dict(method="thread/turns/list")))
-        start = json.loads(client.outgoing(ready) or "{}")
-        self.assertEqual(start["method"], "turn/start")
-        self.assertEqual(start["params"], dict(threadId="target", input=[]))
-        # Reconnecting after sending but before a reply must not replay work.
-        self.assertIsNone(resume("target").outgoing(ready))
+        def start() -> dict:
+            return dict(
+                id=2,
+                method="turn/start",
+                params=dict(threadId=target, input=[dict(type="text", text=START)], model="chosen"),
+            )
+
+        with self.assertRaises(ValueError):
+            resume(other).outgoing(start())
+        client = resume(target)
+        request = start()
+        self.assertTrue(client.outgoing(request))
+        self.assertEqual(request["params"], dict(threadId=target, input=pending.skills, model="chosen"))
+        # A disconnect before the reply must not replay the staged work.
+        with self.assertRaises(ValueError):
+            resume(target).outgoing(start())
+        client.outgoing(dict(id=3, method="thread/start"))
+        client.switched(dict(id=3, result=dict(thread=dict(id=other))))
+        self.assertEqual(client.session, other)

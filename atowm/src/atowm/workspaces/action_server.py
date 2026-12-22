@@ -1,6 +1,7 @@
 """Take Action skill discovery, thread staging and plain Codex resume."""
 
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -9,9 +10,27 @@ from atowm_common import DEFAULT_TERMINAL
 from atowm.codex import requests
 from atowm.codex.client import Server, run
 
+# Plugin names can include a namespace. Sentence punctuation isn't part of a skill.
+SKILL = re.compile(r"(?<![\w$])\$([\w-]+(?:[.:][\w-]+)*)")
 
-def resume_command(session: str) -> list[str]:
-    return [DEFAULT_TERMINAL, "--", "codex", "resume", session]
+
+@dataclass(frozen=True, kw_only=True)
+class ActionOptions:
+    codexHome: str | None = None
+    profile: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.codexHome is not None and not Path(self.codexHome).is_absolute():
+            raise ValueError("takeAction.codexHome must be absolute")
+        if self.profile is not None and not re.fullmatch(r"[a-zA-Z0-9_-]+", self.profile):
+            raise ValueError("Invalid Take Action profile")
+
+    def codex(self) -> list[str]:
+        return ["codex", f"--profile={self.profile}"] if self.profile else ["codex"]
+
+    def resume(self, session: str) -> list[str]:
+        env = ["env", f"CODEX_HOME={self.codexHome}"] if self.codexHome else []
+        return [DEFAULT_TERMINAL, "--", *env, *self.codex(), "resume", session]
 
 
 async def skills(server: Server, cwd: Path) -> dict[str, Any]:
@@ -19,20 +38,22 @@ async def skills(server: Server, cwd: Path) -> dict[str, Any]:
     return {s["name"]: s for group in result["data"] for s in group["skills"] if s["enabled"]}
 
 
-def skill_hints(cwd: Path) -> dict[str, str]:
-    available = run(cwd, lambda server: skills(server, cwd))
+def skill_hints(cwd: Path, options: ActionOptions) -> dict[str, str]:
+    available = run(cwd, lambda server: skills(server, cwd), home=options.codexHome)
     return {k: s.get("shortDescription") or s["description"] for k, s in available.items()}
 
 
-def stage(cwd: Path, text: str) -> tuple[str, list[dict[str, str]]]:
+def stage(cwd: Path, text: str, options: ActionOptions) -> tuple[str, list[dict[str, str]]]:
     async def submit(server: Server) -> tuple[str, list[dict[str, str]]]:
-        names = set(re.findall(r"(?<!\S)\$([\w.-]+)", text))
+        names = {match[1] for match in SKILL.finditer(text)}
         available = await skills(server, cwd) if names else {}
         selected = [
             dict(type="skill", name=name, path=available[name]["path"])
             for name in sorted(names & available.keys())
         ]
-        result = await server.call(requests.thread_start(cwd=str(cwd)))
+        # The server already runs in cwd. Passing cwd again can persist trust.
+        # A sandbox override would also persist into the interactive session.
+        result = await server.call(requests.thread_start())
         thread = result["thread"]["id"]
         # queue/add immediately dispatches a turn on an idle thread.
         await server.call(
@@ -44,4 +65,4 @@ def stage(cwd: Path, text: str) -> tuple[str, list[dict[str, str]]]:
         await server.call(requests.thread_name_set(threadId=thread, name=" ".join(text.split())[:72]))
         return thread, selected
 
-    return run(cwd, submit)
+    return run(cwd, submit, home=options.codexHome)

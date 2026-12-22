@@ -89,6 +89,7 @@ class Shell:
         self.environment = environment
         self.keys = keys = settings.keys
         self.autocomplete = settings.autocomplete
+        self.take_action = settings.take_action
         self.catalogue = Catalogue(environment.state)
         self.presets = dict(settings.presets)
         self.default_presets = dict(settings.default_presets)

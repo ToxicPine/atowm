@@ -55,7 +55,9 @@ let
       ];
     };
     sidebar = { maxDockedRows = 5; showToggleButton = false; showShortcutHints = false; };
+    takeAction = { codexHome = "/work/codex"; profile = "work"; };
     autocomplete = {
+      codexHome = "/preview/codex";
       model = "preview-model";
       reasoningEffort = "medium";
       debounceMs = 300;
@@ -250,10 +252,12 @@ pkgs.runCommand "atowm-module-check" {
 import sys
 from pathlib import Path
 from atowm.autocomplete import Autocomplete
+from atowm.workspaces.action_server import ActionOptions
 from atowm.settings import Settings
 settings = Settings.load(Path(sys.argv[1]), nested=False)
-expected = Autocomplete("preview-model", "medium", 300, 0.9, 12) if sys.argv[1] == sys.argv[2] else Autocomplete()
-assert settings.autocomplete == expected' "$settings" "${settingsOf custom}"
+custom = sys.argv[1] == sys.argv[2]
+assert settings.autocomplete == (Autocomplete("preview-model", "medium", 300, 0.9, 12, "/preview/codex") if custom else Autocomplete())
+assert settings.take_action == (ActionOptions(codexHome="/work/codex", profile="work") if custom else ActionOptions())' "$settings" "${settingsOf custom}"
   done
   touch "$out"
 ''

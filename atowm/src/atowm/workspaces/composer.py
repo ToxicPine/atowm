@@ -30,8 +30,18 @@ from atowm.ui.widgets import (
     selection_index,
     set_class,
 )
-from atowm.workspaces.action import COMMANDS, TOKEN, DraftError, Plan, infer, prepare
-from atowm.workspaces.action_server import skill_hints
+from atowm.workspaces.action import (
+    COMMANDS,
+    TOKEN,
+    DraftError,
+    Plan,
+    Preparation,
+    command_choices,
+    current_location,
+    infer,
+    parse,
+)
+from atowm.workspaces.action_server import SKILL, skill_hints
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -42,7 +52,10 @@ class TakeAction(Overlay):
         super().__init__(ui, "Take Action", "atowm-action", ui.clear_prompt)
         self.current = Path(ui.current.cwd)
         self.folder = self.current
-        self.detail = "Folder"
+        branch = ui.activity.worktrees.branch(ui.current.cwd)
+        self.detail = f"Checkout on {branch}" if branch else "Current folder"
+        self.home: tuple[Path, str] | None = None
+        self.preparation = Preparation(ui.take_action)
         self.requested = False
         self.projects = ui.catalogue.projects.copy()
         self.preview = Debounced(ui.pool, ui.autocomplete.debounceMs, self.analyze, self.preview_ready)
@@ -107,6 +120,19 @@ class TakeAction(Overlay):
             "notify::has-focus", lambda *_: set_class(pane, "current-field", self.editor.has_focus())
         )
         self.show(self.editor)
+        future = ui.pool.submit(current_location, self.current)
+        future.add_done_callback(lambda result: GLib.idle_add(self.home_ready, result))
+
+    def home_ready(self, result: Future[tuple[Path, str]]) -> None:
+        if self.closing or self.busy or not self.window.get_realized():
+            return
+        try:
+            self.home = result.result()
+        except (OSError, ValueError):
+            return  # The next preview checks the actual destination.
+        if not self.plan and not self.requested and self.folder == self.current:
+            self.folder, self.detail = self.home
+            self.show_location()
 
     def text(self) -> str:
         return self.buffer.get_text(*self.buffer.get_bounds(), False)
@@ -139,23 +165,50 @@ class TakeAction(Overlay):
         self.start.set_label("Start")
         self.start.set_sensitive(bool(text.strip()))
         self.dismissed = False
-        self.buffer.remove_tag(self.token, *self.buffer.get_bounds())
-        for match in re.finditer(r"(?<!\S)(?:\$[\w.-]*|/[a-z]*)(?=\s|$)", text):
-            if match[0].startswith("$") or any(word.startswith(match[0]) for word in COMMANDS):
-                self.buffer.apply_tag(
-                    self.token,
-                    self.buffer.get_iter_at_offset(match.start()),
-                    self.buffer.get_iter_at_offset(match.end()),
-                )
+        self.highlight(text)
         self.suggest()
         if not text.strip() or (
             TOKEN.fullmatch(text.strip()) and (self.matches or text.strip() in ("/", "$"))
         ):
             self.preview.cancel()
-            self.folder, self.detail = self.current, "Folder"
+            self.folder, self.detail = self.home or (self.current, "Current folder")
+        elif self.home and (prompt := self.local_prompt(text)):
+            self.preview.cancel()
+            self.folder, self.detail = self.home
+            self.plan = Plan(*self.home, None, prompt, "")
         else:
             self.preview.schedule(text)
         self.show_location()
+
+    @staticmethod
+    def local_prompt(text: str) -> str | None:
+        if text.lstrip().startswith("/"):
+            try:
+                commands, prompt = parse(text)
+            except DraftError:
+                return None
+            if "/here" in commands:
+                return prompt
+        return None
+
+    def highlight(self, text: str) -> None:
+        self.buffer.remove_tag(self.token, *self.buffer.get_bounds())
+
+        def bold(match: re.Match[str]) -> None:
+            self.buffer.apply_tag(
+                self.token,
+                self.buffer.get_iter_at_offset(match.start()),
+                self.buffer.get_iter_at_offset(match.end()),
+            )
+
+        for match in SKILL.finditer(text):
+            bold(match)
+        if partial := re.search(r"(?<![\w$])\$$", text):
+            bold(partial)
+        for match in re.finditer(r"\S+", text):
+            if not any(word.startswith(match[0]) for word in COMMANDS):
+                break
+            bold(match)
 
     def analyze(self, text: str) -> Plan:
         return infer(text, self.current, self.projects, self.ui.autocomplete, self.folder)
@@ -174,7 +227,10 @@ class TakeAction(Overlay):
             elif isinstance(error, DirectoryError):
                 super().notify_error("Cannot open project", "Choose an accessible folder.")
             elif requested or not self.error_id:
-                super().notify_error("Could not check the location", str(error))
+                super().notify_error(
+                    "Could not check the location",
+                    f"{error} Start with /here to use the current folder.",
+                )
             self.update_hints()
             return
         changed = (self.folder, self.detail) != (plan.folder, plan.detail)
@@ -202,17 +258,26 @@ class TakeAction(Overlay):
             if token.startswith("$"):
                 if self.skills is None:
                     self.skills = {}
-                    future = self.ui.pool.submit(skill_hints, self.current)
+                    future = self.ui.pool.submit(skill_hints, self.current, self.ui.take_action)
                     future.add_done_callback(lambda result: GLib.idle_add(self.skills_ready, result))
                 choices = self.skills
-            elif all(word in COMMANDS for word in text[: match.start()].split()):
-                choices = COMMANDS
-            self.matches = [(k, v) for k, v in choices.items() if k.startswith(token) and k != token]
+            else:
+                used = set(text[: match.start()].split())
+                if used <= COMMANDS.keys():
+                    choices = command_choices(used)
+            prefix = token.casefold()
+            matches = [
+                (k, v) for k, v in choices.items() if k.casefold().startswith(prefix) and k != token
+            ]
         else:
-            self.matches = []
+            matches = []
             if self.plan and cursor == len(text) and not self.buffer.get_has_selection():
                 self.suffix = self.plan.suffix
         self.editor.queue_draw()
+        if matches == self.matches:
+            self.update_hints()
+            return
+        self.matches = matches
         self.index = 0
         if self.matches:
             self.rows.replace(self.matches, self.row)
@@ -253,7 +318,7 @@ class TakeAction(Overlay):
         if self.window.get_focus() != self.editor:
             self.hints.set_hints(("Enter", "Activate"), ("Tab", "Move"))
         elif self.matches:
-            self.hints.set_hints(("↑↓", "Select"), ("Tab", "Insert"), ("Esc", "Back"))
+            self.hints.set_hints(("↑↓", "Select"), ("Enter/Tab", "Insert"), ("Esc", "Back"))
         else:
             first = ("Tab", "Complete") if self.suffix else ("Enter", self.start.get_label() or "Start")
             self.hints.set_hints(
@@ -264,10 +329,21 @@ class TakeAction(Overlay):
             )
 
     def insert(self, index: int) -> None:
-        match = TOKEN.search(self.text()[: self.cursor()])
-        if match:
-            suffix = self.matches[index][0][len(match[0]) :] + " "
-            self.buffer.insert_at_cursor(suffix)
+        text, end = self.text(), self.cursor()
+        if match := TOKEN.search(text[:end]):
+            name = self.matches[index][0]
+            if name.startswith("$"):
+                if full := SKILL.match(text, match.start()):
+                    end = max(end, full.end())
+            else:
+                while end < len(text) and text[end].isalpha():
+                    end += 1
+            self.buffer.begin_user_action()
+            self.buffer.delete(
+                self.buffer.get_iter_at_offset(match.start()), self.buffer.get_iter_at_offset(end)
+            )
+            self.buffer.insert_at_cursor(name + (" " if end == len(text) else ""))
+            self.buffer.end_user_action()
             self.editor.grab_focus()
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
@@ -280,7 +356,7 @@ class TakeAction(Overlay):
                     self.scroll.hide()
                     self.update_hints()
                     return True
-                if key in (Gdk.KEY_Tab, Gdk.KEY_KP_Tab):
+                if key in (Gdk.KEY_Tab, Gdk.KEY_KP_Tab, Gdk.KEY_Return, Gdk.KEY_KP_Enter):
                     self.insert(self.index)
                     return True
                 if key not in (Gdk.KEY_Home, Gdk.KEY_End):
@@ -316,11 +392,12 @@ class TakeAction(Overlay):
             self.update_hints()
             self.preview.flush(text)
             return
+        self.preview.cancel()
         self.start.set_label("Starting…")
 
         def resolve() -> tuple[Task, list[str]]:
             try:
-                return prepare(plan)
+                return self.preparation.prepare(plan)
             except DirectoryError as error:
                 raise ValueError("The destination changed. Check the location and try again.") from error
 

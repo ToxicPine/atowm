@@ -22,7 +22,6 @@ def skills_list(**params: Unpack[SkillsListParams]) -> dict[str, object]:
 
 
 class ThreadStartParams(TypedDict):
-    cwd: NotRequired[str]
     ephemeral: NotRequired[bool]
     model: NotRequired[str]
     baseInstructions: NotRequired[str]

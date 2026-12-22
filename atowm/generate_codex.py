@@ -10,7 +10,7 @@ from typing import Any
 FIELDS = {
     "initialize": "clientInfo capabilities",
     "skills/list": "cwds",
-    "thread/start": "cwd ephemeral model baseInstructions sandbox approvalPolicy environments config",
+    "thread/start": "ephemeral model baseInstructions sandbox approvalPolicy environments config",
     "thread/inject_items": "threadId items",
     "thread/name/set": "threadId name",
     "turn/start": "threadId input effort outputSchema",

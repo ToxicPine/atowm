@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from uuid import UUID
 
@@ -15,7 +15,7 @@ from atowm.autocomplete import Autocomplete
 from atowm.environment import HOME
 from atowm.model import Task, uid
 from atowm.projects import Project, directory, git, short_path
-from atowm.workspaces.action_server import resume_command, stage
+from atowm.workspaces.action_server import ActionOptions, stage
 
 ROUTING = """folder: the directory or project actually requested, preserving explicit paths. Use an empty
 string when no location is mentioned. Do not invent a directory. Use a project name for a
@@ -30,12 +30,43 @@ COMMANDS = {
     "/review": "Review uncommitted changes",
     "/plan": "Plan the work without making changes",
 }
-TOKEN = re.compile(r"(?<!\S)(?:\$[\w.-]*|/[a-z]*)$")
-PREFIX = re.compile(r"^(/\w+)(?:\s+|$)")
+TOKEN = re.compile(r"(?<![\w$])\$[\w.:-]*$|(?<!\S)/[a-z]*$")
+PREFIX = re.compile(r"(/[-\w]*)(?:\s+|$)")
 
 
 class DraftError(ValueError):
     """A correction the user can make in the editor."""
+
+
+def command_choices(used: set[str]) -> dict[str, str]:
+    excluded = used.copy()
+    if "/worktree" in used:
+        excluded.update(("/here", "/review"))
+    if used.intersection(("/here", "/review")):
+        excluded.add("/worktree")
+    return {word: hint for word, hint in COMMANDS.items() if word not in excluded}
+
+
+def parse(text: str) -> tuple[set[str], str]:
+    prompt = text.strip()
+    used: set[str] = set()
+    while match := PREFIX.match(prompt):
+        word = match[1]
+        if word not in COMMANDS:
+            raise DraftError(f"Unknown command {word}.")
+        if word not in command_choices(used):
+            raise DraftError(f"Remove the duplicate or conflicting command {word}.")
+        used.add(word)
+        prompt = prompt[match.end() :]
+    if (not prompt or prompt == "$") and "/review" not in used:
+        raise DraftError("Describe what Codex should do.")
+    if "/review" in used:
+        prompt = (
+            "Review the uncommitted changes. Report findings without editing files. " + prompt
+        ).strip()
+    if "/plan" in used:
+        prompt = "Make a plan without changing files. " + prompt
+    return used, prompt
 
 
 def locate(folder: str, current: Path, projects: list[str]) -> Path:
@@ -63,20 +94,32 @@ def locate(folder: str, current: Path, projects: list[str]) -> Path:
                 )
             except OSError:
                 continue
+    candidates = {p.resolve() for p in candidates if p.is_dir()}
     if len(candidates) > 1:
         raise DraftError(f"Several folders match {folder}. Include the full path.")
     return directory(next(iter(candidates), current / folder))
 
 
-def checkout_detail(project: Project, base: str | None) -> str:
-    if base:
-        name = base.removeprefix("refs/heads/").removeprefix("refs/remotes/")
-        return f"New worktree from {name}"
-    if project.branch:
-        return f"Checkout on {project.branch}"
-    if project.branches or project.worktrees:
-        return "Checkout on detached HEAD"
-    return "Folder"
+def current_location(folder: Path) -> tuple[Path, str]:
+    path = directory(folder)
+    try:
+        branch = git(path, "branch", "--show-current").strip()
+    except ValueError:
+        return path, "Folder"
+    return path, f"Checkout on {branch or 'detached HEAD'}"
+
+
+def worktree_subdir(folder: Path, base: str) -> Path:
+    root = Path(git(folder, "rev-parse", "--show-toplevel").rstrip("\n"))
+    relative = folder.relative_to(root)
+    if relative.parts:
+        try:
+            if git(root, "cat-file", "-t", f"{base}:{relative}").strip() == "tree":
+                return relative
+        except ValueError:
+            pass
+        raise DraftError(f"Choose a base branch containing {relative}.")
+    return relative
 
 
 @dataclass(frozen=True)
@@ -95,21 +138,10 @@ def infer(
     autocomplete: Autocomplete,
     previous: Path | None = None,
 ) -> Plan:
-    prompt = text.strip()
-    commands = set()
-    while (match := PREFIX.match(prompt)) and match[1] in COMMANDS:
-        commands.add(match[1])
-        prompt = prompt[match.end() :]
-    if "/here" in commands and "/worktree" in commands:
-        raise DraftError("Choose either /here or /worktree.")
-    if not prompt and "/review" not in commands:
-        raise DraftError("Describe what Codex should do.")
-    if "/review" in commands:
-        prompt = (
-            "Review the uncommitted changes. Report findings without editing files. " + prompt
-        ).strip()
-    if "/plan" in commands:
-        prompt = "Make a plan without changing files. " + prompt
+    commands, prompt = parse(text)
+    if "/here" in commands:
+        path, detail = current_location(current)
+        return Plan(path, detail, None, prompt, "")
     result = autocomplete.complete(
         text,
         current,
@@ -118,10 +150,9 @@ def infer(
         context=dict(current=str(current)),
     )
     data = result.fields
-    here = "/here" in commands
-    if data["ambiguous"] and not here:
+    if data["ambiguous"]:
         raise DraftError("Include one project name or a full folder path.")
-    folder = "" if here else data["folder"].strip()
+    folder = data["folder"].strip()
     try:
         path = locate(folder, current, projects)
     except DirectoryError as error:
@@ -136,39 +167,56 @@ def infer(
                 path = directory(current)
         else:
             path = directory(current)
+    if "/worktree" not in commands and (not data["fresh"] or "/review" in commands):
+        path, detail = current_location(path)
+        return Plan(path, detail, None, prompt, result.suffix)
     project = Project.inspect(path)
-    base = None
-    if "/worktree" in commands or (data["fresh"] and not here and "/review" not in commands):
-        name = data["base"].strip() or project.branch
-        base = next(
-            (
-                ref
-                for ref in (name, f"refs/heads/{name}", f"refs/remotes/{name}")
-                if ref in project.branches
-            ),
-            None,
-        )
-        if not base:
-            raise DraftError(f"Choose an existing base branch in {short_path(str(path))}.")
-    return Plan(path, checkout_detail(project, base), base, prompt, result.suffix)
+    name = data["base"].strip() or project.branch
+    for ref in (name, f"refs/heads/{name}", f"refs/remotes/{name}"):
+        if ref in project.branches:
+            worktree_subdir(path, ref)
+            label = ref.removeprefix("refs/heads/").removeprefix("refs/remotes/")
+            return Plan(path, f"New worktree from {label}", ref, prompt, result.suffix)
+    raise DraftError(f"Choose an existing base branch in {short_path(str(path))}.")
 
 
-def prepare(plan: Plan) -> tuple[Task, list[str]]:
-    task_id = uid()
-    project = Project.inspect(plan.folder)
-    folder = project.path
-    if folder != plan.folder or checkout_detail(project, plan.base) != plan.detail:
-        raise ValueError("The checkout changed. Check the location and try again.")
-    if plan.base:
-        root = Path(git(folder, "rev-parse", "--show-toplevel").rstrip("\n"))
-        checkout = project.checkout("new", plan.base, task_id)
-    else:
-        checkout = root = folder
-    try:
-        cwd = directory(checkout / folder.relative_to(root))
-        thread, skills = stage(cwd, plan.prompt)
-        session = str(UUID(thread))
-        command = resume_command(session)
+class Preparation:
+    """Retain only checkouts created by this composer, never adopt another workspace's tree."""
+
+    def __init__(self, options: ActionOptions) -> None:
+        self.options = options
+        self.created: dict[tuple[Path, str], tuple[str, Path]] = {}
+
+    def prepare(self, plan: Plan) -> tuple[Task, list[str]]:
+        folder = directory(plan.folder)
+        if folder != plan.folder:
+            raise ValueError("The destination changed. Check the location and try again.")
+        if plan.base:
+            relative = worktree_subdir(folder, plan.base)
+            key = (folder, plan.base)
+            if key in self.created:
+                task_id, checkout = self.created[key]
+                if git(checkout, "branch", "--show-current").strip() != f"atowm/{task_id}":
+                    raise ValueError("The saved worktree changed. Check its branch before retrying.")
+            else:
+                task_id = uid()
+                checkout = Project.inspect(folder).checkout("new", plan.base, task_id)
+                self.created[key] = task_id, checkout
+        else:
+            if current_location(folder)[1] != plan.detail:
+                raise ValueError("The checkout changed. Check the location and try again.")
+            task_id, checkout, relative = uid(), folder, Path()
+        try:
+            cwd = directory(checkout / relative)
+            if not cwd.is_relative_to(checkout):
+                raise ValueError("The destination is outside the checkout.")
+            thread, skills = stage(cwd, plan.prompt, self.options)
+            session = str(UUID(thread))
+        except (OSError, ValueError) as error:
+            if plan.base:
+                raise ValueError(f"Worktree saved at {short_path(str(checkout))}. {error}") from error
+            raise
+        command = self.options.resume(session)
         task = Task(task_id, " ".join(plan.prompt.split())[:72], str(folder), str(cwd), command)
         # History only resumes. The initial turn is exclusive to this first launch.
         launch = [
@@ -179,9 +227,6 @@ def prepare(plan: Plan) -> tuple[Task, list[str]]:
             "atowm-take-action",
             session,
             json.dumps(skills),
+            json.dumps(asdict(self.options)),
         ]
         return task, launch
-    except (OSError, ValueError) as error:
-        if plan.base:
-            raise ValueError(f"Worktree saved at {short_path(str(checkout))}. {error}") from error
-        raise

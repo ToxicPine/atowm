@@ -13,6 +13,8 @@ from atowm.session import sway
 from atowm.session.shell import Shell
 from atowm.settings import Settings
 from atowm.theme import load_theme
+from atowm.workspaces.action_server import ActionOptions, stage
+from atowm.workspaces.action_terminal import START
 from atowm.workspaces.composer import TakeAction
 from desktop import keys, pump
 
@@ -86,7 +88,9 @@ class Responses(BaseHTTPRequestHandler):
 
 server = HTTPServer(("127.0.0.1", 0), Responses)
 threading.Thread(target=server.serve_forever, daemon=True).start()
-codex = home / ".codex"
+codex = home / "action-home"
+preview = home / "preview-home"
+preview.mkdir()
 skill = codex / "skills" / "check-build"
 skill.mkdir(parents=True)
 (skill / "SKILL.md").write_text(
@@ -95,6 +99,7 @@ skill.mkdir(parents=True)
 (codex / "config.toml").write_text(f"""
 model_provider = "fixture"
 model = "gpt-6.2-sol"
+sandbox_mode = "workspace-write"
 check_for_update_on_startup = false
 [model_providers.fixture]
 name = "fixture"
@@ -103,18 +108,28 @@ wire_api = "responses"
 [projects."{home}/.atowm/worktrees/abcdef123456"]
 trust_level = "trusted"
 """)
+(codex / "work.config.toml").write_text('model = "gpt-6-luna"\n')
+(preview / "config.toml").write_text(
+    f'notify = ["touch", "{home}/preview-notified"]\n' + (codex / "config.toml").read_text()
+)
+action = ActionOptions(codexHome=str(codex), profile="work")
+# An explicit cwd on thread/start can silently trust a repository in workspace-write mode.
+stage(project, "Leave this request staged", action)
+assert str(project) not in (codex / "config.toml").read_text()
 load_theme()
 env = Environment.read()
 sway.use(env.compositor)
-options = Autocomplete(model="gpt-6.2-astra", reasoningEffort="medium", debounceMs=300)
-shell = Shell(env.runtime, env, Settings(autocomplete=options))
+options = Autocomplete(
+    model="gpt-6.2-astra", reasoningEffort="medium", debounceMs=300, codexHome=str(preview)
+)
+shell = Shell(env.runtime, env, Settings(autocomplete=options, take_action=action))
 try:
     home_task = shell.current
     shell.catalogue.projects.append(str(project))
     keys("-M", "logo", "-M", "shift", "-k", "a", "-m", "shift", "-m", "logo")
     assert isinstance(shell.prompt, TakeAction)
     dialog = shell.prompt
-    keys("-k", "slash", "-k", "Tab")
+    keys("-k", "slash", "-k", "Return")
     assert dialog.text() == "/worktree ", dialog.text()
     keys("$check-b")
     pump(lambda: dialog.matches, "Missing skill", timeout=20)
@@ -122,12 +137,14 @@ try:
     assert dialog.text() == "/worktree $check-build "
     # Submit before the debounce expires. A change of destination must be
     # visible before we can create a checkout or send the request.
-    keys(prompt, "-k", "Return")
+    dialog.buffer.insert_at_cursor(prompt)
+    dialog.submit()
     pump(lambda: dialog.start.get_label() == "Confirm", "Unseen destination", timeout=20)
     assert json.loads(previews[-1])["reasoning"]["effort"] == "medium"
     assert dialog.path.get_text() == "~/src/example"
     assert "New worktree from main" in dialog.status.get_text()
     assert not runs and not (home / ".atowm/worktrees").exists()
+    assert not (home / "preview-notified").exists()
     keys(" repo")
     pump(lambda: dialog.suffix, "Missing completion", timeout=20)
     assert dialog.path.get_text() == "~/src/example"
@@ -143,10 +160,19 @@ try:
     finish.set()
     pump(lambda: task.outcome == "complete", "Codex did not finish")
     assert len(runs) == 1 and runs[0].count((prompt + " repo").encode()) == 1
-    assert suggestion.encode() not in runs[0]
-    assert json.loads(runs[0])["model"] == "gpt-6.2-sol"
+    assert suggestion.encode() not in runs[0] and START.encode() not in runs[0]
+    assert json.loads(runs[0])["model"] == "gpt-6-luna"
     assert b"Inspect the build log for failures" in runs[0]
-    assert task.command[2:4] == ["codex", "resume"]
+    assert shell.catalogue.history[0].command == [
+        "kitty",
+        "--",
+        "env",
+        f"CODEX_HOME={codex}",
+        "codex",
+        "--profile=work",
+        "resume",
+        task.command[-1],
+    ]
     assert not (codex / "app-server-daemon").exists()
 finally:
     finish.set()
