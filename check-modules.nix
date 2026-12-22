@@ -51,6 +51,7 @@ let
     clipboard = { enable = true; images = false; limit = 12; minutes = 5; maxBytes = 2048; };
     topBar.clock.enable = false;
     topBar.battery.enable = false;
+    topBar.keyboard.enable = false;
     wallpaper = {
       image = ./atowm/src/atowm/theme/art/meridian.png;
       mode = "fill";
@@ -164,10 +165,12 @@ assert builtins.hasAttr waterfallStyle sharing.environment.etc;
 assert builtins.elem pkgs.adwaita-icon-theme sharing.environment.systemPackages;
 assert wm.programs.sway.enable && wm.users.defaultUserShell == pkgs.bashInteractive;
 assert wm.programs.atowm.topBar == {
+  keyboard.enable = true;
   clock = { enable = true; showDate = false; };
   battery = { enable = true; showPercentage = false; };
 };
 assert !custom.programs.atowm.topBar.clock.enable;
+assert !custom.programs.atowm.topBar.keyboard.enable;
 assert wm.services.upower.enable && !custom.services.upower.enable;
 assert wm.services.power-profiles-daemon.enable && !tlp.services.power-profiles-daemon.enable;
 assert tlp.services.upower.enable;

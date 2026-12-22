@@ -240,6 +240,7 @@ class Previews:
         self.last = 0.0
         self.overlays: list[Gtk.Window] = []
         self.resume_source = 0
+        self.deferred_error = 0
         win = self.window = Gtk.Window(decorated=False)
         win.set_visual(win.get_screen().get_rgba_visual())
         win.set_name("previews")
@@ -330,9 +331,12 @@ class Previews:
         self.unmap()
 
     def prioritize(self, ident: int, dialog: Gtk.Window | None) -> None:
-        if self.overlays:
-            if self.overlays[-1] is dialog:
-                self.feed.feedback = ident
+        if self.overlays and self.overlays[-1] is dialog:
+            self.feed.feedback = ident
+        elif self.feed.paused:
+            # A background operation can fail while another dialog owns the
+            # screen. Bring the latest error into view when the stack resumes.
+            self.deferred_error = ident
         elif ident not in self.feed.visible:
             self.feed.scroll(self.feed.queue.index(ident) - self.feed.offset)
 
@@ -348,6 +352,9 @@ class Previews:
         if not self.overlays:
             self.feed.paused = False
             self.feed.feedback = 0
+            if self.deferred_error in self.feed.queue:
+                self.prioritize(self.deferred_error, None)
+            self.deferred_error = 0
             self.render()
 
     def unmap(self) -> None:

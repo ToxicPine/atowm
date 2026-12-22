@@ -72,9 +72,17 @@ let
   '';
   desktop = name: extra: bindings: script: timeout:
     check name extra bindings "bash ${./integration/session.sh} ${script} ${swayConfig bindings} ${toString timeout}";
+  # Include the shared fixture without making either scenario depend on the other.
+  withFixtures = script: let
+    src = lib.fileset.toSource {
+      root = ./integration;
+      fileset = lib.fileset.unions [ script ./integration/desktop.py ];
+    };
+  in "${src}/${baseNameOf script}";
 in linkFarm "atowm-session-test" {
   audio = check "audio" [ pipewire wireplumber ] defaults "timeout 40 python ${./integration/audio.py}";
   keybindings = desktop "keybindings" [] custom ./integration/keybindings.py 40;
+  keyboard = desktop "keyboard" [] defaults (withFixtures ./integration/keyboard.py) 40;
   remote = desktop "remote-session" [ remote viewer ] defaults ./integration/remote.py 50;
-  session = desktop "desktop-session" [ viewer ] defaults ./integration/session.py 180;
+  session = desktop "desktop-session" [ viewer ] defaults (withFixtures ./integration/session.py) 180;
 }

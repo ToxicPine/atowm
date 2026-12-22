@@ -132,6 +132,11 @@ in {
       description = "Start a graphical polkit authentication agent with Sway. Disable this if another agent handles authentication.";
     };
     topBar = {
+      keyboard.enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Show the keyboard layout switcher in the top bar when multiple layouts are available. The keyboard shortcut works independently.";
+      };
       clock = {
         enable = lib.mkOption {
           type = lib.types.bool;

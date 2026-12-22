@@ -1,4 +1,4 @@
-{ lib, python3, callPackage, callPackages, uv2nix, pyproject-nix, pyproject-build-systems }:
+{ lib, python3, xkeyboard-config, callPackage, callPackages, uv2nix, pyproject-nix, pyproject-build-systems }:
 let
   workspace = uv2nix.lib.workspace.loadWorkspace { workspaceRoot = ./.; };
   hacks = callPackages pyproject-nix.build.hacks { };
@@ -31,6 +31,7 @@ in (callPackage pyproject-nix.build.packages {
     atowm = (member prev.atowm ./atowm).overrideAttrs (old: {
       preBuild = (old.preBuild or "") + ''
         cp ${callPackage ./art/notice.nix { }}/*.png src/atowm/theme/art/
+        cp ${xkeyboard-config}/share/X11/xkb/rules/evdev.xml src/atowm/status/
         cp ${builtins.toFile "keybindings.json" (builtins.toJSON
           (import ./atowm/keybindings.nix { inherit lib; }).labels)} src/atowm/keybindings.json
       '';

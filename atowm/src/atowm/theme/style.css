@@ -15,7 +15,7 @@
  * the rail, numbered guide, dialogs and notification history. */
 .section, .workspaceTitle .heading { font-family: Orbitron, "DejaVu Sans", sans-serif; }
 .count, .elapsed, .legend label, .topbar .clock, .guideTitle .workspaceNumber, #guide .digit,
-.workspace .position, .workspaceTitle .projectPath, .workspace .keys, .summary .destination,
+.layoutCode, .workspace .position, .workspaceTitle .projectPath, .workspace .keys, .summary .destination,
 .workspace .combo, #pickerRows .group, #pickerRows .savedTime, .workspace .levelPercent,
 .notice .source, .notice .time, .inboxRow .source, .inboxRow .time {
   font-family: "JetBrains Mono", monospace;
@@ -26,8 +26,8 @@
 .notice .source, .notice .time, .inboxRow .source, .inboxRow .time { font-size: 11px; }
 
 /* Supporting text, device details and keyboard instructions. */
-.section, .legend label, .guideTitle .taskTitle, .topbar .statusItem label, .topbar .battery label,
-.workspace .position, .workspaceTitle .projectPath, .workspace .keys,
+.layoutCode, .section, .legend label, .guideTitle .taskTitle, .topbar .statusItem label, .topbar .battery label,
+.topbar button.keyboard > label, .workspace .position, .workspaceTitle .projectPath, .workspace .keys,
 .workspace .primary label, .actions .secondary label,
 .summary .destination, .workspace .combo, .path, .appDetail, .tileDetail, .levelPicker label, .targetDetail,
 .recoveryDevice .workspaceDetail, .levelPercent, .notice .message { font-size: 12px; }

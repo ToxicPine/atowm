@@ -35,6 +35,12 @@ class Node(TypedDict, total=False):
     current_border_width: int
 
 
+class Input(TypedDict, total=False):
+    type: str
+    xkb_layout_names: list[str | None]
+    xkb_active_layout_index: int
+
+
 class Reply(TypedDict, total=False):
     success: bool
     error: str
@@ -42,7 +48,7 @@ class Reply(TypedDict, total=False):
 
 # Sway uses the i3 IPC header with native byte order and no alignment.
 _HEADER = struct.Struct("=6sII")
-_TYPES = {"command": 0, "get_workspaces": 1, "get_tree": 4}
+_TYPES = {"command": 0, "get_workspaces": 1, "get_tree": 4, "get_inputs": 100}
 _MAX_REPLY = 32 * 1024 * 1024
 
 
@@ -81,7 +87,7 @@ def _receive(channel: socket.socket, size: int, deadline: float) -> bytearray:
     return data
 
 
-def _request(path: str, kind: int, payload: bytes) -> Node | list[Node] | list[Reply]:
+def _request(path: str, kind: int, payload: bytes) -> Node | list[Node] | list[Input] | list[Reply]:
     # One socket per request avoids sharing frames between GTK and worker threads.
     # Fragments of a large tree share one deadline, even on a stalled compositor.
     deadline = time.monotonic() + 3
@@ -114,10 +120,12 @@ def query(kind: Literal["get_tree"]) -> Node: ...
 @overload
 def query(kind: Literal["get_workspaces"]) -> list[Node]: ...
 @overload
+def query(kind: Literal["get_inputs"]) -> list[Input]: ...
+@overload
 def query(kind: Literal["command"], *args: str) -> list[Reply]: ...
 
 
-def query(kind: str, *args: str) -> Node | list[Node] | list[Reply]:
+def query(kind: str, *args: str) -> Node | list[Node] | list[Input] | list[Reply]:
     if path := os.getenv("SWAYSOCK"):
         payload = " ".join(args).encode()
         if b"\0" in payload:

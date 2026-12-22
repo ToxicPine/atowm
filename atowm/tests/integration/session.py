@@ -58,19 +58,9 @@ from atowm_common.projects import DirectoryError, DirectoryIssue
 from atowm_remote.server import catalogue as remote_catalogue
 from atowm_viewer import Target
 from atowm_viewer.client import Rejected, RemoteApp, RemoteMenu, RemoteSession, RequestError, Scan
+from desktop import check_dividers, input_devices, keys, pump
 
 from atowm import integrations
-
-
-def pump(until: Callable[[], object], message: str, *, timeout: float = 10) -> None:
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        while Gtk.events_pending():
-            Gtk.main_iteration_do(False)
-        if until():
-            return
-        time.sleep(0.01)
-    raise RuntimeError(message)
 
 
 def exercise_clipboard() -> None:
@@ -701,33 +691,6 @@ def exercise_battery() -> None:
     print("Battery state, charging, low power and hidden dividers passed")
 
 
-def check_dividers(bar: TopBar) -> None:
-    row = bar.window.get_child()
-    assert isinstance(row, Gtk.Box)
-    links, *right = row.get_children()
-    assert isinstance(links, Gtk.Box)
-    network, divider, server = links.get_children()
-    assert network == bar.network and server == bar.server
-    assert isinstance(divider, Gtk.Separator)
-    assert divider.get_visible() == (network.get_visible() and server.get_visible())
-    indicators = bar.lamps[Source.SCREEN].get_parent()
-    expected = [*bar.items.values(), bar.inbox, bar.controls, indicators]
-    if bar.battery is not None:
-        expected.append(bar.battery)
-    if bar.clock is not None:
-        expected.append(bar.clock)
-    assert right[::2] == expected
-    assert len(right) == 2 * len(expected) - 1
-    visible = [child for child in right if child.get_visible()]
-    assert visible[::2] == [section for section in right[::2] if section.get_visible()]
-    assert len(visible) % 2 == 1
-    for divider in right[1::2]:
-        assert isinstance(divider, Gtk.Separator)
-        assert divider.get_orientation() == Gtk.Orientation.VERTICAL
-        margin = divider.get_style_context().get_margin(divider.get_state_flags())
-        assert margin.left == margin.right > 0
-
-
 def check_bar_spacing(bar: TopBar, *, narrow: bool = False) -> None:
     # Allocate the strip without mapping another layer surface. Measure text
     # layouts and the 16px symbol boxes, including padding inside buttons.
@@ -821,10 +784,14 @@ def exercise_topbar() -> None:
         {},
         shell.system.controls,
         options=BarOptions.from_settings(
-            {"clock": {"enable": False, "showDate": True}, "battery": {"enable": False}}
+            {
+                "clock": {"enable": False, "showDate": True},
+                "battery": {"enable": False},
+                "keyboard": {"enable": False},
+            }
         ),
     )
-    assert compact.clock is None and compact.battery is None
+    assert compact.clock is None and compact.battery is None and compact.keyboard is None
     compact.network.display(links.Link("Offline"), "", "")
     check_bar_spacing(compact)
     compact.window.destroy()
@@ -1579,17 +1546,6 @@ def check_section_join(section: rail.Section, *, stacked: bool) -> None:
     pump(painted, f"Incorrect join above {section.name} ({stacked=})")
 
 
-@contextmanager
-def input_devices() -> Iterator[None]:
-    # Headless wlroots has no input devices. Attach a test keyboard and pointer.
-    with subprocess.Popen(["test-devices"], stdout=subprocess.PIPE, text=True) as devices:
-        try:
-            assert devices.stdout and devices.stdout.readline().strip() == "ready"
-            yield
-        finally:
-            devices.terminate()
-
-
 def exercise_floating_toggle_row(sidebar: rail.Rail) -> None:
     task = Task(uid(), "Project", "", str(Path.home()), ["kitty"])
     ui = Mock(rail=sidebar, visible={})
@@ -1612,7 +1568,7 @@ def exercise_floating_toggle_row(sidebar: rail.Rail) -> None:
 
 
 def exercise_sidebar_options() -> None:
-    for button, hints, keys in (
+    for button, hints, bindings in (
         (False, True, DEFAULTS), (True, False, DEFAULTS), (False, False, DEFAULTS),
         (True, True, Keybindings({})), (False, True, Keybindings({})),
     ):
@@ -1621,7 +1577,9 @@ def exercise_sidebar_options() -> None:
         Layer.init_for_window(window)
         for edge in (Layer.Edge.LEFT, Layer.Edge.BOTTOM):
             Layer.set_anchor(window, edge, True)
-        sidebar = rail.Rail(window, Catalogue(), lambda: sidebar.collapse(sidebar.expanded), options, keys)
+        sidebar = rail.Rail(
+            window, Catalogue(), lambda: sidebar.collapse(sidebar.expanded), options, bindings
+        )
         window.add(sidebar)
         sidebar.show_all()
         try:
@@ -1631,7 +1589,7 @@ def exercise_sidebar_options() -> None:
             sidebar.collapse(False)
             assert sidebar.expanded
             last = next(w for w in reversed(sidebar.body.get_children()) if w.get_visible())
-            if hints and keys.legend():
+            if hints and bindings.legend():
                 assert isinstance(last, Gtk.Box)
                 (legend,) = last.get_children()
                 assert legend.get_margin_start() == legend.get_margin_end()
@@ -1998,12 +1956,6 @@ def scroll_down(widget: Gtk.Widget) -> None:
     wheel.scroll.direction = Gdk.ScrollDirection.DOWN
     wheel.set_device(pointer)
     widget.event(wheel)
-
-
-def keys(*args: str) -> None:
-    with subprocess.Popen(["wtype", "-s", "100", *args, "-s", "50"]) as keyboard:
-        pump(lambda: keyboard.poll() is not None, "Keyboard input timed out")
-        assert keyboard.wait() == 0
 
 
 @contextmanager
@@ -4773,6 +4725,13 @@ def exercise_preview_lifetime(send: Callable[..., int]) -> None:
     assert 0 < feed.history[second].remaining <= 0.25
     pump(lambda: second not in feed.history, "Deferred transient did not expire")
     assert item.remaining < frozen and feed.visible == [first, late]
+    # A background failure must get priority when the covering dialog closes,
+    # even if older previews already fill the stack.
+    shell.action("switch")
+    error = center.error("Could not change keyboard layout", "Sway rejected the change")
+    assert not stack.window.get_visible()
+    shell.action("switch")
+    pump(lambda: error in stack.cards, "Background error stayed below the fold", timeout=2)
     shell.action("switch")
     shell.action("hide-notifications")
     shell.action("switch")
