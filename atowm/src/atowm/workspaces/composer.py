@@ -120,7 +120,7 @@ class TakeAction(Overlay):
     def draw_hint(self, view: Gtk.TextView, cr: cairo.Context) -> None:
         # Draw outside the buffer. A suggestion cannot leak into copy, undo or submission.
         empty = not self.buffer.get_char_count()
-        hint = "Describe a task for Codex…   $ skills   / commands" if empty else self.suffix
+        hint = "Describe a task for Codex…" if empty else self.suffix
         if not hint:
             return
         rect = view.get_iter_location(self.buffer.get_end_iter())
