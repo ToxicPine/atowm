@@ -9,7 +9,9 @@ let
   explicitTlp = options.services.tlp.enable.highestPrio < (lib.mkDefault true).priority
     && config.services.tlp.enable;
   settings = pkgs.writeText "atowm.json" (builtins.toJSON {
-    inherit (cfg) controllers notifications sidebar statusItems topBar;
+    inherit (cfg) controllers;
+    inherit (cfg) notifications sidebar statusItems topBar;
+    inherit (cfg) clipboard;
   });
   hostSway = config.programs.sway.package.override {
     sway-unwrapped = pkgs.callPackage ./sway { };
@@ -52,6 +54,7 @@ let
     include ''${XDG_CONFIG_HOME:-$HOME/.config}/atowm/wallpaper.conf
     bindsym Mod4+Shift+e exec ${pkgs.sway-unwrapped}/bin/swaynag -t warning -m 'End the atowm session and close all applications?' -b 'End session' 'swaymsg exit'
     exec ${cfg.package}/bin/atowm session --config ${settings}
+    ${lib.optionalString cfg.clipboard.enable "bindsym --no-repeat Mod4+Shift+v nop atowm-clipboard"}
     ${cfg.extraSwayConfig}
   '';
   start = pkgs.writeShellScriptBin "atowm-session" ''
@@ -117,6 +120,25 @@ in {
           description = "Show the system battery when present and enable UPower by default.";
         };
         showPercentage = lib.mkEnableOption "the charge percentage beside the battery icon";
+      };
+    };
+    clipboard = {
+      enable = lib.mkEnableOption "in-memory clipboard history for this session";
+      images = lib.mkEnableOption "PNG and JPEG clipboard history" // { default = true; };
+      limit = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 50;
+        description = "Maximum entries including pins.";
+      };
+      maxBytes = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 32 * 1024 * 1024;
+        description = "Maximum total clipboard payload bytes including pins.";
+      };
+      minutes = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 60;
+        description = "Retain unpinned entries for this many minutes.";
       };
     };
     notifications = {

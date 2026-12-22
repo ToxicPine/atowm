@@ -227,6 +227,37 @@ Only the controller or its [resume hook](controllers.md#resume-a-session) can sa
 
 Projects, tasks and history live in `$XDG_STATE_HOME/atowm/tasks.json`. The default state directory is `~/.local/state`.
 
+## Clipboard history
+
+Clipboard history is off by default. Enable it and start a new session. The other values are the defaults.
+
+```nix
+programs.atowm.clipboard = {
+  enable = true;
+  images = true;
+  limit = 50;
+  minutes = 60;
+  maxBytes = 32 * 1024 * 1024;
+};
+```
+
+Press **Super+Shift+V**. Search for copied text, or for `image`, `link`, `code` or `pinned`. The selected row expands into a preview. **Enter** restores the original contents and closes the dialog, ready to paste.
+
+| Key | Action |
+| --- | --- |
+| Ctrl+↑ ↓, Ctrl+Page Up / Down, Ctrl+Home / End | Scroll the preview without moving the selection |
+| Tab / Shift+Tab | Cycle through search, Restore, Pin and Delete |
+| Ctrl+P | Pin or unpin the selected entry |
+| Delete | Remove the selected entry. In search, it first edits selected text or text after the cursor |
+| Ctrl+Shift+P | Pause or resume recording. The title shows when history is paused |
+| Ctrl+Shift+Delete, then Enter | Clear everything, including pins |
+
+History stays in memory, is shared across workspaces and ends with the session. Copying the same content again moves it to the top and keeps its pin. Pinned entries never expire but count toward both limits, so a new copy is skipped when pins leave no room. Deleting or clearing leaves the current clipboard untouched.
+
+Only the regular clipboard is recorded, never the primary selection. Offers that a password manager marks as sensitive are skipped. **Some apps copy secrets without marking them**, so pause history first.
+
+Text entries hold up to 256 KiB of UTF-8 and restore byte for byte. Images must be PNG or JPEG, up to 8 MiB and 32 megapixels. Set `images = false;` to record text only.
+
 ## Notifications
 
 Switching workspaces keeps previews and their timers running. A dialog or keyboard guide hides the stack and pauses its timers. When it closes, existing previews resume with their remaining time and new arrivals get their full duration. Messages you read in the inbox, dismiss or acknowledge stay out of the stack.

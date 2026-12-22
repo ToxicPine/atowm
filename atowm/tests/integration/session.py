@@ -18,6 +18,8 @@ from types import SimpleNamespace
 from unittest.mock import ANY, Mock, patch
 
 import cairo
+from atowm.clipboard.dialog import ClipboardDialog
+from atowm.clipboard.history import Policy as ClipboardPolicy
 from atowm.integrations.waterfall import NAME, PATH
 from atowm.model import Catalogue, Launch, Task, Timer, terminal_command, uid
 from atowm.notifications.feed import Notice, Policy
@@ -38,7 +40,7 @@ from atowm.status.state import Radio
 from atowm.status.topbar import BarOptions, TopBar
 from atowm.theme import COLORS, NOTICE, chrome, load_theme
 from atowm.ui import glyphs
-from atowm.ui.bindings import Gdk, Gio, GLib, Gtk, Layer, Pango
+from atowm.ui.bindings import Gdk, GdkPixbuf, Gio, GLib, Gtk, Layer, Pango
 from atowm.ui.guide_surface import GuideSurface, application_icon
 from atowm.ui.overlay import Overlay
 from atowm.ui.widgets import Wheel
@@ -66,6 +68,190 @@ def pump(until: Callable[[], object], message: str, *, timeout: float = 10) -> N
             return
         time.sleep(0.01)
     raise RuntimeError(message)
+
+
+def exercise_clipboard() -> None:
+    history = shell.clipboard
+    assert history and not history.items
+    sway.command("bindsym --no-repeat Mod4+Shift+v nop atowm-clipboard")
+    shortcut = ("-M", "logo", "-M", "shift", "-k", "v", "-m", "shift", "-m", "logo")
+
+    def copy(data: bytes, mime: str = "text/plain") -> None:
+        subprocess.run(["wl-copy", "--type", mime], input=data, check=True)
+        pump(lambda: history.items and history.items[0].data == data, "Missing clipboard offer")
+
+    def open_dialog() -> ClipboardDialog:
+        keys(*shortcut)
+        pump(lambda: isinstance(shell.prompt, ClipboardDialog), "Clipboard did not open")
+        assert isinstance(shell.prompt, ClipboardDialog)
+        return shell.prompt
+
+    subprocess.run(["wl-copy", "--sensitive"], input=b"private", check=True)
+    subprocess.run(["wl-copy", "--primary"], input=b"selection", check=True)
+    copy(b"I'll bring the USB-C adapter. Can you grab the spare display cable?")
+    assert len(history.items) == 1
+    png = (Path(chrome.__file__).parent / "art" / "meridian.png").read_bytes()
+    # The thumbnail should outlive its decoder without waiting for cyclic GC.
+    loader = GdkPixbuf.PixbufLoader.new_with_type("png")
+    decoder = weakref.ref(loader)
+    with patch.object(GdkPixbuf.PixbufLoader, "new_with_type", lambda _, source=loader: source):
+        copy(png, "image/png")
+    del loader
+    assert decoder() is None
+    assert history.items[0].thumbnail and history.items[0].thumbnail.get_height() <= 112
+    code = b'output "DP-1" {\n    mode 3840x2160\n    scale 1.5\n    position 1536 0\n}\n'
+    copy(code)
+    copy(b"https://github.com/ToxicPine/atowm/pull/48")
+    dialog = open_dialog()
+    assert dialog.chosen and not dialog.chosen.preview
+    keys("-M", "ctrl", "-k", "Down", "-m", "ctrl")
+    assert dialog.index == 0 and dialog.window.get_focus() == dialog.entry
+    keys("-k", "Down")
+    assert dialog.chosen and dialog.chosen.clip.data == code
+    assert dialog.chosen.title.get_text() == 'output "DP-1" {'
+    pump(dialog.chosen.reveal.get_child_revealed, "Clipboard preview did not expand")
+    code_row = dialog.chosen
+    keys("-k", "Up")
+    assert code_row.title.get_text() == 'output "DP-1" { …'
+    keys("-k", "Down")
+    pump(code_row.reveal.get_child_revealed, "Clipboard preview did not reopen")
+    assert dialog.body.get_allocated_width() == 588
+    detail = dialog.chosen.reveal.get_child()
+    assert isinstance(detail, Gtk.Box)
+    assert detail.get_children()[0].get_allocated_height() == 4 * 22
+    keys("-k", "Tab", "-k", "Tab", "-k", "Return")
+    assert dialog.chosen.clip.pinned
+    copy(b"new arrival")
+    assert dialog.chosen.clip.data == code
+    keys("scale 1.5")
+    assert len(dialog.matches) == 1 and dialog.chosen.clip.data == code
+    keys("-k", "Return")
+    pump(lambda: shell.prompt is None, "Restore did not close history")
+    assert subprocess.check_output(["wl-paste", "-n"]) == code
+    pump(lambda: history.items[0].data == code, "Restored entry did not move to the top")
+    assert len(history.items) == 5 and history.items[0].pinned
+    dialog = open_dialog()
+    keys("image", "-k", "Return")
+    pump(lambda: shell.prompt is None, "Image restore did not close history")
+    assert subprocess.check_output(["wl-paste", "-n", "-t", "image/png"]) == png
+    pump(lambda: history.items[0].data == png, "Restored image was not observed")
+    dialog = open_dialog()
+    keys("-k", "Delete")
+    assert all(clip.data != png for clip in history.items)
+    pause = ("-M", "ctrl", "-M", "shift", "-k", "p", "-m", "shift", "-m", "ctrl")
+    keys(*pause)
+    assert history.paused
+    subprocess.run(["wl-copy"], input=b"not retained", check=True)
+    keys(*pause)
+    copy(b"after pause")
+    assert all(clip.data != b"not retained" for clip in history.items)
+    keys("-M", "ctrl", "-M", "shift", "-k", "Delete", "-m", "shift", "-m", "ctrl")
+    assert dialog.confirm and history.items
+    keys("-k", "Return")
+    assert not history.items and not dialog.matches and not dialog.chosen
+    keys(*shortcut)
+    pump(lambda: shell.prompt is None, "Clipboard shortcut did not toggle")
+    # Scrolling a preview must leave both the selected clip and search focus intact.
+    long_line = b"x" * 5000 + b" unabridged"
+    copy(long_line)
+    copy(b"Header\n" + b"\n".join(f"Line {i}".encode() for i in range(20)))
+    dialog = open_dialog()
+    assert dialog.chosen and dialog.chosen.preview
+    view = dialog.chosen.preview.get_vadjustment()
+    assert view.get_value() == 0 and view.get_page_size() == 4 * 22
+
+    def scroll(key: str) -> None:
+        keys("-M", "ctrl", "-k", key, "-m", "ctrl")
+        assert dialog.window.get_focus() == dialog.entry
+
+    scroll("Down")
+    assert view.get_value() == 22
+    scroll("Page_Down")
+    assert view.get_value() == 22 + view.get_page_size()
+    scroll("Page_Up")
+    scroll("Up")
+    assert view.get_value() == 0 and dialog.index == 0
+    keys("-k", "Down")
+    assert dialog.chosen.clip.data == long_line and dialog.chosen.preview
+    pump(dialog.chosen.reveal.get_child_revealed, "Long single line did not expand")
+    view = dialog.chosen.preview.get_vadjustment()
+    assert view.get_upper() > view.get_page_size() and view.get_value() == 0
+    scroll("End")
+    assert view.get_value() == view.get_upper() - view.get_page_size()
+    body = dialog.chosen.preview.get_child()
+    assert isinstance(body, Gtk.TextView)
+    buffer = body.get_buffer()
+    assert buffer.get_text(*buffer.get_bounds(), False).endswith("unabridged")
+    # Park the row during filtering without keeping a TextView for every hit.
+    long_row = dialog.chosen
+    end = view.get_value()
+    dialog.entry.set_text("Header")
+    pump(lambda: long_row.preview is None, "Filtered preview kept its text layout")
+    dialog.entry.set_text("")
+    keys("-k", "Down")
+    pump(long_row.reveal.get_child_revealed, "Long preview did not reopen")
+    assert dialog.chosen is long_row and long_row.preview
+    view = long_row.preview.get_vadjustment()
+    assert view.get_value() == end
+    scroll("Home")
+    assert view.get_value() == 0 and dialog.chosen.clip.data == long_line
+    keys("-k", "Return")
+    pump(lambda: shell.prompt is None, "Long text restore did not close history")
+    assert subprocess.check_output(["wl-paste", "-n"]) == long_line
+    pump(lambda: history.items[0].data == long_line, "Missing restored long line")
+    copy(png, "image/png")
+    for i in range(4):
+        copy(f"Recent {i}".encode())
+
+    # A 720p display at 1.75× has 411 logical pixels. Refitting a full
+    # list must leave room for the selected preview and its action strip.
+    monitor = shell.window.get_display().get_monitor(0)
+    assert monitor
+    original = monitor.get_geometry()
+    try:
+        sway.command("output HEADLESS-1 mode 1280x720 scale 1.75")
+        pump(lambda: monitor.get_geometry().height == 411, "Output did not shrink")
+        dialog = open_dialog()
+        dialog.rows.fit(dialog.limit)
+        assert dialog.scroll.get_max_content_height() == dialog.limit
+
+        def visible() -> bool:
+            row = dialog.rows.get_selected_row()
+            if not row or not dialog.chosen or not dialog.chosen.reveal.get_child_revealed():
+                return False
+            rect = row.get_allocation()
+            page = dialog.scroll.get_vadjustment()
+            start = rect.y - page.get_value()
+            return start >= 0 and start + rect.height <= page.get_page_size()
+
+        dialog.select(4)
+        pump(visible, "Image preview clipped the clipboard actions")
+        check_centered(dialog)
+        assert dialog.chosen and dialog.chosen.clip.data == png
+        assert 1 < dialog.chosen.image.get_allocated_height() < 112
+        offset = dialog.chosen.image.translate_coordinates(dialog.chosen.title, 0, 0)
+        assert offset and offset[0] == 0, "Image preview must align with the headline"
+        scroll("Down")
+        assert dialog.index == 4
+        keys("-k", "Down")
+        pump(visible, "Long text clipped the clipboard actions")
+        assert dialog.chosen.clip.data == long_line and dialog.chosen.preview
+        # Simulate the narrower frame requested on an 800×600 display at 1.5×.
+        dialog.body.set_size_request(501, -1)
+        pump(lambda: dialog.body.get_allocated_width() == 501, "Clipboard kept its old width")
+        across = dialog.chosen.preview.get_hadjustment()
+        assert across.get_upper() == across.get_page_size()
+        view = dialog.chosen.preview.get_vadjustment()
+        scroll("End")
+        assert view.get_value() > 0 and view.get_value() + view.get_page_size() == view.get_upper()
+        assert dialog.index == 5 and visible()
+        keys("-k", "Escape")
+        pump(lambda: shell.prompt is None, "Small clipboard did not close")
+    finally:
+        sway.command(f"output HEADLESS-1 mode {original.width}x{original.height} scale 1")
+        pump(lambda: monitor.get_geometry().height == original.height, "Output did not recover")
+    history.clear()
+    print("Clipboard text, image, scrolling, filtering, pinning, restore, pause and clear passed")
 
 
 def exercise_network() -> None:
@@ -4548,6 +4734,7 @@ with (
         {"Terminal": ["kitty", "bash", "--norc"]},
         status_items=["waterfall", "waterfall"],
         max_docked_rows=2,
+        clipboard=ClipboardPolicy(enable=True),
     )
     assert "ATOWM_LOGIN_ANIMATION" not in os.environ
     report.assert_called_once_with("Could not save Home workspace", "Disk full")
@@ -4557,6 +4744,7 @@ try:
     assert shell.current in Catalogue().tasks
     surfaces = [shell.window, *(bar.window for bar in shell.bars.views.values())]
     pump(lambda: all(w.get_opacity() == 1 for w in surfaces), "login fade did not complete")
+    exercise_clipboard()
     exercise_network()
     exercise_glyphs()
     exercise_topbar()

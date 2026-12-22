@@ -1,7 +1,7 @@
 { lib, callPackage, stdenvNoCC, makeWrapper, python3, gtk3, gtk-layer-shell
 , gobject-introspection, sway-unwrapped, grim, pipewire, wireplumber, systemd, brightnessctl, ddcutil, gitMinimal, iw, util-linux
 , kitty, adwaita-icon-theme, gsettings-desktop-schemas, wrapGAppsHook3
-, openssh
+, openssh, wl-clipboard
 , pythonSet }:
 let
   viewer = callPackage ../viewer/package.nix { inherit pythonSet; };
@@ -10,7 +10,7 @@ let
   env = pythonSet.mkVirtualEnv "atowm-env" { atowm = [ ]; };
   desktopData = lib.makeSearchPath "share" [ kitty adwaita-icon-theme ];
   tools = [ sway-unwrapped grim pipewire wireplumber systemd brightnessctl ddcutil gitMinimal iw util-linux kitty
-    openssh viewer ];
+    openssh viewer wl-clipboard ];
 in stdenvNoCC.mkDerivation {
   pname = "atowm";
   version = (builtins.fromTOML (builtins.readFile ./pyproject.toml)).project.version;

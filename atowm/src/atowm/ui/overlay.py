@@ -219,6 +219,23 @@ class VerticalScroll(Gtk.ScrolledWindow):
         self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.set_overlay_scrolling(False)
 
+    def scroll_key(self, key: int, step: int) -> bool:
+        adjustment = self.get_vadjustment()
+        page = adjustment.get_page_size()
+        if key in (Gdk.KEY_Home, Gdk.KEY_End):
+            adjustment.set_value(0 if key == Gdk.KEY_Home else adjustment.get_upper() - page)
+            return True
+        delta = {
+            Gdk.KEY_Up: -step,
+            Gdk.KEY_Down: step,
+            Gdk.KEY_Page_Up: -page,
+            Gdk.KEY_Page_Down: page,
+        }.get(key)
+        if delta:
+            adjustment.set_value(adjustment.get_value() + delta)
+            return True
+        return False
+
     def reveal(self, row: Gtk.Widget, header: Gtk.Widget | None = None) -> None:
         rect = row.get_allocation()
         top = header.get_allocation().y if header else rect.y

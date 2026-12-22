@@ -19,6 +19,7 @@ class PickerRows(Gtk.ListBox):
     def __init__(self, scroll: Results) -> None:
         super().__init__()
         self.scroll = scroll
+        self.expanding = False
         self.entries: list[tuple[object, Gtk.ListBoxRow]] = []
         self.filtered: dict[int, tuple[object, Gtk.ListBoxRow]] | None = None
         self.set_name("pickerRows")
@@ -119,7 +120,8 @@ class PickerRows(Gtk.ListBox):
                 break
             used += height
             count += 1
-        self.scroll.set_max_content_height(used or limit)
+        # Expanding rows need the full budget even when the closed rows fit exactly.
+        self.scroll.set_max_content_height(limit if self.expanding else used or limit)
         self.scroll.fit(scrollable=count < len(self.entries))
         return max(1, count)
 

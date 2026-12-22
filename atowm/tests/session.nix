@@ -1,7 +1,7 @@
 { runCommand, atowm, remote, viewer, sway, makeFontsConf, dejavu_fonts, dbus, mesa, pipewire, wireplumber
 , stdenv, wayland, wayland-scanner, wayland-protocols, wlroots_0_20, libxkbcommon
 , gdk-pixbuf, librsvg, orbitron, jetbrains-mono
-, gtk3, gtk-layer-shell, gtk-vnc, gobject-introspection, grim, wtype, util-linux, kitty, xmessage, gitMinimal, libnotify }:
+, gtk3, gtk-layer-shell, gtk-vnc, gobject-introspection, grim, wl-clipboard, wtype, util-linux, kitty, xmessage, gitMinimal, libnotify }:
 let
   probe = runCommand "atowm-placement-probe" {
     nativeBuildInputs = [ stdenv.cc wayland-scanner ];
@@ -25,7 +25,7 @@ let
   '';
 in runCommand "atowm-session-test" {
   nativeBuildInputs = [
-    atowm remote viewer sway dbus libnotify grim wtype util-linux kitty xmessage gitMinimal gobject-introspection
+    atowm remote viewer sway dbus libnotify grim wl-clipboard wtype util-linux kitty xmessage gitMinimal gobject-introspection
     atowm.devEnv probe
   ];
   buildInputs = [ gtk3 gtk-layer-shell gtk-vnc ];
