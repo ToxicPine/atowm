@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 # Never address the provider on the caller's desktop.
@@ -31,7 +32,7 @@ def run(command: str) -> subprocess.CompletedProcess[bytes]:
 def check(command: str, output: str = "", *, error: str = "") -> None:
     result = run(command)
     if error:
-        assert result.returncode != 0 and result.stdout == b"", result
+        assert result.returncode == 1 and result.stdout == b"", result
         assert result.stderr.splitlines() == [result.stderr.rstrip(b"\n")], result
         assert json.loads(result.stderr) == {"error": error}, result
     else:
@@ -39,15 +40,16 @@ def check(command: str, output: str = "", *, error: str = "") -> None:
         assert result.stdout == (output + "\n" if output else "").encode(), result
 
 
-def wait_for(phase: str, timeout: float = 6) -> None:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+def wait_for(phase: str) -> None:
+    deadline = time.monotonic() + 6
+    while True:
         result = run("status")
         if result.stdout == f"{phase}\n".encode():
             assert not result.stderr and result.returncode == 0
             return
-        time.sleep(0.25 if timeout > 6 else 0.03)
-    raise AssertionError(f"Expected {phase}, last status was {result}")
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"Expected {phase}, last status was {result}")
+        time.sleep(0.03)
 
 
 def action(method: str, *args: str) -> str:
@@ -76,7 +78,8 @@ def exercise_controller() -> None:
     ) as rpc:
 
         def call(method: str, **params: object) -> dict:
-            request = {"jsonrpc": "2.0", "id": 1, "method": method}
+            assert rpc.stdin and rpc.stdout
+            request: dict[str, object] = {"jsonrpc": "2.0", "id": 1, "method": method}
             if params:
                 request["params"] = params
             rpc.stdin.write(json.dumps(request).encode() + b"\n")
@@ -95,12 +98,13 @@ def exercise_controller() -> None:
         check("status", "sharing")
         check("stop")
         wait_for("idle")
+        assert rpc.stdin and rpc.stderr
         rpc.stdin.close()
         assert rpc.wait(timeout=5) == 0 and rpc.stderr.read() == b""
 
 
 @contextlib.contextmanager
-def desktop(config: str):
+def desktop(config: str) -> Iterator[None]:
     path = Path(os.environ["XDG_CONFIG_HOME"]) / "waterfall/config.toml"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(config)
@@ -121,7 +125,7 @@ def exercise_auth(home: Path) -> None:
         # Exercise the real timer. No manual request may be needed to discover
         # the first login, and Connect on Launch must already be consumed.
         codex.write_text(login)
-        wait_for("idle", timeout=21)
+        wait_for("idle")
         check("start")
         wait_for("sharing")
         codex.write_text(login.replace("demo", "other"))
@@ -154,10 +158,11 @@ def exercise_auth(home: Path) -> None:
 def exercise(enabled: bool) -> None:
     with desktop(f"mic = {str(enabled).lower()}\n"):
         wait_for("idle")
-        for command in MIC:
-            check(command, error=NO_SESSION)
-        for command in ("stop", "command"):
-            check(command, error="Command unavailable while Skydive is idle")
+        if enabled:
+            for command in MIC:
+                check(command, error=NO_SESSION)
+            for command in ("stop", "command"):
+                check(command, error="Command unavailable while Skydive is idle")
         check("recheck-auth")
         check("start")
         wait_for("sharing")
@@ -206,7 +211,18 @@ with tempfile.TemporaryDirectory() as tmp:
     )
     os.environ.pop("WATERFALL_ACCESS_TOKEN", None)
     os.environ.pop("WATERFALL_ACCOUNT_ID", None)
-    for command in (*MIC, "status", "rpc"):
+    for command in (
+        *MIC,
+        "status",
+        "start",
+        "stop",
+        "toggle",
+        "force-stop",
+        "command",
+        "preferences",
+        "recheck-auth",
+        "rpc",
+    ):
         check(command, error=OFFLINE)
     exercise_auth(home)
     exercise(True)

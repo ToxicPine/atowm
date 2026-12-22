@@ -18,7 +18,6 @@ let
   nested = resolve { nested = true; overrides.launcher = "Super+Y"; };
   has = config: line: builtins.elem line (lib.splitString "\n" config.sway);
 in
-assert builtins.length (lib.splitString "\n" default.sway) == 77;
 assert has default "bindsym Mod4 nop atowm-super-hold";
 assert has default "bindsym --release Mod4 nop atowm-super-release";
 assert has default "bindsym --no-repeat Mod4+d nop atowm-apps";

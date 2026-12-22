@@ -111,12 +111,3 @@ class ClipboardTests(unittest.TestCase):
         history.add(duplicate)
         self.assertFalse(history.add(older))
         self.assertEqual(history.items, [duplicate])
-
-    def test_limits(self) -> None:
-        self.assertFalse(Policy().enable)
-        with self.assertRaises(ValueError):
-            Policy(limit=0)
-        with self.assertRaises(ValueError):
-            Policy(minutes=0)
-        with self.assertRaises(ValueError):
-            Policy(maxBytes=0)

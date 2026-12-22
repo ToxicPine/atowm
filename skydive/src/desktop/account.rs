@@ -129,9 +129,18 @@ impl Monitor {
         watching: Watching,
         last_full: Instant,
     ) -> Option<Inspection> {
+        let interval = Duration::from_secs(15);
+        // Exercise automatic login discovery on the offline desktop without
+        // waiting for a production polling interval on every run.
+        #[cfg(test)]
+        let interval = if watching == Watching::SignedOut && offline::MOCK.get().is_some() {
+            Duration::from_millis(500)
+        } else {
+            interval
+        };
         let inspection = tokio::select! {
             _ = requests.recv() => Inspection::Full,
-            _ = tokio::time::sleep(Duration::from_secs(15)) => watching.poll(last_full.elapsed()),
+            _ = tokio::time::sleep(interval) => watching.poll(last_full.elapsed()),
         };
         (!requests.is_closed()).then_some(inspection)
     }

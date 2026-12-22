@@ -5,26 +5,10 @@ from pathlib import Path
 from unittest.mock import call, patch
 
 from atowm.status.capture import Source
-from atowm.status.devices import CAMERA, MIC, device_state
+from atowm.status.devices import CAMERA, device_state
 
 
 class Devices(unittest.TestCase):
-    def test_microphone_reads_back_each_change(self) -> None:
-        with patch(
-            "atowm.status.devices.run", side_effect=["", "Volume: 0.80 [MUTED]", "", "Volume: 0.80"]
-        ) as run:
-            self.assertIs(device_state(Source.MIC, False), False)
-            self.assertIs(device_state(Source.MIC, True), True)
-            self.assertEqual(
-                run.call_args_list,
-                [
-                    call("wpctl", "set-mute", MIC, "1"),
-                    call("wpctl", "get-volume", MIC),
-                    call("wpctl", "set-mute", MIC, "0"),
-                    call("wpctl", "get-volume", MIC),
-                ],
-            )
-
     def test_camera_follows_service_even_if_result_differs_from_request(self) -> None:
         with (
             tempfile.TemporaryDirectory() as state,

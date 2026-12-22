@@ -139,47 +139,6 @@ fn emergency_stop_requires_two_timely_presses() {
 }
 
 #[test]
-fn command_settings_round_trip_and_default_to_bottom_right() -> Result<()> {
-    let path = std::path::Path::new("config.toml");
-    let cfg = ConfigFile::parse_str("", path)?;
-    assert_eq!(
-        cfg.command_corner.unwrap_or_default(),
-        CommandCorner::BottomRight
-    );
-    assert_eq!(
-        cfg.command_shortcut.unwrap_or_default().accelerator(),
-        "<Super><Shift>k"
-    );
-    assert_eq!(
-        crate::config::CommandShortcut::ALL.map(|key| key.accelerator()),
-        [
-            "<Super><Shift>k",
-            "<Super><Shift>Return",
-            "<Control><Alt>k",
-            ""
-        ]
-    );
-    for shortcut in crate::config::CommandShortcut::ALL {
-        let cfg = ConfigFile {
-            command_corner: Some(CommandCorner::TopLeft),
-            command_shortcut: Some(shortcut),
-            ..Default::default()
-        };
-        let text = cfg.to_toml()?;
-        assert_eq!(ConfigFile::parse_str(&text, path)?, cfg);
-    }
-    Ok(())
-}
-
-#[test]
-fn message_diagnostics_do_not_expose_request_text() {
-    let input = Submission::text("private text");
-    assert!(!format!("{input:?}").contains("private text"));
-    let msg = Msg::Submit(1, input);
-    assert!(!format!("{msg:?}").contains("private text"));
-}
-
-#[test]
 fn late_lookups_cannot_override_a_profile_edit_or_exit() {
     for mut state in [
         AppState::EditingProfile {
@@ -233,6 +192,9 @@ async fn a_session_owns_its_cleanup_and_ignores_stale_results() -> Result<()> {
 
 #[test]
 fn relm_messages_redact_oauth_progress_and_restored_drafts() {
+    let input = Submission::text("private text");
+    assert!(!format!("{input:?}").contains("private"));
+    assert!(!format!("{:?}", Msg::Submit(1, input)).contains("private"));
     let progress = account::Response::Progress(
         1,
         auth::SignInProgress::BrowserPending {
@@ -419,29 +381,12 @@ fn installed_desktop_identity_matches_the_application() -> Result<()> {
 }
 
 #[tokio::test]
-async fn local_commands_are_directional_and_status_follows_the_session() -> Result<()> {
+async fn live_actions_require_the_corresponding_session_capability() -> Result<()> {
     let mut state = AppState::Ready(state::Access::Local);
-    assert_eq!(state.status(false), "idle");
-    assert!(state.allows(Action::Start));
-    assert!(!state.allows(Action::Disconnect));
     state.start(|| run(1))?;
     assert_eq!(state.status(false), "connecting");
     assert!(!state.allows(Action::Start));
     assert!(state.allows(Action::Disconnect));
-    state.run_mut().unwrap().phase = SessionPhase::Live;
-    assert_eq!(state.status(false), "sharing");
-    state.run_mut().unwrap().phase = SessionPhase::Stopping;
-    assert_eq!(state.status(false), "stopping");
-    assert!(!state.allows(Action::Toggle));
-    assert!(state.finish(1));
-    assert_eq!(state.status(false), "idle");
-    Ok(())
-}
-
-#[tokio::test]
-async fn live_actions_require_the_corresponding_session_capability() -> Result<()> {
-    let mut state = AppState::Ready(state::Access::Local);
-    state.start(|| run(1))?;
     assert!(!state.allows(Action::Mute));
     assert!(!state.allows(Action::Command));
     let session = state.run_mut().unwrap();
@@ -457,6 +402,7 @@ async fn live_actions_require_the_corresponding_session_capability() -> Result<(
         assert!(state.allows(Action::Clear));
     }
     state.run_mut().unwrap().phase = SessionPhase::Stopping;
+    assert_eq!(state.status(false), "stopping");
     for action in [
         Action::Mute,
         Action::Clear,

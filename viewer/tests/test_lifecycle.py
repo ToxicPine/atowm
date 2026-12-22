@@ -15,44 +15,25 @@ class ViewerLifecycle(unittest.TestCase):
         state.live()
         self.assertEqual(state.retry(pending=False), 1)
 
-    def test_requests_coalesce_and_accepted_close_survives_reconnects(self) -> None:
-        state = Lifecycle(starting=False)
-        state.request_close()
-        state.request_close()
-        self.assertFalse(state.take_close())
-        self.assertTrue(state.expected)
-        state.live()
-        self.assertTrue(state.take_close())
-        state.request_close()
-        self.assertFalse(state.take_close())
-        state.retry(pending=False)
-        state.replied("last")
-        for _ in range(5):
-            state.retry(pending=False)
-        state.live()
-        self.assertFalse(state.take_close())
-        self.assertTrue(state.expected)
-
-    def test_lost_reply_is_never_replayed_and_cannot_hide_a_later_loss(self) -> None:
-        state = Lifecycle(starting=False)
-        state.live()
-        for result in ("other", CloseError()):
-            state.request_close()
-            self.assertTrue(state.take_close())
-            state.replied(result)
-            state.retry(pending=False)
-            state.live()
-            self.assertFalse(state.take_close())
-            self.assertFalse(state.expected)
-
-    def test_already_gone_finishes_quietly(self) -> None:
-        state = Lifecycle(starting=False)
-        state.live()
-        state.request_close()
-        self.assertTrue(state.take_close())
-        state.replied("gone")
-        self.assertEqual(state.phase, "gone")
-        self.assertTrue(state.expected)
+    def test_only_a_close_of_the_last_window_explains_a_later_disconnect(self) -> None:
+        for result in ("last", "gone", "other", CloseError()):
+            with self.subTest(result=result):
+                state = Lifecycle(starting=False)
+                state.request_close()
+                state.request_close()
+                self.assertIsNone(state.take_close())
+                state.live()
+                self.assertIsNotNone(state.take_close())
+                state.request_close()
+                self.assertIsNone(state.take_close())
+                state.retry(pending=False)
+                state.replied(result)
+                if result == "gone":
+                    self.assertEqual(state.phase, "gone")
+                else:
+                    state.live()
+                self.assertIsNone(state.take_close())
+                self.assertEqual(state.expected, result in ("last", "gone"))
 
     def test_receipt_may_precede_the_reply_and_never_matches_a_new_close(self) -> None:
         state = Lifecycle(starting=False)

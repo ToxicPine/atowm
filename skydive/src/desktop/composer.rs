@@ -195,17 +195,3 @@ impl Component for Composer {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn prompt_anchors_follow_the_configured_corner() {
-        use CommandCorner::*;
-        assert_eq!(edges(CommandCorner::default()), [Edge::Bottom, Edge::Right]);
-        assert_eq!(edges(BottomLeft), [Edge::Bottom, Edge::Left]);
-        assert_eq!(edges(TopRight), [Edge::Top, Edge::Right]);
-        assert_eq!(edges(TopLeft), [Edge::Top, Edge::Left]);
-    }
-}

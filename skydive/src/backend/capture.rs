@@ -219,15 +219,6 @@ pub(crate) fn prepare_frame_from_rgba(
     Ok(frame)
 }
 
-#[cfg(test)]
-pub(crate) fn encode_rgba(
-    image: RgbaImage,
-    screen: Screen,
-    dimensions: Option<Dimensions>,
-) -> Result<Vec<u8>> {
-    prepare_frame_from_rgba(&image, screen, dimensions)?.jpeg()
-}
-
 pub(super) fn prepare_frame_from_ppm(
     data: Vec<u8>,
     screen: Screen,

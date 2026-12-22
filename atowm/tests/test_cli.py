@@ -1,139 +1,124 @@
+"""Drive both CLI entry points through a real workspace socket."""
+
 import io
 import json
 import os
 import sys
+import tempfile
 import unittest
-from unittest.mock import patch
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import Mock, patch
 
-from atowm.__main__ import cli, main
+from atowm.__main__ import cli
+from atowm.model import Catalogue, Task
+from atowm.scopes.control import Control
+from atowm_common.protocol import NotPlaced, OutcomeUnknown
 from atowm_tools.cli import main as hook
 
 
-class ControllerOutput(unittest.TestCase):
-    def test_history_and_report_streams(self) -> None:
-        offline = '{"error": "SSH is not connected"}'
-        local = '{"error": "This workspace is local"}'
-        refused = '{"error": "Invalid or expired scope"}'
-        lost = '{"error": "Lost broker reply. Inspect state before retrying.", "outcome": "unknown"}'
-        for name, run in (("atowm", cli), ("atowmctl", hook)):
-            for args, reply, code, out, err in (
-                (["refresh-apps"], b'{"result":null}', 0, "", ""),
-                (["refresh-apps"], offline.encode(), 1, "", offline),
-                (["refresh-apps"], local.encode(), 1, "", local),
-                (["refresh-apps", "host"], b"", 2, "", '{"error": "unrecognized arguments: host"}'),
-                (["remember", "--", "vim", "forecast.py"], b'{"result":null}', 0, "", ""),
-                (
-                    ["remember", "--cwd"],
-                    b"",
-                    2,
-                    "",
-                    '{"error": "argument --cwd: expected one argument"}',
-                ),
-                (["remember"], refused.encode(), 1, "", refused),
-                (["remember"], b"", 1, "", lost),
-                (["title", "Weather"], b'{"result":"Active"}', 0, "Active\n" if run is cli else "", ""),
-            ):
-                with (
-                    self.subTest(name=name, args=args, reply=reply),
-                    patch.object(sys, "argv", [name, *args]),
-                    patch.object(sys, "stdout", new_callable=io.StringIO) as stdout,
-                    patch.object(sys, "stderr", new_callable=io.StringIO) as stderr,
-                    patch.dict(os.environ, ATOWM_SOCKET="/test", ATOWM_TOKEN="remote"),
-                    patch("socket.socket") as socket,
-                ):
-                    client = socket.return_value.__enter__.return_value
-                    client.makefile.return_value.__enter__.return_value.readline.return_value = reply
-                    if code:
-                        with self.assertRaises(SystemExit) as exit:
-                            run()
-                        self.assertEqual(exit.exception.code, code)
-                    else:
-                        run()
-                    self.assertEqual(stdout.getvalue(), out)
-                    self.assertEqual(stderr.getvalue(), err + "\n" if err else "")
-                    self.assertEqual(client.sendall.call_count, 0 if code == 2 else 1)
+class Controller(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.task = Task("t", "Demo", "", str(self.root), ["kitty"])
+        self.shell = Mock(catalogue=Catalogue(self.root))
+        self.shell.change.side_effect = Task.update
+        self.shell.activity.worktrees.branch.return_value = ""
+        self.broker = Control(self.root / "sock", self.shell, lambda f: f())
+        self.broker.start()
+        self.addCleanup(self.broker.close)
+        self.enterContext(patch.dict(os.environ, self.broker.grant(self.task)))
 
+    def invoke(self, name: str, *args: str, code: int = 0) -> str:
+        with (
+            patch.object(sys, "argv", [name, *args]),
+            redirect_stdout(io.StringIO()) as out,
+            redirect_stderr(io.StringIO()) as err,
+        ):
+            try:
+                (cli if name == "atowm" else hook)()
+            except SystemExit as exit:
+                self.assertEqual(exit.code, code, args)
+            else:
+                self.assertEqual(code, 0, args)
+        if code:
+            self.assertEqual(out.getvalue(), "", args)
+            output = err.getvalue()
+        else:
+            self.assertEqual(err.getvalue(), "", args)
+            output = out.getvalue()
+            if name == "atowmctl":
+                self.assertEqual(output, "", args)
+        if code or args[0] == "status":
+            self.assertTrue(output.endswith("\n"), args)
+            self.assertEqual(len(output.splitlines()), 1, args)
+        return output
 
-def parse(*args: str) -> dict[str, object]:
-    with (
-        patch.object(sys, "argv", ["atowm", *args]),
-        patch("atowm.__main__.request", return_value=None) as send,
-    ):
-        main()
-        send.assert_called_once()
-        return send.call_args.args[0]
-
-
-class Status(unittest.TestCase):
-    def test_single_json_line(self) -> None:
-        result = {
-            "title": "Review café\nchanges",
+    def test_hooks_update_live_status_until_the_grant_is_revoked(self) -> None:
+        self.assertIn("lock required", json.loads(self.invoke("atowm", "status", code=1))["error"])
+        self.invoke("atowmctl", "lock")
+        self.assertEqual(self.invoke("atowm", "title", "--", "--Review café"), "Active\n")
+        with patch("atowm.model.time.time", return_value=1700000000.75):
+            self.invoke("atowmctl", "working")
+        self.invoke("atowmctl", "attention", "--", "-Continue?\nPlease confirm")
+        expected = {
+            "title": "--Review café",
             "pinned": False,
             "snoozed": False,
             "state": {"kind": "working", "started_at": 1700000000},
-            "attention": "Continue?\nPlease confirm",
+            "attention": "-Continue?\nPlease confirm",
         }
-        with (
-            patch.object(sys, "argv", ["atowm", "status"]),
-            patch.object(sys, "stdout", new_callable=io.StringIO) as stdout,
-            patch.object(sys, "stderr", new_callable=io.StringIO) as stderr,
-            patch("atowm.__main__.request", return_value=result) as send,
-        ):
-            cli()
-            send.assert_called_once_with({"op": "status"})
-            self.assertEqual(stderr.getvalue(), "")
-            self.assertEqual(stdout.getvalue().count("\n"), 1)
-            self.assertEqual(json.loads(stdout.getvalue()), result)
+        self.assertEqual(json.loads(self.invoke("atowm", "status")), expected)
+        self.invoke("atowmctl", "complete")
+        expected["state"] = {"kind": "complete"}
+        self.assertEqual(json.loads(self.invoke("atowm", "status")), expected)
+        self.invoke("atowmctl", "ack")
+        del expected["attention"]
+        self.assertEqual(json.loads(self.invoke("atowm", "status")), expected)
+        self.broker.forget(self.task)
+        self.assertIn("expired", json.loads(self.invoke("atowmctl", "lock", code=1))["error"])
 
-    def test_error_only_on_stderr(self) -> None:
-        for failure, message in (
-            (ValueError("Controller lock required"), "Controller lock required"),
-            (None, "Expected a workspace status from atowm"),
-        ):
-            with (
-                self.subTest(message=message),
-                patch.object(sys, "argv", ["atowm", "status"]),
-                patch.object(sys, "stdout", new_callable=io.StringIO) as stdout,
-                patch.object(sys, "stderr", new_callable=io.StringIO) as stderr,
-                patch("atowm.__main__.request", side_effect=failure, return_value=None),
-                self.assertRaises(SystemExit) as error,
+    def test_remember_survives_restart_with_literal_argv_and_caller_directory(self) -> None:
+        command = ["--", "--help", "two words", "", "a; $PATH"]
+        with patch.dict(os.environ, ATOWM_REMOTE_PATH="/work"):
+            for name, options, directory in (
+                ("atowmctl", [], os.getcwd()),
+                ("atowm", ["--cwd", str(self.root)], str(self.root.resolve())),
             ):
-                cli()
-            self.assertEqual(error.exception.code, 1)
-            self.assertEqual(stdout.getvalue(), "")
-            self.assertEqual(stderr.getvalue(), json.dumps({"error": message}) + "\n")
+                with self.subTest(name=name):
+                    self.assertEqual(self.invoke(name, "lock"), "")
+                    args = ("remember", "--title", "Resume me", *options, "--", *command)
+                    self.assertEqual(self.invoke(name, *args), "")
+                    (saved,) = Catalogue(self.root).history
+                    self.assertEqual(
+                        (saved.title, saved.cwd, saved.command), ("Resume me", directory, command)
+                    )
+                    self.assertEqual(self.invoke(name, "unlock"), "")
 
+    def test_usage_and_ambiguous_failures_never_repeat_an_edit(self) -> None:
+        self.invoke("atowmctl", "lock")
+        self.shell.change.side_effect = OutcomeUnknown("Lost\nreply")
+        for name in ("atowm", "atowmctl"):
+            with self.subTest(name=name):
+                error = self.invoke(name, "remember", "--cwd", code=2)
+                self.assertIn("--cwd", json.loads(error)["error"])
+                self.assertFalse(self.shell.catalogue.history)
+                error = self.invoke(name, "refresh-apps", code=1)
+                self.assertIn("local", json.loads(error)["error"])
+                error = self.invoke(name, "title", "New", code=1)
+                self.assertEqual(json.loads(error), {"error": "Lost\nreply", "outcome": "unknown"})
+                self.shell.change.assert_called_once()
+                self.shell.change.reset_mock()
+        self.shell.window_request.side_effect = NotPlaced("No target")
+        error = self.invoke("atowm", "tab", "--anchor", "42", "--", "kitty", code=1)
+        self.assertEqual(json.loads(error), {"error": "No target", "outcome": "not_placed"})
+        self.shell.window_request.assert_called_once()
 
-class Separators(unittest.TestCase):
-    def test_launch_commands(self) -> None:
-        for prefix in (
-            ("remember", "--title", "Review"),
-            ("tab",),
-            ("split", "horizontal"),
-        ):
-            with self.subTest(prefix=prefix):
-                command = ["kitty", "--title", "Two words", "--", "sh", "-c", ""]
-                self.assertEqual(parse(*prefix, "--", *command)["command"], command)
-                self.assertEqual(parse(*prefix, *command)["command"], command)
-                self.assertEqual(parse(*prefix, "--", "--", "--help")["command"], ["--", "--help"])
-
-    def test_remember_uses_the_callers_directory(self) -> None:
-        with patch.dict(os.environ, ATOWM_REMOTE_PATH="/work", ATOWM_TOKEN="local"):
-            self.assertEqual(parse("remember")["cwd"], os.getcwd())
-            self.assertEqual(parse("remember", "--", "agent")["cwd"], os.getcwd())
-            saved = parse("remember", "--cwd", "/work/link", "--", "agent")
-            self.assertEqual(saved["cwd"], "/work/link")
-
-    def test_text(self) -> None:
-        for prefix in (("title",), ("attention",), ("type", "42")):
-            with self.subTest(prefix=prefix):
-                self.assertEqual(parse(*prefix, "--", "--help")["value"], "--help")
-
-    def test_pointer_options(self) -> None:
-        self.assertEqual(parse("click", "42", "0", "10")["button"], "left")
-        self.assertEqual(parse("click", "42", "0", "10", "--double")["count"], 2)
-        self.assertEqual(parse("scroll", "42", "0", "10", "down")["steps"], 1)
-        self.assertEqual(
-            parse("drag", "42", "1", "2", "3", "4", "--button", "middle"),
-            dict(op="drag", window=42, x=1, y=2, end_x=3, end_y=4, button="middle"),
-        )
+    def test_forwarded_commands_keep_separators_and_empty_arguments(self) -> None:
+        self.invoke("atowmctl", "lock")
+        self.shell.window_request.return_value = None
+        for prefix in (("tab",), ("split", "horizontal")):
+            for command in (["kitty", "--", "two words", ""], ["--", "--help"]):
+                with self.subTest(prefix=prefix, command=command):
+                    self.assertEqual(self.invoke("atowm", *prefix, "--", *command), "")
+                    self.assertEqual(self.shell.window_request.call_args.args[1]["command"], command)

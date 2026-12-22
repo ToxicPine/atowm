@@ -107,30 +107,16 @@ mod tests {
         let saved = defaults.save(&edited, Some(&user), &user)?;
         assert_eq!(saved, edited);
         assert_eq!(defaults.load(Some(&user))?, edited);
-        let text = fs::read_to_string(&user)?;
-        assert!(!text.contains("command_corner"));
+        let patch = ConfigFile::load_from_path(&user)?;
+        assert_eq!(patch.command_corner, None);
+        assert_eq!(patch.wake_word.start_phrases, None);
+        assert_eq!(patch.wake_word.enabled, Some(false));
+        assert_eq!(patch.wake_word.chimes, Some(false));
         let next = system(dir.path(), "mic = true\nfps = 20\n")?;
         let updated = next.load(Some(&user))?;
         assert_eq!(updated.fps, Some(20.0));
         assert_eq!(updated.mic, Some(false));
         assert_eq!(updated.wake_word.chimes, Some(false));
-        Ok(())
-    }
-
-    #[test]
-    fn nested_edits_save_only_the_fields_that_changed() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        let defaults = system(dir.path(), "[wake_word]\nthreshold = 0.45")?;
-        let user = dir.path().join("user.toml");
-        fs::write(&user, "wake_word.enabled = true")?;
-        let mut edited = defaults.load(Some(&user))?;
-        assert_eq!(edited.wake_word.threshold, Some(0.45));
-        edited.wake_word.chimes = Some(false);
-        defaults.save(&edited, Some(&user), &user)?;
-        let patch = ConfigFile::load_from_path(&user)?;
-        assert_eq!(patch.wake_word.enabled, Some(true));
-        assert_eq!(patch.wake_word.threshold, None);
-        assert_eq!(patch.wake_word.chimes, Some(false));
         Ok(())
     }
 

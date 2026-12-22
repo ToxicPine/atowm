@@ -39,8 +39,13 @@ class Client(unittest.TestCase):
     def test_workspace_environment(self) -> None:
         with patch.dict(os.environ, {}, clear=True):
             self.assertIsNone(Target.from_environment())
-            for uri in ("ssh://dev", "ssh://me@[::1]:2222/a%20%3F%23%25"):
+            for uri in (
+                "ssh://dev",
+                "ssh://me@DevBox:2222/work/space here",
+                "ssh://me@[::1]:2222/a%20%3F%23%25",
+            ):
                 target = Target.parse(uri)
+                self.assertEqual(Target.parse(target.uri), target)
                 os.environ.update(target.environment())
                 self.assertEqual(Target.from_environment(), target)
             for field, value in (
@@ -86,9 +91,7 @@ class Client(unittest.TestCase):
         running = Event()
         communicate = subprocess.Popen.communicate
 
-        def blocked(
-            child: subprocess.Popen[bytes], payload: bytes, timeout: int
-        ) -> tuple[bytes, bytes]:
+        def blocked(child: subprocess.Popen[bytes], payload: bytes, timeout: int) -> tuple[bytes, bytes]:
             running.set()
             return communicate(child, payload, timeout)
 
@@ -116,22 +119,6 @@ class Client(unittest.TestCase):
             self.assertRaisesRegex(Rejected, "Update atowm-remote"),
         ):
             sessions(Target.parse("ssh://lab"))
-
-    def test_destination(self) -> None:
-        uri = "ssh://me@DevBox:2222/work/space here"
-        target = Target.parse(uri)
-        self.assertEqual(
-            target.environment(),
-            {
-                "ATOWM_SSH_DESTINATION": "me@DevBox",
-                "ATOWM_SSH_PORT": "2222",
-                "ATOWM_REMOTE_PATH": "/work/space here",
-            },
-        )
-        self.assertEqual(target.ssh()[-3:], ["--", "me@DevBox", "atowm-remote"])
-        self.assertEqual(Target.parse("ssh://[::1]").destination, "::1")
-        self.assertEqual(Target.parse("ssh://lab/a%20b%23").path, "/a b#")
-        self.assertEqual(Target.parse("ssh://lab").environment()["ATOWM_SSH_PORT"], "")
 
     def test_ssh_modes_keep_their_authentication_and_forwarding_rules(self) -> None:
         target = Target.parse("ssh://user@lab:2200")
@@ -178,27 +165,6 @@ class Client(unittest.TestCase):
             with self.subTest(invalid), self.assertRaises(ValueError):
                 Target.parse("ssh://" + invalid)
 
-    def test_ordinary_login_and_project_directory_need_no_remote_helper(self) -> None:
-        login = terminal.command(Target.parse("ssh://me@lab"))
-        self.assertEqual(login[:2], ["ssh", "-t"])
-        self.assertEqual(login[-2:], ["--", "me@lab"])
-        self.assertIn("-oControlPath=none", login)
-        self.assertIn("-oServerAliveInterval=5", login)
-        self.assertIn("-oServerAliveCountMax=2", login)
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder).resolve() / "space ' $(false) é"
-            path.mkdir()
-            shell = path.parent / "login"
-            shell.write_text(f"#!{sys.executable}\nimport os, sys\nprint(sys.argv[1], os.getcwd())\n")
-            shell.chmod(0o700)
-            target = Target.parse(f"ssh://lab{path}")
-            command = terminal.command(target)[-1]
-            self.assertNotIn("atowm-remote", command)
-            result = subprocess.check_output(
-                ["sh", "-c", command], env={**os.environ, "SHELL": str(shell)}, text=True
-            )
-            self.assertEqual(result.strip(), f"-l {path}")
-
     def test_project_check_and_kitty_agree_without_a_helper(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder).resolve() / "a ' $(false) é"
@@ -220,26 +186,46 @@ class Client(unittest.TestCase):
                 path.mkdir()
                 check_project(target, "none")
 
-    def test_terminal_runs_literal_arguments_in_the_saved_remote_directory(self) -> None:
-        with tempfile.TemporaryDirectory() as folder:
-            cwd = Path(folder).resolve() / "space ' $(false) é"
-            exe = "./saved command"
-            program = (exe, "", "a ; touch injected", "a $(false)", "a' b", "--", "last\n")
+    def test_saved_command_runs_once_across_directory_failure_and_lost_reply(self) -> None:
+        for probe in (41, 42):
+            with self.subTest(probe=probe), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder).resolve()
+                cwd = root / "space ' $(false) é"
+                target = Target.parse(f"ssh://lab{cwd}")
+                args = ("", "a ; touch injected", "a $(false)", "a' b", "--", "last\n")
+                login = terminal.Login(target, True, ("./saved command", *args))
 
-            def shell(*_: str, command: str, **kwargs: str) -> list[str]:
-                return ["sh", "-c", command]
+                # Execute the actual remote script locally. Lose the reply only
+                # after the first successful launch has had its side effect.
+                replies = iter(("", "\nexit 255", ""))
 
-            with patch.object(Target, "ssh_args", side_effect=shell):
-                cwd.mkdir()
-                script = cwd / exe
-                script.write_text(
-                    f"#!{sys.executable}\nimport json,sys\nprint(json.dumps(sys.argv[1:]))"
-                )
-                script.chmod(0o700)
-                argv = terminal.command(Target.parse(f"ssh://lab{cwd}"), program=program)
-                self.assertNotIn("touch injected", argv[-1])
-                self.assertEqual(json.loads(subprocess.check_output(argv)), list(program[1:]))
+                def shell(*_: str, command: str, **kwargs: str) -> list[str]:
+                    return ["sh", "-c", command + next(replies)]
+
+                zmx = root / "zmx"
+                zmx.write_text('#!/bin/sh\necho "$2" >> sessions\nshift 2\nexec "$@"\n')
+                zmx.chmod(0o700)
+                with (
+                    patch.dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", SHELL="true"),
+                    patch.object(terminal.Login, "probe", return_value=probe),
+                    patch.object(Target, "ssh_args", side_effect=shell),
+                ):
+                    self.assertEqual(login.connect(""), DirectoryIssue.MISSING)
+                    cwd.mkdir()
+                    script = cwd / "saved command"
+                    script.write_text(
+                        f"#!{sys.executable}\nimport json,sys\n"
+                        "with open('calls', 'a') as f: print(json.dumps(sys.argv[1:]), file=f)\n"
+                    )
+                    script.chmod(0o700)
+                    self.assertEqual(login.connect(""), 255)
+                    self.assertEqual(login.connect(""), 0)
+                calls = (cwd / "calls").read_text().splitlines()
+                self.assertEqual([json.loads(line) for line in calls], [list(args)])
                 self.assertFalse((cwd / "injected").exists())
+                if probe == 41:
+                    first, retry = (cwd / "sessions").read_text().splitlines()
+                    self.assertEqual(first, retry)
 
     def test_unverified_paths_and_pathless_logins_never_block_creation(self) -> None:
         with patch("subprocess.run") as ssh:
@@ -401,38 +387,27 @@ class Client(unittest.TestCase):
                     finally:
                         tunnel.stop()
 
-    def test_only_confirmed_end_is_terminal_and_vnc_greeting_survives(self) -> None:
-        target = Target.parse("ssh://box")
-
-        def helper(reply: bytes) -> list[str]:
-            return [
-                sys.executable,
-                "-c",
-                f"import sys; sys.stdin.readline(); sys.stdout.buffer.write({reply!r})",
-            ]
-
-        for failed in (b"", b'{"error":"offline"}\n', b"banner\n"):
+    def test_inconclusive_attachment_cannot_end_a_session(self) -> None:
+        for reply in ("", "banner\n", '{"error":"offline"}\n'):
             with (
-                patch.object(Target, "ssh", return_value=helper(failed)),
+                self.subTest(reply=reply),
+                patch.object(
+                    Target,
+                    "ssh",
+                    return_value=["sh", "-c", 'read -r request; printf %s "$1"', "sh", reply],
+                ),
                 self.assertRaises((OSError, ValueError)),
             ):
-                attach(target, SESSION)
-        with patch.object(Target, "ssh", return_value=helper(b'{"status":"gone"}\n')):
-            self.assertIsNone(attach(target, SESSION))
-        with patch.object(Target, "ssh", return_value=helper(b'{"status":"ready"}\nRFB 003.008\n')):
-            tunnel = attach(target, SESSION)
-            assert tunnel
-            try:
-                self.assertEqual(tunnel.stream.recv(12), b"RFB 003.008\n")
-            finally:
-                tunnel.stop()
+                attach(Target.parse("ssh://box"), SESSION)
 
     def test_project_shell_exports_only_a_live_forward_and_cleans_up(self) -> None:
         with tempfile.TemporaryDirectory() as folder, socket.socket(socket.AF_UNIX) as listener:
-            path = Path(folder).resolve()
+            path = Path(folder).resolve() / "space ' $(false) é"
+            path.mkdir()
             shell = path / "login"
             shell.write_text(
-                f"#!{sys.executable}\nimport os\nprint(os.getenv('ATOWM_TOKEN'),os.getenv('ATOWM_SOCKET'))\n"
+                f"#!{sys.executable}\nimport os, sys\n"
+                "print(sys.argv[1], os.getcwd(), os.getenv('ATOWM_TOKEN'), os.getenv('ATOWM_SOCKET'))\n"
             )
             shell.chmod(0o700)
             target = Target.parse(f"ssh://lab{path}")
@@ -442,16 +417,16 @@ class Client(unittest.TestCase):
             self.assertNotIn(local, args[-1])
             self.assertNotIn("atowm-remote", args[-1])
             # Substitute a sandbox-writable directory for the real sshd socket.
-            endpoint = path / "forward"
+            endpoint = path.parent / "forward"
             command = args[-1].replace(remote, str(endpoint))
             env = dict(ssh_environment(), SHELL=str(shell))
 
             def run() -> str:
                 return subprocess.check_output(["sh", "-c", command], env=env, text=True).strip()
 
-            self.assertEqual(run(), "None None")
+            self.assertEqual(run(), f"-l {path} None None")
             listener.bind(str(endpoint))
-            self.assertEqual(run(), f"remote {endpoint}")
+            self.assertEqual(run(), f"-l {path} remote {endpoint}")
             self.assertFalse(endpoint.exists())
 
     def test_zmx_reports_follow_the_newest_login_and_clean_up(self) -> None:
