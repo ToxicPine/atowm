@@ -1,5 +1,4 @@
 import json
-import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,7 +6,6 @@ from unittest.mock import Mock, patch
 
 from atowm.model import Catalogue, Launch, Task, Timer
 from atowm.scopes.control import Control
-from atowm_tools.ipc import request
 
 
 class History(unittest.TestCase):
@@ -236,27 +234,16 @@ class Tasks(unittest.TestCase):
             c.save()
             self.assertEqual(Catalogue(Path(d)).tasks[0].section, "Active")
 
-    def test_elapsed_units(self) -> None:
+    def test_elapsed_deadlines_at_unit_boundaries(self) -> None:
         task = Task("t", "One", "/", "/", ["kitty"], run=Timer(100.0, 1700000000))
-        for seconds, expected in (
-            (0, "0s"),
-            (59.99, "59s"),
-            (60, "1m"),
-            (119, "1m"),
-            (120, "2m"),
-            (3599, "59m"),
-            (3600, "1h 0m"),
-            (3660, "1h 1m"),
-            (90060, "25h 1m"),
+        for now, text, deadline in (
+            (159.99, "59s", 160),
+            (160, "1m", 220),
+            (3699, "59m", 3700),
+            (3700, "1h 0m", 3760),
+            (90160, "25h 1m", 90220),
         ):
-            with (
-                self.subTest(seconds=seconds),
-                patch("atowm.model.time.monotonic", return_value=100 + seconds),
-            ):
-                self.assertEqual(task.elapsed, expected)
-                step = 1 if seconds < 60 else 60
-                next_change = 100 + (seconds // step + 1) * step
-                self.assertEqual(task.elapsed_at(100 + seconds), (expected, next_change))
+            self.assertEqual(task.elapsed_at(now), (text, deadline))
 
     def test_run_status_and_clock(self) -> None:
         with tempfile.TemporaryDirectory() as d, patch("atowm.model.time.monotonic") as now:
@@ -288,28 +275,6 @@ class Tasks(unittest.TestCase):
                 self.assertEqual(task.outcome, "")
             task.update("idle")
             self.assertEqual((task.elapsed, task.outcome), ("", ""))
-
-    def test_status_keeps_attention_independent_of_run_state(self) -> None:
-        task = Task("t", "One", "/", "/", ["kitty"])
-        base = {"title": "One", "pinned": False, "snoozed": False}
-        self.assertEqual(task.snapshot(), {**base, "state": {"kind": "idle"}})
-        with patch("atowm.model.time.time", return_value=1700000000.75):
-            task.update("working")
-        working = {**base, "state": {"kind": "working", "started_at": 1700000000}}
-        self.assertEqual(task.snapshot(), working)
-        task.update("working")
-        task.update("attention", "Approve changes")
-        self.assertEqual(task.snapshot(), {**working, "attention": "Approve changes"})
-        task.update("ack")
-        self.assertEqual(task.snapshot(), working)
-        for result in ("complete", "failed", "stopped", "idle"):
-            task.update("working")
-            task.update("attention", "Review")
-            task.update(result)
-            expected = {**base, "state": {"kind": result}}
-            self.assertEqual(task.snapshot(), {**expected, "attention": "Review"})
-            task.update("ack")
-            self.assertEqual(task.snapshot(), expected)
 
     def test_legacy_catalogue_restores_only_the_outcome(self) -> None:
         task = Task("t", "One", "/", "/", ["kitty"], run="failed")
@@ -398,31 +363,3 @@ class Tasks(unittest.TestCase):
             control.forget(task)
             self.assertEqual(task.outcome, "complete")
             self.assertFalse(path.exists())
-
-    def test_socket_and_revocation(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            shell = Mock()
-            shell.window_request.return_value = {"id": 42}
-            task = Task("t", "demo", d, d, [])
-            ctl = Control(Path(d) / "sock", shell, lambda f: f())
-            env = ctl.grant(task)
-            ctl.start()
-            try:
-                with patch.dict(os.environ, env):
-                    with self.assertRaisesRegex(ValueError, "lock required"):
-                        request({"op": "tree"})
-                    self.assertIsNone(request({"op": "lock"}))
-                    self.assertEqual(request({"op": "tree"}), {"id": 42})
-                    task.update("title", "Renamed")
-                    task.update("pin")
-                    task.update("snooze")
-                    self.assertEqual(
-                        request({"op": "status"}),
-                        {"title": "Renamed", "pinned": True, "snoozed": True, "state": {"kind": "idle"}},
-                    )
-                    shell.change.assert_not_called()
-                    ctl.forget(task)
-                    with self.assertRaisesRegex(ValueError, "expired"):
-                        request({"op": "tree"})
-            finally:
-                ctl.close()

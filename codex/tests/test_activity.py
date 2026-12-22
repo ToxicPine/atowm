@@ -38,8 +38,10 @@ class Sharing(unittest.IsolatedAsyncioTestCase):
     async def start(self, name: str, state: str = "working", *, approval: bool = False) -> None:
         self.windows[name] = await asyncio.create_subprocess_exec(
             sys.executable,
-            "-m",
-            "atowm_codex.opencode",
+            # Keep each reporter in a separate process, with a shorter fallback
+            # poll for lock handoffs that produce no new activity event.
+            "-c",
+            "from atowm_codex import activity, opencode\nactivity.RECHECK = 0.1\nopencode.main()",
             "--report",
             env=os.environ | self.grants[name],
             stdin=asyncio.subprocess.PIPE,
