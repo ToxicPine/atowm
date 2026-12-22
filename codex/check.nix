@@ -7,6 +7,6 @@ runCommand "atowm-codex-check" {
   atowm-codex --version
   atowm-opencode --report </dev/null
   ${nodejs}/bin/node ${./tests/opencode.mjs} ${../docs/examples/atowm.js}
-  python -I -m unittest discover -s ${./tests} -v
+  PYTHONPATH=${../atowm/src} python -m unittest discover -s ${./tests} -v
   touch "''${out}"
 ''

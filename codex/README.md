@@ -9,24 +9,32 @@ include the first 72 characters of your prompt.
 
 Open a separate terminal for each Codex or [OpenCode](../docs/controllers.md#opencode-example)
 window. One agent takes the ordinary [controller lock](../docs/controllers.md).
-The others send their run state and attention message to that agent over a
-private local socket. Only the controller sets the title, saves its conversation
-for **Super+R** and reports the combined state to atowm.
+Each window writes just its run state and attention message to a private
+runtime directory on the desktop. The controller reads these snapshots,
+sets the title and saves its own conversation for **Super+R**.
 
 Any pending approval takes priority. Answering one window leaves other requests
 intact. The timer continues while any turn is running. Once work ends, a
-failed or stopped turn takes precedence over a green check.
+failed or stopped turn takes precedence over a green check. Closing a busy
+window counts as stopped until a new turn starts.
 
-If the reporting agent exits, another can claim the lock and the remaining
-windows resend their state. Changing controllers can restart the timer.
-An agent leaves a lock you acquired manually in place. Release it with
-`atowmctl unlock` when you want another terminal to take over.
+If another application owns the lock, the agents keep their snapshots current
+and retry automatically. When the controller exits or releases the lock,
+another window can take over. The timer can restart during handoff.
+
+A lock you acquired manually stays with that terminal. If an agent is killed
+while its shell stays open, the terminal also keeps its grant. Restart the
+agent there, run `atowmctl unlock` in that terminal or close the terminal.
 
 ## SSH projects
 
 The host needs a compatible, signed-in Codex CLI, a POSIX shell and SSH key
 or agent access. Check with `ssh dev codex app-server proxy --help`.
 Press **Super+N**, enter `ssh://dev/home/sam/project` and choose **Codex**.
+
+Launch Codex on the desktop to share activity across windows. Running
+`atowm-codex` inside a remote project shell uses the shell’s single-controller
+relay.
 
 Outside ATOWM, supply the host and optional path directly. Set
 `ATOWM_SSH_PORT` for a custom port.

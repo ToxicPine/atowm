@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 
 from atowm_common import DEFAULT_TERMINAL
 from atowm_common.protocol import RUN_ACTIONS, valid_text
@@ -17,6 +18,10 @@ from atowm_viewer import Target
 from atowm_viewer.terminal import Closed, Login, hangup, interact
 
 from .activity import Activity, Reporter
+
+# The plugin renews active snapshots every five seconds. Allow several missed
+# heartbeats before assuming SSH returned to a shell without the old process.
+REPORT_TIMEOUT = 20
 
 
 def update(reporter: Reporter, line: bytes, *, remote: bool) -> None:
@@ -45,14 +50,26 @@ def update(reporter: Reporter, line: bytes, *, remote: bool) -> None:
 async def local_reports() -> None:
     async with Reporter() as reporter:
         while line := await asyncio.to_thread(sys.stdin.buffer.readline):
-            update(reporter, line, remote=False)
+            with suppress(ValueError, RecursionError):
+                update(reporter, line, remote=False)
 
 
 async def remote_reports(listener: socket.socket, stop: threading.Event) -> None:
+    loop = asyncio.get_running_loop()
+    expiry: asyncio.TimerHandle | None = None
+
+    def expire() -> None:
+        reporter.update(Activity("stopped"), reporter.title, reporter.command)
+
     async def receive(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        nonlocal expiry
         try:
             async with asyncio.timeout(3):
                 update(reporter, await reader.readline(), remote=True)
+                if expiry:
+                    expiry.cancel()
+                if reporter.activity.state == "working" or reporter.activity.attention:
+                    expiry = loop.call_later(REPORT_TIMEOUT, expire)
                 writer.write(b"ok\n")
                 await writer.drain()
         except (OSError, ValueError, RecursionError):
@@ -64,7 +81,11 @@ async def remote_reports(listener: socket.socket, stop: threading.Event) -> None
         Reporter() as reporter,
         await asyncio.start_unix_server(receive, sock=listener, limit=8192),
     ):
-        await asyncio.to_thread(stop.wait)
+        try:
+            await asyncio.to_thread(stop.wait)
+        finally:
+            if expiry:
+                expiry.cancel()
 
 
 def main() -> None:

@@ -1,28 +1,90 @@
 """One agent reports aggregate activity using its own ordinary ATOWM grant."""
 
 import asyncio
-import fcntl
-import json
 import os
 from contextlib import suppress
-from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
 
-from atowm_common.protocol import RUN_ACTIONS, OutcomeUnknown, valid_text
+from atowm_common.protocol import OutcomeUnknown
 from atowm_tools.ipc import request
 
+from .windows import Activity as Activity
+from .windows import Window, join, same_file
 
-@dataclass(frozen=True)
-class Activity:
-    state: str
-    attention: str = ""
+# Notifications handle normal changes. A bounded wait also catches SIGKILL,
+# a released manual lock and a broker that reaps a terminal late.
+RECHECK = 2.0
 
 
-def aggregate(windows: list[Activity]) -> Activity:
-    states = {window.state for window in windows}
-    state = next((s for s in ("working", "failed", "stopped", "complete") if s in states), "idle")
-    return Activity(state, next((w.attention for w in windows if w.attention), ""))
+def control(op: str, **fields: object) -> object:
+    return request({"op": op, **fields}, timeout=3)
+
+
+class Grant:
+    """Distinguish an agent's lock from a manual lock on the same terminal."""
+
+    def __init__(self, broker: Path, task: str, folder: Path) -> None:
+        self.lock = broker.with_name(f"{task}.lock")
+        self.marker = folder / "owned"
+
+    def owned(self) -> bool:
+        # The broker creates a fresh empty file for each grant. A hard link
+        # identifies that exact lifetime across crashes without storing a token.
+        try:
+            return self.marker.samefile(self.lock)
+        except FileNotFoundError:
+            return False
+
+    def acquire(self) -> bool:
+        try:
+            control("status")
+            return self.owned()
+        except OutcomeUnknown:
+            raise
+        except ValueError:
+            pass
+
+        try:
+            control("lock")
+        except OutcomeUnknown:
+            # Only proceed if the broker confirms our token now owns the lock.
+            control("status")
+        try:
+            self.marker.unlink(missing_ok=True)
+            self.marker.hardlink_to(self.lock)
+        except OSError:
+            control("unlock")
+            raise
+        return True
+
+    def release(self) -> None:
+        if self.owned():
+            control("unlock")
+        self.marker.unlink(missing_ok=True)
+
+
+class Publisher:
+    """Send only changes while we hold the same controller grant."""
+
+    def __init__(self) -> None:
+        self.previous: Activity | None = None
+        self.saved: tuple[str, list[str]] | None = None
+
+    def publish(self, current: Activity, title: str, command: list[str]) -> None:
+        if not self.previous or self.previous.state != current.state:
+            control(current.state)
+        if not self.previous or self.previous.attention != current.attention:
+            if current.attention:
+                control("attention", value=current.attention)
+            else:
+                control("ack")
+        self.previous = current
+        if title and self.saved != (title, command):
+            with suppress(ValueError, OSError):
+                control("title", value=title)
+                control("remember", command=command, cwd=os.getcwd())
+                self.saved = title, command
 
 
 class Reporter:
@@ -34,7 +96,6 @@ class Reporter:
         self.command: list[str] = []
         self.changed = asyncio.Event()
         self.closed = False
-        self.peers: dict[asyncio.StreamWriter, Activity] = {}
 
     def update(self, activity: Activity, title: str, command: list[str]) -> None:
         self.activity, self.title, self.command = activity, title, command
@@ -47,136 +108,99 @@ class Reporter:
     async def __aexit__(
         self, exc: type[BaseException] | None, error: BaseException | None, tb: TracebackType | None
     ) -> None:
-        if self.activity.state == "working" or self.activity.attention:
-            self.activity = Activity("stopped")
+        self.activity = self.activity.on_exit()
         self.closed = True
         self.changed.set()
         await self.runner
 
+    async def wait(self) -> None:
+        with suppress(TimeoutError):
+            await asyncio.wait_for(self.changed.wait(), RECHECK)
+
     async def run(self) -> None:
         task, broker = os.getenv("ATOWM_TASK"), os.getenv("ATOWM_SOCKET")
-        if not task or not broker or not task.isalnum():
+        if not broker:
             return
-        # The broker lives in a private, per-login runtime directory. The
-        # election file serializes binding and unlinking the agent socket.
-        path = Path(broker).with_name(f"agents-{task}")
         await self.changed.wait()
-        loop = asyncio.get_running_loop()
-        handoff = 0.0
-        while not self.closed:
-            try:
-                with path.with_suffix(".election").open("a") as election:
-                    try:
-                        fcntl.flock(election, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    except BlockingIOError:
-                        await self.follow(path)
-                        # A crash can close the socket before ATOWM reaps the
-                        # terminal and releases its grant.
-                        handoff = loop.time() + 3
-                    else:
-                        await self.lead(path)
-            except (OSError, OutcomeUnknown):
-                # A peer can lose the race to connect during a handoff.
-                await asyncio.sleep(0.25)
-            except ValueError:
-                # A different controller holds the lock. Wait for new activity.
-                if loop.time() < handoff:
-                    await asyncio.sleep(0.25)
-                elif not self.closed:
-                    await self.changed.wait()
+        if self.closed and not self.command:
+            return
+        if os.getenv("ATOWM_TOKEN") == "remote":
+            await self.relay()
+        elif task and task.isalnum():
+            folder = Path(broker).with_name(f"agents-{task}")
+            grant = Grant(Path(broker), task, folder)
+            # Losing the runtime directory during desktop shutdown must not
+            # interrupt the TUI or mask its exit status.
+            with suppress(OSError), join(folder) as window:
+                await self.share(window, grant)
 
-    async def follow(self, path: Path) -> None:
-        reader, writer = await asyncio.open_unix_connection(path)
-        disconnected = asyncio.create_task(reader.read(1))
-        disconnected.add_done_callback(lambda _: self.changed.set())
-        try:
-            # Send the latest snapshot again on every leadership change.
-            while not disconnected.done() and not self.closed:
-                self.changed.clear()
-                data = json.dumps(vars(self.activity)).encode() + b"\n"
-                writer.write(data)
-                await writer.drain()
-                await self.changed.wait()
-        finally:
-            writer.close()
-            disconnected.cancel()
-            with suppress(asyncio.CancelledError, OSError):
-                await disconnected
+    async def share(self, window: Window, grant: Grant) -> None:
+        released = False
+        while True:
+            self.changed.clear()
+            # After manual unlock, let a peer take over. A fresh turn or a
+            # new grant makes this window eligible again.
+            if released and self.activity == window.last and not grant.lock.exists():
+                if self.closed:
+                    return
+                await self.wait()
+                continue
 
-    async def receive(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        # Peers can supply only activity. Credentials, titles, paths and
-        # resume commands never cross this socket.
-        try:
-            while line := await reader.readline():
-                match json.loads(line):
-                    case {"state": str(state), "attention": str(message)} if (
-                        state in RUN_ACTIONS and valid_text(message)
-                    ):
-                        self.peers[writer] = Activity(state, message[:240])
-                        self.changed.set()
-                    case _:
-                        return
-        except (OSError, ValueError, RecursionError):
-            pass
-        finally:
-            writer.close()
-            self.peers.pop(writer, None)
-            self.changed.set()
+            window.write(self.activity)
+            released = False
+            with window.elect(self.changed) as elected:
+                # A foreign controller can outlive the agent election.
+                # Leave our snapshot visible and retry on the timer.
+                if elected:
+                    with suppress(OSError, ValueError):
+                        await self.lead(window, grant)
+                        released = True
+            if self.closed:
+                return
+            await self.wait()
 
-    async def lead(self, path: Path) -> None:
-        self.changed.clear()
-        # Leave a manually acquired terminal lock in place on exit.
+    async def lead(self, window: Window, grant: Grant) -> None:
+        publisher = Publisher()
+        acquired = await asyncio.to_thread(grant.acquire)
         try:
-            await asyncio.to_thread(request, {"op": "status"}, timeout=3)
-            inherited = True
-        except OutcomeUnknown:
-            raise
-        except ValueError:
-            inherited = False
-            await asyncio.to_thread(request, {"op": "lock"}, timeout=3)
-        previous = None
-        saved = None
-        try:
-            server = await asyncio.start_unix_server(self.receive, path, limit=4096)
-            try:
-                while True:
+            # Holding the inode open detects unlock/relock even on a quiet
+            # workspace, without periodically sending status requests to GTK.
+            with grant.lock.open("rb") as lock:
+                while same_file(lock, grant.lock):
                     self.changed.clear()
-                    windows = list(self.peers.values())
-                    if not self.closed or not windows:
-                        windows.insert(0, self.activity)
-                    current = aggregate(windows)
-                    if current != previous:
-                        await asyncio.to_thread(publish, current, previous)
-                        previous = current
-                    if self.title and (self.title, self.command) != saved:
-                        saved = self.title, self.command
-                        await asyncio.to_thread(remember, self.title, self.command)
+                    window.write(self.activity)
+                    # Unlock can race any operation in a report. Recheck the
+                    # grant before retrying, just as we do after a quiet wait.
+                    current = window.collect()
+                    with suppress(OSError, ValueError):
+                        await asyncio.to_thread(publisher.publish, current, self.title, self.command)
                     if self.closed and not self.changed.is_set():
-                        break
-                    await self.changed.wait()
-            finally:
-                # Wake the remaining windows so one can take over and the
-                # others can resend their current snapshots to it.
-                server.close()
-                server.close_clients()
-                await server.wait_closed()
+                        return
+                    await self.wait()
         finally:
-            if not inherited:
-                with suppress(ValueError, OSError):
-                    await asyncio.to_thread(request, {"op": "unlock"}, timeout=3)
+            if acquired:
+                await asyncio.to_thread(grant.release)
 
-
-def publish(current: Activity, previous: Activity | None) -> None:
-    if previous is None or previous.state != current.state:
-        request({"op": current.state}, timeout=3)
-    if previous is None or previous.attention != current.attention:
-        if current.attention:
-            request({"op": "attention", "value": current.attention}, timeout=3)
-        else:
-            request({"op": "ack"}, timeout=3)
-
-
-def remember(title: str, command: list[str]) -> None:
-    with suppress(ValueError, OSError):
-        request({"op": "title", "value": title}, timeout=3)
-        request({"op": "remember", "command": command, "cwd": os.getcwd()}, timeout=3)
+    async def relay(self) -> None:
+        """Ordinary SSH shells have a single-window relay and no workspace ID."""
+        publisher = Publisher()
+        while True:
+            self.changed.clear()
+            try:
+                await asyncio.to_thread(control, "lock")
+                await asyncio.to_thread(publisher.publish, self.activity, self.title, self.command)
+            except OutcomeUnknown:
+                # The SSH relay cannot inspect ownership. Do not blindly
+                # replay an individual command whose reply was lost.
+                if self.closed:
+                    return
+                await self.changed.wait()
+                continue
+            except (OSError, ValueError):
+                if self.closed:
+                    return
+                await self.wait()
+                continue
+            if self.closed and not self.changed.is_set():
+                return
+            await self.changed.wait()
