@@ -41,7 +41,7 @@ class Create(Overlay):
         self.back.connect("clicked", self.show_picker)
         super().__init__(ui, "Workspace", "atowm-create", 528, ui.clear_form, title_button=self.back)
         ui.form = self
-        self.preset = ui.presets.get(preset, {})
+        self.preset = preset or ui.default_preset
         self.caption_text = f"WORKSPACE  ·  {preset}" if preset else "WORKSPACE"
         self.heading.set_text(self.caption_text)
         if preset:
@@ -104,16 +104,15 @@ class Create(Overlay):
             self.git.pack_start(field_group(caption, combo), True, True, 0)
         self.git.set_homogeneous(True)
 
-        self.initial_app = picker((k, k) for k in ui.controllers)
-        if self.preset.get("local"):
-            self.initial_app.prepend(preset, f"Preset  ·  {preset}")
-            self.initial_app.set_active(0)
+        self.local = ui.local_presets(self.preset)
+        self.initial_app = picker((name, name or "Terminal") for name in self.local)
+        self.initial_app.set_active_id(self.preset if self.preset in self.local else "")
         for combo, limit in ((self.choice, 20), (self.initial_app, 40)):
             for cell in combo.get_cells():
                 cell.set_property("single-paragraph-mode", True)
                 cell.set_property("ellipsize", Pango.EllipsizeMode.MIDDLE)
                 cell.set_property("max-width-chars", limit)
-        if len(ui.controllers) > 1:
+        if len(self.local) > 1:
             self.initial_app.get_accessible().set_name("Open with")
             body.add(field_group("Open with", self.initial_app))
 
@@ -141,7 +140,7 @@ class Create(Overlay):
             self.title,
             self.mode,
             self.choice,
-            *([self.initial_app] if len(ui.controllers) > 1 else []),
+            *([self.initial_app] if len(self.local) > 1 else []),
             self.submit,
         ]
         self.window.connect("set-focus", self.focus_changed)
@@ -180,17 +179,7 @@ class Create(Overlay):
         if self.busy or self.closing or not self.picking:
             return
         if path is None:
-            if local := self.preset.get("local"):
-                try:
-                    task = self.ui.catalogue.new_home()
-                    task.command = local_command(self.ui, local[0])
-                    self.ui.catalogue.add(task)
-                except (OSError, ValueError) as error:
-                    self.notify_error("Could not create workspace", str(error))
-                    return
-                self.dismiss(after=Layout(self.ui, task, local).start)
-            else:
-                self.dismiss(after=self.ui.home)
+            self.dismiss(after=lambda: self.ui.home(self.preset))
             return
         if path.startswith("ssh://"):
             self.create_remote(path)
@@ -310,8 +299,7 @@ class Create(Overlay):
                 self.notify_error("Cannot open project", str(exc))
             return
         if submitted:
-            controller = self.initial_app.get_active_id() or next(iter(self.ui.controllers))
-            self.launch(project.path, controller, title=self.title.get_text().strip())
+            self.launch(project.path, title=self.title.get_text().strip())
             return
         self.mode.remove_all()
         self.mode.append("current", "Current checkout")
@@ -353,12 +341,12 @@ class Create(Overlay):
             return
         self.choice.set_tooltip_text(choice)
         target = self.project.path
-        controller = self.initial_app.get_active_id()
-        if not controller:
-            return
-        self.initial_app.set_tooltip_text(controller)
-        self.title.set_placeholder_text(self.ui.catalogue.default_title(str(target), controller))
-        message = f"Open {controller}"
+        name = self.initial_app.get_active_text() or "Terminal"
+        self.initial_app.set_tooltip_text(name)
+        if self.caption_text != "WORKSPACE":
+            self.heading.set_text(f"WORKSPACE  ·  {name}")
+        self.title.set_placeholder_text(self.ui.catalogue.default_title(str(target), name))
+        message = f"Open {name}"
         if mode == "existing":
             target = Path(choice)
         elif mode == "new":
@@ -374,9 +362,7 @@ class Create(Overlay):
             if path is None or path.startswith("ssh://"):
                 self.choose(path)
             else:
-                self.launch(
-                    Path(path), self.initial_app.get_active_id() or next(iter(self.ui.controllers))
-                )
+                self.launch(Path(path))
             return
         if self.inspection:
             self.freeze()
@@ -384,12 +370,10 @@ class Create(Overlay):
         if not self.project:
             return
         mode, choice = self.mode.get_active_id(), self.choice.get_active_id()
-        controller = self.initial_app.get_active_id()
-        if not mode or not controller or (mode != "current" and not choice):
+        if not mode or (mode != "current" and not choice):
             return
         self.launch(
             self.project.path,
-            controller,
             mode=mode,
             choice=choice,
             title=self.title.get_text().strip(),
@@ -410,7 +394,7 @@ class Create(Overlay):
             return Task.for_remote(self.task_id, uri)
 
         def open_launcher(task: Task) -> None:
-            if entries := self.preset.get("remote"):
+            if entries := self.ui.presets.get(self.preset, {}).get("remote"):
                 Layout(self.ui, task, entries).start()
                 return
             self.ui.open(task)
@@ -422,16 +406,16 @@ class Create(Overlay):
     def launch(
         self,
         path: Path,
-        controller: str,
         *,
         mode: str = "current",
         choice: str | None = None,
         title: str = "",
     ) -> None:
         catalogue, task_id = self.ui.catalogue, self.task_id
-        entries = self.preset.get("local") if self.initial_app.get_active() == 0 else None
+        name = self.initial_app.get_active_id() or ""
+        entries = self.local[name]
         try:
-            argv = local_command(self.ui, entries[0]) if entries else self.ui.controllers[controller]
+            argv = local_command(self.ui, entries[0])
         except (OSError, ValueError) as error:
             self.dismiss_error("Could not launch controller", str(error))
             return
@@ -443,7 +427,7 @@ class Create(Overlay):
 
         def register(task: Task) -> None:
             if not task.title:
-                task.title = catalogue.default_title(task.project, controller)
+                task.title = catalogue.default_title(task.project, name or "Terminal")
             try:
                 catalogue.add(task, register=True)
             except OSError as error:
@@ -455,10 +439,7 @@ class Create(Overlay):
                 ) from error
 
         def start(task: Task) -> None:
-            if entries:
-                Layout(self.ui, task, entries).start()
-            else:
-                self.ui.start(task)
+            Layout(self.ui, task, entries).start()
 
         self.run_action(
             "Could not create workspace", prepare, register, start, dismiss_on_error=True

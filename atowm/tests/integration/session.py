@@ -2024,13 +2024,8 @@ def exercise() -> None:
     project = Path.home() / "native"
     project.mkdir()
     shell.catalogue.projects.append(str(project))
-    shell.controllers["Terminal"] = [
-        "kitty",
-        "bash",
-        "--norc",
-        "-c",
-        "pwd > native-cwd; exec bash --norc",
-    ]
+    command = ["kitty", "bash", "--norc", "-c", "pwd > native-cwd; exec bash --norc"]
+    shell.presets["Terminal"] = {"local": [{"localCommand": command}]}
     form = Create(shell)
     form.choose(str(project))
     pump(lambda: form.submit.get_sensitive(), "No valid directory")
@@ -2978,7 +2973,7 @@ def exercise_presets() -> None:
         keys("-M", "logo", "-M", "shift", "-k", "y", "-m", "shift", "-m", "logo")
         form = shell.form
         assert form and form.picking and "Coding" in form.heading.get_text()
-        assert shell.current is previous
+        assert shell.current is previous and form.initial_app.get_active_id() == "Coding"
         form.choose(str(Path.home() / "keyboard"))
         pump(lambda: form.project, "Project inspection failed")
         assert not form.heading.get_layout().is_ellipsized(), "Short preset name was clipped"
@@ -3016,7 +3011,8 @@ def exercise_presets() -> None:
                 shell, "spawn", side_effect=lambda task, _, **options: spawn(task, terminal, **options)
             ) as launches,
         ):
-            remote = Create(shell, "Coding")
+            with patch.object(shell, "default_preset", "Coding"):
+                remote = Create(shell)
             remote.choose(uri)
             pump(lambda: shell.current.id == remote.task_id, "SSH preset did not open")
             task = shell.current
@@ -3104,7 +3100,7 @@ def exercise_keyboard() -> None:
     try:
         sway.command("output HEADLESS-1 mode 640x480")
         pump(lambda: monitor.get_geometry().height == 480, "Output did not shrink")
-        with patch.dict(shell.controllers, Editor=["kitty"]):
+        with patch.dict(shell.presets, Editor={"local": [{"localCommand": ["kitty"]}]}):
             small = Create(shell)
             small.choose(str(repo))
             pump(small.reveal.get_child_revealed, "Small workspace form did not open")
@@ -4426,7 +4422,8 @@ with (
     assert integrations.load([], lambda: None) == {}
     shell = Shell(
         Path(os.environ["XDG_RUNTIME_DIR"]),
-        {"Terminal": ["kitty", "bash", "--norc"]},
+        presets={"Terminal": {"local": [{"localCommand": ["kitty", "bash", "--norc"]}]}},
+        default_preset="Terminal",
         status_items=["waterfall", "waterfall"],
         max_docked_rows=2,
     )

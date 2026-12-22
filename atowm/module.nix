@@ -9,8 +9,7 @@ let
   explicitTlp = options.services.tlp.enable.highestPrio < (lib.mkDefault true).priority
     && config.services.tlp.enable;
   settings = pkgs.writeText "atowm.json" (builtins.toJSON {
-    inherit (cfg) workspacePresets;
-    inherit (cfg) controllers;
+    inherit (cfg) defaultWorkspacePreset workspacePresets;
     inherit (cfg) notifications sidebar statusItems topBar;
   });
   hostSway = config.programs.sway.package.override {
@@ -86,11 +85,11 @@ in {
       description = "atowm package used by the session.";
     };
     workspacePresets = import ./workspace-presets.nix { inherit lib; };
-    controllers = lib.mkOption {
-      type = lib.types.attrsOf (lib.types.listOf lib.types.str);
-      default = { Terminal = [ "kitty" ]; };
-      example = { Agent = [ "kitty" "codex" ]; Terminal = [ "kitty" ]; };
-      description = "The selected application acquires the workspace controller lock at launch. The first name alphabetically is selected by default.";
+    defaultWorkspacePreset = lib.mkOption {
+      type = lib.types.nullOr lib.types.nonEmptyStr;
+      default = null;
+      example = "Dev";
+      description = "Workspace preset used unless a shortcut names another. By default, open Kitty locally and the launcher on SSH.";
     };
     wallpaper = wallpaperOptions { image = mesh; mode = null; color = null; } // {
       outputs = lib.mkOption {
@@ -150,8 +149,8 @@ in {
       assertion = cfg.notifications.visible <= cfg.notifications.limit;
       message = "programs.atowm.notifications.visible cannot exceed the history limit.";
     } {
-      assertion = cfg.controllers != {} && lib.all (v: v != [] && builtins.head v != "") (lib.attrValues cfg.controllers);
-      message = "programs.atowm.controllers needs at least one initial app and a command for each.";
+      assertion = cfg.defaultWorkspacePreset == null || builtins.hasAttr cfg.defaultWorkspacePreset cfg.workspacePresets;
+      message = "programs.atowm.defaultWorkspacePreset must name a configured workspace preset.";
     }];
     programs.atowm.kitty.enable = lib.mkDefault true;
     programs.sway.enable = true;

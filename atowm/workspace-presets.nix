@@ -45,5 +45,5 @@ in mkOption {
     options.remote = layout true;
   });
   default = {};
-  description = "Named window layouts selected by nop atowm-new NAME. Omitted layouts use normal creation.";
+  description = "Named layouts for workspace creation. Select one with defaultWorkspacePreset or nop atowm-new NAME.";
 }

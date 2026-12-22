@@ -14,29 +14,17 @@ Both commands are silent on success. Failure returns a nonzero exit status and o
 
 For SSH projects, [remote terminals and apps](remote.md#report-progress-from-the-other-computer) can claim the same lock, send reports, [refresh the app list and icons](remote.md#how-the-menu-stays-up-to-date) with `atowmctl refresh-apps` and save a command for that SSH workspace. Window titles work independently of the lock. The reporting channel cannot read History, run local commands or control windows.
 
-## Initial application
-
-Workspaces open in Kitty by default. Set `programs.atowm.controllers` to choose the initial app. **Open with** appears when multiple commands are configured and defaults to the first name alphabetically.
-
-```nix
-programs.atowm = {
-  enable = true;
-  controllers = {
-    Agent = [ "kitty" "codex" ];
-    Terminal = [ "kitty" ];
-  };
-};
-```
-
-Use foreground, Wayland-native commands. A GUI that reuses another process or starts through D-Bus can open in a different workspace. Use its independent-instance or separate-profile options. The controller lock follows the foreground process launched by atowm.
-
 ## Workspace presets
 
-Bind a key to `nop atowm-new NAME` to open the workspace creator with a preset. Choose Home, a local folder or worktree, or an SSH project as usual. The preset then opens its `local` or `remote` window list in the new workspace. **Super+N** and **Super+Shift+N** are unchanged.
+Set `programs.atowm.defaultWorkspacePreset` to a preset name for **Super+N**. A shortcut bound to `nop atowm-new NAME` selects another preset for that launch. The usual creator opens in both cases. For local projects, **Open with** lists the available local layouts.
+
+Home (including **Super+Shift+N**) and local projects use `local`. SSH projects use `remote`. With no preset or an omitted list, local workspaces open Kitty and SSH workspaces open the launcher.
 
 ```nix
 programs.atowm = {
   enable = true;
+  defaultWorkspacePreset = "Terminal";
+  workspacePresets.Terminal.local = [ { localCommand = [ "kitty" ]; } ];
   workspacePresets.Coding = {
     local = [
       { localCommand = [ "kitty" "nvim" ]; }
@@ -55,7 +43,9 @@ programs.atowm = {
 };
 ```
 
-An empty or omitted list keeps normal creation for that kind of project. Each window sets exactly one target.
+This replaces `programs.atowm.controllers`. Move each command to a one-window preset like `Terminal` above. The first window takes the lock before launch, so programs started inside Kitty inherit control.
+
+Each window sets exactly one target.
 
 | Setting | What opens |
 | --- | --- |
@@ -66,7 +56,7 @@ An empty or omitted list keeps normal creation for that kind of project. Each wi
 
 Remote targets belong only in `remote`. Local windows there start in your home directory with the [SSH variables](remote.md#add-a-local-wrapper), so a wrapper can connect to the same host.
 
-Windows are numbered from 1 and open in order. The first owns the controller lock. Each later window sets one of `rightOf`, `below` or `tabWith` to an earlier number. `size` is the new pane's percentage of its split.
+Windows are numbered from 1 and open in order. Each later window sets one of `rightOf`, `below` or `tabWith` to an earlier number. `size` is the new pane's percentage of its split.
 
 Use foreground applications that open their own tiled Wayland window. If one fails to open, the windows that reference it are skipped. Closing the workspace or releasing control stops the remaining launches. A preset runs only at creation, never when switching, reconnecting or resuming from History.
 
