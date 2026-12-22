@@ -2236,16 +2236,15 @@ def exercise_layout(client: Native, anchor: int, tab: int, pane: int, foreign: i
     assert group(pane)["nodes"][0]["id"] == pane
 
 
+def placement_sockets() -> set[Path]:
+    return set(environment.runtime.glob("atowm-" + "?" * 32 + "*"))
+
+
 def exercise_placement(task: Task, *, visible: bool) -> None:
     client = Native(task)
     run, windows, group = client.run, client.windows, client.group
     cwd = Path(task.cwd)
-    runtime = Path(os.environ["XDG_RUNTIME_DIR"])
-
-    def sockets() -> set[Path]:
-        return set(runtime.glob("atowm-" + "?" * 32 + "*"))
-
-    initial = sockets()
+    initial = placement_sockets()
     original = windows()
     anchor = next(iter(original))
     target = str(anchor)
@@ -2370,7 +2369,7 @@ def exercise_placement(task: Task, *, visible: bool) -> None:
         gate.unlink()
         sway.command(f"[con_id={foreign}] focus")
         pump(lambda: shell.current is not task, "User focus did not return")
-    pump(lambda: sockets() <= initial, "Placement left private sockets behind")
+    pump(lambda: placement_sockets() <= initial, "Placement left private sockets behind")
 
 
 def exercise_gestures(task: Task) -> None:
@@ -2438,7 +2437,8 @@ def exercise_task_menu(workspace: rail.Row) -> None:
     pump(lambda: trigger.get_state_flags() & Gtk.StateFlags.PRELIGHT, "No task action hover")
     sway.command("seat seat0 cursor press button1")
     sway.command("seat seat0 cursor release button1")
-    pump(trigger.menu.get_mapped, "Task menu did not open")
+    # Reading trigger.menu would build it, so wait for the click to do that.
+    pump(lambda: (popup := trigger.get_popup()) and popup.get_mapped(), "Task menu did not open")
     window = trigger.menu.get_window()
     assert window is not None
     pump(lambda: window.get_origin()[1] == rail.WIDTH, "Task menu covered the sidebar")
@@ -2548,6 +2548,7 @@ def exercise() -> None:
     # 12-second reservation expire while the scenarios below use another workspace.
     home = Native(task)
     (anchor,) = home.windows()
+    sockets = placement_sockets()
     forked = home.start("tab", "--anchor", str(anchor), "--fork", "--", "true")
     project = Path.home() / "native"
     project.mkdir()
@@ -2667,6 +2668,7 @@ def exercise() -> None:
     exercise_background(other, task)
     expired = json.loads(home.finish(forked, reject=True))
     assert expired["outcome"] == "not_placed" and "Timed out" in expired["error"]
+    pump(lambda: placement_sockets() <= sockets, "Expired placement left private sockets behind")
     assert home.windows().keys() == {anchor}
     assert len(native()) == 2
     subprocess.run(["wtype", "-s", "100", "-M", "logo", "-k", "n", "-m", "logo"], check=True)
