@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from atowm.autocomplete import Autocomplete
 from atowm.clipboard.history import Policy as ClipboardPolicy
 from atowm.keybindings import DEFAULTS, Keybindings
 from atowm.notifications.feed import Policy as NoticePolicy
@@ -28,6 +29,13 @@ _WINDOW: Shape = {
 }
 _FILE: Shape = {
     "keybindings": {str: [str]},
+    "autocomplete": {
+        "model": str,
+        "reasoningEffort": str,
+        "debounceMs": int,
+        "minConfidence": (int, float),
+        "timeoutSeconds": int,
+    },
     "clipboard": {"enable": bool, "limit": int, "maxBytes": int, "minutes": int, "images": bool},
     "notifications": {"visible": int, "limit": int, "timeout": int},
     "sidebar": {"maxDockedRows": int, "showToggleButton": bool, "showShortcutHints": bool},
@@ -52,6 +60,7 @@ class Settings:
     status_items: tuple[str, ...] = ()
     presets: Mapping[str, Preset] = field(default_factory=dict)
     default_presets: Mapping[str, str | None] = field(default_factory=dict)
+    autocomplete: Autocomplete = Autocomplete()
 
     @classmethod
     def load(cls, config: Path | None, *, nested: bool) -> Settings:
@@ -75,4 +84,5 @@ class Settings:
             tuple(data.get("statusItems", ())),
             data.get("workspacePresets", {}),
             data.get("defaultWorkspacePreset", {}),
+            Autocomplete(**data.get("autocomplete", {})),
         )

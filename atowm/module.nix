@@ -18,7 +18,7 @@ let
   settings = pkgs.writeText "atowm.json" (builtins.toJSON {
     inherit (cfg) defaultWorkspacePreset workspacePresets;
     inherit (cfg) notifications sidebar statusItems topBar;
-    inherit (cfg) clipboard;
+    inherit (cfg) autocomplete clipboard;
     keybindings = bindings.labels;
   });
   hostSway = config.programs.sway.package.override {
@@ -152,6 +152,33 @@ in {
           description = "Show the system battery when present and enable UPower by default.";
         };
         showPercentage = lib.mkEnableOption "the charge percentage beside the battery icon";
+      };
+    };
+    autocomplete = {
+      model = lib.mkOption {
+        type = lib.types.nonEmptyStr;
+        default = "gpt-6-luna";
+        description = "Codex model for inline completion and draft interpretation.";
+      };
+      reasoningEffort = lib.mkOption {
+        type = lib.types.nonEmptyStr;
+        default = "low";
+        description = "Reasoning effort supported by the autocomplete model.";
+      };
+      debounceMs = lib.mkOption {
+        type = lib.types.ints.unsigned;
+        default = 420;
+        description = "Milliseconds to wait after an edit before requesting a preview.";
+      };
+      minConfidence = lib.mkOption {
+        type = lib.types.addCheck lib.types.number (n: n >= 0 && n <= 1);
+        default = 0.85;
+        description = "Minimum model-reported confidence for displaying an inline suggestion.";
+      };
+      timeoutSeconds = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 25;
+        description = "Maximum time in seconds to wait for an autocomplete response.";
       };
     };
     clipboard = {

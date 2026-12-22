@@ -44,7 +44,7 @@ The controller can [capture, type and click in background windows](controllers.m
 
 Press **Super+Shift+A** in a local workspace and describe a task for Codex. For example, type “In atowm, fix the flaky sidebar test in a new worktree from main.” Use **Shift+Enter** for another line. **Enter** or **Start** opens a new workspace and leaves you where you are.
 
-After a short pause, Take Action sends the draft and current path to GPT-6-Luna through your local Codex app-server. This happens **before you press Enter**. The folder and checkout below the editor update as you type. **Tab** accepts a confident inline suggestion. Enter sends only the text you accepted or typed.
+After a short pause, Take Action sends the draft and current path to the autocomplete model through your local Codex app-server. This happens **before you press Enter**. The folder and checkout below the editor update as you type. **Tab** accepts a confident inline suggestion. Enter sends only the text you accepted or typed.
 
 Type `$` to find enabled Codex skills or start with `/` for commands. Use **↑ ↓** and **Tab** to insert a match. **Esc** hides the list, then closes the dialog.
 
@@ -60,6 +60,22 @@ Without a location, Take Action uses the current workspace folder. It checks pro
 The sidebar shows the new workspace. Codex stages the request, attaches its terminal UI, then starts work. If Codex asks you to trust a checkout or sign in, open that workspace to answer. Restoring the session from History resumes the conversation without submitting the request again.
 
 Take Action runs its own app-server using the standard `codex` command on your PATH. The workstation includes it. On other installations, install the Codex CLI and sign in. The optional Codex launcher and its daemon are independent.
+
+### Autocomplete settings
+
+The following NixOS defaults control inline suggestions and how Take Action interprets a draft. Choose a model available to your Codex account and a reasoning effort it supports. The task itself uses your usual Codex settings.
+
+```nix
+programs.atowm.autocomplete = {
+  model = "gpt-6-luna";
+  reasoningEffort = "low";
+  debounceMs = 420;
+  minConfidence = 0.85;
+  timeoutSeconds = 25;
+};
+```
+
+Raise `debounceMs` to send fewer drafts while typing. `minConfidence` ranges from 0 to 1 and only filters the suggested text. The location preview still updates when the model has no confident continuation.
 
 ## Launch applications
 

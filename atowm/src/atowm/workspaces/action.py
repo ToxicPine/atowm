@@ -10,11 +10,18 @@ from uuid import UUID
 
 from atowm_common import DEFAULT_TERMINAL
 
+from atowm.autocomplete import Autocomplete
 from atowm.environment import HOME
 from atowm.model import Task, uid
 from atowm.projects import Project, directory, git, short_path
-from atowm.schema import check
-from atowm.workspaces.action_server import bridge, resume_command
+from atowm.workspaces.action_server import resume_command, stage
+
+ROUTING = """folder: the directory or project actually requested, preserving explicit paths. Use an empty
+string when no location is mentioned. Do not invent a directory. Use a project name for a
+named repo. Set ambiguous if the location is unclear or more than one is requested.
+fresh: whether the user wants a NEW isolated Git worktree. Default false. Use true for
+independent implementation work in a repo if isolation is appropriate, never for inspecting
+or editing existing uncommitted changes. base: a requested base branch or empty string."""
 
 COMMANDS = {
     "/worktree": "Start in a fresh Git checkout",
@@ -72,7 +79,7 @@ class Plan:
         return f"Checkout on {self.branch}" if self.branch else "Folder"
 
 
-def infer(text: str, current: Path, projects: list[str]) -> Plan:
+def infer(text: str, current: Path, projects: list[str], autocomplete: Autocomplete) -> Plan:
     prompt = text.strip()
     commands = set()
     while (match := PREFIX.match(prompt)) and match[1] in COMMANDS:
@@ -88,12 +95,14 @@ def infer(text: str, current: Path, projects: list[str]) -> Plan:
         ).strip()
     if "/plan" in commands:
         prompt = "Make a plan without changing files. " + prompt
-    data = bridge(current, "infer", text=text, current=str(current))
-    check(
-        data,
-        dict(folder=str, ambiguous=bool, fresh=bool, base=str, suffix=str, confidence=(int, float)),
-        "Codex suggestion",
+    result = autocomplete.complete(
+        text,
+        current,
+        instructions=ROUTING,
+        fields=dict(folder=str, ambiguous=bool, fresh=bool, base=str),
+        context=dict(current=str(current)),
     )
+    data = result.fields
     here = "/here" in commands
     if data["ambiguous"] and not here:
         raise ValueError("Include one project name or a full folder path.")
@@ -112,10 +121,7 @@ def infer(text: str, current: Path, projects: list[str]) -> Plan:
         )
         if not base:
             raise ValueError(f"Choose an existing base branch in {short_path(str(path))}.")
-    suffix = data["suffix"]
-    if not (0.85 <= data["confidence"] <= 1 and suffix.isprintable() and len(suffix) <= 120):
-        suffix = ""
-    return Plan(path, project.branch, base, prompt, suffix)
+    return Plan(path, project.branch, base, prompt, result.suffix)
 
 
 def prepare(plan: Plan) -> tuple[Task, list[str]]:
@@ -128,8 +134,8 @@ def prepare(plan: Plan) -> tuple[Task, list[str]]:
         checkout = root = folder
     try:
         cwd = directory(checkout / folder.relative_to(root))
-        staged = bridge(cwd, "stage", text=plan.prompt)
-        session = str(UUID(staged["thread"]))
+        thread, skills = stage(cwd, plan.prompt)
+        session = str(UUID(thread))
         command = resume_command(session)
         task = Task(task_id, " ".join(plan.prompt.split())[:72], str(folder), str(cwd), command)
         # History only resumes. The initial turn is exclusive to this first launch.
@@ -140,7 +146,7 @@ def prepare(plan: Plan) -> tuple[Task, list[str]]:
             "--",
             "atowm-take-action",
             session,
-            json.dumps(staged["skills"]),
+            json.dumps(skills),
         ]
         return task, launch
     except (OSError, ValueError) as error:

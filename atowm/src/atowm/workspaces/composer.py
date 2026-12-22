@@ -14,6 +14,7 @@ from atowm.model import Task
 from atowm.projects import short_path
 from atowm.theme import COLORS
 from atowm.ui.bindings import Gdk, GLib, Gtk, Pango
+from atowm.ui.debounce import Debounced
 from atowm.ui.overlay import Overlay, Results, VerticalScroll
 from atowm.ui.picker import PickerRows
 from atowm.ui.widgets import (
@@ -29,7 +30,7 @@ from atowm.ui.widgets import (
     set_class,
 )
 from atowm.workspaces.action import COMMANDS, TOKEN, Plan, infer, prepare
-from atowm.workspaces.action_server import bridge
+from atowm.workspaces.action_server import skill_hints
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -40,10 +41,7 @@ class TakeAction(Overlay):
         super().__init__(ui, "Take Action", "atowm-action", ui.clear_prompt)
         self.current = Path(ui.current.cwd)
         self.projects = ui.catalogue.projects.copy()
-        self.timer = 0
-        self.preview: Future[Plan] | None = None
-        self.draft = ""
-        self.waiting = False
+        self.preview = Debounced(ui.pool, ui.autocomplete.debounceMs, self.analyze, self.preview_ready)
         self.plan: Plan | None = None
         self.skills: dict[str, str] | None = None
         self.matches: list[tuple[str, str]] = []
@@ -98,18 +96,12 @@ class TakeAction(Overlay):
         actions.add(self.start)
         self.body.add(actions)
         self.focus_order = (self.editor, self.start)
-        self.window.connect("destroy", self.cancel_preview)
+        self.window.connect("destroy", lambda *_: self.preview.cancel())
         self.window.connect_after("set-focus", lambda *_: self.update_hints())
         self.editor.connect(
             "notify::has-focus", lambda *_: set_class(pane, "current-field", self.editor.has_focus())
         )
         self.show(self.editor)
-
-    def cancel_preview(self, *_: object) -> None:
-        if self.timer:
-            GLib.source_remove(self.timer)
-            self.timer = 0
-        self.waiting = False
 
     def text(self) -> str:
         return self.buffer.get_text(*self.buffer.get_bounds(), False)
@@ -132,7 +124,6 @@ class TakeAction(Overlay):
         Gtk.render_layout(view.get_style_context(), cr, x + 1, y, layout)
 
     def changed(self, *_: object) -> None:
-        self.cancel_preview()
         text = self.text()
         self.plan = None
         self.start.set_sensitive(bool(text.strip()))
@@ -149,6 +140,7 @@ class TakeAction(Overlay):
         if not text.strip() or (
             TOKEN.fullmatch(text.strip()) and (self.matches or text.strip() in ("/", "$"))
         ):
+            self.preview.cancel()
             self.path.set_text(short_path(str(self.current)))
             self.status.set_text("Folder")
         else:
@@ -156,34 +148,23 @@ class TakeAction(Overlay):
             # including when a skill picker opens midway through a request.
             if not self.path.get_text() or self.status.get_text() == "Folder":
                 self.status.set_text("Checking location…")
-            self.timer = GLib.timeout_add(420, self.analyze)
+            self.preview.schedule(text)
 
-    def analyze(self) -> None:
-        self.timer = 0
-        if self.preview:
-            self.waiting = True
-            return
-        self.draft = self.text()
-        self.preview = self.ui.pool.submit(infer, self.draft, self.current, self.projects)
-        self.preview.add_done_callback(lambda result: GLib.idle_add(self.preview_ready, result))
+    def analyze(self, text: str) -> Plan:
+        return infer(text, self.current, self.projects, self.ui.autocomplete)
 
     def preview_ready(self, result: Future[Plan]) -> None:
-        self.preview = None
         if self.closing or self.busy or not self.window.get_realized():
             return
-        if self.waiting:
-            self.waiting = False
-            self.analyze()
-        elif self.text() == self.draft:
-            try:
-                self.plan = result.result()
-            except (OSError, ValueError) as error:
-                self.status.set_text(str(error))
-                self.path.set_text("")
-                return
-            self.status.set_text(self.plan.detail)
-            self.path.set_text(short_path(str(self.plan.folder)))
-            self.suggest()
+        try:
+            self.plan = result.result()
+        except (OSError, ValueError) as error:
+            self.status.set_text(str(error))
+            self.path.set_text("")
+            return
+        self.status.set_text(self.plan.detail)
+        self.path.set_text(short_path(str(self.plan.folder)))
+        self.suggest()
 
     def suggest(self, *_: object) -> None:
         text, cursor = self.text(), self.cursor()
@@ -196,7 +177,7 @@ class TakeAction(Overlay):
             if token.startswith("$"):
                 if self.skills is None:
                     self.skills = {}
-                    future = self.ui.pool.submit(bridge, self.current, "skills")
+                    future = self.ui.pool.submit(skill_hints, self.current)
                     future.add_done_callback(lambda result: GLib.idle_add(self.skills_ready, result))
                 choices = self.skills
             elif all(word in COMMANDS for word in text[: match.start()].split()):
@@ -300,15 +281,13 @@ class TakeAction(Overlay):
         text = self.text()
         if not text.strip():
             return
-        self.cancel_preview()
+        self.preview.cancel()
         self.start.set_label("Starting…")
-        existing = self.preview if self.draft == text else None
+        existing = self.preview.in_flight(text)
         plan = self.plan
 
         def resolve() -> tuple[Task, list[str]]:
-            latest = plan or (
-                existing.result() if existing else infer(text, self.current, self.projects)
-            )
+            latest = plan or (existing.result() if existing else self.analyze(text))
             return prepare(latest)
 
         def register(result: tuple[Task, list[str]]) -> None:

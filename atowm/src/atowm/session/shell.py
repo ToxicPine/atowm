@@ -88,6 +88,7 @@ class Shell:
     def __init__(self, runtime: Path, environment: Environment, settings: Settings = Settings()) -> None:
         self.environment = environment
         self.keys = keys = settings.keys
+        self.autocomplete = settings.autocomplete
         self.catalogue = Catalogue(environment.state)
         self.presets = dict(settings.presets)
         self.default_presets = dict(settings.default_presets)

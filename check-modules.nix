@@ -55,6 +55,13 @@ let
       ];
     };
     sidebar = { maxDockedRows = 5; showToggleButton = false; showShortcutHints = false; };
+    autocomplete = {
+      model = "preview-model";
+      reasoningEffort = "medium";
+      debounceMs = 300;
+      minConfidence = 0.9;
+      timeoutSeconds = 12;
+    };
     clipboard = { enable = true; images = false; limit = 12; minutes = 5; maxBytes = 2048; };
     topBar.clock.enable = false;
     topBar.battery.enable = false;
@@ -242,8 +249,11 @@ pkgs.runCommand "atowm-module-check" {
     ${packages.default.env}/bin/python -c '
 import sys
 from pathlib import Path
+from atowm.autocomplete import Autocomplete
 from atowm.settings import Settings
-Settings.load(Path(sys.argv[1]), nested=False)' "$settings"
+settings = Settings.load(Path(sys.argv[1]), nested=False)
+expected = Autocomplete("preview-model", "medium", 300, 0.9, 12) if sys.argv[1] == sys.argv[2] else Autocomplete()
+assert settings.autocomplete == expected' "$settings" "${settingsOf custom}"
   done
   touch "$out"
 ''

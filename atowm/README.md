@@ -26,6 +26,14 @@ The flake exports the default package, `overlays.default` and `lib.mkPackage pkg
 
 List a dialog’s controls in `focus_order`, or override `tab_order()` for a changing page. The overlay skips hidden and disabled controls, appends Close and wraps in both directions. Use `selection_index` for arrow, page and endpoint keys. Pass the focused widget so text fields and sliders keep their editing keys. Use [KeyHints](src/atowm/ui/widgets.py) for the ordinary actions and their modifier variants. Use `watch_modifiers` for matching badges.
 
+### Inline completion
+
+Call [`ui.autocomplete.complete(text, cwd)`](src/atowm/autocomplete.py) in the worker pool. Read `.suffix` for the optional continuation. To interpret the same draft in one request, pass `instructions`, a mapping of extra `fields` to `str`, `bool` or `int`, and any string `context` the model needs. The result exposes these validated values in `.fields`. [Take Action](src/atowm/workspaces/action.py) uses them to resolve a folder and checkout locally.
+
+For GTK editors, create one [Debounced](src/atowm/ui/debounce.py) per field with the pool, `ui.autocomplete.debounceMs`, a worker function and a GTK callback. Call `schedule(text)` on edits and `cancel()` on clear or dismissal. The callback receives a future for the latest draft. Submission can reuse `in_flight(text)` for an exact match.
+
+The desktop [client](src/atowm/codex/client.py) uses typed request builders generated from `codex app-server generate-json-schema --experimental`. To add a method or field, update [the selected fields](generate_codex.py). From the repository root, regenerate with the pinned CLI using `nix build .#codex-requests && cp result atowm/src/atowm/codex/requests.py`. The Nix `types` check compares that output with the checked-in copy.
+
 ## Startup
 
 `atowm session` validates its [environment](src/atowm/environment.py) before it loads GTK, then its [settings](src/atowm/settings.py) from the file that the Nix module writes. A bad value stops it with an error that names the variable. Both results are immutable and passed to the code that needs them. Add new variables as `Environment` fields. Ruff rejects other environment reads in the shell and [common](../common/src/atowm_common).

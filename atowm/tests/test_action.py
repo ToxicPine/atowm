@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from atowm.autocomplete import Autocomplete
 from atowm.workspaces.action import infer, locate
 from atowm.workspaces.action_terminal import Attachment, Pending
 
@@ -35,20 +36,21 @@ class TakeAction(unittest.TestCase):
             suffix=" and deploy",
             confidence=0.84,
         )
+        autocomplete = Autocomplete()
         with (
             tempfile.TemporaryDirectory() as tmp,
-            patch("atowm.workspaces.action.bridge", return_value=response),
+            patch("atowm.autocomplete.run", side_effect=lambda *a, **kw: json.dumps(response)),
         ):
             current = Path(tmp).resolve()
             with self.assertRaisesRegex(ValueError, "one project"):
-                infer("Fix it", current, [])
-            plan = infer("/here Fix it", current, [])
+                infer("Fix it", current, [], autocomplete)
+            plan = infer("/here Fix it", current, [], autocomplete)
             self.assertEqual((plan.folder, plan.base, plan.suffix), (current, None, ""))
             response["confidence"] = 0.99
-            plan = infer("/here Fix it", current, [])
+            plan = infer("/here Fix it", current, [], autocomplete)
             self.assertEqual((plan.prompt, plan.suffix), ("Fix it", " and deploy"))
             with self.assertRaisesRegex(ValueError, "either"):
-                infer("/worktree /here Fix it", current, [])
+                infer("/worktree /here Fix it", current, [], autocomplete)
 
     def test_only_a_loaded_tui_can_start_the_staged_turn_once(self) -> None:
         pending = Pending("target", [])

@@ -7,9 +7,11 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
+from atowm.autocomplete import Autocomplete
 from atowm.environment import Environment
 from atowm.session import sway
 from atowm.session.shell import Shell
+from atowm.settings import Settings
 from atowm.theme import load_theme
 from atowm.workspaces.composer import TakeAction
 from desktop import keys, pump
@@ -34,6 +36,7 @@ subprocess.run(
     ],
     check=True,
 )
+previews: list[bytes] = []
 runs: list[bytes] = []
 finish = threading.Event()
 prompt = "Fix the flaky test in example"
@@ -43,7 +46,8 @@ suggestion = " and rerun the suite"
 class Responses(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         request = self.rfile.read(int(self.headers["Content-Length"]))
-        if json.loads(request)["model"] == "gpt-6-luna":
+        if json.loads(request)["model"] == "gpt-6.2-astra":
+            previews.append(request)
             answer = json.dumps(
                 dict(
                     folder="example",
@@ -101,7 +105,8 @@ trust_level = "trusted"
 load_theme()
 env = Environment.read()
 sway.use(env.compositor)
-shell = Shell(env.runtime, env)
+options = Autocomplete(model="gpt-6.2-astra", reasoningEffort="medium", debounceMs=300)
+shell = Shell(env.runtime, env, Settings(autocomplete=options))
 try:
     home_task = shell.current
     shell.catalogue.projects.append(str(project))
@@ -116,6 +121,7 @@ try:
     assert dialog.text() == "/worktree $check-build "
     keys(prompt)
     pump(lambda: dialog.suffix, "Missing completion", timeout=20)
+    assert json.loads(previews[-1])["reasoning"]["effort"] == "medium"
     assert dialog.path.get_text() == "~/src/example"
     assert "New worktree from main" in dialog.status.get_text()
     assert not runs and not (home / ".atowm/worktrees").exists()
@@ -130,6 +136,7 @@ try:
     finish.set()
     pump(lambda: task.outcome == "complete", "Codex did not finish")
     assert len(runs) == 1 and runs[0].count(prompt.encode()) == 1 and suggestion.encode() not in runs[0]
+    assert json.loads(runs[0])["model"] == "gpt-6.2-sol"
     assert b"Inspect the build log for failures" in runs[0]
     assert task.command[2:4] == ["codex", "resume"]
     assert not (codex / "app-server-daemon").exists()

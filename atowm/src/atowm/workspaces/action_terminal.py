@@ -15,8 +15,10 @@ from atowm_tools.ipc import request
 from websockets.asyncio.server import ServerConnection, unix_serve
 from websockets.exceptions import ConnectionClosed
 
+from atowm.codex.client import app_server
+from atowm.codex.requests import turn_start
 from atowm.environment import INHERITED
-from atowm.workspaces.action_server import app_server, resume_command
+from atowm.workspaces.action_server import resume_command
 
 
 @dataclass
@@ -51,13 +53,8 @@ class Attachment:
         ):
             # Claim before I/O. Reconnecting after a lost reply cannot replay it.
             pending.sent = True
-            return json.dumps(
-                dict(
-                    id=pending.ident,
-                    method="turn/start",
-                    params=dict(threadId=pending.session, input=pending.skills),
-                )
-            )
+            request = turn_start(threadId=pending.session, input=pending.skills)
+            return json.dumps(dict(id=pending.ident, **request))
         return None
 
     def incoming(self, message: dict[str, Any]) -> None:
