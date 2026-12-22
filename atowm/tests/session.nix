@@ -1,4 +1,4 @@
-{ lib, linkFarm, writeText, runCommand, atowm, codex, remote, viewer, sway, makeFontsConf, dejavu_fonts, dbus, mesa, pipewire, wireplumber
+{ lib, linkFarm, writeText, runCommand, atowm, remote, viewer, sway, makeFontsConf, dejavu_fonts, dbus, mesa, pipewire, wireplumber
 , stdenv, wayland, wayland-scanner, wayland-protocols, wlroots_0_20, libxkbcommon
 , gdk-pixbuf, librsvg, orbitron, jetbrains-mono
 , gtk3, gtk-layer-shell, gtk-vnc, gobject-introspection, grim, wl-clipboard, wtype, util-linux, kitty, xmessage, gitMinimal, libnotify }:
@@ -94,7 +94,7 @@ let
     };
   in "${src}/${baseNameOf script}";
 in linkFarm "atowm-session-test" {
-  action = desktopFor actionApp "take-action" [ codex ] (keys actionApp {}) (withFixtures ./integration/take_action.py) 90;
+  action = desktopFor actionApp "take-action" [] (keys actionApp {}) (withFixtures ./integration/take_action.py) 90;
   audio = check atowm "audio" [ pipewire wireplumber ] defaults "timeout 40 python ${./integration/audio.py}";
   keybindings = desktop "keybindings" [] custom ./integration/keybindings.py 40;
   keyboard = desktop "keyboard" [] defaults (withFixtures ./integration/keyboard.py) 40;

@@ -16,7 +16,7 @@ let
   };
   desktopData = lib.makeSearchPath "share" [ kitty adwaita-icon-theme ];
   tools = [ sway-unwrapped grim pipewire wireplumber systemd brightnessctl ddcutil gitMinimal iw util-linux kitty
-    openssh viewer wl-clipboard ] ++ lib.optional withTakeAction codex;
+    openssh viewer wl-clipboard ];
 in stdenvNoCC.mkDerivation {
   pname = "atowm";
   version = (builtins.fromTOML (builtins.readFile ./pyproject.toml)).project.version;
@@ -54,9 +54,10 @@ in stdenvNoCC.mkDerivation {
   '';
   preFixup = ''
     ${lib.optionalString withTakeAction ''
+      # History needs a stable command across upgrades. Leave the user's codex on PATH alone.
+      makeWrapper ${lib.getExe codex} $out/bin/atowm-action-codex
       makeWrapper ${env}/bin/python $out/bin/atowm-take-action \
-        --add-flags "-I -m atowm.workspaces.action_terminal" \
-        --prefix PATH : "${lib.makeBinPath [ codex ]}"
+        --add-flags "-I -m atowm.workspaces.action_terminal"
     ''}
     makeWrapper ${env}/bin/atowm $out/bin/atowm \
       "''${gappsWrapperArgs[@]}" --suffix XDG_DATA_DIRS : "${desktopData}" \

@@ -8,7 +8,7 @@ from typing import Any
 from atowm_common import DEFAULT_TERMINAL
 
 from atowm.codex import requests
-from atowm.codex.client import Server, run
+from atowm.codex.client import Server, codex_executable, run
 
 # Plugin names can include a namespace. Sentence punctuation isn't part of a skill.
 SKILL = re.compile(r"(?<![\w$])\$([\w-]+(?:[.:][\w-]+)*)")
@@ -27,7 +27,7 @@ class ActionOptions:
             raise ValueError("Invalid Take Action profile")
 
     def codex(self) -> list[str]:
-        return ["codex", f"--profile={self.profile}"] if self.profile else ["codex"]
+        return [codex_executable(), *([f"--profile={self.profile}"] if self.profile else [])]
 
     def resume(self, session: str) -> list[str]:
         env = ["env", f"CODEX_HOME={self.codexHome}"] if self.codexHome else []

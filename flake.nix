@@ -194,7 +194,6 @@
         session = pkgs.callPackage ./atowm/tests/session.nix {
           atowm = packages.default;
           inherit (packages) sway remote viewer;
-          codex = cliFor pkgs "codex";
         };
         login = import ./greeter/check.nix moduleArgs;
         sway-rewind = import ./sway-rewind/check.nix (moduleArgs // { inherit packages; });

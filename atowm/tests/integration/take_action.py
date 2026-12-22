@@ -168,7 +168,7 @@ try:
         "--",
         "env",
         f"CODEX_HOME={codex}",
-        "codex",
+        "atowm-action-codex",
         "--profile=work",
         "resume",
         task.command[-1],

@@ -148,7 +148,7 @@ assert !agentDesktop.programs.atowm.package.withTakeAction;
 assert workstation.programs.atowm.takeAction.enable;
 assert custom.programs.atowm.package.withTakeAction;
 assert !(builtins.elem packages.codex.codex wm.programs.atowm.package.runtimeTools);
-assert builtins.elem packages.codex.codex custom.programs.atowm.package.runtimeTools;
+assert !(builtins.elem packages.codex.codex custom.programs.atowm.package.runtimeTools);
 assert custom.programs.atowm.clipboard == {
   enable = true; images = false; limit = 12; minutes = 5; maxBytes = 2048;
 };
@@ -248,6 +248,8 @@ pkgs.runCommand "atowm-module-check" {
   buildInputs = [ pkgs.gtk4 pkgs.libadwaita pkgs.gsettings-desktop-schemas pkgs.gtk3 pkgs.gtk-layer-shell ];
 } ''
   test -x ${agent.serviceConfig.ExecStart}
+  test ! -e ${wm.programs.atowm.package}/bin/atowm-action-codex
+  test -x ${custom.programs.atowm.package}/bin/atowm-action-codex
   export HOME="$TMPDIR" GTK_A11Y=none GSK_RENDERER=cairo GSETTINGS_BACKEND=memory
   export XDG_DATA_DIRS="$GSETTINGS_SCHEMAS_PATH:$XDG_DATA_DIRS"
   xvfb-run -a python3 ${./gtk4-theme/check.py} ${packages.palette} \

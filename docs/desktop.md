@@ -65,7 +65,7 @@ The new workspace appears in the sidebar while you stay where you are. Codex sta
 
 ### Codex and autocomplete settings
 
-Enabling Take Action supplies the pinned Codex CLI for the desktop. Sign in with Codex before use. The optional launcher and its daemon have their own switch, `programs.atowm.codex.enable`.
+Take Action uses a pinned Codex CLI under a separate command name, so enabling it leaves your terminal’s `codex` command alone. Sign in with Codex before use. The optional launcher and its daemon have their own switch, `programs.atowm.codex.enable`.
 
 These NixOS defaults control suggestions and location inference. Choose a model available to your account and a reasoning effort it supports. Increase `debounceMs` to send fewer drafts. The confidence threshold filters only the suggested continuation.
 

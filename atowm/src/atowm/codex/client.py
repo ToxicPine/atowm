@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import shutil
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -10,6 +11,12 @@ from uuid import uuid4
 
 from atowm.codex import requests
 from atowm.environment import INHERITED
+
+
+def codex_executable() -> str:
+    # Packaged sessions provide the pinned CLI under a dedicated name. Keep
+    # a portable command in History and support running from a source checkout.
+    return "atowm-action-codex" if shutil.which("atowm-action-codex") else "codex"
 
 
 def codex_environment(home: str | None) -> dict[str, str]:
@@ -24,7 +31,7 @@ def codex_environment(home: str | None) -> dict[str, str]:
 @asynccontextmanager
 async def app_server(cwd: Path, home: str | None = None) -> AsyncIterator["Server"]:
     proc = await asyncio.create_subprocess_exec(
-        "codex",
+        codex_executable(),
         "app-server",
         "--stdio",
         cwd=cwd,
