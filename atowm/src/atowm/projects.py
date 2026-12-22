@@ -149,14 +149,14 @@ class Worktree:
 
     task_id: str
     path: Path
-    source: Path
+    source_root: Path
     subdir: Path
 
     def cwd(self) -> Path:
         """Revalidate the original registration and destination without another fetch or add."""
         tree = directory(self.path)
         common = git(
-            self.source, "rev-parse", "--path-format=absolute", "--git-common-dir"
+            self.source_root, "rev-parse", "--path-format=absolute", "--git-common-dir"
         ).removesuffix("\n")
         identity = git(
             tree,
@@ -268,6 +268,7 @@ class Project:
     branch: str = ""
     remotes: list[str] = field(default_factory=list)
     tracking: dict[RemoteBranch, str] = field(default_factory=dict)
+    root: Path | None = None
 
     @classmethod
     def inspect(cls, path: str | Path) -> Project:
@@ -295,7 +296,7 @@ class Project:
         current = git(root, "branch", "--show-current").strip()
         branches.sort(key=lambda b: b != f"refs/heads/{current}")
         tracking = tracking_branches(root, tracked) if remotes and tracked else {}
-        return cls(path, worktrees, branches, current, remotes, tracking)
+        return cls(path, worktrees, branches, current, remotes, tracking, root)
 
     def list_remote(self, remote: str, request: BranchListing | None = None) -> list[RemoteBranch]:
         if remote not in self.remotes:
@@ -331,7 +332,9 @@ class Project:
         return base
 
     def _subdir(self, revision: str) -> Path:
-        relative = Path(git(self.path, "rev-parse", "--show-prefix").removesuffix("\n"))
+        if self.root is None:
+            raise ValueError("Choose a Git project.")
+        relative = self.path.relative_to(self.root)
         if not relative.parts:
             return relative
         try:
@@ -345,6 +348,8 @@ class Project:
         self, base: WorktreeBase, task_id: str, *, preserve_subdir: bool = False
     ) -> Worktree:
         """Run on a worker. Validate the exact commit before creating any branch or checkout."""
+        if self.root is None:
+            raise ValueError("Choose a Git project.")
         target = worktree_path(task_id)
         branch = f"atowm/{task_id}"
         if f"refs/heads/{branch}" in self.branches:
@@ -365,7 +370,7 @@ class Project:
         # Never interrupt a checkout that may already have created its branch.
         args = ("worktree", "add", "--quiet", "--no-track", "-b", branch, str(target), commit)
         git(self.path, *args, timeout=None)
-        return Worktree(task_id, target, self.path, subdir)
+        return Worktree(task_id, target, self.root, subdir)
 
     def checkout(self, mode: str, choice: WorktreeBase | None, task_id: str) -> Path:
         if mode == "current":

@@ -208,6 +208,7 @@ class WorktreeBases(unittest.TestCase):
         latest = self.commit()
         tree = project.create_worktree(base, "nested", preserve_subdir=True)
         self.remote.rename(self.home / "offline")
+        self.assertEqual(tree.source_root, self.repo)
         self.assertEqual(tree.cwd(), tree.path / subdir)
         self.assertEqual(self.git(tree.cwd(), "rev-parse", "HEAD"), latest)
         self.git(tree.path, "switch", "--detach", "-q")
