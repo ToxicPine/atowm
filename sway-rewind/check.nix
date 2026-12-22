@@ -26,11 +26,11 @@ pkgs.runCommand "sway-rewind-check" {
   command = unit.serviceConfig.ExecStart;
   audioCommand = audio.systemd.user.services.sway-rewind.serviceConfig.ExecStart;
 } ''
-  export HOME=$TMPDIR XDG_RUNTIME_DIR=$TMPDIR/run
-  mkdir -m 700 "$XDG_RUNTIME_DIR"
+  export HOME=''${TMPDIR} XDG_RUNTIME_DIR=''${TMPDIR}/run
+  mkdir -m 700 "''${XDG_RUNTIME_DIR}"
   export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=2
-  PATH=${pkgs.pipewire}/bin:${pkgs.wireplumber}/bin:$PATH \
+  PATH=${pkgs.pipewire}/bin:${pkgs.wireplumber}/bin:''${PATH} \
     dbus-run-session --config-file=${pkgs.dbus}/share/dbus-1/session.conf -- \
       timeout 60 python ${./check.py}
-  touch "$out"
+  touch "''${out}"
 ''
