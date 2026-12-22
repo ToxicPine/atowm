@@ -165,6 +165,13 @@ def fold(widget: Gtk.Widget, cr: cairo.Context, header: Gtk.ToggleButton) -> Non
     cr.fill()
 
 
+def footer_trim(widget: Gtk.Widget, cr: cairo.Context) -> None:
+    """Stop both strokes at the inner edge of the ribbed rail."""
+    width = widget.get_allocated_width()
+    bevel(cr, "enamelLight", (0, 1.5), (width, 1.5))
+    bevel(cr, "glassLight", (0, 4), (width, 4), width=2)
+
+
 def hints(widget: Gtk.Widget, cr: cairo.Context) -> None:
     w, h = widget.get_allocated_width(), widget.get_allocated_height()
     edge = ramp(h, (0, "accentBright"), (0.18, "glassEdge"), (0.85, "glassEdge"), (1, "accent"))
