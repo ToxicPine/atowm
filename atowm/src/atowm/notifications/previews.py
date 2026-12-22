@@ -41,7 +41,7 @@ class Preview:
 
 @dataclass(frozen=True)
 class Page:
-    origin: tuple[int, int] | None = None
+    output: str | None = None
     previews: tuple[Preview, ...] = ()
 
 
@@ -484,9 +484,8 @@ class Previews:
         self.window.input_shape_combine_region(region)
         # The visible page excludes queued, suppressed and retiring cards.
         target = Layer.get_monitor(self.window)
-        rect = target.get_geometry() if target else None
-        origin = (rect.x, rect.y) if rect else None
-        self.displayed.publish(Page(origin, tuple(self.cards[i].preview for i in current)))
+        output = outputs.connector(self.window.get_screen(), target)
+        self.displayed.publish(Page(output, tuple(self.cards[i].preview for i in current)))
 
     def tick(self) -> bool:
         if self.settle_timer():

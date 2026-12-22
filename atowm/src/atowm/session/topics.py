@@ -5,18 +5,14 @@ from dataclasses import asdict
 
 from atowm.notifications.center import Notifications
 from atowm.notifications.previews import Page
-from atowm.reading import Absent, Checking, Failed, Observable, Reading, Unavailable
-from atowm.session.events import Detach, Notify, Topic
+from atowm.reading import Absent, Checking, Failed, Reading
+from atowm.session.events import Detach, Topic
 from atowm.status.network import Connection
 from atowm.status.state import SystemState
-from atowm.status.targets import Inventory, Targets
 
 
-def topic[T](source: Observable[T], encode: Callable[[T], object]) -> Topic:
-    def subscribe(notify: Notify) -> Detach:
-        return source.subscribe(lambda value: notify(lambda: encode(value)))
-
-    return subscribe
+def topic[T](subscribe: Callable[[Callable[[T], None]], Detach], encode: Callable[[T], object]) -> Topic:
+    return lambda notify: subscribe(lambda value: notify(lambda: encode(value)))
 
 
 def reading[T](value: Reading[T], encode: Callable[[T], object]) -> dict:
@@ -35,57 +31,22 @@ def network(connection: Connection) -> dict:
 
 
 def previews(page: Page) -> list[dict]:
-    return [{**asdict(card), "origin": page.origin} for card in page.previews]
-
-
-def volume(audio: Targets) -> Topic:
-    """Follow only the default sink. Never publish speculative slider positions."""
-
-    def subscribe(notify: Notify) -> Detach:
-        detach_level: Detach | None = None
-
-        def follow(inventory: Reading[Inventory]) -> None:
-            nonlocal detach_level
-            if detach_level:
-                detach_level()
-                detach_level = None
-            if isinstance(inventory, Unavailable):
-                notify(lambda: reading(inventory, asdict))
-                return
-            default = inventory.value.default
-            device = audio.levels.get(default) if default else None
-            if device is None:
-                notify(lambda: {"state": "absent"})
-            else:
-                detach_level = device.subscribe(
-                    lambda _: notify(lambda: reading(device.confirmed, lambda level: asdict(level)))
-                )
-
-        detach_audio = audio.subscribe(follow)
-
-        def stop() -> None:
-            detach_audio()
-            if detach_level:
-                detach_level()
-
-        return stop
-
-    return subscribe
+    return [{**asdict(card), "output": page.output} for card in page.previews]
 
 
 def topics(system: SystemState, notifications: Notifications) -> dict[str, Topic]:
     sources = {
-        "quiet": topic(notifications.feed.quiet, bool),
-        "notifications": topic(notifications.previews.displayed, previews),
-        "network": topic(system.link, lambda value: reading(value, network)),
+        "quiet": topic(notifications.feed.quiet.subscribe, bool),
+        "notifications": topic(notifications.previews.displayed.subscribe, previews),
+        "network": topic(system.link.subscribe, lambda value: reading(value, network)),
         "capture": topic(
-            system.capture_activity,
+            system.capture_activity.subscribe,
             lambda activity: {
                 source.name.lower(): reading(value, bool) for source, value in activity.items()
             },
         ),
-        "volume": volume(system.audio),
+        "volume": topic(system.audio.subscribe_default_level, lambda value: reading(value, asdict)),
     }
     if system.battery:
-        sources["battery"] = topic(system.battery, lambda value: reading(value, asdict))
+        sources["battery"] = topic(system.battery.subscribe, lambda value: reading(value, asdict))
     return sources

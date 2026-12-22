@@ -1222,7 +1222,7 @@ def exercise_targets() -> None:
             radios, "bluetooth", return_value=RadioState(True, "Headphones")
         ) as bluetooth,
         patch.object(shell.system.audio, "monitor", monitor),
-        patch.object(sound, "default_sink", side_effect=select),
+        patch.object(sound, "default_sink", side_effect=select) as lookup,
         patch.object(sound, "select_sink", side_effect=select),
         patch.object(sound, "volume", return_value=Level(43)) as volume,
         patch.object(displays, "discover", return_value=connected) as outputs,
@@ -1319,15 +1319,22 @@ def exercise_targets() -> None:
         assert panel.window.get_focus() == audio.rows[sinks[-1]].choose
         keys("-k", "Down", "-k", "Down")
         headphones = audio.rows[sinks[1]]
+        volume.return_value = Level(21)
         headphones.slider.scale.set_value(21)
         pump(lambda: not headphones.device.running, "Output volume did not settle")
         volume.assert_any_call(sinks[1], 21, muted=None)
         assert default == sinks[0] and panel.volume.scale.get_value() == 43
         keys("-k", "Return")
         assert panel.page is None and audio.selected == sinks[1] and default == sinks[0]
+        # Even a new subscriber joining mid-write must follow the confirmed route.
+        levels = []
+        detach = shell.system.audio.subscribe_default_level(levels.append)
+        assert levels == [Ready(Level(43))]
         switch.set()
         pump(lambda: not audio.inventory.running, "Output selection did not return")
         assert audio.selected == default == sinks[1]
+        assert levels[-1] == Ready(Level(21))
+        volume.return_value = Level(43)
         assert panel.window.get_focus() == audio.picker
         assert audio.rows[sinks[1]].widget.get_style_context().has_class("chosen")
         audio.picker.clicked()
@@ -1414,6 +1421,15 @@ def exercise_targets() -> None:
         pump(lambda: laptop not in light_group.rows and len(audio.rows) == 1, "Removed target retained")
         assert not panel.brightness.is_sensitive() and light_group.picker.get_visible()
         assert not panel.volume.is_sensitive()
+        assert isinstance(levels[-1], Failed)
+        lookup.side_effect = TimeoutError()
+        shell.system.audio.refresh()
+        pump(lambda: not shell.system.audio.running, "Default lookup did not settle")
+        assert isinstance(levels[-1], Failed) and "too long" in levels[-1].message
+        monitor.sinks = ()
+        shell.system.audio.refresh()
+        pump(lambda: isinstance(levels[-1], Absent), "Empty graph was not reported")
+        detach()
         # Exercise the dense grid with future controls and long device names.
         for name, sizes in (("Hotspot", [2, 2]), ("Airplane", [3, 2]), ("VPN", [3, 3])):
             device = Radio(
@@ -5365,6 +5381,8 @@ def exercise_desktop_events() -> None:
     ids = [center.push(Notice("Build", str(i), "Job  completed")) for i in range(3)]
     page = receive("notifications")["value"]
     assert [card["id"] for card in page] == ids[:2] and page[0]["body"] == "Job completed"
+    focused = next(w["output"] for w in sway.query("get_workspaces") if w["focused"])
+    assert all(card["output"] == focused for card in page)
     center.previews.shift(1)
     assert [card["id"] for card in receive("notifications")["value"]] == ids[1:]
     modal = Gtk.Window()
