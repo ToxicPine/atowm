@@ -4,19 +4,19 @@ In long dialog lists, scroll to browse without changing the selection. Use **↑
 
 ## Workspaces
 
-You start in a Home workspace with no windows open. Press **Super+Return** to open a terminal in your home directory. **Super+Shift+N** or **Super+N** followed by **Enter** creates another Home workspace and opens your [default preset](controllers.md#workspace-presets) or Kitty.
+You start in a Home workspace with no windows open. Press **Super+Return** to open a terminal in your home directory. **Super+Shift+N** or **Super+N** followed by **Enter** creates another Home workspace. New workspaces start empty unless you choose a [preset](controllers.md#workspace-presets). Press **Shift+Enter** in the project picker to skip a preset once.
 
-Home and project workspaces stay in the sidebar after you close their last window and across logins. Switching to an empty workspace leaves it empty. Press **Super+Return** to start a terminal there. Creating a workspace or restoring one from History runs its initial command.
+Home and project workspaces stay in the sidebar after you close their last window and across logins. Switching to an empty workspace leaves it empty. Restoring a workspace from History runs its saved command.
 
 At login, atowm reuses an available, awake Home workspace or creates one if needed. You can rename, pin, snooze or close it like any other workspace.
 
 For a [remote workspace](remote.md), press **Super+N** and enter `ssh://user@host/path`. The terminal, tab and split shortcuts open [local Kitty with SSH](remote.md#open-a-terminal-over-ssh). On a disconnect, press **Enter** to reconnect, **A** to keep trying or **Q** to close. With zmx, reconnecting resumes the same shell. Closing Kitty asks the server to end that session, even if the request has to wait for SSH to return. Local SSH frontends work with any SSH host. Installing the optional Linux helper adds the remote computer’s applications.
 
-For a local project, press **Super+N** and type a name, abbreviation or directory path. Relative paths start at Home. Highlight a result with **↑ ↓**. Press **Ctrl+Enter** to open the current checkout with the default app and an automatic name, or **Enter** to review the options first. A successful launch registers the directory.
+For a local project, press **Super+N** and type a name, abbreviation or directory path. Relative paths start at Home. Highlight a result with **↑ ↓**. Press **Ctrl+Enter** to open the current checkout with the defaults, or **Enter** to review the options first. Choose **None** under **Preset** to start empty. Creating the workspace registers the directory.
 
 You can also choose **Browse** to find a folder in the Workspace dialog. **Select** opens the project options. **Esc** returns to your search and keeps the query.
 
-Leave the name blank to use the preset name or **Terminal**. Additional unnamed workspaces in the same project get a number, such as **Terminal 2**. A new workspace starts idle in **Active**. Run `atowmctl lock` in a terminal to [claim control](controllers.md), then use `atowmctl title -- "Fare checks"` to rename the workspace or `atowmctl working` to start its timer.
+Leave the name blank to use the preset name or **Workspace**. Additional unnamed workspaces in the same project get a number, such as **Workspace 2**. A new workspace starts idle in **Active**. Run `atowmctl lock` in a terminal to [claim control](controllers.md), then use `atowmctl title -- "Fare checks"` to rename the workspace or `atowmctl working` to start its timer.
 
 | Checkout | What opens |
 | --- | --- |

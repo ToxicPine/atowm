@@ -16,14 +16,15 @@ For SSH projects, [remote terminals and apps](remote.md#report-progress-from-the
 
 ## Workspace presets
 
-Set `programs.atowm.defaultWorkspacePreset` to a preset name for **Super+N**. A shortcut bound to `nop atowm-new NAME` opens the same creator with that preset preselected. For local projects, change **Preset** before pressing **Create** to use a different layout.
+New workspaces start empty. Set `programs.atowm.defaultWorkspacePreset.local` for Home and local projects, and `.remote` for SSH projects. Each selects a named preset independently. Leave either unset to start those workspaces empty.
 
-Home (including **Super+Shift+N**) and local projects use `local`. SSH projects use `remote`. With no preset or an omitted list, local workspaces open Kitty and SSH workspaces open the launcher.
+Bind `nop atowm-new NAME` to preselect a different preset. Press **Shift+Enter** in the project picker to skip the preset once. For local projects, you can also choose **None** under **Preset** while reviewing the checkout.
 
 ```nix
 programs.atowm = {
   enable = true;
-  defaultWorkspacePreset = "Terminal";
+  defaultWorkspacePreset.local = "Terminal";
+  defaultWorkspacePreset.remote = "Coding";
   workspacePresets.Terminal.local = [ { localCommand = [ "kitty" ]; } ];
   workspacePresets.Coding = {
     local = [

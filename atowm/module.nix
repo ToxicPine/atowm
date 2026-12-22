@@ -17,6 +17,12 @@ let
     sway-unwrapped = pkgs.callPackage ./sway { };
   };
   mesh = "${cfg.package}/share/atowm/mesh.png";
+  defaultPreset = projects: lib.mkOption {
+    type = lib.types.nullOr lib.types.nonEmptyStr;
+    default = null;
+    example = "Dev";
+    description = "Default preset for ${projects}. Leave unset to start empty.";
+  };
   wallpaperOptions = defaults: {
     image = lib.mkOption {
       type = lib.types.nullOr lib.types.path;
@@ -87,12 +93,8 @@ in {
       description = "atowm package used by the session.";
     };
     workspacePresets = import ./workspace-presets.nix { inherit lib; };
-    defaultWorkspacePreset = lib.mkOption {
-      type = lib.types.nullOr lib.types.nonEmptyStr;
-      default = null;
-      example = "Dev";
-      description = "Workspace preset used unless a shortcut names another. By default, open Kitty locally and the launcher on SSH.";
-    };
+    defaultWorkspacePreset.local = defaultPreset "Home and local projects";
+    defaultWorkspacePreset.remote = defaultPreset "SSH projects";
     wallpaper = wallpaperOptions { image = mesh; mode = null; color = null; } // {
       outputs = lib.mkOption {
         type = lib.types.attrsOf (lib.types.submodule { options = wallpaperOptions cfg.wallpaper; });
@@ -170,10 +172,10 @@ in {
     assertions = [{
       assertion = cfg.notifications.visible <= cfg.notifications.limit;
       message = "programs.atowm.notifications.visible cannot exceed the history limit.";
-    } {
-      assertion = cfg.defaultWorkspacePreset == null || builtins.hasAttr cfg.defaultWorkspacePreset cfg.workspacePresets;
-      message = "programs.atowm.defaultWorkspacePreset must name a configured workspace preset.";
-    }];
+    }] ++ lib.mapAttrsToList (kind: name: {
+      assertion = name == null || builtins.hasAttr name cfg.workspacePresets;
+      message = "programs.atowm.defaultWorkspacePreset.${kind} must name a configured workspace preset.";
+    }) cfg.defaultWorkspacePreset;
     programs.atowm.kitty.enable = lib.mkDefault true;
     programs.sway.enable = true;
     services.upower.enable = lib.mkIf cfg.topBar.battery.enable (lib.mkDefault true);

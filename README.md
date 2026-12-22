@@ -27,10 +27,10 @@ You start on an empty Home workspace. Press `Super+Return` for a terminal, then
 `Super+D` to pick a browser from the app launcher. Sway tiles the two windows
 side by side.
 
-Press `Super+Shift+N` for a fresh workspace with its own terminal. `Super+Space`
-opens the workspace switcher. `Super+Tab` takes you straight back to the browser
-and terminal. A [workspace preset](docs/controllers.md#workspace-presets) opens
-your usual windows in each new workspace.
+Press `Super+Shift+N` for a fresh Home workspace. `Super+Space` opens the
+workspace switcher. `Super+Tab` takes you straight back to the browser and
+terminal. New workspaces start empty unless you choose a
+[workspace preset](docs/controllers.md#workspace-presets).
 
 ## See what’s happening elsewhere
 
@@ -67,9 +67,9 @@ desktop guide and want to check the keyboard shortcuts on `main` without
 disturbing your edits.
 
 Press `Super+N`, select atowm and press `Enter`. Name the workspace “Review
-keyboard shortcuts”, choose “New worktree” from `main` and click Create. The
-terminal opens in a fresh checkout on its own branch. “Desktop guide” still
-uses your original checkout.
+keyboard shortcuts”, choose “New worktree” from `main` and click Create.
+Press `Super+Return` to open a terminal in the fresh checkout. “Desktop guide”
+still uses your original checkout.
 
 You can also use the current checkout or an existing worktree. Home and project
 workspaces stay in the list across logins, even after you close their last

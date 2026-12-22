@@ -33,7 +33,9 @@ class Selector:
         ssh: Connections,
         choose: Callable[[str | None], None],
         browse: Callable[[Gtk.Button], None],
+        on_select: Callable[[str | None], None],
     ) -> None:
+        self.on_select = on_select
         self.projects = projects
         self.ssh = ssh
         self.choose = choose
@@ -53,7 +55,7 @@ class Selector:
         self.rows.connect("row-activated", lambda *_: self.accept())
         self.body.add(self.scroll)
         footer = box(spacing=8, style="actions")
-        self.hint = KeyHints()
+        self.hint = KeyHints(clip=True)
         footer.pack_start(self.hint, True, True, 0)
         self.position = optical_label("", "position")
         self.go = button("", lambda _: self.accept(), style="primary")
@@ -93,7 +95,7 @@ class Selector:
             return RemoteLocation(remote, self.ssh if path in self.projects else None)
         inner = box(spacing=10)
         name = "Home" if path is None else Path(path).name or path
-        detail = "Terminal in ~   ·   Super+Shift+N" if path is None else short_path(path)
+        detail = "~   ·   Super+Shift+N" if path is None else short_path(path)
         if path and path.startswith("ssh://"):
             name = "Remote workspace"
         elif path is not None and path not in self.projects:
@@ -112,13 +114,17 @@ class Selector:
             return
         self.index = row.get_index()
         self.position.set_text(position_text(self.index, len(self.options)))
-        self.update_actions()
+        self.on_select(self.options[self.index])
 
-    def update_actions(self) -> None:
-        path = self.options[self.index]
-        opens = path is None or path.startswith("ssh://")
-        action = ("Esc", "Close") if opens else ("Ctrl+Enter", "Open defaults")
-        self.hint.set_hints(("↑↓", "Select"), action)
+    def update_actions(self, *, opens: bool, preset: bool) -> None:
+        hints = [("↑↓", "Select")]
+        if not opens:
+            hints.append(("Ctrl+Enter", "Open"))
+        if preset:
+            hints.append(("Shift+Enter", "Empty"))
+        elif opens:
+            hints.append(("Esc", "Close"))
+        self.hint.set_hints(*hints)
         caption = "Open" if opens else "Continue"
         if self.go.get_label() != caption:
             self.go.set_label(caption)
