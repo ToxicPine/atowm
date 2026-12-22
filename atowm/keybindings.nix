@@ -36,6 +36,7 @@ let
     history = action "Super+R" "history";
     recover = action "Super+Shift+R" "recover";
     fullscreen = bind "Super+F" "fullscreen toggle";
+    nestedFullscreen = (bind "Super+Shift+F" "atowm_nested_fullscreen") // { enabled = nested; };
     floating = bind "Super+Shift+Space" "floating toggle";
     tabbed = bind "Super+W" "layout tabbed";
     stacking = bind "Super+S" "layout stacking";

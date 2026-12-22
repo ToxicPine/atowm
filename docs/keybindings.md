@@ -60,8 +60,10 @@ reserved as the second key of each immediate guide. For example,
 **Super+U+Arrows** and **Super+U+Enter**.
 
 The nested package adds **Alt** alternatives to Super chords that lack Alt.
-It shares the bare hold and release. Its `session` shortcut exits only the
-nested desktop. The standalone flake uses defaults. To share overrides, pass
+It shares the bare hold and release. In Nested, `nestedFullscreen`
+(**Super+Shift+F**) toggles the entire desktop, `fullscreen` (**Super+F**)
+toggles the focused app and `session` exits only the nested desktop.
+The standalone flake uses defaults. To share overrides, pass
 the same attribute set to both packages.
 
 ```nix
