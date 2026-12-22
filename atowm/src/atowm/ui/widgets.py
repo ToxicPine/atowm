@@ -242,11 +242,10 @@ class ActionMenu(Gtk.MenuButton):
         *,
         style: str = "menuTrigger",
         direction: Gtk.ArrowType = Gtk.ArrowType.RIGHT,
-        offset: int = 0,
     ) -> None:
         super().__init__()
         self.actions: list[MenuAction] = []
-        self.offset = offset
+        self.offset = 0  # Horizontal distance from the trigger. Read each time the menu opens.
         self.set_label("⋯")
         self.set_tooltip_text(title)
         self.get_accessible().set_name(title)
@@ -261,7 +260,6 @@ class ActionMenu(Gtk.MenuButton):
         menu = Gtk.Menu()
         menu.set_valign(Gtk.Align.START)
         menu.set_reserve_toggle_size(False)
-        menu.set_property("rect-anchor-dx", self.offset)
         menu.get_style_context().add_class("actionMenu")
         for action in self.actions:
             if action.destructive and menu.get_children():
@@ -272,7 +270,7 @@ class ActionMenu(Gtk.MenuButton):
 
     def do_toggled(self) -> None:
         if self.get_active():
-            _ = self.menu
+            self.menu.set_property("rect-anchor-dx", self.offset)
         Gtk.MenuButton.do_toggled(self)
 
     def _dismiss(self, _: Gtk.Widget) -> None:
