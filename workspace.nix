@@ -31,7 +31,8 @@ in (callPackage pyproject-nix.build.packages {
     atowm = (member prev.atowm ./atowm).overrideAttrs (old: {
       preBuild = (old.preBuild or "") + ''
         cp ${callPackage ./art/notice.nix { }}/*.png src/atowm/theme/art/
-        cp ${xkeyboard-config}/share/X11/xkb/rules/evdev.xml src/atowm/status/
+        ${python3.interpreter} -I ${./atowm/layouts.py} \
+          ${xkeyboard-config}/share/X11/xkb/rules/evdev.xml > src/atowm/status/layouts.json
         cp ${builtins.toFile "keybindings.json" (builtins.toJSON
           (import ./atowm/keybindings.nix { inherit lib; }).labels)} src/atowm/keybindings.json
       '';
@@ -40,6 +41,8 @@ in (callPackage pyproject-nix.build.packages {
     atowm-common = (member prev.atowm-common ./common).overrideAttrs (old: {
       preBuild = (old.preBuild or "") + ''
         cp ${callPackage ./common/palette.nix { }} src/atowm_common/palette.json
+        cp ${builtins.toFile "ui.json" (builtins.toJSON
+          (builtins.fromTOML (builtins.readFile ./common/ui.toml)))} src/atowm_common/ui.json
       '';
     });
     atowm-remote = member prev.atowm-remote ./remote;
