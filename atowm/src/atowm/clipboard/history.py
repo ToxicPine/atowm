@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from atowm.ui.bindings import GdkPixbuf
 
+TITLE_LIMIT = 512
+
 
 @dataclass(frozen=True)
 class Policy:
@@ -29,7 +31,7 @@ class Clip:
     mime: str
     kind: str
     title: str
-    body: str = ""
+    folded: str = ""
     thumbnail: GdkPixbuf.Pixbuf | None = None
     pinned: bool = False
     stamp: float = field(default_factory=time.monotonic)
@@ -49,15 +51,19 @@ class Clip:
             kind = "Code"
         else:
             kind = "Text"
-        return cls(data, "text/plain;charset=utf-8", kind, first.rstrip("\r") or "…", rest)
+        # Fold on the reader thread once. Only the expanded row needs the
+        # original spelling beyond the headline, available from data.
+        title = first.rstrip("\r")[:TITLE_LIMIT] or "…"
+        return cls(data, "text/plain;charset=utf-8", kind, title, value.casefold())
 
     def matches(self, words: list[str]) -> bool:
         if not words:
             return True
-        text = f"{self.kind} {self.title} {self.body} {self.mime}".casefold()
+        tags = f"{self.kind} {self.mime}".casefold()
         if self.pinned:
-            text += " pinned"
-        return all(word in text for word in words)
+            tags += " pinned"
+        text = self.folded or self.title.casefold()
+        return all(word in tags or word in text for word in words)
 
 
 class History:
@@ -76,29 +82,38 @@ class History:
         # A transfer already in progress must not repopulate a cleared history.
         self.since = time.monotonic()
 
-    def prune(self) -> bool:
+    def retained(self) -> list[Clip]:
         cutoff = time.monotonic() - self.policy.minutes * 60
+        return [item for item in self.items if item.pinned or item.stamp > cutoff]
+
+    def prune(self) -> bool:
         count = len(self.items)
-        self.items[:] = [item for item in self.items if item.pinned or item.stamp > cutoff]
+        self.items = self.retained()
         return count != len(self.items)
 
     def add(self, clip: Clip) -> bool:
         if self.paused or clip.stamp < self.since or len(clip.data) > self.policy.maxBytes:
             return False
-        self.prune()
-        items = self.items.copy()
+        # A rejected offer does not trigger a picker refresh. Commit expiry
+        # and eviction together so the view cannot retain a removed entry.
+        items = self.retained()
         for old in items:
             if old.data == clip.data:
+                if old.stamp > clip.stamp:
+                    return False
                 clip.pinned = old.pinned
                 items.remove(old)
                 break
         size = sum(len(item.data) for item in items) + len(clip.data)
-        # Plan eviction before committing. If pins leave no room, keep the old list intact.
-        for item in reversed(items.copy()):
+        for index in range(len(items) - 1, -1, -1):
             if len(items) < self.policy.limit and size <= self.policy.maxBytes:
                 break
+            item = items[index]
             if not item.pinned:
-                items.remove(item)
+                # A slow image must not evict a newer copy to make room for itself.
+                if item.stamp > clip.stamp:
+                    return False
+                del items[index]
                 size -= len(item.data)
         if len(items) >= self.policy.limit or size > self.policy.maxBytes:
             return False

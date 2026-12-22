@@ -39,7 +39,7 @@ from atowm.status.state import Radio
 from atowm.status.topbar import BarOptions, TopBar
 from atowm.theme import COLORS, NOTICE, chrome, load_theme
 from atowm.ui import glyphs
-from atowm.ui.bindings import Gdk, Gio, GLib, Gtk, Layer, Pango
+from atowm.ui.bindings import Gdk, GdkPixbuf, Gio, GLib, Gtk, Layer, Pango
 from atowm.ui.guide_surface import GuideSurface, application_icon
 from atowm.ui.overlay import Overlay
 from atowm.ui.widgets import Wheel
@@ -90,12 +90,21 @@ def exercise_clipboard() -> None:
     copy(b"I'll bring the USB-C adapter. Can you grab the spare display cable?")
     assert len(history.items) == 1
     png = (Path(chrome.__file__).parent / "art" / "meridian.png").read_bytes()
-    copy(png, "image/png")
+    # The thumbnail should outlive its decoder without waiting for cyclic GC.
+    loader = GdkPixbuf.PixbufLoader.new_with_type("png")
+    decoder = weakref.ref(loader)
+    with patch.object(GdkPixbuf.PixbufLoader, "new_with_type", lambda _, source=loader: source):
+        copy(png, "image/png")
+    del loader
+    assert decoder() is None
     assert history.items[0].thumbnail and history.items[0].thumbnail.get_height() <= 112
     code = b'output "DP-1" {\n    mode 3840x2160\n    scale 1.5\n    position 1536 0\n}\n'
     copy(code)
     copy(b"https://github.com/ToxicPine/atowm/pull/48")
     dialog = open_dialog()
+    assert dialog.chosen and not dialog.chosen.preview
+    keys("-M", "ctrl", "-k", "Down", "-m", "ctrl")
+    assert dialog.index == 0 and dialog.window.get_focus() == dialog.entry
     keys("-k", "Down")
     assert dialog.chosen and dialog.chosen.clip.data == code
     pump(dialog.chosen.reveal.get_child_revealed, "Clipboard preview did not expand")
@@ -166,6 +175,17 @@ def exercise_clipboard() -> None:
     assert isinstance(body, Gtk.TextView)
     buffer = body.get_buffer()
     assert buffer.get_text(*buffer.get_bounds(), False).endswith("unabridged")
+    # Park the row during filtering without keeping a TextView for every hit.
+    long_row = dialog.chosen
+    end = view.get_value()
+    dialog.entry.set_text("Header")
+    pump(lambda: long_row.preview is None, "Filtered preview kept its text layout")
+    dialog.entry.set_text("")
+    keys("-k", "Down")
+    pump(long_row.reveal.get_child_revealed, "Long preview did not reopen")
+    assert dialog.chosen is long_row and long_row.preview
+    view = long_row.preview.get_vadjustment()
+    assert view.get_value() == end
     scroll("Home")
     assert view.get_value() == 0 and dialog.chosen.clip.data == long_line
     keys("-k", "Return")

@@ -25,14 +25,16 @@ def image(data: bytes) -> Clip | None:
     loader = GdkPixbuf.PixbufLoader.new_with_type(kind)
     dimensions = ""
 
-    def resize(_: object, width: int, height: int) -> None:
+    # Use the signal argument. Capturing loader keeps the full decode alive
+    # in a reference cycle long after the thumbnail has been returned.
+    def resize(source: GdkPixbuf.PixbufLoader, width: int, height: int) -> None:
         nonlocal dimensions
         if width * height > 32_000_000:
-            loader.set_size(1, 1)
+            source.set_size(1, 1)
             return
         dimensions = f"{width} × {height}"
         ratio = min(1, 480 / width, 112 / height)
-        loader.set_size(max(1, round(width * ratio)), max(1, round(height * ratio)))
+        source.set_size(max(1, round(width * ratio)), max(1, round(height * ratio)))
 
     loader.connect("size-prepared", resize)
     try:

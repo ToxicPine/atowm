@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from atowm_common.gtk import BODY_LINE, wrap_body
 
-from atowm.clipboard.history import Clip
+from atowm.clipboard.history import TITLE_LIMIT, Clip
 from atowm.clipboard.watch import Clipboard, restore
 from atowm.notifications.widgets import NoticeHeader
 from atowm.ui import glyphs
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 
 class ClipRow(Gtk.Box):
-    def __init__(self, dialog: ClipboardDialog, clip: Clip) -> None:
+    def __init__(self, clip: Clip) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.get_style_context().add_class("inboxRow")
         self.clip = clip
@@ -34,28 +34,33 @@ class ClipRow(Gtk.Box):
         header.timestamp.set_text(f"{age}s ago" if age < 60 else f"{age // 60}m ago")
         self.pin = glyphs.Icon(glyphs.PIN)
         self.pin.set_no_show_all(True)
+        self.pin.set_visible(clip.pinned)
         header.add(self.pin)
         header.reorder_child(self.pin, 1)
         headline.add(header)
-        self.title = title = label(clip.title[:512], "subject", 44)
+        self.title = title = label(clip.title, "subject", 44)
         title.set_has_tooltip(False)
         headline.add(title)
         self.add(headline)
         self.reveal = Gtk.Revealer()
         self.reveal.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
         self.add(self.reveal)
+        self.preview: VerticalScroll | None = None
+        self.offset = 0.0
+        set_class(self, "code", clip.kind == "Code")
+
+    def build_detail(self, dialog: ClipboardDialog) -> None:
         detail = box(True, 10)
         self.reveal.add(detail)
-        self.preview: VerticalScroll | None = None
-        if clip.thumbnail:
-            image = Gtk.Image.new_from_pixbuf(clip.thumbnail)
+        if self.clip.thumbnail:
+            image = Gtk.Image.new_from_pixbuf(self.clip.thumbnail)
             image.set_halign(Gtk.Align.START)
             image.get_style_context().add_class("noticeBody")
             detail.add(image)
         else:
-            title.connect("size-allocate", self.preview_text)
+            self.title.connect("size-allocate", self.preview_text)
+            detail.connect("unmap", self.release_preview)
         set_class(self, "hasBody", bool(detail.get_children()))
-        set_class(self, "code", clip.kind == "Code")
         strip = box(style="noticeActions")
         actions = box(spacing=1, style="noticeChoices")
         self.restore = button("Restore", lambda _: dialog.accept(), style="defaultAction")
@@ -69,13 +74,29 @@ class ClipRow(Gtk.Box):
         strip.add(remove)
         detail.add(strip)
         self.update_pin()
+        detail.show_all()
+
+    def release_preview(self, *_: object) -> None:
+        # A TextView keeps layout data for every paragraph. Release it once
+        # the row has finished collapsing, including when filtered out.
+        if self.preview and isinstance(self.preview.get_child(), Gtk.TextView):
+            self.offset = self.preview.get_vadjustment().get_value()
+            self.preview.destroy()
+            self.preview = None
+
+    def restore_offset(self, adjustment: Gtk.Adjustment) -> None:
+        if self.offset and adjustment.get_upper() - adjustment.get_page_size() >= self.offset:
+            adjustment.set_value(self.offset)
+            self.offset = 0
 
     def preview_text(self, title: Gtk.Label, *_: object) -> None:
         # Only lay out the selected text, once the headline has its actual width.
         if self.preview or not self.reveal.get_reveal_child():
             return
-        clipped = len(self.clip.title) > 512 or title.get_layout().is_ellipsized()
-        text = self.clip.data.decode() if clipped else self.clip.body
+        clipped = len(self.clip.title) == TITLE_LIMIT or title.get_layout().is_ellipsized()
+        text = self.clip.data.decode()
+        if not clipped:
+            text = text.partition("\n")[2]
         text = text.rstrip("\r\n")
         if not text:
             return
@@ -96,6 +117,8 @@ class ClipRow(Gtk.Box):
             view.get_buffer().set_text(re.sub(r"(.{512})(?=.)", r"\1\n", text))
             pane.set_min_content_height(4 * BODY_LINE)
             pane.add(view)
+            if self.offset:
+                pane.get_vadjustment().connect("changed", self.restore_offset)
         else:
             body = label(text, "message")
             wrap_body(body)
@@ -138,7 +161,6 @@ class ClipboardDialog(Picker[Clip]):
         viewport.set_vscroll_policy(Gtk.ScrollablePolicy.NATURAL)
         self.rows.set_name("clipboardRows")
         self.rows.set_activate_on_single_click(False)
-        self.rows.connect("size-allocate", lambda *_: self.rows.reveal())
         self.heading.set_tooltip_text("Ctrl+Shift+P  Pause or resume\nCtrl+Shift+Delete  Clear history")
         self.caption_state()
         self.history.prune()
@@ -149,7 +171,7 @@ class ClipboardDialog(Picker[Clip]):
         self.hints.set_hints(*self.bindings)
 
     def content(self, item: Clip) -> ClipRow:
-        return ClipRow(self, item)
+        return ClipRow(item)
 
     def filter(self, *_: object, preserve: bool = False) -> None:
         if self.closing or self.busy:
@@ -173,6 +195,8 @@ class ClipboardDialog(Picker[Clip]):
             self.chosen.choose(False, animate)
         self.chosen = current if isinstance(current, ClipRow) else None
         if self.chosen:
+            if self.chosen.reveal.get_child() is None:
+                self.chosen.build_detail(self)
             self.chosen.choose(True, animate)
             self.focus_order = (self.entry, self.chosen.restore, self.chosen.toggle, self.chosen.delete)
         else:
@@ -209,6 +233,10 @@ class ClipboardDialog(Picker[Clip]):
             return True
         if event.state & Gdk.ModifierType.CONTROL_MASK:
             if self.chosen and self.chosen.preview and self.chosen.preview.scroll_key(key, BODY_LINE):
+                return True
+            # A single-line clip or image has no pane. Never let a preview
+            # shortcut fall through to the picker's row navigation.
+            if key in (Gdk.KEY_Up, Gdk.KEY_Down, Gdk.KEY_Page_Up, Gdk.KEY_Page_Down):
                 return True
             if key in (Gdk.KEY_p, Gdk.KEY_P):
                 if event.state & Gdk.ModifierType.SHIFT_MASK:
