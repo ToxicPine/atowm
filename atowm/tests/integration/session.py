@@ -4725,6 +4725,13 @@ def exercise_preview_lifetime(send: Callable[..., int]) -> None:
     assert 0 < feed.history[second].remaining <= 0.25
     pump(lambda: second not in feed.history, "Deferred transient did not expire")
     assert item.remaining < frozen and feed.visible == [first, late]
+    # A background failure must get priority when the covering dialog closes,
+    # even if older previews already fill the stack.
+    shell.action("switch")
+    error = center.error("Could not change keyboard layout", "Sway rejected the change")
+    assert not stack.window.get_visible()
+    shell.action("switch")
+    pump(lambda: error in stack.cards, "Background error stayed below the fold", timeout=2)
     shell.action("switch")
     shell.action("hide-notifications")
     shell.action("switch")

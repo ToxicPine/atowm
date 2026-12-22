@@ -140,6 +140,8 @@ programs.atowm.extraSwayConfig = ''
 
 Switching changes all keyboards with multiple layouts together. They must have the same layouts in the same order. A dash means they currently disagree. Numbers distinguish variants with the same code or layouts without a known code. Hover over the button for the full name.
 
+Letter shortcuts follow the active layout. For example, on a Russian layout the key marked **D** on a US keyboard produces **В**, so **Super+D** won’t open the launcher. Use **Super+Ctrl+Space** to switch back.
+
 In a nested desktop, switch layouts on the host.
 
 ## Display scaling
