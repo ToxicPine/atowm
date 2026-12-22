@@ -50,6 +50,7 @@ from atowm.workspaces import rail
 from atowm.workspaces.activity import Activity
 from atowm.workspaces.create import Create
 from atowm.workspaces.history import ConfirmClose, History
+from atowm.workspaces.presets import Layout, Preset
 from atowm.workspaces.recovery import Recovery
 from atowm.workspaces.switcher import Switcher
 
@@ -72,9 +73,12 @@ class Shell:
         status_items: list[str] | None = None,
         bar_options: BarOptions = BarOptions(),
         max_docked_rows: int = rail.DEFAULT_DOCKED_ROWS,
+        presets: dict[str, Preset] | None = None,
     ) -> None:
         self.catalogue = Catalogue()
         self.controllers = controllers
+        self.presets = presets or {}
+        self.starting: dict[int, Layout] = {}
         self.pending: dict[int, tuple[Task, int | None, subprocess.Popen[bytes]]] = {}
         self.viewers: dict[str, tuple[RemoteSession, subprocess.Popen[bytes]]] = {}
         self.placements: set[Placement] = set()
@@ -211,9 +215,11 @@ class Shell:
         for monitor, bar in self.bars.views.items():
             bar.refit(monitor.get_geometry().width - (rail.WIDTH if monitor == sidebar else 0))
 
-    def create(self) -> None:
-        if not self.form:
-            Create(self)
+    def create(self, preset: str = "") -> None:
+        if preset and preset not in self.presets:
+            self.notifications.error("Unknown workspace preset", preset)
+        elif not self.form:
+            Create(self, preset)
 
     def clear_form(self) -> None:
         self.form = None
@@ -283,6 +289,8 @@ class Shell:
             )
         if anchor:
             sway.place_tab(root, anchor, node["id"])
+        if layout := self.starting.pop(node["pid"], None):
+            layout.mapped(node["id"])
 
     @property
     def current(self) -> Task:
@@ -437,6 +445,8 @@ class Shell:
                 self.window.get_display().sync()
             self.guide = Guide(self, action)
             return
+        verb, _, preset = action.partition(" ")
+        preset = preset.strip()
         if self.prompt:
             if (
                 (action == "history" and isinstance(self.prompt, History))
@@ -449,8 +459,8 @@ class Shell:
                 or (action == "inbox" and isinstance(self.prompt, Inbox))
             ):
                 self.prompt.dismiss()
-            elif action == "new" and isinstance(self.prompt, Switcher):
-                self.prompt.dismiss(after=self.create)
+            elif verb == "new" and isinstance(self.prompt, Switcher):
+                self.prompt.dismiss(after=lambda: self.create(preset))
             return
         if self.help:
             self.help.dismiss(after=None if action == "help" else lambda: self.action(action, monitor))
@@ -496,8 +506,8 @@ class Shell:
             return
         if action == "home":
             return self.home()
-        if action == "new":
-            return self.create()
+        if verb == "new":
+            return self.create(preset)
         if action == "sidebar":
             return self.toggle()
         if action == "close-tab":
@@ -663,20 +673,23 @@ class Shell:
             if placement.task is task:
                 placement.cancel()
 
+    def new_viewer(self, task: Task, desktop: str, name: str) -> tuple[list[str], RemoteSession]:
+        if not task.remote:
+            raise ValueError("A remote application requires an SSH workspace")
+        window = RemoteSession(desktop, name, secrets.token_hex(16), task.remote)
+        return ["atowm-viewer", "--", task.project, window.session, name, desktop], window
+
     def view_remote(self, task: Task, item: RemoteApp | RemoteSession) -> None:
         if task not in self.catalogue.tasks or not task.remote:
             return
-        # Only a new launch supplies a desktop ID. Recovery must never start a
-        # replacement if the original session ends while the picker is open.
         if isinstance(item, RemoteApp):
-            window = RemoteSession(item.desktop, item.name, secrets.token_hex(16), task.remote)
-            start = [item.desktop]
+            argv, window = self.new_viewer(task, item.desktop, item.name)
         else:
+            # Recovery must never launch a replacement if the original session ended.
             if item.target != task.remote:
                 return
             window = item
-            start = []
-        argv = ["atowm-viewer", "--", task.project, window.session, window.name, *start]
+            argv = ["atowm-viewer", "--", task.project, item.session, item.name]
         self.spawn(task, argv, viewer=window)
 
     def spawn(
@@ -728,6 +741,8 @@ class Shell:
                 del self.viewers[viewer.session]
             if not placement:
                 self.pending.pop(process.pid, None)
+                if self.starting.pop(process.pid, None) and self.available(task):
+                    self.notifications.error("Controller exited before opening a window", task.title)
                 if job := self.closing.get(task.id):
                     job.changed()
             self.control.ended(task, variables["ATOWM_TOKEN"])
@@ -820,6 +835,7 @@ def run(config: Path | None) -> None:
             status_items=settings.get("statusItems"),
             bar_options=BarOptions.from_settings(settings.get("topBar", {})),
             max_docked_rows=max_docked_rows,
+            presets=settings.get("workspacePresets"),
         )
 
         def quit_session() -> bool:

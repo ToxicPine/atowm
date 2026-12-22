@@ -15,6 +15,15 @@ let
       }
     ];
   }).config;
+  validLayout = local: let
+    presets = (pkgs.lib.evalModules {
+      modules = [{
+        options.layouts = import ./atowm/workspace-presets.nix { inherit (pkgs) lib; };
+        config.layouts.Test = { inherit local; };
+      }];
+    }).config.layouts;
+  in (builtins.tryEval (builtins.deepSeq presets true)).success;
+  terminal = { localCommand = [ "kitty" ]; };
   wm = evaluate modules.wm { enable = true; };
   codexDesktop = evaluate modules.wm { enable = true; codex.enable = true; };
   kitty = evaluate modules.kitty { kitty.enable = true; };
@@ -25,6 +34,14 @@ let
   custom = evaluate modules.default {
     enable = true;
     kitty.enable = false;
+    workspacePresets.Dev = {
+      local = [ { localCommand = [ "kitty" ]; } ];
+      remote = [
+        { localApp = "editor.desktop"; }
+        { remoteApp = "browser.desktop"; rightOf = 1; size = 40; }
+        { remoteCommand = [ "htop" ]; below = 2; }
+      ];
+    };
     sidebar.maxDockedRows = 5;
     clipboard = { enable = true; images = false; limit = 12; minutes = 5; maxBytes = 2048; };
     topBar.clock.enable = false;
@@ -95,6 +112,15 @@ assert custom.programs.atowm.clipboard == {
   enable = true; images = false; limit = 12; minutes = 5; maxBytes = 2048;
 };
 assert wm.programs.atowm.statusItems == [ ] && wm.programs.atowm.extraSwayConfig == "";
+assert validLayout [ terminal (terminal // { tabWith = 1; }) ];
+assert !(validLayout [ { remoteCommand = [ "htop" ]; } ]);
+assert !(validLayout [ (terminal // { localApp = "kitty.desktop"; }) ]);
+assert !(validLayout [ terminal (terminal // { below = 2; }) ]);
+assert !(validLayout [ terminal (terminal // { tabWith = 1; size = 50; }) ]);
+assert wm.programs.atowm.workspacePresets == {};
+assert custom.programs.atowm.workspacePresets.Dev.local == [ { localCommand = [ "kitty" ]; } ];
+assert builtins.elem { remoteApp = "browser.desktop"; rightOf = 1; size = 40; }
+  custom.programs.atowm.workspacePresets.Dev.remote;
 assert wm.programs.atowm.sidebar.maxDockedRows == 3;
 assert custom.programs.atowm.sidebar.maxDockedRows == 5;
 assert wm.programs.atowm.wallpaper == {

@@ -29,7 +29,8 @@ side by side.
 
 Press `Super+Shift+N` for a fresh workspace with its own terminal. `Super+Space`
 opens the workspace switcher. `Super+Tab` takes you straight back to the browser
-and terminal.
+and terminal. A [workspace preset](docs/controllers.md#workspace-presets) opens
+your usual windows in each new workspace.
 
 ## See what’s happening elsewhere
 
