@@ -5,7 +5,7 @@ from __future__ import annotations
 from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
-from atowm.projects import BranchListing, Project, RemoteBranch, WorktreeBase, base_name
+from atowm.projects import BranchListing, MissingBase, Project, RemoteBranch, WorktreeBase, base_name
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, GLib, Gtk, Pango
 from atowm.ui.overlay import Results
@@ -39,7 +39,8 @@ class BranchPicker:
         for head in project.tracking:
             self.heads.setdefault(head.remote, []).append(head)
         self.options: list[WorktreeBase] = []
-        self.index = self.offset = 0
+        self.index: int | None = None
+        self.offset = 0
         self.page_size = 1
         self.position = optical_label("", "position")
         form.header.add(self.position)
@@ -110,18 +111,28 @@ class BranchPicker:
         rect.y = min(bottom + 2, overlay.get_allocated_height() - rect.height - 4)
         return True
 
+    @property
+    def visible_index(self) -> int | None:
+        if self.index is not None and self.offset <= self.index < self.offset + len(self.rows.entries):
+            return self.index
+        return None
+
     def update_hints(self, focus: Gtk.Widget | None = None) -> None:
+        ready = self.visible_index is not None
+        self.form.submit.set_sensitive(ready)
         focus = focus or self.form.window.get_focus()
         if focus and focus.is_ancestor(self.remote):
             hints = [("↑↓", "Remote")]
         else:
-            hints = [("↑↓", "Move"), ("Enter", "Select")] if self.options else []
+            hints = [("↑↓", "Move")] if self.options else []
+            if ready:
+                hints.append(("Enter", "Select"))
         if self.project.remotes:
             hints.append(("", "Refreshing…") if self.request else ("F5", "Refresh"))
         self.form.hint.set_hints(
             *hints,
             ("Esc", "Cancel"),
-            ctrl=(("Ctrl+Enter", "Create from selection"),) if self.options else (),
+            ctrl=(("Ctrl+Enter", "Create from selection"),) if ready else (),
             shift=(("Shift+Tab", "Previous"),),
             alt=(("Alt+↑", "Close list"),),
         )
@@ -132,7 +143,7 @@ class BranchPicker:
         self.menu.show_all()
         with self.entry.handler_block(self.filter_handler):
             self.entry.set_text("")
-        self.filter(keep=base)
+        self.filter(keep=base, first=False)
         self.entry.grab_focus()
 
     def close(self) -> None:
@@ -148,7 +159,7 @@ class BranchPicker:
         self.scrim.destroy()
         self.menu.destroy()
 
-    def filter(self, *_: object, keep: WorktreeBase | None = None) -> None:
+    def filter(self, *_: object, keep: WorktreeBase | None = None, first: bool = True) -> None:
         query = self.entry.get_text().strip().casefold()
         self.options = [
             ref for ref in self.project.branches if not query or query in base_name(ref).casefold()
@@ -156,9 +167,9 @@ class BranchPicker:
         for branches in self.heads.values():
             self.options.extend(b for b in branches if not query or query in b.name.casefold())
         self.empty.set_text("No matching branches" if query else "No local branches")
-        self.form.submit.set_sensitive(bool(self.options))
-        self.update_hints()
-        self.index = self.options.index(keep) if keep is not None and keep in self.options else 0
+        self.index = 0 if first and self.options else None
+        if keep is not None and keep in self.options:
+            self.index = self.options.index(keep)
         self.refit()
 
     def refit(self) -> None:
@@ -174,7 +185,7 @@ class BranchPicker:
         self.scroll.set_min_content_height(visible * row_height)
         self.bar.set_visible(len(self.options) > self.page_size)
         self.adjustment.configure(
-            self.index // self.page_size * self.page_size,
+            (self.index or 0) // self.page_size * self.page_size,
             0,
             max(self.page_size, len(self.options)),
             1,
@@ -204,16 +215,18 @@ class BranchPicker:
     def scrolled(self, *_: object) -> None:
         self.offset = round(self.adjustment.get_value())
         self.rows.replace(self.options[self.offset : self.offset + self.page_size], self.content)
-        if self.offset <= self.index < self.offset + len(self.rows.entries):
-            self.rows.select(self.index - self.offset)
+        if (index := self.visible_index) is not None:
+            self.rows.select(index - self.offset)
         else:
             self.rows.unselect_all()
-            self.position.set_text(position_text(self.index, len(self.options)))
+            self.position.set_text("")
+            self.update_hints()
 
     def selected(self, _: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
         if row:
             self.index = self.offset + row.get_index()
             self.position.set_text(position_text(self.index, len(self.options)))
+            self.update_hints()
 
     def key(self, event: Gdk.EventKey, focus: Gtk.Widget | None) -> bool:
         key = navigation_key(event.keyval)
@@ -231,8 +244,20 @@ class BranchPicker:
                 return True
         if modifiers & SHORTCUTS:
             return False
-        index = selection_index(key, self.index, len(self.options), self.page_size, focus)
-        if index is None or (focus and focus.is_ancestor(self.remote)):
+        if not self.options or (focus and focus.is_ancestor(self.remote)):
+            return False
+        current = self.visible_index
+        if current is None and key in (Gdk.KEY_Down, Gdk.KEY_Up):
+            index = self.offset if key == Gdk.KEY_Down else self.offset + len(self.rows.entries) - 1
+        else:
+            index = selection_index(
+                key,
+                current if current is not None else self.offset,
+                len(self.options),
+                self.page_size,
+                focus,
+            )
+        if index is None:
             return False
         self.select(index)
         self.entry.grab_focus_without_selecting()
@@ -245,8 +270,8 @@ class BranchPicker:
         return True
 
     def accept(self, *, create: bool = False) -> None:
-        if self.options:
-            self.form.show_details(self.options[self.index])
+        if (index := self.visible_index) is not None:
+            self.form.show_details(self.options[index])
             if create:
                 self.form.create()
 
@@ -277,11 +302,27 @@ class BranchPicker:
             try:
                 branches = result.result()
                 # Search and navigation stay live while the remote responds.
-                current = self.options[self.index] if self.options else None
+                current = self.options[self.index] if self.index is not None else None
+                saved = self.form.base
                 self.heads[remote] = branches
-                self.filter(keep=current)
+
+                def removed(base: WorktreeBase | None) -> bool:
+                    return (
+                        isinstance(base, RemoteBranch) and base.remote == remote and base not in branches
+                    )
+
+                if removed(saved):
+                    self.form.base = None
+                self.filter(keep=current, first=not self.options)
+                if current and removed(current):
+                    raise MissingBase(current)
+                if saved and self.form.base is None:
+                    raise MissingBase(saved)
                 if not branches:
                     raise ValueError(f"No branches found on {remote}.")
+            except MissingBase as error:
+                self.form.notify_error("Base branch removed", str(error))
+                return
             except (OSError, ValueError) as error:
                 self.form.notify_error("Could not list branches", str(error))
                 return

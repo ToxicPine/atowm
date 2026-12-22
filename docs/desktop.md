@@ -34,18 +34,18 @@ Leave the name blank to use the preset name or **Workspace**. Additional unnamed
 
 New worktrees live in `~/.atowm/worktrees/<task-id>`. Existing worktrees stay in place. Plain directories skip Git settings.
 
-For **New worktree**, focus **Base branch** and start typing any part of a name, or press **Enter** to browse. The dropdown has a search field and a checkmark beside the saved base. Use **↑ ↓** or **Page Up** and **Page Down** to move the highlight. Scrolling leaves the selection alone.
+For **New worktree**, focus **Base branch** and start typing any part of a name, or press **Enter** to browse. The dropdown has a search field and a checkmark beside the saved base. Use **↑ ↓** or **Page Up** and **Page Down** to move the highlight. Scrolling the highlight out of view pauses selection. Scroll back or use an arrow key to highlight a visible branch.
 
 - **Local** starts from the branch on this computer and works offline.
 - **Remote** fetches the latest commit when you create the worktree. If the branch was deleted or Git can’t reach it, a notification explains the failure and creation stops.
 
-Press **F5** to refresh remote branch names. If the project has several remotes, choose one beside the search field first. You can keep searching while Git responds.
+Press **F5** to refresh remote branch names. If the project has several remotes, choose one beside the search field first. You can keep searching while Git responds. If the highlighted branch disappears, the search text stays in place. Choose another result to continue.
 
 **Enter** selects the highlighted branch and restores the checkout preview. **Esc** keeps the previous base and cancels any refresh. **Alt+↓** and **Alt+↑** open and close the list. **Tab** and **Shift+Tab** move between fields without accepting a highlighted branch.
 
 Hold **Ctrl** to see the shortcut for creating directly. **Ctrl+Enter** uses the highlighted result while the list is open and the saved settings elsewhere. **Enter** in the name field also creates the workspace. From the form, click the folder in the title bar or press **Esc** to return to your project search. **×** closes the dialog.
 
-While Create runs, the form locks and keeps the checkout preview visible. The dialog closes when the operation finishes. If creation fails, a notification explains what happened. If Git created the worktree before the workspace could be saved, choose **Existing worktree** in the same project to open it.
+While Create runs, the form locks and keeps the checkout preview visible. The dialog closes once the workspace is saved. If creation fails, a notification explains the problem and the form stays open. A network or sign-in failure keeps the selected branch for another attempt. A deleted branch requires a new choice. If Git already created a checkout, the form selects it under **Existing worktree**. Check any setup errors before continuing. Retrying opens that checkout without running the checkout hook again.
 
 The controller can [capture, type and click in background windows](controllers.md#background-control) directly. To change controllers, close the owning terminal or run `atowmctl unlock` there, then run `atowmctl lock` in another terminal in the workspace.
 

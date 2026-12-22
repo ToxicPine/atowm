@@ -3909,7 +3909,7 @@ def exercise_keyboard() -> None:
         release.wait(5)
         raise ValueError("Git rejected the checkout")
 
-    with patch.object(Project, "checkout", side_effect=rejected) as checkout:
+    with patch.object(Project, "create_worktree", side_effect=rejected) as checkout:
         try:
             form.submit.clicked()
             pump(lambda: checkout.called, "Checkout did not start")
@@ -3927,8 +3927,27 @@ def exercise_keyboard() -> None:
             release.set()
         check_error(form, "Could not create workspace")
     assert shell.notifications.feed.history[form.error_id].body == "Git rejected the checkout"
-    assert shell.form is None and not form.window.get_mapped()
+    assert shell.form is form and not form.busy and form.submit.is_sensitive()
     assert not target.exists() and not any(t.id == form.task_id for t in shell.catalogue.tasks)
+    # A post-checkout hook can report failure after the worktree is registered.
+    hook = repo / ".git/hooks/post-checkout"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    try:
+        form.create()
+        pump(lambda: form.mode.get_active_id() == "existing", "Saved checkout was lost")
+        assert form.choice.get_active_id() == str(target)
+        assert "Worktree saved" in shell.notifications.feed.history[form.error_id].body
+        with patch.object(shell.catalogue, "save", side_effect=OSError("Retry failed")):
+            form.create()
+            pump(lambda: not form.busy, "Checkout retry did not finish")
+        assert "Retry failed" in shell.notifications.feed.history[form.error_id].body
+        assert set(Project.inspect(repo).worktrees) == {str(target), str(linked)}
+    finally:
+        hook.unlink()
+    form.dismiss()
+    pump(lambda: shell.form is None, "Could not leave the workspace form")
 
     def new_checkout() -> Create:
         dialog = Create(shell)
@@ -3998,12 +4017,25 @@ def exercise_keyboard() -> None:
         pump(lambda: seat.get_pointer(), "No pointer for the branch list")
         scroll_down(picker.scroll)
     assert picker.offset == picker.page_size + 1 and picker.index == picker.page_size
+    assert not remote.submit.is_sensitive() and "Select" not in remote.hint.get_text()
+    keys("-k", "Return", "-M", "ctrl", "-k", "Return", "-m", "ctrl")
+    assert remote.editing and not remote.busy
+    picker.adjustment.set_value(picker.index)
+    assert remote.submit.is_sensitive()
     selected = picker.options[picker.index]
     subprocess.run(["git", "-C", str(server), "branch", "series/0"], check=True)
     keys("-k", "F5")
     pump(lambda: not picker.request, "Remote branch refresh stalled")
     assert picker.entry.get_text() == "series/" and picker.options[picker.index] == selected
     assert picker.index == picker.page_size + 1
+    subprocess.run(["git", "-C", str(server), "branch", "-D", selected.branch], check=True)
+    keys("-k", "F5")
+    check_error(remote, "Base branch removed")
+    assert picker.entry.get_text() == "series/" and not remote.submit.is_sensitive()
+    keys("-k", "Return")
+    assert remote.editing and picker.rows.get_selected_row() is None
+    keys("-k", "Down")
+    assert remote.submit.is_sensitive() and picker.index == picker.offset
     picker.entry.set_text("new/topic")
     keys("-k", "Return")
     assert remote.base_label.get_text() == "origin/new/topic"
@@ -4015,7 +4047,16 @@ def exercise_keyboard() -> None:
     assert "origin/new/topic" in shell.notifications.feed.history[remote.error_id].body
     assert not destination.exists()
     assert not any(task.id == remote.task_id for task in shell.catalogue.tasks)
+    assert shell.form is remote and remote.submit.is_sensitive() and remote.base
     server.with_suffix(".offline").rename(server)
+    subprocess.run(["git", "-C", str(server), "branch", "-D", "new/topic"], check=True)
+    keys("-M", "ctrl", "-k", "Return", "-m", "ctrl")
+    pump(lambda: remote.base is None, "Deleted branch was still eligible for creation")
+    assert remote.window.get_focus() is remote.base_button and not remote.editing
+    assert "Branch removed" in shell.notifications.feed.history[remote.error_id].body
+    assert not remote.submit.is_sensitive() and not destination.exists()
+    remote.dismiss()
+    pump(lambda: shell.form is None, "Could not leave the workspace form")
 
     subprocess.run(["git", "-C", str(repo), "remote", "add", "mirror", str(server)], check=True)
     form = new_checkout()
@@ -4108,15 +4149,20 @@ def exercise_keyboard() -> None:
             assert not invalid.selector.hint.get_layout().is_ellipsized()
         pump(lambda: invalid.selector.hint.get_label() == hint, "Stale modifier hint")
     keys("-M", "ctrl", "-k", "Return", "-m", "ctrl")
-    check_error(invalid, "Could not create workspace")
-    assert invalid.error_id == first_error and shell.form is None
+    pump(lambda: not invalid.busy, "Quick launch did not finish")
+    check_error(invalid, "Cannot open project")
+    assert invalid.error_id == first_error and shell.form is invalid
+    invalid.dismiss()
+    pump(lambda: shell.form is None, "Could not close the project picker")
     # Enter can arrive before the first inspection callback reaches GTK.
     early = Create(shell)
     early.choose(str(repo / "missing"))
     early.create()
     assert early.busy and not early.title.is_sensitive()
-    check_error(early, "Could not create workspace")
-    assert shell.form is None
+    check_error(early, "Cannot open project")
+    assert early.picking and early.selector.entry.is_sensitive()
+    early.dismiss()
+    pump(lambda: shell.form is None, "Could not close the project picker")
     keys("-M", "logo", "-k", "n", "-m", "logo", "-s", "250", "-k", "Return")
     pump(lambda: shell.form is None and shell.current and not shell.current.project, "Home failed")
     scratch = shell.current
