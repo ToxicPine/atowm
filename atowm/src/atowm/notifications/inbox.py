@@ -235,10 +235,7 @@ class Inbox(SearchOverlay):
         resize = refresh or self.scroll.resize_motion.tick is not None
         if size:
             item = self.center.feed.history[self.selected]
-            if not item.read:
-                item.read = True
-                self.center.feed.hide(item.id)
-                self.center.update_count()
+            self.center.feed.mark_read(item)
             animate = not resize and enabled(self.ui.catalogue)
             if refresh:
                 # Existing messages can also have been marked read elsewhere.

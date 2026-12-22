@@ -6,6 +6,8 @@ import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
+from atowm.reading import Observable
+
 
 @dataclass(frozen=True)
 class Policy:
@@ -41,6 +43,8 @@ class Feed:
     def __init__(self, policy: Policy, closed: Callable[[int, int], None]) -> None:
         self.policy = policy
         self.closed = closed
+        self.quiet = Observable(False)
+        self.unread = Observable(0)
         self.history: dict[int, Notice] = {}
         self.queue: list[int] = []
         self.offset = 0
@@ -48,6 +52,15 @@ class Feed:
         self.serial = 0
         self.paused = False
         self.feedback = 0
+
+    def _recount(self) -> None:
+        self.unread.publish(sum(not item.read and not item.transient for item in self.history.values()))
+
+    def mark_read(self, item: Notice) -> None:
+        if self.history.get(item.id) is item and not item.read:
+            item.read = True
+            self.hide(item.id)
+            self._recount()
 
     @property
     def visible(self) -> list[int]:
@@ -85,6 +98,8 @@ class Feed:
             self.queue.append(item.id)
         if len(self.history) > self.policy.limit:
             self.remove(next(iter(self.history)), 1)
+        else:
+            self._recount()
         return item.id
 
     def hide(self, ident: int) -> None:
@@ -98,7 +113,10 @@ class Feed:
     def remove(self, ident: int, reason: int = 2) -> None:
         self.hide(ident)
         item = self.history.pop(ident, None)
-        if item and not item.task and not item.internal:
+        if item is None:
+            return
+        self._recount()
+        if not item.task and not item.internal:
             self.closed(ident, reason)
 
     def tick(self, elapsed: float, displayed: Iterable[Notice] | None = None) -> bool:

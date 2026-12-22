@@ -101,8 +101,10 @@ class Controls(Overlay):
         self.tiles = box(True, 12)
         fields.add(self.tiles)
         self.visible_tiles: tuple[Tile, ...] = ()
-        self.quiet = Tile("Do Not Disturb", glyphs.MOON, self.set_quiet)
-        self.quiet.display(ui.system.quiet)
+        feed = ui.notifications.feed
+        self.quiet = Tile("Do Not Disturb", glyphs.MOON, feed.quiet.publish)
+        detach = feed.quiet.subscribe(self.quiet.display)
+        self.window.connect("destroy", lambda _: detach())
         self.radios: list[Tile] = []
         self.wifi = self.radio("Wi-Fi", glyphs.WIFI, ui.system.wifi)
         self.bluetooth = self.radio("Bluetooth", glyphs.BLUETOOTH, ui.system.bluetooth)
@@ -264,8 +266,3 @@ class Controls(Overlay):
         self.tiles.show_all()
         if isinstance(focus, Tile):
             (focus if focus in tiles else self.quiet).grab_focus()
-
-    def set_quiet(self, on: bool) -> None:
-        self.ui.system.quiet = on
-        self.ui.notifications.update_count()
-        self.quiet.display(on)

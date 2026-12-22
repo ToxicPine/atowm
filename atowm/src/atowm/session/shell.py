@@ -122,9 +122,12 @@ class Shell:
             battery=settings.bar.battery_enabled,
             resumed=lambda: self.bars.refresh_clocks(),
         )
+        self.focused_monitor: Gdk.Monitor | None = None
+        self.notifications = Notifications(self, settings.notifications)
         self.bars = TopBars(
             self.catalogue,
             self.system,
+            self.notifications.feed,
             self.action,
             settings.status_items,
             options=settings.bar,
@@ -142,8 +145,6 @@ class Shell:
                     continue
                 surface.set_opacity(0)
                 Transition(surface, surface.set_opacity).play(1, 280)
-        self.focused_monitor: Gdk.Monitor | None = None
-        self.notifications = Notifications(self, settings.notifications)
         self.clipboard = (
             Clipboard(settings.clipboard, self.clipboard_changed, environment.runtime)
             if settings.clipboard.enable
