@@ -9,7 +9,7 @@ in {
       type = lib.types.package;
       default = codexFor pkgs;
       defaultText = "The pinned Codex CLI from nixpkgs-unstable";
-      description = "Codex CLI with Unix app-server transport and session hooks.";
+      description = "Codex CLI with native app-server daemon and proxy support.";
     };
   };
   config = lib.mkIf cfg.enable {

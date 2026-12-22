@@ -1,15 +1,16 @@
-"""Run an ordinary local Codex or connect the TUI to a shared SSH app-server."""
+"""Attach each workspace TUI to a local or SSH Codex daemon."""
 
 import asyncio
-import json
 import os
 import shlex
 import signal
 import socket
 import sys
 import tempfile
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, suppress
+from functools import partial
 from pathlib import Path
 
 from atowm_viewer import Target, ssh_environment
@@ -18,14 +19,12 @@ from websockets.asyncio.connection import Connection
 from websockets.asyncio.server import unix_serve
 from websockets.exceptions import ConnectionClosed
 
-from .hooks import EVENTS, AppServerHooks, Message, Reports
+from .hooks import Hooks, report
 
 
 @asynccontextmanager
-async def child(
-    argv: list[str], *, peer: int | None = None, env: dict[str, str] | None = None
-) -> AsyncIterator[asyncio.subprocess.Process]:
-    proc = await asyncio.create_subprocess_exec(*argv, stdin=peer, stdout=peer, env=env)
+async def child(argv: list[str], peer: int | None = None) -> AsyncIterator[asyncio.subprocess.Process]:
+    proc = await asyncio.create_subprocess_exec(*argv, stdin=peer, stdout=peer, env=ssh_environment())
     try:
         yield proc
     finally:
@@ -40,31 +39,34 @@ async def child(
 
 
 @asynccontextmanager
-async def tunnel(host: Target) -> AsyncIterator[tuple[str, socket.socket]]:
+async def tunnel(host: Target | None) -> AsyncIterator[tuple[str, socket.socket]]:
     script = Path(__file__).with_name("connect.sh").read_text()
-    argv = host.ssh_args(command="sh -c " + shlex.quote(script))
+    argv = host.ssh_args(command="sh -c " + shlex.quote(script)) if host else ["sh", "-c", script]
+    directory = host.path if host else os.getcwd()
+    if not directory.isprintable():
+        raise ValueError("Invalid workspace directory")
     local, peer = socket.socketpair()
     with local, peer:
-        async with child(argv, peer=peer.fileno(), env=ssh_environment()):
+        async with child(argv, peer.fileno()):
             peer.close()
             local.setblocking(False)
             line = b""
             async with asyncio.timeout(30):
                 # Send path data on stdin so it never passes through a login shell.
-                await asyncio.get_running_loop().sock_sendall(local, host.path.encode() + b"\n")
+                await asyncio.get_running_loop().sock_sendall(local, directory.encode() + b"\n")
                 while not line.endswith(b"\n"):
                     part = await asyncio.get_running_loop().sock_recv(local, 8192)
                     if not part or len(line) + len(part) > 32768:
-                        raise OSError("Could not start the Codex SSH backend")
+                        raise OSError("Could not start the Codex app-server")
                     line += part
             cwd = line[:-1].decode()
             if not cwd.startswith("/") or not cwd.isprintable():
-                raise ValueError("Invalid SSH working directory")
+                raise ValueError("Invalid Codex working directory")
             yield cwd, local
 
 
-async def relay(ui: Connection, stream: socket.socket, emit: Callable[[Message], object]) -> None:
-    hooks = AppServerHooks(emit)
+async def relay(ui: Connection, stream: socket.socket, worker: ThreadPoolExecutor) -> None:
+    hooks = Hooks(partial(worker.submit, report))
 
     async def copy(source: Connection, destination: Connection) -> None:
         async for data in source:
@@ -81,63 +83,7 @@ async def relay(ui: Connection, stream: socket.socket, emit: Callable[[Message],
                 for task in pending:
                     task.cancel()
     finally:
-        if hooks.turn:
-            hooks.event("Interrupt")
-
-
-async def remote(host: Target, path: str, emit: Callable[[Message], object]) -> int:
-    async with tunnel(host) as (cwd, first):
-        ready = [first]
-
-        async def connected(ui: Connection) -> None:
-            try:
-                if ready:
-                    await relay(ui, ready.pop(), emit)
-                else:
-                    # Codex may reconnect or open an auxiliary connection.
-                    async with tunnel(host) as (_, stream):
-                        await relay(ui, stream, emit)
-            except* (ConnectionClosed, OSError, TimeoutError):
-                await ui.close(1011, "Codex SSH connection closed")
-
-        async with await unix_serve(connected, path, max_size=None, close_timeout=1):
-            argv = ["codex", "--remote", "unix://" + path, "--cd", cwd, *sys.argv[1:]]
-            async with child(argv, env=ssh_environment()) as proc:
-                return await proc.wait()
-
-
-def local_argv() -> list[str]:
-    # Keep hooks scoped to this process even on installations that auto-start
-    # a daemon. Session flags form a separate layer from the user's hooks.
-    argv = ["codex", "--no-daemon"]
-    for event in EVENTS:
-        argv.extend(
-            [
-                "-c",
-                f'hooks.{event}=[{{hooks=[{{type="command",command="atowm-codex-hook",timeout=3}}]}}]',
-            ]
-        )
-    return argv
-
-
-async def local(path: str, emit: Callable[[Message], object]) -> int:
-    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as channel:
-        channel.bind(path)
-        channel.setblocking(False)
-        loop = asyncio.get_running_loop()
-
-        def receive() -> None:
-            with suppress(ValueError, BlockingIOError):
-                emit(json.loads(channel.recv(65536)))
-
-        loop.add_reader(channel, receive)
-        try:
-            async with child(
-                local_argv() + sys.argv[1:], env=dict(os.environ, ATOWM_CODEX_EVENTS=path)
-            ) as proc:
-                return await proc.wait()
-        finally:
-            loop.remove_reader(channel)
+        hooks.finish()
 
 
 async def run(host: Target | None) -> int:
@@ -145,37 +91,41 @@ async def run(host: Target | None) -> int:
     assert current
     for sig in (signal.SIGHUP, signal.SIGTERM):
         asyncio.get_running_loop().add_signal_handler(sig, current.cancel)
-    reports = Reports()
-    queue: asyncio.Queue[Message | None] = asyncio.Queue()
-
-    async def consume() -> None:
-        while True:
-            try:
-                event = await asyncio.wait_for(queue.get(), 1 if reports.transcript else None)
-            except TimeoutError:
-                await asyncio.to_thread(reports.check_failure)
-                continue
-            if event is None:
-                break
-            await asyncio.to_thread(reports.handle, event)
-        await asyncio.to_thread(reports.close)
-
-    with tempfile.TemporaryDirectory(dir="/tmp", prefix="at-codex-") as folder:
+    # Serialize controller requests without delaying the TUI or SSH traffic.
+    with tempfile.TemporaryDirectory(dir="/tmp") as folder, ThreadPoolExecutor(1) as worker:
         path = str(Path(folder) / "client")
-        worker = asyncio.create_task(consume())
-        try:
-            if host:
-                return await remote(host, path, queue.put_nowait)
-            return await local(path, queue.put_nowait)
-        finally:
-            queue.put_nowait(None)
-            await worker
+        async with tunnel(host) as (cwd, first):
+            ready = [first]
+
+            async def connected(ui: Connection) -> None:
+                try:
+                    if ready:
+                        await relay(ui, ready.pop(), worker)
+                    else:
+                        # Codex may reconnect or open an auxiliary connection.
+                        async with tunnel(host) as (_, stream):
+                            await relay(ui, stream, worker)
+                except* (ConnectionClosed, OSError, TimeoutError):
+                    await ui.close(1011, "Codex connection closed")
+
+            async with await unix_serve(connected, path, max_size=None, close_timeout=1):
+                argv = ["codex", "--remote", "unix://" + path, "--cd", cwd, *sys.argv[1:]]
+                async with child(argv) as proc:
+                    return await proc.wait()
 
 
 def main() -> None:
     try:
         host = Target.from_environment()
-        if not host and not (os.getenv("ATOWM_SOCKET") and os.getenv("ATOWM_TOKEN")):
+        managed = os.getenv("ATOWM_SOCKET") and os.getenv("ATOWM_TOKEN")
+        # Keep local CLI commands and custom flag combinations on the native CLI.
+        first = sys.argv[1] if len(sys.argv) > 1 else ""
+        cli = first.startswith("-") or first in (
+            "exec e review login logout mcp plugin app-server remote-control completion "
+            "update doctor sandbox debug queue archive delete migrate-rollouts migrate-nfs-db "
+            "unarchive exec-server features help".split()
+        )
+        if not host and (not managed or cli):
             os.execvp("codex", ["codex", *sys.argv[1:]])
         sys.exit(asyncio.run(run(host)))
     except (OSError, ValueError) as error:
