@@ -14,7 +14,9 @@ from uuid import uuid4
 
 from atowm.model import Task
 from atowm.scopes.control import Control
-from atowm_codex.opencode import remote_reports
+from atowm_harness.activity import Reporter
+from atowm_harness.plugins import Forwarder, PluginSession
+from atowm_harness.reports import CLAUDE, OPENCODE, remote_reports
 
 
 class Sharing(unittest.IsolatedAsyncioTestCase):
@@ -41,8 +43,8 @@ class Sharing(unittest.IsolatedAsyncioTestCase):
             # Keep each reporter in a separate process, with a shorter fallback
             # poll for lock handoffs that produce no new activity event.
             "-c",
-            "from atowm_harness import activity\nfrom atowm_codex import opencode\nactivity.RECHECK = 0.1\nopencode.main()",
-            "--report",
+            "import asyncio\nfrom atowm_harness import activity, reports\n"
+            "activity.RECHECK = 0.1\nasyncio.run(reports.local_reports())",
             env=os.environ | self.grants[name],
             stdin=asyncio.subprocess.PIPE,
         )
@@ -161,6 +163,36 @@ class Sharing(unittest.IsolatedAsyncioTestCase):
             await self.close_window("A")
             self.assertEqual(self.broker.owners.get(self.task.id), self.token("A") if manual else None)
 
+    async def test_forwarded_hook_finishes_while_disconnected(self) -> None:
+        # zmx keeps the original address. Reattachment replaces its symlink.
+        path = self.root / "reports"
+        link = self.root / "forward"
+        link.symlink_to(path)
+        listener = self.enterContext(socket.socket(socket.AF_UNIX))
+        listener.bind(str(path))
+        listener.listen()
+        self.enterContext(patch.dict(os.environ, self.grants["A"]))
+        stop = threading.Event()
+        server = asyncio.create_task(remote_reports(CLAUDE, listener, stop))
+        forwarder = Forwarder(str(link))
+        session = str(uuid4())
+        window = PluginSession(CLAUDE, Reporter(), forwarder)
+        try:
+            window.event(session, "start", "Review")
+            window.event(session, "waiting")
+            await self.expect("working", approval=True)
+            link.unlink()
+            window.event(session, "complete")
+            await asyncio.sleep(0.1)
+            link.symlink_to(path)
+            await self.expect("complete")
+            self.assertEqual(self.ui.catalogue.remember.call_count, 1)
+            launch = self.ui.catalogue.remember.call_args.args[0]
+            self.assertEqual(launch.command, ["kitty", "--", "atowm-claude", "--resume", session])
+        finally:
+            stop.set()
+            await server
+
     async def test_remote_approval_expires_and_recovers(self) -> None:
         path = str(self.root / "reports")
         listener = self.enterContext(socket.socket(socket.AF_UNIX))
@@ -168,8 +200,8 @@ class Sharing(unittest.IsolatedAsyncioTestCase):
         listener.listen()
         stop = threading.Event()
         self.enterContext(patch.dict(os.environ, self.grants["A"]))
-        self.enterContext(patch("atowm_codex.opencode.REPORT_TIMEOUT", 0.5))
-        server = asyncio.create_task(remote_reports(listener, stop))
+        self.enterContext(patch("atowm_harness.reports.REPORT_TIMEOUT", 0.5))
+        server = asyncio.create_task(remote_reports(OPENCODE, listener, stop))
 
         async def report(session: str) -> bytes:
             reader, writer = await asyncio.open_unix_connection(path)

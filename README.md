@@ -86,8 +86,8 @@ Back in the first terminal, `atowm windows` lists both windows. A program can
 use the second window’s ID to type a command, press Enter and capture the result
 while you keep typing in the first.
 
-Install the [OpenCode plugin](docs/controllers.md#opencode-example), start
-OpenCode in the first terminal and try this with a model that can read images.
+Install the [OpenCode plugin](docs/controllers.md#opencode-example), run
+`atowm-opencode` in the first terminal and try this with a model that can read images.
 
 > Which shortcut opens the workspace switcher? Use `atowm` to search the Sway
 > config in the terminal on the right, then read the result from a screenshot.
@@ -97,10 +97,9 @@ guide. The plugin puts the conversation title in the sidebar, starts the timer
 and alerts you if OpenCode needs approval. Press `Super+R` to
 [resume the conversation](docs/controllers.md#resume-a-session) later.
 
-The optional [Codex integration](coding-harness/README.md) runs locally or connects
-to an SSH project. [Codex and OpenCode windows](coding-harness/README.md#multiple-windows)
-can report progress together through one controller. Any window can request
-attention, and the timer runs until the last busy window finishes.
+[Codex, OpenCode, Claude Code and Antigravity](coding-harness/README.md) can share
+one workspace controller in local and SSH projects. The timer runs until
+the last busy window finishes.
 
 ## Try it in a window
 
