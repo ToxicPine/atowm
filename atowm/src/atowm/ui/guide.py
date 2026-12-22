@@ -12,7 +12,7 @@ from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.guide_surface import GuideSurface
 from atowm.ui.numbers import CornerNumber
 from atowm.ui.widgets import box, label, optical_label, set_class
-from atowm.workspaces.rail import RailBody
+from atowm.workspaces.rail import RailBody, footer
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -186,6 +186,16 @@ class Guide:
             content.set_margin_top(padding)
             content.set_margin_bottom(padding)
             badge.digit.set_margin_bottom(padding)
+
+        # Preserve the positions and detail of every numbered target.
+        if hints := self.ui.rail.guide_hints:
+            if not docked:
+                rail.pack_start(Gtk.Box(visible=True), True, True, 0)
+            legend = footer(None, hints)
+            rail.add(legend)
+            legend.show_all()
+            if rail.get_preferred_height()[1] > height:
+                legend.destroy()
 
     def draw_tabs(self, canvas: Gtk.Fixed, page: list[Tab]) -> None:
         if any(t.anchor is None for t in page):

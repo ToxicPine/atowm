@@ -1570,6 +1570,7 @@ def exercise_floating_toggle_row(sidebar: rail.Rail) -> None:
 def exercise_sidebar_options() -> None:
     for button, hints, bindings in (
         (False, True, DEFAULTS), (True, False, DEFAULTS), (False, False, DEFAULTS),
+        (False, True, Keybindings({"guideHold": ["Super"], "new": ["Alt+N"], "launcher": ["Super+D"]})),
         (True, True, Keybindings({})), (False, True, Keybindings({})),
     ):
         options = rail.Options(showToggleButton=button, showShortcutHints=hints)
@@ -1589,7 +1590,7 @@ def exercise_sidebar_options() -> None:
             sidebar.collapse(False)
             assert sidebar.expanded
             last = next(w for w in reversed(sidebar.body.get_children()) if w.get_visible())
-            if hints and bindings.legend():
+            if hints and any(pair not in sidebar.guide_hints for pair in bindings.legend()):
                 assert isinstance(last, Gtk.Box)
                 (legend,) = last.get_children()
                 assert legend.get_margin_start() == legend.get_margin_end()
@@ -1748,7 +1749,9 @@ def exercise_sections() -> None:
     shell.catalogue.tasks[1].update("complete")
     shell.action("workspaces")
     guide = shell.guide
-    assert guide
+    assert guide and isinstance(guide.page, Gtk.Box)
+    assert shell.rail.guide_hints == shell.keys.legend()
+    assert guide.page.get_children()[-1].get_style_context().has_class("grain")
     heading = guide.window.heading
     pump(lambda: heading.get_allocated_width() == 1440 - rail.WIDTH, "Guide did not cover the bar")
     assert heading.get_allocated_height() == bar.window.get_allocated_height()

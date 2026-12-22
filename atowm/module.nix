@@ -123,7 +123,7 @@ in {
       showShortcutHints = lib.mkOption {
         type = lib.types.bool;
         default = true;
-        description = "Show the keyboard shortcut hints at the bottom of the expanded sidebar.";
+        description = "Show keyboard shortcut hints in the workspace guide or expanded sidebar.";
       };
     };
     polkitAgent.enable = lib.mkOption {

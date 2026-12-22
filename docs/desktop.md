@@ -63,7 +63,7 @@ Wi-Fi and Mobile Data use NetworkManager. Bluetooth uses the first BlueZ adapter
 
 ## Sidebar and monitors
 
-The sidebar starts collapsed on the leftmost monitor. Click the ribbed tab near the bottom left or press **Super+B** to expand it. Click the tab beside the shortcuts to collapse it again. Both controls save your choice. When collapsed, the tab floats over the desktop and windows can use the full width.
+The sidebar starts collapsed on the leftmost monitor. Click the ribbed tab near the bottom left or press **Super+B** to expand or collapse it. Both controls save your choice. When collapsed, the tab floats over the desktop and windows can use the full width.
 
 **Super+Space** opens the workspace switcher on the focused monitor. Search by title, project, branch or status. Results update if a linked worktree changes branch while you search. Selecting a visible workspace moves focus to its monitor.
 
@@ -71,7 +71,9 @@ The sidebar starts collapsed on the leftmost monitor. Click the ribbed tab near 
 
 **Working** and **Snoozed** each show up to three rows when expanded. Scroll within either section to see the rest. On-screen workspaces count toward the limit. Short displays can show fewer rows. **Pinned** and **Active** use the available space.
 
-The toggle button and shortcut hints are both visible by default. Set `showToggleButton` to `false` to hide the tab in both states. The sidebar shortcut (default **Super+B**) still works if assigned. Set `showShortcutHints` to `false` to hide the shortcut hints at the bottom. This leaves keyboard help (default **Super+/**) available if assigned.
+Hold **Super** to see workspace numbers and, when space permits, the shortcuts for Workspace, Terminal, Apps and Help. Shortcuts remapped to other modifiers stay in the expanded sidebar. If you disable `guideHold`, all four hints stay there.
+
+Set `showToggleButton` to `false` to hide the tab in both states. Set `showShortcutHints` to `false` to hide the hints in both the sidebar and the guide. The sidebar and keyboard help shortcuts (**Super+B** and **Super+/** by default) still work if assigned.
 
 This NixOS example hides the button, keeps the hints and raises the row limit to five. Use a positive integer for the limit. Restart the session after rebuilding.
 

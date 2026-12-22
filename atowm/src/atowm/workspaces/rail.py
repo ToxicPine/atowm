@@ -196,6 +196,12 @@ class Rail(Gtk.Stack):
         self.window = window
         self.set_homogeneous(False)
         hints = keys.legend() if options.showShortcutHints else ()
+        # Only Sway sees Super while a client has keyboard focus. Its guide
+        # supplies the matching hints, even when the regular rail is collapsed.
+        self.guide_hints = tuple(
+            pair for pair in hints if keys.first("guideHold") and pair[0].startswith("Super+")
+        )
+        hints = tuple(pair for pair in hints if pair not in self.guide_hints)
         self.body = RailBody(floating_grip=options.showToggleButton and not hints)
         self.sections = {name: Section(name, catalogue, options.maxDockedRows) for name in SECTIONS}
         for name, group in self.sections.items():
