@@ -17,7 +17,7 @@ from atowm.ui.bindings import Gdk, Gtk
 from atowm.ui.motion import RESIZE, enabled
 from atowm.ui.overlay import VerticalScroll
 from atowm.ui.picker import Picker
-from atowm.ui.widgets import TextLines, box, button, label, set_class
+from atowm.ui.widgets import CTRL, SHIFT, SHORTCUTS, TextLines, box, button, label, set_class
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -160,6 +160,7 @@ class ClipRow(Gtk.Box):
         self.detail.reorder_child(pane, 0)
         set_class(self, "hasBody", True)
         self.fit_preview(dialog.limit)
+        dialog.update_hints()
         pane.show_all()
 
     def update_pin(self) -> None:
@@ -178,10 +179,10 @@ class ClipRow(Gtk.Box):
 
 class ClipboardDialog(Picker[Clip]):
     batch_size = 12
-    bindings = (("↑↓", "Select"), ("Enter", "Restore"), ("Tab", "Actions"), ("Ctrl+↑↓", "Scroll"))
 
     def __init__(self, ui: Shell, history: Clipboard) -> None:
         super().__init__(ui, "Clipboard", "atowm-clipboard", "Search clipboard…", "Restore")
+        self.bindings = (("↑↓", "Select"), ("Enter", "Restore"), ("Tab", "Actions"))
         self.history = history
         self.chosen: ClipRow | None = None
         self.confirm = False
@@ -189,7 +190,6 @@ class ClipboardDialog(Picker[Clip]):
         viewport = self.rows.get_parent()
         assert isinstance(viewport, Gtk.Viewport)
         viewport.set_vscroll_policy(Gtk.ScrollablePolicy.NATURAL)
-        self.hints.allow_clipping()
         self.rows.expanding = True
         self.scroll.connect("notify::max-content-height", self.resize_preview)
         self.rows.set_name("clipboardRows")
@@ -201,7 +201,25 @@ class ClipboardDialog(Picker[Clip]):
 
     def caption_state(self) -> None:
         self.heading.set_text("CLIPBOARD PAUSED" if self.history.paused else "CLIPBOARD")
-        self.hints.set_hints(*self.bindings)
+        self.escape.set_hints(("Esc", "Close"))
+        self.update_hints()
+
+    def update_hints(self) -> None:
+        if self.confirm:
+            return
+        ctrl = []
+        if self.chosen:
+            ctrl.append(("Ctrl+P", "Unpin" if self.chosen.clip.pinned else "Pin"))
+            if self.chosen.preview:
+                ctrl.append(("Ctrl+↑↓", "Scroll"))
+        self.hints.set_hints(
+            *self.search_hints(),
+            ctrl=tuple(ctrl),
+            ctrl_shift=(
+                ("Ctrl+Shift+P", "Resume" if self.history.paused else "Pause"),
+                ("Ctrl+Shift+Del", "Clear history"),
+            ),
+        )
 
     def content(self, item: Clip) -> ClipRow:
         return ClipRow(item)
@@ -236,7 +254,8 @@ class ClipboardDialog(Picker[Clip]):
             self.resize_preview()
             self.focus_order = (self.entry, self.chosen.restore, self.chosen.toggle, self.chosen.delete)
         else:
-            self.focus_order = (self.entry, self.close)
+            self.focus_order = (self.entry,)
+        self.update_hints()
 
     def pin(self) -> None:
         if row := self.chosen:
@@ -267,7 +286,8 @@ class ClipboardDialog(Picker[Clip]):
             self.confirm = False
             self.caption_state()
             return True
-        if event.state & Gdk.ModifierType.CONTROL_MASK:
+        modifiers = event.state & (SHORTCUTS | SHIFT)
+        if modifiers in (CTRL, CTRL | SHIFT):
             if self.chosen and self.chosen.preview and self.chosen.preview.scroll_key(key, BODY_LINE):
                 return True
             # A single-line clip or image has no pane. Never let a preview
@@ -275,18 +295,19 @@ class ClipboardDialog(Picker[Clip]):
             if key in (Gdk.KEY_Up, Gdk.KEY_Down, Gdk.KEY_Page_Up, Gdk.KEY_Page_Down):
                 return True
             if key in (Gdk.KEY_p, Gdk.KEY_P):
-                if event.state & Gdk.ModifierType.SHIFT_MASK:
+                if modifiers & SHIFT:
                     self.history.pause()
                     self.caption_state()
                 else:
                     self.pin()
                 return True
-            if key == Gdk.KEY_Delete and event.state & Gdk.ModifierType.SHIFT_MASK:
+            if key == Gdk.KEY_Delete and modifiers & SHIFT:
                 self.confirm = True
                 self.heading.set_text("CLEAR ALL CLIPS?")
                 self.hints.set_hints(("Enter", "Clear including pins"), ("Other key", "Cancel"))
+                self.escape.set_hints()
                 return True
-        if key == Gdk.KEY_Delete and self.chosen:
+        if key == Gdk.KEY_Delete and self.chosen and not modifiers:
             if win.get_focus() == self.entry and (
                 self.entry.get_selection_bounds()
                 or self.entry.get_position() < len(self.entry.get_text())

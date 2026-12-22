@@ -343,7 +343,7 @@ class Levels:
             if row.slider.mute:
                 order.append(row.slider.mute)
             order.append(row.slider.scale)
-        return [*order, self.panel.close]
+        return order
 
     def focus_selected(self) -> None:
         row = self.rows.get(self.selected) if self.selected else None

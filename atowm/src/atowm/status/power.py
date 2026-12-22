@@ -78,7 +78,7 @@ class PowerProfiles(Device[Profiles]):
 
 class PowerMode(ChoicePicker):
     def __init__(self, ui: Shell, monitor: Gdk.Monitor | None) -> None:
-        super().__init__(ui, "Power mode", "atowm-power", 334, monitor)
+        super().__init__(ui, "Power mode", "atowm-power", "Apply", monitor)
         self.active = ""
         self.ticks: dict[str, glyphs.Icon] = {}
         self.device = ui.system.power

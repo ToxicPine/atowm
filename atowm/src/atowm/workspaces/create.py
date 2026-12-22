@@ -15,6 +15,9 @@ from atowm.ui.bindings import Gdk, GLib, Gtk, Pango
 from atowm.ui.motion import RESIZE, enabled
 from atowm.ui.overlay import Overlay
 from atowm.ui.widgets import (
+    CTRL,
+    SHIFT,
+    SHORTCUTS,
     KeyHints,
     TextLines,
     box,
@@ -36,10 +39,9 @@ class Create(Overlay):
     def __init__(self, ui: Shell, preset: str = "") -> None:
         self.back = Gtk.Button()
         self.back.get_style_context().add_class("back")
-        self.back.set_can_focus(False)
         self.back.set_sensitive(False)
         self.back.connect("clicked", self.show_picker)
-        super().__init__(ui, "Workspace", "atowm-create", 528, ui.clear_form, title_button=self.back)
+        super().__init__(ui, "Workspace", "atowm-create", ui.clear_form, title_button=self.back)
         ui.form = self
         self.local = {name: p["local"] for name, p in ui.presets.items() if p.get("local")}
         local = preset or ui.default_presets.get("local") or ""
@@ -78,8 +80,8 @@ class Create(Overlay):
             self.choose,
             self.browse,
             self.update_picker,
-            ui.keys.hint("home", "~"),
         )
+        self.search = self.selector.entry
         self.header.add(self.selector.position)
         self.pages.add_named(self.selector.page, "pick")
         self.details = details = box(True)
@@ -92,6 +94,7 @@ class Create(Overlay):
 
         self.title = Gtk.Entry()
         self.title.set_max_length(160)
+        self.title.set_width_chars(8)
         self.name_field = field_group("Workspace name  ·  Optional", self.title)
         self.name_field.set_hexpand(True)
         body.attach(self.name_field, 0, 0, 2, 1)
@@ -114,7 +117,7 @@ class Create(Overlay):
         empty = "None (empty)" if "None" in self.local else "None"
         self.initial_app = picker((name, name or empty) for name in ("", *self.local))
         self.initial_app.set_active_id(self.local_default)
-        for combo in (self.choice, self.initial_app):
+        for combo in (self.mode, self.choice, self.initial_app):
             for cell in combo.get_cells():
                 cell.set_property("single-paragraph-mode", True)
                 cell.set_property("ellipsize", Pango.EllipsizeMode.MIDDLE)
@@ -131,7 +134,11 @@ class Create(Overlay):
         summary.add(self.detail)
         details.add(summary)
         actions = box(spacing=10, style="actions")
-        actions.pack_start(KeyHints(("Tab", "Move"), ("↑↓", "Select")), True, True, 0)
+        hint = KeyHints(clip=True)
+        hint.set_hints(
+            ("Tab", "Move"), ("↑↓", "Select"), ("Esc", "Back"), ctrl=(("Ctrl+Enter", "Create"),)
+        )
+        actions.pack_start(hint, True, True, 0)
         self.submit = button("Create", self.create, "Ctrl+Enter from any field", "primary")
         actions.add(self.submit)
         details.add(actions)
@@ -208,6 +215,7 @@ class Create(Overlay):
         self.inspection = None
         self.project = None
         self.picking = True
+        self.search = self.selector.entry
         self.folder.set_reveal_child(False)
         self.update_picker(self.selector.selected_path())
         self.initial_app.set_active_id(self.local_default)
@@ -234,6 +242,7 @@ class Create(Overlay):
             return
         self.workspace_heading()
         self.picking = False
+        self.search = None
         self.path_label.set_text(short_path(path))
         self.folder.set_reveal_child(True)
         self.selector.position.hide()
@@ -254,8 +263,11 @@ class Create(Overlay):
         for control in self.pick_order + self.detail_order:
             current = focus is not None and (focus is control or focus.is_ancestor(control))
             set_class(control, "current-field", current)
-            if not current and isinstance(control, Gtk.Entry):
-                control.select_region(0, 0)
+
+    def tab_order(self) -> list[Gtk.Widget]:
+        if self.picking:
+            return self.pick_order
+        return [*self.detail_order, self.back]
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
         key = event.keyval
@@ -275,36 +287,26 @@ class Create(Overlay):
                 self.show_picker()
             return True
         enter = key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter)
-        if self.picking and self.selector.move(key):
-            return True
-        if enter and event.state & Gdk.ModifierType.CONTROL_MASK:
-            if event.state & Gdk.ModifierType.SHIFT_MASK:
-                return False
+        modifiers = event.state & (SHORTCUTS | SHIFT)
+        if enter and modifiers == CTRL:
             self.create()
             return True
-        if self.picking and enter and event.state & Gdk.ModifierType.SHIFT_MASK:
+        if modifiers & SHORTCUTS:
+            return super().key(win, event)
+        if self.picking and self.selector.move(key):
+            return True
+        if self.picking and enter and modifiers == SHIFT:
             self.choose(self.selector.selected_path(), empty=True)
             return True
-        if (
-            (enter or key == Gdk.KEY_space)
-            and isinstance(focus, Gtk.Button)
-            and focus
-            in (
-                self.selector.browse_button,
-                self.selector.go,
-                self.submit,
-                self.close,
-            )
-        ):
-            focus.clicked()
-            return True
+        if focus in (self.selector.browse_button, self.selector.go, self.submit, self.back, self.close):
+            return super().key(win, event)
         if enter:
             if self.picking:
                 self.selector.accept()
             else:
                 self.create()
             return True
-        if focus and key in (Gdk.KEY_Up, Gdk.KEY_Down) and not event.state & Gdk.ModifierType.MOD1_MASK:
+        if focus and key in (Gdk.KEY_Up, Gdk.KEY_Down):
             for combo in combos:
                 if focus is combo or focus.is_ancestor(combo):
                     model = combo.get_model()
@@ -312,20 +314,7 @@ class Create(Overlay):
                         step = 1 if key == Gdk.KEY_Down else -1
                         combo.set_active((combo.get_active() + step) % len(model))
                     return True
-        if key in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
-            order = [
-                w
-                for w in (self.pick_order if self.picking else self.detail_order)
-                if w.is_sensitive()
-                and (w not in (self.mode, self.choice) or self.reveal.get_reveal_child())
-            ]
-            index = next(
-                (i for i, w in enumerate(order) if focus and (focus is w or focus.is_ancestor(w))), 0
-            )
-            step = -1 if event.state & Gdk.ModifierType.SHIFT_MASK or key == Gdk.KEY_ISO_Left_Tab else 1
-            order[(index + step) % len(order)].grab_focus()
-            return True
-        return False
+        return super().key(win, event)
 
     def report(self, message: str, detail: str) -> None:
         detail = " ".join(detail.splitlines())
@@ -360,8 +349,8 @@ class Create(Overlay):
             self.mode.append("new", "New worktree")
         self.project = project
         self.mode.set_active(0)
-        self.git.set_sensitive(True)
         show_git = bool(project.worktrees or project.branches or project.branch)
+        self.git.set_sensitive(show_git)
         self.reveal.set_reveal_child(show_git)
         self.submit.set_sensitive(True)
         self.preview()
@@ -470,7 +459,11 @@ class Create(Overlay):
             return
 
         def prepare() -> Task:
-            cwd = directory(path) if mode == "current" else Project.inspect(path).checkout(mode, choice, task_id)
+            cwd = (
+                directory(path)
+                if mode == "current"
+                else Project.inspect(path).checkout(mode, choice, task_id)
+            )
             root = str(cwd if mode == "current" else path)
             return Task(task_id, title, root, str(cwd), argv)
 
@@ -490,6 +483,4 @@ class Create(Overlay):
         def start(task: Task) -> None:
             Layout(self.ui, task, entries).start()
 
-        self.run_action(
-            "Could not create workspace", prepare, register, start, dismiss_on_error=True
-        )
+        self.run_action("Could not create workspace", prepare, register, start, dismiss_on_error=True)

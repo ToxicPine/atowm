@@ -1,6 +1,8 @@
 # Desktop
 
-In long dialog lists, scroll to browse without changing the selection. Use **↑ ↓** to move one row or **Page Up / Page Down** to move one screenful.
+In dialogs, **Tab** and **Shift+Tab** cycle forward and backward through available controls, including the title bar’s **×**. Press **Enter** or **Space** to activate a focused button. **Esc** goes back one page or closes the dialog. In a search dialog, typing from a button continues your query at the cursor.
+
+Use **↑ ↓** to move one row or **Page Up / Page Down** to move one screenful. Scroll to browse without changing the selection. Hold **Shift**, **Ctrl**, **Ctrl+Shift** or **Alt** to see shortcuts that use those keys in the current dialog. Release them to restore the ordinary hints.
 
 The shortcuts in this guide are defaults. [Change or disable them in NixOS](keybindings.md).
 
@@ -36,7 +38,7 @@ The controller can [capture, type and click in background windows](controllers.m
 
 ## Launch applications
 
-Press **Super+D** to browse installed applications on the focused monitor. Search by name, keyword, description or executable. If you move focus with **Tab**, typing returns you to the search box and continues your query. Use **↑ ↓** to select and **Enter** to launch, or click a result. **Esc** or a second **Super+D** closes the launcher. To [recover a remote window](remote.md#recover-a-running-app) after a viewer crash, press **Super+Shift+R** or choose **⋯ → Recover remote windows…** in the remote workspace’s sidebar menu.
+Press **Super+D** to browse installed applications on the focused monitor. Search by name, keyword, description or executable. Use **↑ ↓** to select and **Enter** to launch, or click a result. **Esc** or a second **Super+D** closes the launcher. To [recover a remote window](remote.md#recover-a-running-app) after a viewer crash, press **Super+Shift+R** or choose **⋯ → Recover remote windows…** in the remote workspace’s sidebar menu.
 
 The list comes from visible `.desktop` entries. To add a personal launcher, put its file in `~/.local/share/applications/`. Use **Super+Return** for commands without a desktop entry.
 
@@ -255,7 +257,7 @@ Right-click a title bar to add a terminal tab. Scroll over the strip to switch t
 
 ## Power and session
 
-On the installed desktop, use the [`session` shortcut](keybindings.md) (default **Super+Shift+E**). When several actions are available, use **↑/↓** or a row number to select one. The numeric keypad works too. Press **Enter** to choose, or click a row. If the selected action disappears, select again before pressing **Enter**.
+On the installed desktop, use the [`session` shortcut](keybindings.md) (default **Super+Shift+E**). Use **↑ ↓** to select an action. When several actions are available, hold **Alt** to see their numbers. Select by number with or without **Alt**, including on the numeric keypad. Release **Alt** and press **Enter** to choose, or click a row. If the selected action disappears, select again before pressing **Enter**.
 
 **Suspend** puts the computer to sleep immediately. **Log out**, **Restart** and **Power off** ask for confirmation. Press **Esc** to go back or close the menu. Logging out ends only this Sway session.
 
@@ -267,7 +269,7 @@ In the [nested desktop](../nested/README.md), **Super+Shift+E** still exits the 
 
 ## Close and reopen
 
-**Super+Shift+Q** asks for confirmation before closing the workspace. If this is the last workspace, atowm asks you to create another first. Closing a visible workspace on another monitor keeps focus where it is and leaves a Home workspace on that monitor.
+**Super+Shift+Q** asks for confirmation before closing the workspace. As in Power & session, **Cancel** starts focused. Press **Tab** or **→** and then **Enter** to confirm. If this is the last workspace, atowm asks you to create another first. Closing a visible workspace on another monitor keeps focus where it is and leaves a Home workspace on that monitor.
 
 If a window remains open, finish saving and try again. Branches and worktrees stay on disk.
 
@@ -296,7 +298,7 @@ Press **Super+Shift+V**. Search for copied text, or for `image`, `link`, `code` 
 | Key | Action |
 | --- | --- |
 | Ctrl+↑ ↓, Ctrl+Page Up / Down, Ctrl+Home / End | Scroll the preview without moving the selection |
-| Tab / Shift+Tab | Cycle through search, Restore, Pin and Delete |
+| Tab / Shift+Tab | Cycle through search, Restore, Pin, Delete and Close |
 | Ctrl+P | Pin or unpin the selected entry |
 | Delete | Remove the selected entry. In search, it first edits selected text or text after the cursor |
 | Ctrl+Shift+P | Pause or resume recording. The title shows when history is paused |
@@ -316,7 +318,7 @@ Hover to pause the preview timers. With reduced motion enabled, previews show th
 
 Scroll to browse the stack. **Super+Esc** hides previews and **Super+I** opens the notification inbox. Search or use **↑ ↓** to select a message.
 
-Press **Enter** to run the default action. **Tab** and **Shift+Tab** cycle through search, the message’s actions and the **×** button. The focused action scrolls into view. Press **Enter** to activate it, or use **Delete** to dismiss the selected message. In the search field, **Delete** edits the query when text is selected or follows the cursor.
+Press **Enter** to run the default action. **Tab** and **Shift+Tab** cycle through search, the message’s actions, its dismiss button and the inbox’s close button. The focused action scrolls into view. Press **Enter** to activate it, or use **Delete** to dismiss the selected message. In the search field, **Delete** edits the query when text is selected or follows the cursor.
 
 The inbox keeps messages in memory until dismissal, withdrawal, eviction or logout. Transient messages skip history. If another service owns desktop notifications, atowm still shows workspace requests and errors. An error from the active dialog appears immediately while other previews stay paused.
 

@@ -34,9 +34,7 @@ class Selector:
         choose: Callable[[str | None], None],
         browse: Callable[[Gtk.Button], None],
         on_select: Callable[[str | None], None],
-        home_hint: str,
     ) -> None:
-        self.home_hint = home_hint
         self.on_select = on_select
         self.projects = projects
         self.ssh = ssh
@@ -97,7 +95,7 @@ class Selector:
             return RemoteLocation(remote, self.ssh if path in self.projects else None)
         inner = box(spacing=10)
         name = "Home" if path is None else Path(path).name or path
-        detail = self.home_hint if path is None else short_path(path)
+        detail = "~" if path is None else short_path(path)
         if path and path.startswith("ssh://"):
             name = "Remote workspace"
         elif path is not None and path not in self.projects:
@@ -119,15 +117,14 @@ class Selector:
         self.on_select(self.options[self.index])
 
     def update_actions(self, *, opens: bool, preset: bool) -> None:
-        hints = [("↑↓", "Select")]
-        if not opens:
-            hints.append(("Ctrl+Enter", "Open"))
-        if preset:
-            hints.append(("Shift+Enter", "Empty"))
-        elif opens:
-            hints.append(("Esc", "Close"))
-        self.hint.set_hints(*hints)
         caption = "Open" if opens else "Continue"
+        self.hint.set_hints(
+            ("↑↓", "Select"),
+            ("Tab", "Move"),
+            ("Esc", "Close"),
+            ctrl=(("Ctrl+Enter", "Open"),) if not opens else (),
+            shift=(("Shift+Enter", "Empty"),) if preset else (),
+        )
         if self.go.get_label() != caption:
             self.go.set_label(caption)
 
@@ -184,7 +181,7 @@ class FolderBrowser(Gtk.Box):
         self.add(footer)
 
     def refit(self, window: Gtk.Window) -> None:
-        # The old size request can still force the window beyond the new output.
+        # The frame owns the width. The native chooser can scroll horizontally.
         monitor = Layer.get_monitor(window)
         rect = monitor.get_geometry() if monitor else window.get_allocation()
-        self.view.set_size_request(min(760, max(1, rect.width - 68)), min(456, max(1, rect.height - 184)))
+        self.view.set_size_request(-1, min(456, max(1, rect.height - 184)))

@@ -169,12 +169,12 @@ def section(shortcuts: Shortcuts) -> Gtk.Box:
     return group
 
 
-WIDTH = 828
+TWO_COLUMNS = 720
 
 
 class Help(Overlay):
     def __init__(self, ui: Shell) -> None:
-        super().__init__(ui, "Keyboard shortcuts", "atowm-help", WIDTH, ui.clear_help)
+        super().__init__(ui, "Keyboard shortcuts", "atowm-help", ui.clear_help)
         self.scroll = VerticalScroll()
         self.scroll.get_style_context().add_class("helpScroll")
         self.scroll.set_propagate_natural_height(True)
@@ -203,7 +203,7 @@ class Help(Overlay):
             if scroll.get_upper() > scroll.get_page_size():
                 hint.set_hints(("↑↓", "Scroll"), ("PgUp/Dn", "Page"), ("Home/End", "Jump"))
             else:
-                hint.set_text("Super is the Windows or Command key.")
+                hint.set_note("Super is the Windows or Command key.")
 
         self.scroll.get_vadjustment().connect("changed", update_hint)
         footer.pack_start(hint, True, True, 0)
@@ -213,9 +213,8 @@ class Help(Overlay):
 
     def refit(self) -> None:
         output = self.output
-        narrow = output is not None and output.width < WIDTH + 32
-        self.preferred_width = 480 if narrow else WIDTH
         super().refit()
+        narrow = self.body.width < TWO_COLUMNS
         self.columns.set_orientation(Gtk.Orientation.VERTICAL if narrow else Gtk.Orientation.HORIZONTAL)
         self.columns.set_homogeneous(not narrow)
         self.columns.set_spacing(16 if narrow else 32)

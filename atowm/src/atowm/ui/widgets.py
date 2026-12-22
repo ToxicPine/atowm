@@ -7,6 +7,7 @@ from html import escape
 
 from atowm_common.gtk import LINE_GAP, show_truncated
 
+from atowm.keybindings import Rows
 from atowm.theme import COLORS
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, Gtk, Pango
@@ -56,6 +57,7 @@ def field_group(
 
 def search_entry(placeholder: str) -> Gtk.Entry:
     entry = Gtk.Entry(placeholder_text=placeholder)
+    entry.set_width_chars(8)
     entry.set_icon_from_icon_name(Gtk.EntryIconPosition.PRIMARY, "edit-find-symbolic")
     entry.set_icon_activatable(Gtk.EntryIconPosition.PRIMARY, False)
     return entry
@@ -87,29 +89,98 @@ def _center_ink(text: Gtk.Label, *_: object) -> None:
     text.set_margin_bottom(max(0, -offset))
 
 
+SHIFT = Gdk.ModifierType.SHIFT_MASK
+CTRL = Gdk.ModifierType.CONTROL_MASK
+ALT = Gdk.ModifierType.MOD1_MASK
+SHORTCUTS = CTRL | ALT | Gdk.ModifierType.SUPER_MASK | Gdk.ModifierType.MOD4_MASK
+
+
+def watch_modifiers(widget: Gtk.Widget, update: Callable[[int], None]) -> None:
+    """Use the seat state, including modifiers already held when a dialog opens."""
+    keymap = Gdk.Keymap.get_for_display(widget.get_display())
+
+    def changed(*_: object) -> None:
+        window = widget.get_toplevel()
+        active = isinstance(window, Gtk.Window) and window.has_toplevel_focus()
+        update(keymap.get_modifier_state() & (SHIFT | SHORTCUTS) if active else 0)
+
+    def mapped(*_: object) -> None:
+        nonlocal handler, focus_handler
+        handler = keymap.connect("state-changed", changed)
+        focus_handler = widget.get_toplevel().connect("notify::has-toplevel-focus", changed)
+        changed()
+
+    def unmapped(*_: object) -> None:
+        keymap.disconnect(handler)
+        widget.get_toplevel().disconnect(focus_handler)
+
+    handler = focus_handler = 0
+    widget.connect("map", mapped)
+    widget.connect("unmap", unmapped)
+
+
 class KeyHints(Gtk.Label):
     """Keep the footer on one baseline, with one em inside a pair and two between pairs."""
 
     def __init__(self, *bindings: tuple[str, str], clip: bool = False) -> None:
         super().__init__(xalign=0)
         self.get_style_context().add_class("keys")
+        self.modifiers = 0
+        self.available = 0
+        self.variants: dict[int, Rows] = {}
         if clip:
-            self.allow_clipping()
+            self.set_ellipsize(Pango.EllipsizeMode.END)
+            self.set_max_width_chars(1)
+            self.connect("size-allocate", self.fit)
         self.set_hints(*bindings)
+        watch_modifiers(self, self.render)
 
-    def allow_clipping(self) -> None:
-        self.set_ellipsize(Pango.EllipsizeMode.END)
-        self.set_max_width_chars(1)
-        self.set_has_tooltip(True)
-        self.connect("query-tooltip", show_truncated)
+    def fit(self, _: Gtk.Widget, rect: Gdk.Rectangle) -> None:
+        if rect.width != self.available:
+            self.available = rect.width
+            self.render(self.modifiers)
 
-    def set_hints(self, *bindings: tuple[str, str]) -> None:
+    def set_hints(
+        self,
+        *bindings: tuple[str, str],
+        shift: Rows = (),
+        ctrl: Rows = (),
+        ctrl_shift: Rows = (),
+        alt: Rows = (),
+    ) -> None:
+        self.variants = {0: bindings, CTRL: ctrl, CTRL | SHIFT: ctrl_shift, ALT: alt, SHIFT: shift}
+        if any(keys == "Tab" for keys, _ in bindings):
+            self.variants[SHIFT] = (*shift, ("Shift+Tab", "Previous"))
+        self.render(self.modifiers)
+
+    def set_note(self, text: str) -> None:
+        self.variants = {0: (("", text),)}
+        self.render(self.modifiers)
+
+    def render(self, modifiers: int) -> None:
+        self.modifiers = modifiers
+        bindings = self.variants.get(modifiers, ())
         color = COLORS["glassHighlight"]
-        pairs = (
+        # Drop complete trailing pairs before cutting a key or its action in half.
+        pairs = [
             f'<span foreground="{color}">{escape(keys)}</span>\u2003{escape(action)}'
+            if keys
+            else escape(action)
             for keys, action in bindings
-        )
+        ]
         markup = "\u2003\u2003".join(pairs)
+        tooltip = None
+        if self.available and pairs:
+            layout = self.create_pango_layout("")
+            layout.set_markup(markup, -1)
+            if layout.get_pixel_size()[0] > self.available:
+                tooltip = layout.get_text()
+                while pairs and bindings[0][0] and layout.get_pixel_size()[0] > self.available:
+                    pairs.pop()
+                    markup = "\u2003\u2003".join(pairs)
+                    layout.set_markup(markup, -1)
+        if self.get_tooltip_text() != tooltip:
+            self.set_tooltip_text(tooltip)
         if self.get_label() != markup:
             self.set_markup(markup)
 
