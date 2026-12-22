@@ -51,12 +51,16 @@
 .workspace .summary, .workspace .actions { margin: 0 22px 16px 16px; }
 .workspace .short .fields { padding-top: 12px; padding-bottom: 12px; }
 .workspace .short .summary, .workspace .short .actions { margin-bottom: 12px; }
-.workspace entry {
+.workspace .composer textview, .workspace .composer text {
+  background: @surfaceInset;
+  caret-color: @focus;
+}
+.workspace entry, .workspace .fields > .composer {
   background: @surfaceInset;
   border-color: @border;
   box-shadow: inset 0 2px 3px @shadow, 0 1px @enamel;
 }
-.workspace entry:focus, .workspace entry.current-field { border-color: @glassLight; }
+.workspace entry:focus, .workspace entry.current-field, .workspace .fields > .composer.current-field { border-color: @glassLight; }
 .workspace entry image { color: @glassText; margin-right: 8px; }
 
 /* GTK's file list, places and path bar can inherit light host surfaces. */

@@ -17,6 +17,7 @@ class DirectoryIssue(IntEnum):
 
 class DirectoryError(ValueError):
     def __init__(self, issue: DirectoryIssue, path: str | Path) -> None:
+        self.issue = issue
         self.summary = {
             DirectoryIssue.MISSING: "Directory not found",
             DirectoryIssue.NOT_DIRECTORY: "Path is not a directory",

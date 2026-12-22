@@ -45,6 +45,9 @@ class Startup(unittest.TestCase):
         with tempfile.NamedTemporaryFile("w+") as file:
             for text, message in (
                 ("[]", "settings must be an object"),
+                ('{"autocomplete": {"model": "  "}}', "model and reasoning effort"),
+                ('{"autocomplete": {"minConfidence": 1.1}}', "confidence must be between"),
+                ('{"autocomplete": {"timeoutSeconds": 0}}', "debounce or timeout"),
                 ('{"clipboard": {"enable": "false"}}', "settings.clipboard.enable must be bool"),
                 ('{"clipboard": {"limit": true}}', "settings.clipboard.limit must be int"),
                 ('{"clipboard": {"size": 1}}', "settings.clipboard has unknown fields: size"),

@@ -12,13 +12,14 @@ let
     inherit lib;
     overrides = cfg.keybindings;
     clipboard = cfg.clipboard.enable;
+    takeAction = cfg.takeAction.enable;
     waterfall = cfg.waterfall.enable;
     session = true;
   };
   settings = pkgs.writeText "atowm.json" (builtins.toJSON {
     inherit (cfg) defaultWorkspacePreset workspacePresets;
     inherit (cfg) notifications sidebar statusItems topBar;
-    inherit (cfg) clipboard;
+    inherit (cfg) autocomplete takeAction clipboard;
     keybindings = bindings.labels;
   });
   hostSway = config.programs.sway.package.override {
@@ -30,6 +31,11 @@ let
     default = null;
     example = "Dev";
     description = "Default preset for ${projects}. Leave unset to start empty.";
+  };
+  codexHome = purpose: lib.mkOption {
+    type = lib.types.nullOr (lib.types.strMatching "/.+");
+    default = null;
+    description = "Absolute Codex home for ${purpose}. Leave unset to inherit CODEX_HOME.";
   };
   wallpaperOptions = defaults: {
     image = lib.mkOption {
@@ -97,6 +103,9 @@ in {
     package = lib.mkOption {
       type = lib.types.package;
       default = packageFor pkgs;
+      apply = package: if package ? withTakeAction && package.withTakeAction != cfg.takeAction.enable
+        then package.override { withTakeAction = cfg.takeAction.enable; }
+        else package;
       description = "atowm package used by the session.";
     };
     workspacePresets = import ./workspace-presets.nix { inherit lib; };
@@ -152,6 +161,43 @@ in {
           description = "Show the system battery when present and enable UPower by default.";
         };
         showPercentage = lib.mkEnableOption "the charge percentage beside the battery icon";
+      };
+    };
+    takeAction = {
+      enable = lib.mkEnableOption "Take Action and its private Codex runtime";
+      codexHome = codexHome "Take Action skills and sessions";
+      profile = lib.mkOption {
+        type = lib.types.nullOr (lib.types.strMatching "[a-zA-Z0-9_-]+");
+        default = null;
+        description = "Codex CLI profile for the Take Action terminal and History.";
+      };
+    };
+    autocomplete = {
+      codexHome = codexHome "draft previews";
+      model = lib.mkOption {
+        type = lib.types.nonEmptyStr;
+        default = "gpt-6-luna";
+        description = "Codex model for inline completion and draft interpretation.";
+      };
+      reasoningEffort = lib.mkOption {
+        type = lib.types.nonEmptyStr;
+        default = "low";
+        description = "Reasoning effort supported by the autocomplete model.";
+      };
+      debounceMs = lib.mkOption {
+        type = lib.types.ints.unsigned;
+        default = 420;
+        description = "Milliseconds to wait after an edit before requesting a preview.";
+      };
+      minConfidence = lib.mkOption {
+        type = lib.types.addCheck lib.types.number (n: n >= 0 && n <= 1);
+        default = 0.85;
+        description = "Minimum model-reported confidence for displaying an inline suggestion.";
+      };
+      timeoutSeconds = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 25;
+        description = "Maximum time in seconds to wait for an autocomplete response.";
       };
     };
     clipboard = {

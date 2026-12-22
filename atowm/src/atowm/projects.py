@@ -9,7 +9,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from atowm_common.projects import check_directory
+from atowm_common.projects import DirectoryError, DirectoryIssue, check_directory
 
 from atowm.environment import HOME, INHERITED, UNTRANSLATED
 
@@ -54,7 +54,10 @@ def directory(path: str | Path) -> Path:
     folder = Path(path)
     if folder.parts[:1] == ("~",):
         folder = HOME.joinpath(*folder.parts[1:])
-    folder = folder.expanduser()  # Another user's home, such as ~root.
+    try:
+        folder = folder.expanduser()  # Another user's home, such as ~root.
+    except RuntimeError as error:
+        raise DirectoryError(DirectoryIssue.MISSING, folder) from error
     check_directory(folder)
     return folder.resolve()
 

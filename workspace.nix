@@ -1,4 +1,4 @@
-{ lib, python3, xkeyboard-config, callPackage, callPackages, uv2nix, pyproject-nix, pyproject-build-systems }:
+{ lib, python3, xkeyboard-config, callPackage, callPackages, uv2nix, pyproject-nix, pyproject-build-systems, withTakeAction ? false }:
 let
   workspace = uv2nix.lib.workspace.loadWorkspace { workspaceRoot = ./.; };
   hacks = callPackages pyproject-nix.build.hacks { };
@@ -34,7 +34,7 @@ in (callPackage pyproject-nix.build.packages {
         ${python3.interpreter} -I ${./atowm/layouts.py} \
           ${xkeyboard-config}/share/X11/xkb/rules/evdev.xml > src/atowm/status/layouts.json
         cp ${builtins.toFile "keybindings.json" (builtins.toJSON
-          (import ./atowm/keybindings.nix { inherit lib; }).labels)} src/atowm/keybindings.json
+          (import ./atowm/keybindings.nix { inherit lib; takeAction = withTakeAction; }).labels)} src/atowm/keybindings.json
       '';
     });
     atowm-codex = member prev.atowm-codex ./coding-harness/codex;

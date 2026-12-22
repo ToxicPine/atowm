@@ -8,11 +8,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from atowm.autocomplete import Autocomplete
 from atowm.clipboard.history import Policy as ClipboardPolicy
 from atowm.keybindings import DEFAULTS, Keybindings
 from atowm.notifications.feed import Policy as NoticePolicy
 from atowm.schema import Shape, check
 from atowm.status.topbar import BarOptions
+from atowm.workspaces.action_server import ActionOptions
 from atowm.workspaces.presets import Preset
 from atowm.workspaces.rail import Options as SidebarOptions
 
@@ -28,6 +30,15 @@ _WINDOW: Shape = {
 }
 _FILE: Shape = {
     "keybindings": {str: [str]},
+    "takeAction": {"enable": bool, "codexHome": (str, type(None)), "profile": (str, type(None))},
+    "autocomplete": {
+        "codexHome": (str, type(None)),
+        "model": str,
+        "reasoningEffort": str,
+        "debounceMs": int,
+        "minConfidence": (int, float),
+        "timeoutSeconds": int,
+    },
     "clipboard": {"enable": bool, "limit": int, "maxBytes": int, "minutes": int, "images": bool},
     "notifications": {"visible": int, "limit": int, "timeout": int},
     "sidebar": {"maxDockedRows": int, "showToggleButton": bool, "showShortcutHints": bool},
@@ -52,6 +63,8 @@ class Settings:
     status_items: tuple[str, ...] = ()
     presets: Mapping[str, Preset] = field(default_factory=dict)
     default_presets: Mapping[str, str | None] = field(default_factory=dict)
+    autocomplete: Autocomplete = Autocomplete()
+    take_action: ActionOptions = ActionOptions(enable=bool(DEFAULTS.first("takeAction")))
 
     @classmethod
     def load(cls, config: Path | None, *, nested: bool) -> Settings:
@@ -75,4 +88,6 @@ class Settings:
             tuple(data.get("statusItems", ())),
             data.get("workspacePresets", {}),
             data.get("defaultWorkspacePreset", {}),
+            Autocomplete(**data.get("autocomplete", {})),
+            ActionOptions(**data["takeAction"]) if "takeAction" in data else cls.take_action,
         )

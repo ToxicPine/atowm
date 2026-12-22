@@ -64,6 +64,7 @@ def reference(keys: Keybindings) -> tuple[tuple[Shortcuts, ...], tuple[Shortcuts
             "Launch",
             rows(
                 *LAUNCH,
+                ("takeAction", "Take Action"),
                 ("home", "Home workspace"),
                 ("history", "Workspace history"),
                 ("recover", "Recover remote windows"),

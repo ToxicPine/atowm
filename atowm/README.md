@@ -14,7 +14,7 @@ Keep the [uv workspace](../pyproject.toml) together. Run `nix develop` at the ro
 
 To add a top-bar integration, implement [StatusItem](src/atowm/status/item.py) and [register it](src/atowm/integrations/__init__.py). Publish updates on the GTK thread. One provider serves all monitors. See the [Waterfall module](../skydive/module.nix) for activation and key bindings.
 
-The flake exports the default package, `overlays.default` and `lib.mkPackage pkgs`. Supplied package sets must match the PyGObject, Pycairo and netifaces versions in [uv.lock](../uv.lock).
+The flake exports the default package, `overlays.default` and `lib.mkPackage pkgs`. The standalone package omits [Take Action](../docs/desktop.md#take-action) and its runtime dependencies by default. Use `(atowm.lib.mkPackage pkgs).override { withTakeAction = true; }` to include them. Supplied package sets must match the PyGObject, Pycairo and netifaces versions in [uv.lock](../uv.lock).
 
 ## Keyboard shortcuts
 
@@ -27,6 +27,14 @@ Native commands run in Sway. Shell actions use the existing `nop atowm-…` bind
 [Overlay](src/atowm/ui/overlay.py) sizes search dialogs, forms, System controls and Help to half the monitor’s logical width, clamped to 588–828 pixels. Set `compact = True` for simple choices and confirmations. These use a third of the width, clamped to 400–480 pixels. Both shrink further to keep 16 pixels clear on each side. Keep the frame width steady when filtering results. Use `Overlay.confirmation` and `confirmation_key` for a compact confirmation with Cancel focused first. VNC notices fit inside the viewer’s tile.
 
 List a dialog’s controls in `focus_order`, or override `tab_order()` for a changing page. The overlay skips hidden and disabled controls, appends Close and wraps in both directions. Use `selection_index` for arrow, page and endpoint keys. Pass the focused widget so text fields and sliders keep their editing keys. Use [KeyHints](src/atowm/ui/widgets.py) for the ordinary actions and their modifier variants. Use `watch_modifiers` for matching badges.
+
+### Inline completion
+
+Call [`ui.autocomplete.complete(text, cwd)`](src/atowm/autocomplete.py) in the worker pool. Read `.suffix` for the optional continuation. To interpret the same draft in one request, pass `instructions`, a mapping of extra `fields` to `str`, `bool` or `int`, and any string `context` the model needs. The result exposes these validated values in `.fields`. [Take Action](src/atowm/workspaces/action.py) uses them to resolve a folder and checkout locally.
+
+For GTK editors, create one [Debounced](src/atowm/ui/debounce.py) per field with the pool, `ui.autocomplete.debounceMs`, a worker function and a GTK callback. Call `schedule(text)` on edits and `cancel()` on clear or dismissal. The callback receives a future for the latest draft. Call `flush(text)` on submission to skip the remaining delay and reuse any matching request already in progress.
+
+The desktop [client](src/atowm/codex/client.py) uses typed request builders generated from `codex app-server generate-json-schema --experimental`. To add a method or field, update [the selected fields](generate_codex.py). From the repository root, regenerate with the pinned CLI using `nix build .#codex-requests && cp result atowm/src/atowm/codex/requests.py`. The Nix `types` check compares that output with the checked-in copy.
 
 ## Startup
 

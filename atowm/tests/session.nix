@@ -3,9 +3,15 @@
 , gdk-pixbuf, librsvg, orbitron, jetbrains-mono
 , gtk3, gtk-layer-shell, gtk-vnc, gobject-introspection, grim, wl-clipboard, wtype, util-linux, kitty, xmessage, gitMinimal, libnotify }:
 let
-  keys = overrides: import ../keybindings.nix { inherit lib overrides; clipboard = true; session = true; };
-  defaults = keys {};
-  custom = keys {
+  actionApp = atowm.override { withTakeAction = true; };
+  keys = app: overrides: import ../keybindings.nix {
+    inherit lib overrides;
+    clipboard = true;
+    session = true;
+    takeAction = app.withTakeAction;
+  };
+  defaults = keys atowm {};
+  custom = keys atowm {
     launcher = [ "Alt+F2" "Super+Y" ];
     controls = "Alt+F3";
     session = "Super+Shift+P";
@@ -15,8 +21,8 @@ let
     history = null;
     guideHold = null;
   };
-  swayConfig = bindings: writeText "test-sway.conf" ''
-    include ${atowm}/share/atowm/base.conf
+  swayConfig = app: bindings: writeText "test-sway.conf" ''
+    include ${app}/share/atowm/base.conf
     ${bindings.sway}
   '';
   probe = runCommand "atowm-placement-probe" {
@@ -41,10 +47,10 @@ let
   '';
   # Each scenario gets a private home, runtime directory, and bus. Nix can
   # run them concurrently and reuse the others when one fixture changes.
-  check = name: extra: bindings: command: runCommand "atowm-${name}-test" {
+  check = app: name: extra: bindings: command: runCommand "atowm-${name}-test" {
     nativeBuildInputs = extra ++ [
-      atowm sway dbus libnotify grim wl-clipboard wtype util-linux kitty xmessage gitMinimal gobject-introspection
-      atowm.devEnv probe
+      app sway dbus libnotify grim wl-clipboard wtype util-linux kitty xmessage gitMinimal gobject-introspection
+      app.devEnv probe
     ];
     TEST_KEYS = builtins.toJSON bindings.labels;
     buildInputs = [ gtk3 gtk-layer-shell gtk-vnc ];
@@ -60,7 +66,7 @@ let
     export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1
     export GSETTINGS_BACKEND=memory LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe LP_NUM_THREADS=2
     # This test imports the shell directly, outside the GTK application wrapper.
-    export XDG_DATA_DIRS="${atowm.desktopData}''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
+    export XDG_DATA_DIRS="${app.desktopData}''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
     for dir in ${gtk3}/share/gsettings-schemas/*; do
       export XDG_DATA_DIRS="$dir:$XDG_DATA_DIRS"
     done
@@ -77,8 +83,9 @@ let
     "''${private[@]}" dbus-run-session --config-file=${dbus}/share/dbus-1/session.conf -- ${command}
     touch "$out"
   '';
-  desktop = name: extra: bindings: script: timeout:
-    check name extra bindings "bash ${./integration/session.sh} ${script} ${swayConfig bindings} ${toString timeout}";
+  desktopFor = app: name: extra: bindings: script: timeout:
+    check app name extra bindings "bash ${./integration/session.sh} ${script} ${swayConfig app bindings} ${toString timeout}";
+  desktop = desktopFor atowm;
   # Include the shared fixture without making either scenario depend on the other.
   withFixtures = script: let
     src = lib.fileset.toSource {
@@ -87,7 +94,8 @@ let
     };
   in "${src}/${baseNameOf script}";
 in linkFarm "atowm-session-test" {
-  audio = check "audio" [ pipewire wireplumber ] defaults "timeout 40 python ${./integration/audio.py}";
+  action = desktopFor actionApp "take-action" [] (keys actionApp {}) (withFixtures ./integration/take_action.py) 90;
+  audio = check atowm "audio" [ pipewire wireplumber ] defaults "timeout 40 python ${./integration/audio.py}";
   keybindings = desktop "keybindings" [] custom ./integration/keybindings.py 40;
   keyboard = desktop "keyboard" [] defaults (withFixtures ./integration/keyboard.py) 40;
   remote = desktop "remote-session" [ remote viewer ] defaults ./integration/remote.py 50;

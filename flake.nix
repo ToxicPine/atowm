@@ -52,7 +52,10 @@
         inherit uv2nix pyproject-nix pyproject-build-systems;
       };
       build = path: pkgs: pkgs.callPackage path { pythonSet = workspaceFor pkgs; };
-      packageFor = build ./atowm/package.nix;
+      packageFor = pkgs: pkgs.callPackage ./atowm/package.nix {
+        pythonSet = workspaceFor pkgs;
+        codex = cliFor pkgs "codex";
+      };
       remoteFor = pkgs: pkgs.callPackage ./remote/package.nix {
         pythonSet = workspaceFor pkgs;
         # The pinned 26.05 package set doesn't include zmx yet.
@@ -121,7 +124,14 @@
           paths = with self.packages.${system}; [ gtk4-theme kitty-theme nushell-theme ];
         };
       } // lib.optionalAttrs (pkgs.stdenv.isLinux || system == "aarch64-darwin")
-        (lib.genAttrs agentNames (name: agentFor pkgs name (cliFor pkgs name)))
+        ((lib.genAttrs agentNames (name: agentFor pkgs name (cliFor pkgs name))) // {
+          codex-requests = pkgs.runCommand "atowm-codex-requests.py" {
+            nativeBuildInputs = [ (cliFor pkgs "codex") ];
+          } ''
+            export HOME="$TMPDIR"
+            ${pkgs.python3.interpreter} -I ${./atowm/generate_codex.py} > "$out"
+          '';
+        })
       // lib.optionalAttrs pkgs.stdenv.isLinux {
         default = packageFor pkgs;
         remote = remoteFor pkgs;
@@ -174,7 +184,10 @@
         inherit (packages) default remote viewer;
         # The Codex daemon reads managed preferences outside the Darwin build sandbox.
         codex = pkgs.callPackage ./coding-harness/codex/check.nix { client = packages.codex; };
-        types = pkgs.callPackage ./check-python.nix { inherit (packages.default) devEnv; };
+        types = pkgs.callPackage ./check-python.nix {
+          inherit (packages.default) devEnv;
+          inherit (packages) codex-requests;
+        };
         sway-focus = pkgs.callPackage ./atowm/sway/upstream/check.nix {
           sway = pkgs.callPackage ./atowm/sway/upstream { };
         };

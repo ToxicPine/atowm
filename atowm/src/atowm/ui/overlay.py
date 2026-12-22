@@ -230,7 +230,7 @@ class Overlay:
                 return True
             if event.keyval in (Gdk.KEY_space, Gdk.KEY_KP_Space, Gdk.KEY_Delete):
                 # Text fields keep native repeat, without reaching list actions.
-                return not isinstance(win.get_focus(), Gtk.Entry)
+                return not isinstance(win.get_focus(), (Gtk.Entry, Gtk.TextView))
         return self.key(win, event)
 
     def release(self, _: Gtk.Window, event: Gdk.EventKey) -> bool:

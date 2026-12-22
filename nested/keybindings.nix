@@ -1,6 +1,6 @@
-{ lib, overrides ? {} }:
+{ lib, overrides ? {}, takeAction ? false }:
 import ../atowm/keybindings.nix {
-  inherit lib overrides;
+  inherit lib overrides takeAction;
   option = "nested.keybindings";
 
   # The host manages input layouts. Session exit closes only this window.

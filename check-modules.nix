@@ -41,6 +41,7 @@ let
   };
   custom = evaluate modules.default {
     enable = true;
+    package = packages.default;
     kitty.enable = false;
     polkitAgent.enable = false;
     keybindings = { launcher = [ "Super+Y" "Alt+F2" ]; history = null; };
@@ -55,6 +56,15 @@ let
       ];
     };
     sidebar = { maxDockedRows = 5; showToggleButton = false; showShortcutHints = false; };
+    takeAction = { enable = true; codexHome = "/work/codex"; profile = "work"; };
+    autocomplete = {
+      codexHome = "/preview/codex";
+      model = "preview-model";
+      reasoningEffort = "medium";
+      debounceMs = 300;
+      minConfidence = 0.9;
+      timeoutSeconds = 12;
+    };
     clipboard = { enable = true; images = false; limit = 12; minutes = 5; maxBytes = 2048; };
     topBar.clock.enable = false;
     topBar.battery.enable = false;
@@ -133,6 +143,12 @@ assert !(systemAudio.services.pipewire.wireplumber.extraConfig ? "90-atowm-camer
 assert !(builtins.elem waterfall wm.environment.systemPackages);
 assert !builtins.hasAttr waterfallStyle wm.environment.etc;
 assert !wm.programs.atowm.clipboard.enable;
+assert !wm.programs.atowm.package.withTakeAction;
+assert !agentDesktop.programs.atowm.package.withTakeAction;
+assert workstation.programs.atowm.takeAction.enable;
+assert custom.programs.atowm.package.withTakeAction;
+assert !(builtins.elem packages.codex.codex wm.programs.atowm.package.runtimeTools);
+assert !(builtins.elem packages.codex.codex custom.programs.atowm.package.runtimeTools);
 assert custom.programs.atowm.clipboard == {
   enable = true; images = false; limit = 12; minutes = 5; maxBytes = 2048;
 };
@@ -232,6 +248,8 @@ pkgs.runCommand "atowm-module-check" {
   buildInputs = [ pkgs.gtk4 pkgs.libadwaita pkgs.gsettings-desktop-schemas pkgs.gtk3 pkgs.gtk-layer-shell ];
 } ''
   test -x ${agent.serviceConfig.ExecStart}
+  test ! -e ${wm.programs.atowm.package}/bin/atowm-action-codex
+  test -x ${custom.programs.atowm.package}/bin/atowm-action-codex
   export HOME="$TMPDIR" GTK_A11Y=none GSK_RENDERER=cairo GSETTINGS_BACKEND=memory
   export XDG_DATA_DIRS="$GSETTINGS_SCHEMAS_PATH:$XDG_DATA_DIRS"
   xvfb-run -a python3 ${./gtk4-theme/check.py} ${packages.palette} \
@@ -242,8 +260,14 @@ pkgs.runCommand "atowm-module-check" {
     ${packages.default.env}/bin/python -c '
 import sys
 from pathlib import Path
+from atowm.autocomplete import Autocomplete
+from atowm.workspaces.action_server import ActionOptions
 from atowm.settings import Settings
-Settings.load(Path(sys.argv[1]), nested=False)' "$settings"
+settings = Settings.load(Path(sys.argv[1]), nested=False)
+custom = sys.argv[1] == sys.argv[2]
+assert settings.autocomplete == (Autocomplete("preview-model", "medium", 300, 0.9, 12, "/preview/codex") if custom else Autocomplete())
+assert bool(settings.keys.first("takeAction")) == custom
+assert settings.take_action == (ActionOptions(enable=True, codexHome="/work/codex", profile="work") if custom else ActionOptions())' "$settings" "${settingsOf custom}"
   done
   touch "$out"
 ''

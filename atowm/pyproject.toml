@@ -12,6 +12,9 @@ dependencies = [
   "PyGObject==3.56.3; sys_platform == 'linux'",
 ]
 
+[project.optional-dependencies]
+take-action = ["websockets==16.0"]
+
 [project.scripts]
 atowm = "atowm.__main__:cli"
 

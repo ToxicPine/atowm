@@ -39,7 +39,11 @@ let
       "/etc/fonts/conf.d"
     ];
   };
-  bindings = import ./keybindings.nix { inherit lib; overrides = keybindings; };
+  bindings = import ./keybindings.nix {
+    inherit lib;
+    overrides = keybindings;
+    takeAction = atowm.withTakeAction;
+  };
   settings = writeText "nested-session.json" (builtins.toJSON {
     keybindings = bindings.labels;
   });

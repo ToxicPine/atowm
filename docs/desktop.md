@@ -49,6 +49,53 @@ While Create runs, the form locks and keeps the checkout preview visible. The di
 
 The controller can [capture, type and click in background windows](controllers.md#background-control) directly. To change controllers, close the owning terminal or run `atowmctl unlock` there, then run `atowmctl lock` in another terminal in the workspace.
 
+## Take Action
+
+Set `programs.atowm.takeAction.enable = true;` in NixOS, rebuild and restart the session. The base desktop leaves Take Action off. The [workstation](workstation.md) enables it by default. Set the option to `false` to remove the shortcut, its help entry and the Codex runtime from atowm. This leaves independently installed Codex tools alone.
+
+Press **Super+Shift+A** in a local workspace and describe a task for Codex. Try “In atowm, fix the flaky sidebar test in a new worktree from main.” Use **Shift+Enter** for another line.
+
+After a short pause, Take Action sends the draft and current path to the autocomplete model through a private Codex app-server. This happens **before you press Enter**. The footer shows the folder and checkout that Enter will use. **Tab** accepts a suggested continuation. Unaccepted text stays out of the request.
+
+Type `$` for skills enabled in the folder shown below the editor, or start with `/` for commands. While the list is open, use **↑ ↓** to select a match and **Enter** or **Tab** to insert it. **Esc** hides the list, then closes the dialog. If the destination changes and a selected skill is missing or points to a different file, Take Action asks you to choose again.
+
+| Command | Effect |
+| --- | --- |
+| `/here` | Use the current folder and checkout without calling the preview model |
+| `/worktree` | Create a fresh worktree from the requested branch or the current branch |
+| `/review` | Ask Codex to review uncommitted changes without editing |
+| `/plan` | Ask Codex for a plan without changing files |
+
+Take Action checks project names against saved projects and nearby directories. If a name doesn’t match, the footer keeps the last verified folder or falls back to the current workspace. For ambiguous names, enter a full path. You can’t combine `/worktree` with `/here` or `/review`.
+
+For a new worktree, name a local branch or a known remote branch such as `origin/main`. **New worktree from main** uses the local branch. **New worktree from latest origin/main** fetches that branch on submission. Previews only check local Git data. If names overlap, use a full ref such as `refs/remotes/origin/main`. The selected commit must contain the requested subfolder.
+
+Check the footer, then press **Enter** or click **Start**. If a pending check changes the destination, review the new details and press **Enter** again to confirm. No checkout is created during preview.
+
+If staging fails after Codex returns a chat ID or atowm can’t save the workspace, atowm asks Codex to archive the unstarted chat. The dialog stays open. If a worktree was created, the footer shows its saved path. Press **Enter** to retry in that checkout without another fetch. If the display disconnects during creation, atowm finishes the accepted request or reports the error.
+
+The new workspace appears in the sidebar while you stay where you are. Codex stages the request and opens its terminal UI. You may see “Start the staged request.” in the terminal. The model receives your original request once. If Codex asks you to trust a checkout or sign in, open that workspace to answer. History resumes the conversation without resubmitting the request.
+
+### Codex and autocomplete settings
+
+Take Action uses a pinned Codex CLI under a separate command name, so enabling it leaves your terminal’s `codex` command alone. Sign in with Codex before use. The optional launcher and its daemon have their own switch, `programs.atowm.codex.enable`.
+
+These NixOS defaults control suggestions and location inference. Choose a model available to your account and a reasoning effort it supports. Increase `debounceMs` to send fewer drafts. The confidence threshold filters only the suggested continuation.
+
+```nix
+programs.atowm.autocomplete = {
+  model = "gpt-6-luna";
+  reasoningEffort = "low";
+  debounceMs = 420;
+  minConfidence = 0.85;
+  timeoutSeconds = 25;
+};
+```
+
+Previews and tasks inherit your usual Codex home by default. **Configured MCP servers can start and their tools can run during previews.** For a separate preview configuration, set `programs.atowm.autocomplete.codexHome` to an absolute directory with its own credentials and no unwanted integrations. Check project and system settings as well.
+
+Set `programs.atowm.takeAction.codexHome` separately for skill discovery, staging, the terminal and History. Set `programs.atowm.takeAction.profile` to pass a named CLI profile to the terminal and History. Staging uses the app-server’s permissions for that folder. Check `/permissions` in the terminal if the resumed session is read-only.
+
 ## Launch applications
 
 Press **Super+D** to browse installed applications on the focused monitor. Search by name, keyword, description or executable. Use **↑ ↓** to select and **Enter** to launch, or click a result. **Esc** or a second **Super+D** closes the launcher. To [recover a remote window](remote.md#recover-a-running-app) after a viewer crash, press **Super+Shift+R** or choose **⋯ → Recover remote windows…** in the remote workspace’s sidebar menu.
@@ -255,6 +302,7 @@ The guide dims each window from border to border, including its title bar. App i
 | Shortcut | Action |
 | --- | --- |
 | Super+Return / Super+D | Open a terminal or the app launcher |
+| Super+Shift+A | Take Action with Codex (when enabled) |
 | Super+R / Super+Shift+R | Open workspace history or recover remote windows |
 | `Super+\` / Super+− / Super+T | Add a terminal beside, below or in a tab |
 | Super+← / → or Super+[ / ] | Previous or next tab |
