@@ -42,6 +42,25 @@ class CooperativeClose(unittest.TestCase):
         self.assertEqual(self.edit.call_count, 2)
         self.assertIn("con_id=3 ", self.edit.call_args.args[0])
 
+    def test_begin_after_failed_direct_force_skips_explicit_close_and_its_dialog(self) -> None:
+        for reply in (None, OutcomeUnknown("lost")):
+            with self.subTest(reply=reply):
+                job = Cooperative(self.shell, self.task, self.job.host)
+                self.edit.reset_mock()
+                self.edit.side_effect = [ValueError("shared"), reply, None]
+                with self.assertRaisesRegex(ValueError, "shared"):
+                    job.finish(force=True)
+                if reply:
+                    with self.assertRaises(OutcomeUnknown):
+                        job.request(2)
+                else:
+                    job.request(2)
+                self.windows.append(sway.Node(type="con", id=4, pid=2))
+                job.begin()
+                self.windows.pop()
+                self.assertEqual(self.edit.call_count, 3)
+                self.assertIn("con_id=3 ", self.edit.call_args.args[0])
+
     def test_force_refuses_remote_viewers_before_disconnecting_any_client(self) -> None:
         self.shell.viewers["remote"] = (Mock(), Mock(pid=3))
         with self.assertRaisesRegex(ValueError, "remote"):

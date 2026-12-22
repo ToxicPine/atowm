@@ -125,6 +125,10 @@ class Cooperative:
         viewers = {p.pid for _, p in self.ui.viewers.values()}
         if any(w["pid"] in viewers for w in peers):
             raise ValueError("Resolve remote windows before forcing a close")
+        # Direct force may fail partway. Keep its original targets so an
+        # intervening explicit close and its dialog are safe on later begin.
+        if self.unasked is None:
+            self.unasked = {w["id"] for w in peers}
         self.ui.closing[self.task.id] = self
         for node in peers:
             ident = node["id"]

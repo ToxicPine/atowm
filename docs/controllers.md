@@ -115,11 +115,19 @@ atowm close status
 
 When `ready` is true, save any [resume command](#resume-a-session), run `atowm close finish` and exit the controller on success. If the controlling program is your interactive shell, use `atowm close finish && exit` there. Exiting a subprocess leaves its parent shell running.
 
-`finish` checks again and fails if anything remains. Success changes the state to `armed`. Atowm waits for the original launch to exit, then checks the workspace is empty before removing it. An exit hook can now release the lock safely. If a late window appears, it keeps the workspace open. While you still hold the lock, you can inspect it and run `finish` again. A background service without windows can keep running.
+`finish` rechecks the workspace and fails if anything remains. On success the state becomes `armed`. Atowm waits for the original launch to exit, then removes the workspace only if it is empty. A late window keeps it open. A background service without windows can keep running.
 
-**Cancel.** `atowm close cancel` returns to `open` and keeps the controller lock. Before `finish`, unlocking or losing the controller cancels coordination. A fresh lock claim or opening an app or terminal through the desktop cancels even an armed close. A new `begin` starts fresh and can ask surviving windows to close again. Cancellation cannot restore closed windows or retract a request already delivered, including a [remote close queued for reconnect](remote.md#close-and-recover).
+An exit hook can safely release the lock after `finish`. Unlocking alone leaves the workspace reserved indefinitely if the terminal stays open.
 
-**Force.** `atowm close finish --force` can lose unsaved work. It cancels pending placements, asks unmapped local launches to terminate and disconnects remaining eligible Wayland clients. This can close several windows on the same connection. Sway refuses to disconnect clients with windows outside the workspace. Resolve remote viewers separately. `atowm close --force` skips the polite pass. Both forms still require the controller to exit after success. Repeating force after arming targets any windows that have since appeared. On failure or a lost reply, check `atowm close status` before taking further action. Some windows may already have closed.
+### Cancel or force a close
+
+`atowm close cancel` returns to `open` and keeps the controller lock. A new `begin` can ask surviving windows to close again. Cancellation cannot restore closed windows or retract a request already delivered, including a [remote close queued for reconnect](remote.md#close-and-recover).
+
+Before `finish`, unlocking or losing the controller cancels coordination. A fresh lock claim or opening an app or terminal through the desktop cancels even an armed close.
+
+**Force can discard unsaved work.** Use `atowm close finish --force` to cancel pending placements, ask unmapped local launches to terminate and disconnect remaining eligible Wayland clients. This can close several windows on the same connection. Sway refuses to disconnect clients with windows outside the workspace. Resolve remote viewers separately.
+
+`atowm close --force` skips the polite pass. If it fails partway, `begin` can still request normal closes for the original windows that haven’t been asked. Both forms require the controller to exit after success. Check `atowm close status` before retrying. Some windows may already have closed, and repeating force can target newly arrived windows even after arming.
 
 ## OpenCode example
 
