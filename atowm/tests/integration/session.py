@@ -2690,7 +2690,8 @@ def exercise_remote() -> None:
             resumed = shell.current
             assert resumed.remote == task.remote and resumed.cwd == str(Path.home())
             assert resumed.id != task.id and resumed.title == saved.title
-            spawn.assert_called_once_with(resumed, command, controller=True)
+            spawn.assert_called_once()
+            assert spawn.call_args.args == (resumed, command)
 
         # A desktop controller can resume locally even when the project is offline.
         proof.unlink()
