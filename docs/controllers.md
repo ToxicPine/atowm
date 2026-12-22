@@ -4,6 +4,8 @@ Workspaces start unlocked, including those reopened from History. Run `atowmctl 
 
 Only the owner can report status, save history, close the workspace or control windows. Repeating `lock` as the owner succeeds. To hand off control, close the owning terminal or run `atowmctl unlock` there, then claim the lock elsewhere.
 
+**Control follows the window.** A controller can use whichever windows are in its workspace now. Move a window to another workspace and the first controller loses it at once, while the second can use it. The app keeps its original folder and its connection to the workspace that launched it.
+
 The broker creates an empty, private lock file beside its socket and removes it when the owning app exits, even after a crash. Bash scripts that want to release control earlier can use an exit trap in the shell that should own it.
 
 ```bash
@@ -220,7 +222,7 @@ atowm swap 42 57
 
 One launch can reserve an anchor for up to 12 seconds. Before the split direction or command, add `--fork` to allow early launcher exit or `--wait-for-tiled` to allow startup dialogs. Only a tiled window completes placement. Cancellation disconnects pending clients.
 
-Use a separate Wayland instance. Later windows opened through the same private Wayland socket stay in the workspace. X11 fallback is disabled. D-Bus activation and existing instances can open windows elsewhere even if placement fails.
+Use a separate Wayland instance. Later windows opened through the same private Wayland socket open in the workspace the app is in, even if you’ve moved it or closed the one it came from. If its windows are split between workspaces, a dialog joins its parent and other windows prefer the original workspace. X11 fallback is disabled. D-Bus activation and existing instances can open windows elsewhere even if placement fails.
 
 **Layout.** `place WINDOW left|right|above|below|tab ANCHOR` regroups windows. `resize WINDOW PERCENT` sets the window’s share of its immediate split (1–99), preserving siblings’ proportions. `swap` exchanges positions. Regrouping and cross-group swaps require an unfocused workspace.
 
