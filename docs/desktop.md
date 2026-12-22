@@ -69,13 +69,29 @@ The sidebar starts collapsed on the leftmost monitor. Click the ribbed tab near 
 
 **Working** and **Snoozed** each show up to three rows when expanded. Scroll within either section to see the rest. On-screen workspaces count toward the limit. Short displays can show fewer rows. **Pinned** and **Active** use the available space.
 
-To change the limit, set a positive integer in NixOS and restart the session after rebuilding.
+The toggle button and shortcut hints are both visible by default. Set `showToggleButton` to `false` to hide the tab in both states. **Super+B** still expands and collapses the sidebar. Set `showShortcutHints` to `false` to hide the four shortcuts at the bottom. **Super+/** still opens the full shortcut reference.
+
+This NixOS example hides the button, keeps the hints and raises the row limit to five. Use a positive integer for the limit. Restart the session after rebuilding.
 
 ```nix
-programs.atowm.sidebar.maxDockedRows = 5;
+programs.atowm.sidebar = {
+  maxDockedRows = 5;
+  showToggleButton = false;
+  showShortcutHints = true;
+};
 ```
 
-For `atowm session --config`, the equivalent JSON is `{"sidebar":{"maxDockedRows":5}}`.
+For `atowm session --config`, use the same settings in JSON.
+
+```json
+{
+  "sidebar": {
+    "maxDockedRows": 5,
+    "showToggleButton": false,
+    "showShortcutHints": true
+  }
+}
+```
 
 Hover a row and open **⋯** to pin, dismiss attention, snooze, wake or close a workspace. The button stays highlighted while the menu is open, even when you're managing a different workspace.
 
