@@ -26,6 +26,12 @@ The flake exports the default package, `overlays.default` and `lib.mkPackage pkg
 
 List a dialog’s controls in `focus_order`, or override `tab_order()` for a changing page. The overlay skips hidden and disabled controls, appends Close and wraps in both directions. Use `selection_index` for arrow, page and endpoint keys. Pass the focused widget so text fields and sliders keep their editing keys. Use [KeyHints](src/atowm/ui/widgets.py) for the ordinary actions and their modifier variants. Use `watch_modifiers` for matching badges.
 
+## Startup
+
+`atowm session` validates its [environment](src/atowm/environment.py) before it loads GTK, then its [settings](src/atowm/settings.py) from the file that the Nix module writes. A bad value stops it with an error that names the variable. Both results are immutable and passed to the code that needs them. Add new variables as `Environment` fields. Ruff rejects other environment reads in the shell and [common](../common/src/atowm_common).
+
+Nix compiles data that never changes at run time into the packages: the palette, shared UI metrics, keyboard labels and [XKB layout codes](layouts.py).
+
 ## System state
 
 [SystemState](src/atowm/status/state.py) starts once per shell. D-Bus name watches and filtered signals, the existing PipeWire stream, and output events invalidate only the relevant readings. A short timer batches bursts. A slower pass covers missed events and hardware without notifications. Device I/O runs on a dedicated worker pool. GTK owns subscriptions and publishes changes.

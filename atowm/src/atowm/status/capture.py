@@ -9,8 +9,10 @@ import threading
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from enum import StrEnum
-from pathlib import Path
 from typing import TypedDict
+
+# As the kernel reports them, including the newline.
+RECORDERS = (b"wf-recorder\n", b"wl-screenrec\n")
 
 
 class Source(StrEnum):
@@ -153,21 +155,30 @@ def changes(lines: Iterable[str], generation: int) -> Iterator[Snapshot]:
             last = state
 
 
-def direct_recorder(proc: Path = Path("/proc")) -> bool:
-    """These Wayland recorders use compositor protocols directly, outside PipeWire."""
-    uid = os.getuid()
-    for pid in proc.iterdir():
-        if not pid.name.isdecimal():
-            continue
-        try:
-            if pid.stat().st_uid == uid and (pid / "comm").read_bytes().strip() in (
-                b"wf-recorder",
-                b"wl-screenrec",
-            ):
-                return True
-        except OSError:  # The process can exit between enumeration and inspection.
-            continue
-    return False
+def direct_recorder(proc: str | os.PathLike[str] = "/proc") -> bool:
+    """These Wayland recorders use compositor protocols directly, outside PipeWire.
+
+    This runs every second. Any process can exec a recorder, so every scan reads
+    all names. Paths relative to one descriptor keep each read to three calls.
+    """
+    root = os.open(proc, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for pid in os.listdir(root):
+            if not pid.isdecimal():
+                continue
+            try:
+                comm = os.open(f"{pid}/comm", os.O_RDONLY, dir_fd=root)
+                try:
+                    name = os.read(comm, 16)
+                finally:
+                    os.close(comm)
+                if name in RECORDERS and os.stat(pid, dir_fd=root).st_uid == os.getuid():
+                    return True
+            except OSError:  # The process can exit between enumeration and inspection.
+                continue
+        return False
+    finally:
+        os.close(root)
 
 
 class PipeWire:

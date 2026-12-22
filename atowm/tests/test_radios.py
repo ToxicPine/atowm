@@ -1,15 +1,12 @@
 import socket
-import subprocess
 import unittest
-from unittest.mock import call, patch
+from unittest.mock import patch
 
-from atowm.status import network, system
-from atowm.status.capture import Sink
-from atowm.status.device import error_detail
+from atowm.status import network, radios
 from atowm.ui.bindings import GLib
 
 
-class SystemControls(unittest.TestCase):
+class Radios(unittest.TestCase):
     def test_partial_interface_scan_cannot_establish_offline(self) -> None:
         with (
             patch.object(network.netifaces, "gateways", return_value={}),
@@ -29,17 +26,6 @@ class SystemControls(unittest.TestCase):
                 network.connection()
             self.assertEqual(network.connection(), (network.Link("Ethernet"), "eth0", "192.0.2.1"))
 
-    def test_display_backlight_only(self) -> None:
-        with patch.object(system, "run", return_value="display,backlight,1,2%,50") as run:
-            self.assertEqual(system.brightness("intel_backlight", 0), system.Level(2, maximum=50))
-            args = (
-                "brightnessctl",
-                "--class=backlight",
-                "--device=intel_backlight",
-                "--machine-readable",
-            )
-            self.assertEqual(run.call_args_list, [call(*args, "set", "1%"), call(*args, "info")])
-
     def test_shared_enumeration_is_never_used_as_write_confirmation(self) -> None:
         props = {
             "Devices": GLib.Variant("ao", ["/wifi", "/modem"]),
@@ -55,15 +41,15 @@ class SystemControls(unittest.TestCase):
             GLib.Variant("(v)", (GLib.Variant("u", 8),)),
         ]
         with patch.object(
-            system, "bus_call", side_effect=replies + [GLib.Variant("()", ())] + replies
+            radios, "bus_call", side_effect=replies + [GLib.Variant("()", ())] + replies
         ) as read:
-            inventory = system.network_devices()
-            self.assertEqual(system.wireless(inventory=inventory), system.RadioState(False))
+            inventory = radios.network_devices()
+            self.assertEqual(radios.wireless(inventory=inventory), radios.RadioState(False))
             self.assertEqual(
-                system.mobile(inventory=inventory), system.RadioState(None, "Hardware blocked")
+                radios.mobile(inventory=inventory), radios.RadioState(None, "Hardware blocked")
             )
             self.assertEqual(read.call_count, 3)
-            system.wireless(False, inventory=inventory)
+            radios.wireless(False, inventory=inventory)
             self.assertEqual(read.call_count, 7)
 
     def test_wireless_hardware_switch_and_readback(self) -> None:
@@ -74,14 +60,14 @@ class SystemControls(unittest.TestCase):
             "WirelessHardwareEnabled": GLib.Variant("b", False),
         }
 
-        def read_radio() -> system.RadioState | None:
+        def read_radio() -> radios.RadioState | None:
             responses = [GLib.Variant("(a{sv})", (props,)), GLib.Variant("(v)", (GLib.Variant("u", 2),))]
-            with patch.object(system, "bus_call", side_effect=responses):
-                return system.wireless()
+            with patch.object(radios, "bus_call", side_effect=responses):
+                return radios.wireless()
 
-        self.assertEqual(read_radio(), system.RadioState(None, "Hardware blocked"))
+        self.assertEqual(read_radio(), radios.RadioState(None, "Hardware blocked"))
         props["NetworkingEnabled"] = GLib.Variant("b", False)
-        self.assertEqual(read_radio(), system.RadioState(None, "Networking disabled"))
+        self.assertEqual(read_radio(), radios.RadioState(None, "Networking disabled"))
         props["NetworkingEnabled"] = GLib.Variant("b", True)
         props["WirelessHardwareEnabled"] = GLib.Variant("b", True)
         replies = [
@@ -89,10 +75,10 @@ class SystemControls(unittest.TestCase):
             GLib.Variant("(a{sv})", (props,)),
             GLib.Variant("(v)", (GLib.Variant("u", 2),)),
         ]
-        with patch.object(system, "bus_call", side_effect=replies) as read:
-            self.assertEqual(system.wireless(False), system.RadioState(False))
+        with patch.object(radios, "bus_call", side_effect=replies) as read:
+            self.assertEqual(radios.wireless(False), radios.RadioState(False))
             self.assertEqual(
-                read.call_args_list[0].args[4].unpack(), (system.NM, "WirelessEnabled", False)
+                read.call_args_list[0].args[4].unpack(), (radios.NM, "WirelessEnabled", False)
             )
 
     def test_wifi_uses_active_access_point_even_without_default_route(self) -> None:
@@ -110,7 +96,7 @@ class SystemControls(unittest.TestCase):
         active = GLib.Variant("(v)", (GLib.Variant("o", "/ap"),))
         ap = GLib.Variant("(a{sv})", ({"Ssid": GLib.Variant("ay", list("Café".encode()))},))
         with (
-            patch.object(system, "bus_call", side_effect=[state, wifi, wifi] * 3),
+            patch.object(radios, "bus_call", side_effect=[state, wifi, wifi] * 3),
             patch.object(
                 network,
                 "read",
@@ -125,10 +111,10 @@ class SystemControls(unittest.TestCase):
                 ],
             ) as read,
         ):
-            self.assertEqual(system.wireless(), system.RadioState(True, "Café"))
+            self.assertEqual(radios.wireless(), radios.RadioState(True, "Café"))
             self.assertEqual(read.call_args_list[1].args[1], "/wifi1")
-            self.assertEqual(system.wireless(), system.RadioState(True, "Not connected"))
-            self.assertEqual(system.wireless(), system.RadioState(True, "Connection unknown"))
+            self.assertEqual(radios.wireless(), radios.RadioState(True, "Not connected"))
+            self.assertEqual(radios.wireless(), radios.RadioState(True, "Connection unknown"))
 
     def test_hidden_network_keeps_top_bar_label(self) -> None:
         activated = GLib.Variant("(v)", (GLib.Variant("u", 100),))
@@ -153,26 +139,26 @@ class SystemControls(unittest.TestCase):
             }
 
         objects = {
-            adapter: {system.ADAPTER: {"Powered": GLib.Variant("b", True)}},
+            adapter: {radios.ADAPTER: {"Powered": GLib.Variant("b", True)}},
             "/keyboard": device("Keyboard", False),
             "/other": device("Other", True, "/org/bluez/hci1"),
         }
-        with patch.object(system, "bus_call") as read:
+        with patch.object(radios, "bus_call") as read:
             read.return_value = GLib.Variant("(a{oa{sa{sv}}})", (objects,))
-            self.assertEqual(system.bluetooth(), system.RadioState(True))
+            self.assertEqual(radios.bluetooth(), radios.RadioState(True))
             objects["/audio"] = device("AA-BB-CC-DD-EE-FF", True)
             objects["/audio"]["org.bluez.Device1"]["Address"] = GLib.Variant("s", "AA:BB:CC:DD:EE:FF")
             read.return_value = GLib.Variant("(a{oa{sa{sv}}})", (objects,))
-            self.assertEqual(system.bluetooth(), system.RadioState(True, "1 device"))
+            self.assertEqual(radios.bluetooth(), radios.RadioState(True, "1 device"))
             objects["/audio"] = device("Headphones", True)
             read.return_value = GLib.Variant("(a{oa{sa{sv}}})", (objects,))
-            self.assertEqual(system.bluetooth(), system.RadioState(True, "Headphones"))
+            self.assertEqual(radios.bluetooth(), radios.RadioState(True, "Headphones"))
             objects["/keyboard"] = device("Keyboard", True)
             read.return_value = GLib.Variant("(a{oa{sa{sv}}})", (objects,))
-            self.assertEqual(system.bluetooth(), system.RadioState(True, "2 devices"))
-            objects[adapter][system.ADAPTER]["Powered"] = GLib.Variant("b", False)
+            self.assertEqual(radios.bluetooth(), radios.RadioState(True, "2 devices"))
+            objects[adapter][radios.ADAPTER]["Powered"] = GLib.Variant("b", False)
             read.return_value = GLib.Variant("(a{oa{sa{sv}}})", (objects,))
-            self.assertEqual(system.bluetooth(), system.RadioState(False))
+            self.assertEqual(radios.bluetooth(), radios.RadioState(False))
 
     def test_mobile_details_require_a_connected_modem(self) -> None:
         modem = {"State": GLib.Variant("i", 8), "AccessTechnologies": GLib.Variant("u", 1 << 15)}
@@ -190,18 +176,18 @@ class SystemControls(unittest.TestCase):
 
     def test_bluetooth_targets_adapter_only(self) -> None:
         device = "/org/bluez/hci0"
-        objects = {device: {system.ADAPTER: {"Powered": GLib.Variant("b", False)}}}
+        objects = {device: {radios.ADAPTER: {"Powered": GLib.Variant("b", False)}}}
         replies = [
             GLib.Variant("(a{oa{sa{sv}}})", (objects,)),
             GLib.Variant("()", ()),
             GLib.Variant("(v)", (GLib.Variant("b", True),)),
         ]
-        with patch.object(system, "bus_call", side_effect=replies) as read:
-            self.assertEqual(system.bluetooth(True), system.RadioState(True))
+        with patch.object(radios, "bus_call", side_effect=replies) as read:
+            self.assertEqual(radios.bluetooth(True), radios.RadioState(True))
             self.assertEqual(read.call_args_list[1].kwargs, {"timeout_ms": 5000})
             args = read.call_args_list[1].args
-            self.assertEqual(args[:4], (system.BLUEZ, device, system.PROPERTIES, "Set"))
-            self.assertEqual(args[4].unpack(), (system.ADAPTER, "Powered", True))
+            self.assertEqual(args[:4], (radios.BLUEZ, device, radios.PROPERTIES, "Set"))
+            self.assertEqual(args[4].unpack(), (radios.ADAPTER, "Powered", True))
 
     def test_mobile_requires_a_modem_and_uses_wwan(self) -> None:
         props = {
@@ -215,47 +201,10 @@ class SystemControls(unittest.TestCase):
         modem = GLib.Variant("(v)", (GLib.Variant("u", 8),))
         with (
             patch.object(
-                system, "bus_call", side_effect=[response, wifi, GLib.Variant("()", ()), response, modem]
+                radios, "bus_call", side_effect=[response, wifi, GLib.Variant("()", ()), response, modem]
             ) as read,
             patch.object(network, "read", side_effect=GLib.Error("No modem information")),
         ):
-            self.assertIsNone(system.mobile())
-            self.assertEqual(system.mobile(True), system.RadioState(True, "Connection unknown"))
-            self.assertEqual(read.call_args_list[2].args[4].unpack(), (system.NM, "WwanEnabled", True))
-
-    def test_output_switch_waits_for_wireplumber(self) -> None:
-        replies = [
-            "",
-            "id 12, type PipeWire:Interface:Node",
-            subprocess.CalledProcessError(1, "wpctl"),
-            "id 19, type PipeWire:Interface:Node",
-        ]
-        with patch.object(system, "run", side_effect=replies) as run, patch.object(system.time, "sleep"):
-            self.assertEqual(system.select_sink(Sink(19, 93, "Speakers", "")), 19)
-            self.assertEqual(
-                run.call_args_list,
-                [call("wpctl", "set-default", "19")] + [call("wpctl", "inspect", system.SINK)] * 3,
-            )
-
-        with patch.object(system, "run", return_value=replies[1]), patch.object(system.time, "sleep"):
-            with self.assertRaises(ValueError):
-                system.select_sink(Sink(19, 93, "Speakers", ""))
-
-    def test_device_errors_do_not_expose_commands(self) -> None:
-        self.assertIn("too long", error_detail(subprocess.TimeoutExpired("wpctl", 2)))
-        self.assertNotIn("wpctl", error_detail(subprocess.CalledProcessError(1, "wpctl")))
-        self.assertEqual(
-            error_detail(subprocess.CalledProcessError(1, "wpctl", stderr="Denied\n")), "Denied"
-        )
-        self.assertNotIn("GDBus", error_detail(GLib.Error("GDBus.Error: denied")))
-
-    def test_ignored_writes_do_not_pass_as_success(self) -> None:
-        sink = Sink(12, 54, "Headphones", "Bluetooth")
-        with patch.object(system, "run", return_value="Volume: 0.80"):
-            with self.assertRaises(ValueError):
-                system.volume(sink, 20)
-            with self.assertRaises(ValueError):
-                system.volume(sink, muted=True)
-        with patch.object(system, "run", return_value="display,backlight,180,90%,200"):
-            with self.assertRaises(ValueError):
-                system.brightness("display", 30)
+            self.assertIsNone(radios.mobile())
+            self.assertEqual(radios.mobile(True), radios.RadioState(True, "Connection unknown"))
+            self.assertEqual(read.call_args_list[2].args[4].unpack(), (radios.NM, "WwanEnabled", True))

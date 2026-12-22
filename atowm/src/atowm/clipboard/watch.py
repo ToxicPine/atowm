@@ -10,6 +10,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from atowm.clipboard.history import Clip, History, Policy
+from atowm.environment import INHERITED
 from atowm.ui.bindings import GdkPixbuf, GLib
 
 RECEIVER = Path(__file__).with_name("receive.py")
@@ -49,20 +50,10 @@ def image(data: bytes) -> Clip | None:
     return None
 
 
-def restore(clip: Clip) -> None:
-    # wl-copy unlinks its private staging file and serves the selection until replaced.
-    subprocess.run(
-        ["wl-copy", "--type", clip.mime],
-        input=clip.data,
-        env=dict(os.environ, TMPDIR=os.environ["XDG_RUNTIME_DIR"]),
-        timeout=5,
-        check=True,
-    )
-
-
 class Clipboard(History):
-    def __init__(self, policy: Policy, changed: Callable[[], None]) -> None:
+    def __init__(self, policy: Policy, changed: Callable[[], None], runtime: Path) -> None:
         super().__init__(policy)
+        self.runtime = runtime
         self.changed = changed
         self.watchers: list[subprocess.Popen[bytes]] = []
         self.stopped = threading.Event()
@@ -109,6 +100,16 @@ class Clipboard(History):
         self.pending.release()
         if not self.stopped.is_set() and self.add(clip):
             self.changed()
+
+    def restore(self, clip: Clip) -> None:
+        # wl-copy unlinks its private staging file and serves the selection until replaced.
+        subprocess.run(
+            ["wl-copy", "--type", clip.mime],
+            input=clip.data,
+            env={**INHERITED, "TMPDIR": str(self.runtime)},
+            timeout=5,
+            check=True,
+        )
 
     def expire(self) -> bool:
         if self.prune():

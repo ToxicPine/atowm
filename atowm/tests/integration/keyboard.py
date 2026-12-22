@@ -2,14 +2,15 @@
 
 import json
 import os
-from pathlib import Path
 from unittest.mock import patch
 
+from atowm.environment import Environment
 from atowm.keybindings import Keybindings
 from atowm.notifications.feed import Notice
 from atowm.reading import Absent
 from atowm.session import sway
 from atowm.session.shell import Shell
+from atowm.settings import Settings
 from atowm.status.keyboard import KeyboardPicker
 from atowm.theme import load_theme
 from atowm.ui.bindings import Gtk, Layer
@@ -115,7 +116,10 @@ def exercise(shell: Shell) -> None:
 
 
 load_theme()
-shell = Shell(Path(os.environ["XDG_RUNTIME_DIR"]), keys=Keybindings(json.loads(os.environ["TEST_KEYS"])))
+environment = Environment.read()
+sway.use(environment.compositor)
+keybindings = Keybindings(json.loads(os.environ["TEST_KEYS"]))
+shell = Shell(environment.runtime, environment, Settings(keys=keybindings))
 try:
     exercise(shell)
 finally:

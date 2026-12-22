@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-import json
 import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from atowm.status import system
+from atowm.session import sway
+from atowm.status.device import Level
+from atowm.status.process import run
 
 DRM = Path("/sys/class/drm")
 BACKLIGHT = Path("/sys/class/backlight")
@@ -106,9 +107,8 @@ def identify(output: str, name: str, serial: str) -> Display:
 
 
 def discover() -> tuple[Output, ...]:
-    outputs = json.loads(system.run("swaymsg", "-r", "-t", "get_outputs"))
     result: list[Output] = []
-    for item in outputs:
+    for item in sway.query("get_outputs"):
         if not item.get("active"):
             continue
         output = item["name"]
@@ -130,22 +130,31 @@ def discover() -> tuple[Output, ...]:
     return tuple(result)
 
 
-def brightness(
-    display: Display, percent: int | None = None, *, maximum: int | None = None
-) -> system.Level:
+def set_backlight(device: str, percent: int) -> Level:
+    args = ("brightnessctl", "--class=backlight", f"--device={device}", "--machine-readable")
+    run(*args, "set", f"{max(1, min(100, percent))}%")
+    _, _, _, value, maximum = run(*args, "info").split(",")
+    level = Level(int(value.removesuffix("%")), maximum=max(1, int(maximum)))
+    # A panel may have far fewer than 100 backlight steps.
+    if abs(level.percent - percent) > max(1, 100 / level.maximum):
+        raise ValueError(f"The backlight reported {level.percent}% after requesting {percent}%.")
+    return level
+
+
+def brightness(display: Display, percent: int | None = None, *, maximum: int | None = None) -> Level:
     path = display.connector
     if not path or not connected(path) or (path / "edid").read_bytes() != display.edid:
         raise ValueError("Cannot identify display")
     if display.backlight and backlight(path) == display.backlight:
         if percent is not None:
-            return system.brightness(display.backlight, percent)
+            return set_backlight(display.backlight, percent)
         # Passive sampling needs neither a process nor write privileges.
         device = BACKLIGHT / display.backlight
         maximum = int((device / "max_brightness").read_text())
         current = int((device / "brightness").read_text())
         if maximum <= 0 or not 0 <= current <= maximum:
             raise ValueError("Invalid backlight level")
-        return system.Level(round(current * 100 / maximum), maximum=maximum)
+        return Level(round(current * 100 / maximum), maximum=maximum)
     if not display.bus or ddc_bus(path) != display.bus:
         raise ValueError("No brightness control")
     device = Path(f"/dev/i2c-{display.bus}")
@@ -154,7 +163,7 @@ def brightness(
     args = ("ddcutil", "--bus", display.bus, "--terse")
 
     def read() -> tuple[int, int]:
-        result = system.run(*args, "getvcp", "10")
+        result = run(*args, "getvcp", "10")
         match = re.search(r"^VCP 10 C (\d+) ([1-9]\d*)$", result, re.MULTILINE)
         if not match:
             raise ValueError("Unrecognized brightness response")
@@ -170,8 +179,8 @@ def brightness(
         if ddc_bus(path) != display.bus or (path / "edid").read_bytes() != display.edid:
             raise ValueError("Display changed")
         # Our own read both verifies the change and refreshes the UI.
-        system.run(*args, "--noverify", "setvcp", "10", str(level))
+        run(*args, "--noverify", "setvcp", "10", str(level))
         current, maximum = read()
         if abs(current - level) > 1:
             raise ValueError("The monitor did not confirm the brightness change.")
-    return system.Level(round(current * 100 / maximum), maximum=maximum)
+    return Level(round(current * 100 / maximum), maximum=maximum)

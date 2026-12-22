@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from functools import cached_property
 from html import escape
 
 from atowm_common.gtk import LINE_GAP, show_truncated
@@ -220,24 +222,56 @@ def button(
     return widget
 
 
+@dataclass(frozen=True)
+class MenuAction:
+    text: str
+    icon: glyphs.Glyph
+    callback: Callable[[], object]
+    destructive: bool
+
+
 class ActionMenu(Gtk.MenuButton):
-    """GTK flips or slides the menu at screen edges."""
+    """GTK flips or slides the menu at screen edges.
+
+    A menu owns a toplevel surface, so each one is only built when it first opens.
+    """
 
     def __init__(
-        self, title: str, *, style: str = "menuTrigger", direction: Gtk.ArrowType = Gtk.ArrowType.RIGHT
+        self,
+        title: str,
+        *,
+        style: str = "menuTrigger",
+        direction: Gtk.ArrowType = Gtk.ArrowType.RIGHT,
     ) -> None:
         super().__init__()
+        self.actions: list[MenuAction] = []
+        self.offset = 0  # Horizontal distance from the trigger. Read each time the menu opens.
         self.set_label("⋯")
         self.set_tooltip_text(title)
         self.get_accessible().set_name(title)
         self.get_style_context().add_class(style)
         self.set_direction(direction)
-        self.menu = Gtk.Menu()
-        self.menu.set_valign(Gtk.Align.START)
-        self.menu.set_reserve_toggle_size(False)
-        self.menu.get_style_context().add_class("actionMenu")
-        self.set_popup(self.menu)
+        # GTK disables a menu button for as long as it has no popup.
+        self.set_sensitive(True)
         self.connect("unmap", self._dismiss)
+
+    @cached_property
+    def menu(self) -> Gtk.Menu:
+        menu = Gtk.Menu()
+        menu.set_valign(Gtk.Align.START)
+        menu.set_reserve_toggle_size(False)
+        menu.get_style_context().add_class("actionMenu")
+        for action in self.actions:
+            if action.destructive and menu.get_children():
+                menu.append(Gtk.SeparatorMenuItem(visible=True))
+            menu.append(self._item(action))
+        self.set_popup(menu)
+        return menu
+
+    def do_toggled(self) -> None:
+        if self.get_active():
+            self.menu.set_property("rect-anchor-dx", self.offset)
+        Gtk.MenuButton.do_toggled(self)
 
     def _dismiss(self, _: Gtk.Widget) -> None:
         # A live update can replace the row while its menu still has the grab.
@@ -247,19 +281,21 @@ class ActionMenu(Gtk.MenuButton):
     def add_action(
         self, text: str, icon: glyphs.Glyph, callback: Callable[[], object], *, destructive: bool = False
     ) -> None:
+        """Add every action before the menu first opens."""
+        self.actions.append(MenuAction(text, icon, callback, destructive))
+
+    def _item(self, action: MenuAction) -> Gtk.MenuItem:
         item = Gtk.MenuItem()
-        if destructive:
-            if self.menu.get_children():
-                self.menu.append(Gtk.SeparatorMenuItem(visible=True))
+        if action.destructive:
             item.get_style_context().add_class("destructive")
         row = box(spacing=11)
-        row.add(glyphs.Icon(icon, 16))
-        row.add(label(text))
+        row.add(glyphs.Icon(action.icon, 16))
+        row.add(label(action.text))
         item.add(row)
-        item.get_accessible().set_name(text)
-        item.connect("activate", lambda _: callback())
-        self.menu.append(item)
+        item.get_accessible().set_name(action.text)
+        item.connect("activate", lambda _: action.callback())
         item.show_all()
+        return item
 
 
 def picker(items: Iterable[tuple[str, str]]) -> Gtk.ComboBoxText:

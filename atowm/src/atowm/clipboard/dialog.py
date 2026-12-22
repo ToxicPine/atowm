@@ -10,7 +10,7 @@ import cairo
 from atowm_common.gtk import BODY_LINE, wrap_body
 
 from atowm.clipboard.history import TITLE_LIMIT, Clip
-from atowm.clipboard.watch import Clipboard, restore
+from atowm.clipboard.watch import Clipboard
 from atowm.notifications.widgets import NoticeHeader
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, Gtk
@@ -292,7 +292,10 @@ class ClipboardDialog(Picker[Clip]):
         if self.chosen:
             clip = self.chosen.clip
             self.run_action(
-                "Could not restore clipboard", lambda: restore(clip), lambda _: None, lambda _: None
+                "Could not restore clipboard",
+                lambda: self.history.restore(clip),
+                lambda _: None,
+                lambda _: None,
             )
 
     def tab_order(self) -> tuple[Gtk.Widget | None, ...]:

@@ -19,7 +19,7 @@ from atowm.session import sway
 
 
 class Placement:
-    def __init__(self, task: Task, req: Request) -> None:
+    def __init__(self, task: Task, req: Request, runtime: Path) -> None:
         self.task = task
         self.token = req.get("token")
         self.result: Future[dict[str, int]] = Future()
@@ -33,7 +33,7 @@ class Placement:
         # Sway connects before acknowledging the command. Nothing starts if
         # the compositor lacks the extension or the anchor is no longer valid.
         # The broker and compositor share the user's private runtime directory.
-        path = Path(os.environ["XDG_RUNTIME_DIR"]) / (self.display + ".ctl")
+        path = runtime / (self.display + ".ctl")
         with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as listener:
             listener.bind(str(path))
             try:

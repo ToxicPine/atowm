@@ -27,7 +27,20 @@ target-version = "py313"
 line-length = 105
 
 [tool.ruff.lint]
-select = ["ANN", "F", "E9", "I"]
+select = ["ANN", "F", "E9", "I", "TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"os.environ".msg = "Read atowm.environment, or add a validated field to Environment."
+"os.environb".msg = "Read atowm.environment, or add a validated field to Environment."
+"os.getenv".msg = "Read atowm.environment, or add a validated field to Environment."
+"pathlib.Path.home".msg = "Use atowm.environment.HOME."
+
+# The ban covers the desktop and the libraries it loads. Terminal commands are
+# separate processes that read their own environment.
+[tool.ruff.lint.per-file-ignores]
+"!{atowm,common}/src/**" = ["TID251"]
+"atowm/src/atowm/environment.py" = ["TID251"]
+"atowm/src/atowm/clipboard/receive.py" = ["TID251"]
 
 [dependency-groups]
 dev = ["ty==0.0.38", "ruff==0.15.14"]

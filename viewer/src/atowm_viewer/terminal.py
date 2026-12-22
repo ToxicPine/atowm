@@ -207,7 +207,7 @@ class Login:
                     if status < 0 or status == 255:
                         return status
                     if status == 41:
-                        zmx.flush(self.target, control)
+                        zmx.flush(zmx.pending(self.target), self.target, control)
                         self.mode = Persistent()
                     else:
                         self.mode = "missing" if status == 42 else "plain"

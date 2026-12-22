@@ -89,41 +89,29 @@ class History(unittest.TestCase):
             self.assertEqual(fresh.project, d)
             self.assertFalse(fresh.pinned or fresh.working)
 
-    def test_former_agent_entries_load_as_ordinary_workspaces(self) -> None:
+    def test_foreign_catalogue_is_refused_and_kept(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             c = Catalogue(Path(d))
-            home = c.add_home()
-            c.remember(Launch.from_task(home))
+            c.remember(Launch.from_task(c.add_home()))
             saved = json.loads(c.file.read_text())
-            for group in ("tasks", "history"):
-                saved[group][0]["agent"] = True
-            c.file.write_text(json.dumps(saved))
-            reopened = Catalogue(Path(d))
-            self.assertEqual(reopened.tasks, c.tasks)
-            self.assertEqual(reopened.history, c.history)
-            reopened.save()
-            self.assertTrue(reopened.tasks[0].is_home)
-            self.assertNotIn('"agent"', c.file.read_text())
-
-    def test_migration_preserves_old_history_without_adding_closed_projects(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            c = Catalogue(Path(d))
-            c.tasks = [
-                Task("old", "From disk", d, d, ["foot"], status="settled"),
-                Task("live", "Current", d, d, ["foot", "--custom", "vim"]),
-            ]
-            c.save()
-            c = Catalogue(Path(d))
-            (live,) = c.tasks
-            self.assertEqual(c.history[0].title, "From disk")
-            self.assertEqual(c.history[0].command, ["kitty"])
-            self.assertEqual(live.command, ["foot", "--custom", "vim"])
-            home = c.add_home()
-            c.close(live)
-            restored = Catalogue(Path(d))
-            self.assertEqual(restored.tasks, [home])
-            self.assertEqual([h.origin for h in restored.history], ["old"])
-            self.assertNotIn("settled", c.file.read_text())
+            (task,), (launch,) = saved["tasks"], saved["history"]
+            unpinned = {k: v for k, v in task.items() if k != "pinned"}
+            undated = {k: v for k, v in launch.items() if k != "saved"}
+            for data in (
+                [],
+                {k: v for k, v in saved.items() if k != "tasks"},
+                {**saved, "theme": "dark"},
+                {**saved, "history": [undated]},
+                *(
+                    {**saved, "tasks": [entry]}
+                    for entry in (None, unpinned, {**task, "agent": True}, {**task, "status": "settled"})
+                ),
+            ):
+                text = json.dumps(data)
+                c.file.write_text(text)
+                with self.subTest(data=data), self.assertRaisesRegex(ValueError, "tasks.json"):
+                    Catalogue(Path(d))
+                self.assertEqual(c.file.read_text(), text)
 
     def test_home_persists_and_only_explicit_history_survives_close(self) -> None:
         with tempfile.TemporaryDirectory() as d:
@@ -275,15 +263,6 @@ class Tasks(unittest.TestCase):
                 self.assertEqual(task.outcome, "")
             task.update("idle")
             self.assertEqual((task.elapsed, task.outcome), ("", ""))
-
-    def test_legacy_catalogue_restores_only_the_outcome(self) -> None:
-        task = Task("t", "One", "/", "/", ["kitty"], run="failed")
-        raw = dict(task.persisted(), working=False, started=None)
-        self.assertEqual(raw["outcome"], "failed")
-        self.assertNotIn("run", raw)
-        self.assertEqual(Task.restored(raw), task)
-        raw.update(outcome="working", working=True, started=123)
-        self.assertEqual(Task.restored(raw).run, "idle")
 
     def test_run_rollback_and_restart(self) -> None:
         with tempfile.TemporaryDirectory() as d:

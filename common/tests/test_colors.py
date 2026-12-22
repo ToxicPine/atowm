@@ -56,17 +56,9 @@ class SharedPalette(unittest.TestCase):
             self.assertGreaterEqual(light["focus"] / light[background], 3, background)
         self.assertGreaterEqual(light["glassLight"] / light["glass"], 3)
 
-    def test_terminal_uses_shared_roles(self) -> None:
-        terminal, ui = palette(), ui_colors()
-        self.assertEqual(terminal["background"], ui["surfaceInset"])
-        self.assertEqual(terminal["selection"], ui["selection"])
-        self.assertEqual(terminal["separator"], ui["borderEmphasis"])
-        self.assertEqual(terminal["bright_white"], ui["textStrong"])
-
 
 class MonitorAccents(unittest.TestCase):
     def test_gamut_and_separation(self) -> None:
-        self.assertEqual(accent(0), "#91dad9")
         for index in range(16):
             self.assertRegex(accent(index), "^#[0-9a-f]{6}$")
         colors = [bytes.fromhex(accent(index)[1:]) for index in range(4)]

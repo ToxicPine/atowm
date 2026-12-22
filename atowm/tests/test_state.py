@@ -1,6 +1,7 @@
 """Drive worker completions deterministically without GTK windows or hardware."""
 
 import json
+import subprocess
 import threading
 import unittest
 from collections.abc import Callable
@@ -10,12 +11,12 @@ from queue import Queue
 from unittest.mock import Mock, call, patch
 
 from atowm.reading import Absent, Checking, Failed, Ready, State
-from atowm.status import displays, network, power, system
+from atowm.status import displays, network, power
 from atowm.status.capture import Source, changes
-from atowm.status.device import Device
+from atowm.status.device import Device, Level, error_detail
 from atowm.status.indicators import CaptureControl
-from atowm.status.state import Radio, SystemState
-from atowm.status.system import RadioState
+from atowm.status.radios import NetworkDevices, Radio, RadioState
+from atowm.status.state import SystemState
 from atowm.status.targets import Inventory, Targets
 from atowm.ui.bindings import GLib
 
@@ -102,6 +103,14 @@ class Readings(unittest.TestCase):
         self.report.assert_called_once_with("Could not change volume", "Permission needed")
         self.assertEqual(device.current, Ready(42))
 
+    def test_errors_do_not_expose_commands(self) -> None:
+        self.assertIn("too long", error_detail(subprocess.TimeoutExpired("wpctl", 2)))
+        self.assertNotIn("wpctl", error_detail(subprocess.CalledProcessError(1, "wpctl")))
+        self.assertEqual(
+            error_detail(subprocess.CalledProcessError(1, "wpctl", stderr="Denied\n")), "Denied"
+        )
+        self.assertNotIn("GDBus", error_detail(GLib.Error("GDBus.Error: denied")))
+
     def test_display_move_sleep_reconnect_and_discovery_failure(self) -> None:
         display = displays.Display("DP-1", "Studio", "DP-1", Path("/connector"), bus="7")
         group = Targets(self.pool, self.report)
@@ -111,11 +120,11 @@ class Readings(unittest.TestCase):
             output = displays.Output(display, (x, 0), powered)
             return Ready(Inventory((display,), outputs=(output,)))
 
-        with patch.object(displays, "brightness", return_value=system.Level(43)) as read:
+        with patch.object(displays, "brightness", return_value=Level(43)) as read:
             group.publish(snapshot(0))
             self.finish()
             level = group.levels[display]
-            self.assertEqual(level.current, Ready(system.Level(43)))
+            self.assertEqual(level.current, Ready(Level(43)))
             group.publish(Failed("Sway unavailable"))
             group.publish(snapshot(-1920))
             self.assertIs(group.levels[display], level)
@@ -145,7 +154,7 @@ class Readings(unittest.TestCase):
             patch.object(
                 displays, "discover", side_effect=[(first, second), (failed, second), (first, second)]
             ),
-            patch.object(displays, "brightness", return_value=system.Level(42)) as read,
+            patch.object(displays, "brightness", return_value=Level(42)) as read,
         ):
             group.refresh()
             self.finish()
@@ -156,33 +165,32 @@ class Readings(unittest.TestCase):
             self.finish()
             self.assertIs(group.levels[a], old)
             self.assertEqual(old.current, Failed("EDID unavailable"))
-            self.assertEqual(group.levels[b].current, Ready(system.Level(42)))
+            self.assertEqual(group.levels[b].current, Ready(Level(42)))
             old.adjust(75)
             self.assertEqual(read.call_count, 2)
             group.refresh()
             self.finish()
             self.finish()
             self.assertIs(group.levels[a], old)
-            self.assertEqual(old.current, Ready(system.Level(42)))
+            self.assertEqual(old.current, Ready(Level(42)))
             self.assertEqual(read.call_count, 3)
             self.report.assert_not_called()
 
     def test_unavailable_privacy_control_reports_only_on_explicit_toggle(self) -> None:
-        camera = CaptureControl(Source.CAMERA, self.pool, self.report)
-        with patch(
-            "atowm.status.indicators.device_state", side_effect=ValueError("Camera service failed")
-        ) as query:
-            camera.refresh()
-            self.finish()
-            self.assertIsNone(camera.enabled)
-            self.assertFalse(camera.ready)
-            self.report.assert_not_called()
-            camera.toggle()
-            self.report.assert_called_once_with("Could not change camera", "Camera service failed")
-            query.assert_called_once_with(Source.CAMERA, None)
+        query = Mock(side_effect=ValueError("Camera service failed"))
+        camera = CaptureControl(Source.CAMERA, self.pool, self.report, query)
+        camera.refresh()
+        self.finish()
+        self.assertIsNone(camera.enabled)
+        self.assertFalse(camera.ready)
+        self.report.assert_not_called()
+        camera.toggle()
+        self.report.assert_called_once_with("Could not change camera", "Camera service failed")
+        query.assert_called_once_with(None)
 
     def test_last_microphone_removed_and_pipewire_disconnected(self) -> None:
-        mic = CaptureControl(Source.MIC, self.pool, self.report)
+        query = Mock(return_value=True)
+        mic = CaptureControl(Source.MIC, self.pool, self.report, query)
         model = Mock(stopped=False, controls={Source.MIC: mic}, snapshot=None, capture=State())
         model.schedule.side_effect = lambda *callbacks: [callback() for callback in callbacks]
         node = {
@@ -204,22 +212,21 @@ class Readings(unittest.TestCase):
         ]
         stream = "\n".join(json.dumps(b, indent=2) for b in batches)
         present, unplugged, cleared, restored = changes(stream.splitlines(keepends=True), 0)
-        with patch("atowm.status.indicators.device_state", return_value=True) as query:
-            for snapshot, expected in (
-                (present, Ready(True)),
-                (unplugged, Absent("No microphone")),
-                (cleared, Absent("No microphone")),
-                (restored, Ready(True)),
-            ):
-                SystemState.media(model, snapshot)
-                self.finish()
-                self.assertEqual(mic.current, expected)
-            self.assertEqual(query.call_count, 2)
-            query.side_effect = TimeoutError()
-            SystemState.media(model, None)
+        for snapshot, expected in (
+            (present, Ready(True)),
+            (unplugged, Absent("No microphone")),
+            (cleared, Absent("No microphone")),
+            (restored, Ready(True)),
+        ):
+            SystemState.media(model, snapshot)
             self.finish()
-            self.assertIsInstance(mic.current, Failed)
-            self.assertFalse(mic.ready)
+            self.assertEqual(mic.current, expected)
+        self.assertEqual(query.call_count, 2)
+        query.side_effect = TimeoutError()
+        SystemState.media(model, None)
+        self.finish()
+        self.assertIsInstance(mic.current, Failed)
+        self.assertFalse(mic.ready)
 
     def test_unmanaged_route_and_missing_signal_strength_are_sampled(self) -> None:
         model = Mock()
@@ -293,11 +300,11 @@ class Readings(unittest.TestCase):
         operation = Mock(return_value=RadioState(True))
         radio = Radio(self.pool, self.report, "Wi-Fi", operation)
         radio.publish(Ready(RadioState(False)))
-        shared = Future[system.NetworkDevices]()
+        shared = Future[NetworkDevices]()
         radio.refresh_from(shared, lambda _: RadioState(False))
         radio.toggle(True)
         self.assertEqual(radio.current, Ready(RadioState(True), pending=True))
-        shared.set_result(system.NetworkDevices({}, {}))
+        shared.set_result(NetworkDevices({}, {}))
         self.finish()  # Dispatch detail lookup.
         self.finish()  # Discard pre-write result.
         self.assertEqual(radio.current, Ready(RadioState(True), pending=True))

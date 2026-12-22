@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING
-from xml.etree import ElementTree
 
 from atowm.reading import Reading, Unavailable
 from atowm.session import sway
@@ -24,15 +24,8 @@ if TYPE_CHECKING:
 
 @cache
 def layout_codes() -> dict[str, str]:
-    # Sway reports XKB group descriptions, not the underlying rules names.
-    rules = ElementTree.parse(Path(__file__).with_name("evdev.xml"))
-    codes = {}
-    for layout in rules.findall("layoutList/layout"):
-        code = layout.findtext("configItem/name", "").upper()
-        for description in layout.iter("description"):
-            if description.text and 1 < len(code) <= 3:
-                codes[description.text] = code
-    return codes
+    """Compiled by layouts.py from the same XKB rules that Sway loads."""
+    return json.loads(Path(__file__).with_name("layouts.json").read_text())
 
 
 @dataclass(frozen=True)

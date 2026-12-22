@@ -1,4 +1,3 @@
-import os
 import subprocess
 import tempfile
 import unittest
@@ -6,6 +5,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from atowm.projects import Project, linked_head, matches
+
+from atowm import projects
 
 
 class Projects(unittest.TestCase):
@@ -59,8 +60,7 @@ class Projects(unittest.TestCase):
             self.assertEqual(p.checkout("current", None, ""), path)
             self.assertEqual(p.branches, ["refs/heads/main"])
             home = path.parent
-            state = home / ".local" / "state"
-            with patch.dict(os.environ, HOME=str(home), XDG_STATE_HOME=str(state)):
+            with patch.object(projects, "HOME", home):
                 tree = p.checkout("new", p.branches[0], "abc")
             self.assertEqual(tree, home / ".atowm" / "worktrees" / "abc")
             self.assertIsNone(linked_head(str(path)))
@@ -77,9 +77,3 @@ class Projects(unittest.TestCase):
             )
             with self.assertRaises(ValueError):
                 p.checkout("new", "--help", "other")
-
-            old = state / "atowm" / "worktrees" / "previous"
-            subprocess.run(
-                ["git", "-C", str(path), "worktree", "add", "-qb", "previous", str(old)], check=True
-            )
-            self.assertEqual(Project.inspect(path).checkout("existing", str(old), ""), old)

@@ -74,7 +74,7 @@ let
     export XDG_CURRENT_DESKTOP=sway
     exec ${hostSway}/bin/sway --config ${swayConfig} "$@"
   '';
-  session = pkgs.runCommand "atowm-session" { passthru.providedSessions = [ "atowm" ]; } ''
+  session = pkgs.runCommand "atowm-session" { passthru = { inherit settings; providedSessions = [ "atowm" ]; }; } ''
     mkdir -p $out/share/wayland-sessions
     cat > $out/share/wayland-sessions/atowm.desktop <<DESKTOP
     [Desktop Entry]

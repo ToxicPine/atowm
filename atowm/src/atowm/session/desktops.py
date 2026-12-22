@@ -56,12 +56,18 @@ class Desktops:
             self._waiting.pop()
 
     def dispatch(self, *actions: str) -> None:
-        try:
+        def run() -> None:
+            # Later keys can depend on a failed action. A digit following
+            # a failed pane guide must never select a workspace instead.
             for action in actions:
                 self.action(action)
+
+        self.attempt(run)
+
+    def attempt(self, run: Callable[[], None]) -> None:
+        try:
+            run()
         except (OSError, ValueError) as error:
-            # Later keys can depend on the failed action. A digit following
-            # a failed pane guide must never select a workspace instead.
             self.report("Could not run shortcut", str(error))
 
     def when_focused(self, action: str) -> None:

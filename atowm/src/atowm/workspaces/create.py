@@ -6,10 +6,11 @@ from concurrent.futures import Future
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from atowm_common import DEFAULT_TERMINAL
 from atowm_viewer import Target
 from atowm_viewer.project import check_project
 
-from atowm.model import DEFAULT_TERMINAL, Task, uid
+from atowm.model import Task, uid
 from atowm.projects import Project, directory, short_path, worktree_path
 from atowm.ui.bindings import Gdk, GLib, Gtk, Pango
 from atowm.ui.motion import RESIZE, enabled

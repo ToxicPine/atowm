@@ -6,12 +6,12 @@ from typing import TYPE_CHECKING
 
 from atowm.model import Task
 from atowm.session import outputs, sway
-from atowm.session.targets import Pane, Tab, panes, select_tab, tabs
+from atowm.session.panes import Pane, Tab, panes, select_tab, tabs
 from atowm.theme import chrome
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
-from atowm.ui.guide_surface import GuideSurface
-from atowm.ui.numbers import CornerNumber
 from atowm.ui.widgets import box, label, optical_label, set_class
+from atowm.workspaces.guide_surface import GuideSurface
+from atowm.workspaces.numbers import CornerNumber
 from atowm.workspaces.rail import RailBody, footer
 
 if TYPE_CHECKING:

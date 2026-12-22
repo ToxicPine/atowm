@@ -91,7 +91,7 @@ programs.atowm.sidebar = {
 };
 ```
 
-For `atowm session --config`, use the same settings in JSON.
+For `atowm session --config`, use the same settings in JSON. An unknown setting or a value of the wrong type stops the session with an error that names the file and the setting.
 
 ```json
 {
@@ -283,7 +283,7 @@ If a window remains open, finish saving and try again. Branches and worktrees st
 
 Only the controller or its [resume hook](controllers.md#resume-a-session) can save an entry with `atowm remember` or `atowmctl remember`. Closing a workspace leaves history unchanged. Other windows and layouts last only for the session.
 
-Projects, tasks and history live in `$XDG_STATE_HOME/atowm/tasks.json`. The default state directory is `~/.local/state`.
+Projects, tasks and history live in `$XDG_STATE_HOME/atowm/tasks.json`. The default state directory is `~/.local/state`. If atowm cannot read the file, it leaves it untouched and `atowm session` exits with an error that names it. Move the file away to start with an empty list.
 
 ## Clipboard history
 
@@ -348,7 +348,7 @@ Each color family uses the same tone numbers, which are OKLCH lightness percenta
 
 Define custom symbols in [glyphs.py](../atowm/src/atowm/ui/glyphs.py) with a path, stroke and logical size. The shared icon widget caches the shape as an alpha mask at each display scale and takes its foreground from GTK at draw time. Reuse the same glyph across states that only change color. Keep badges and animated effects in the widget’s `render` method. Use the native icon theme for application and system icons. Keep action button labels text-only and put key combinations in the shortcut hints.
 
-Use [ActionMenu](../atowm/src/atowm/ui/widgets.py) for **⋯** menus. Add each command with `add_action` and mark destructive commands with `destructive=True`. GTK keeps the trigger highlighted, opens the menu beside it and adjusts the position at screen edges.
+Use [ActionMenu](../atowm/src/atowm/ui/widgets.py) for **⋯** menus. Add every command with `add_action` when you create the menu, because its popup is only built when it first opens. Mark destructive commands with `destructive=True`. GTK keeps the trigger highlighted, opens the menu beside it and adjusts the position at screen edges.
 
 Top-bar glyphs use the same 24-pixel grid. Draw the longest side at 16 logical pixels, including the stroke. Leave the inset for badges and glows. The surrounding button provides the 30-pixel click target.
 

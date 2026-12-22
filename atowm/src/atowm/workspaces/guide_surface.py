@@ -10,7 +10,7 @@ from atowm_common.colors import rgb
 
 from atowm.session import outputs, sway
 from atowm.session.applications import RemoteImage
-from atowm.session.targets import Pane, window_panes
+from atowm.session.panes import Pane, window_panes
 from atowm.theme import BAR_HEIGHT, chrome
 from atowm.ui.bindings import Gdk, Gio, GioUnix, Gtk, Layer
 from atowm.ui.motion import FEEDBACK, Transition, enabled

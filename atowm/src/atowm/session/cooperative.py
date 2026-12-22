@@ -144,7 +144,11 @@ class Cooperative:
             # A launch may already have mapped while its new event is queued.
             mapped = {w["pid"] for w in sway.windows(sway.query("get_tree"))}
             for task, _, process in self.ui.pending.values():
-                if task is self.task and process is not self.host and process.pid not in mapped | viewers:
+                if (
+                    task is self.task
+                    and process is not self.host
+                    and process.pid not in mapped | viewers
+                ):
                     process.terminate()
             for placement in self.ui.placements:
                 if placement.task is self.task and placement.process is not self.host:

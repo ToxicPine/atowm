@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import sys
+import logging
 from collections.abc import Callable
 
 from atowm.notifications.feed import Notice
@@ -53,7 +53,7 @@ class NotificationBus:
 
     def lost(self, _: Gio.DBusConnection | None, name: str) -> None:
         self.unregister()
-        print(f"atowm: {name} unavailable. Only workspace notifications are active.", file=sys.stderr)
+        logging.warning("%s unavailable. Only workspace notifications are active.", name)
 
     def unregister(self) -> None:
         if self.connection and self.registration:

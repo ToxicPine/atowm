@@ -310,12 +310,14 @@ class Terminal(unittest.TestCase):
             self.assertEqual(ssh.call_count, 2)
             name = ssh.call_args.args[0][-1].split("zmx attach ")[1].split()[0]
             for other in ("ssh://kim@dev:2222", "ssh://sam@dev", "ssh://sam@other:2222"):
-                zmx.flush(Target.parse(other), "/other")
+                target = Target.parse(other)
+                zmx.flush(zmx.pending(target), target, "/other")
             self.assertEqual(ssh.call_count, 2)
             host = Target.parse("ssh://sam@dev:2222")
-            self.assertFalse(zmx.flush(host, "/broken"))
-            self.assertTrue(zmx.flush(host, "/new"))
-            self.assertTrue(zmx.flush(host, "/again"))
+            directory = zmx.pending(host)
+            self.assertFalse(zmx.flush(directory, host, "/broken"))
+            self.assertTrue(zmx.flush(directory, host, "/new"))
+            self.assertTrue(zmx.flush(directory, host, "/again"))
             self.assertEqual(ssh.call_count, 4)
             for attempt in ssh.call_args_list[2:]:
                 self.assertEqual(attempt.args[0][-1], f"sh -c 'zmx kill {name}'")
@@ -336,9 +338,9 @@ class Terminal(unittest.TestCase):
             directory = zmx.pending(host)
             assert directory
             (directory / "invalid; ignored").touch()
-            self.assertFalse(zmx.flush(host, "/broken"))
-            self.assertTrue(zmx.flush(host, "/new"))
-            self.assertTrue(zmx.flush(host, "/again"))
+            self.assertFalse(zmx.flush(directory, host, "/broken"))
+            self.assertTrue(zmx.flush(directory, host, "/new"))
+            self.assertTrue(zmx.flush(directory, host, "/again"))
             self.assertEqual(ssh.call_count, 2)
             for attempt in ssh.call_args_list:
                 script = attempt.args[0][-1].removeprefix("sh -c '").removesuffix("'")

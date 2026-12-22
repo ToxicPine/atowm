@@ -2,16 +2,16 @@
 
 import os
 import subprocess
-import tempfile
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from atowm.environment import Environment
 from atowm.reading import Absent, Failed, Ready
 from atowm.status.capture import Source
+from atowm.status.device import Level
 from atowm.status.state import SystemState
-from atowm.status.system import Level
 from atowm.ui.bindings import GLib
 
 
@@ -38,7 +38,9 @@ def wait(condition: Callable[[], bool], message: str) -> None:
 
 def exercise() -> None:
     errors: list[str] = []
-    model = SystemState(lambda title, detail: errors.append(detail), battery=False, resumed=lambda: None)
+    model = SystemState(
+        lambda title, detail: errors.append(detail), environment, battery=False, resumed=lambda: None
+    )
     mic = model.controls[Source.MIC]
     try:
         wait(lambda: isinstance(mic.current, Absent), "Empty graph did not establish absence")
@@ -82,9 +84,10 @@ def exercise() -> None:
     print("Live PipeWire hotplug, microphone, volume and mute passed")
 
 
-with tempfile.TemporaryDirectory() as runtime:
-    os.environ["PIPEWIRE_RUNTIME_DIR"] = runtime
-    with service("pipewire"):
-        wait((Path(runtime) / "pipewire-0").is_socket, "PipeWire did not start")
-        with service("wireplumber"):
-            exercise()
+# There is no compositor here, so the displays stay unavailable.
+runtime = Path(os.environ["XDG_RUNTIME_DIR"])
+environment = Environment({}, runtime, runtime / "state", "")
+with service("pipewire"):
+    wait((runtime / "pipewire-0").is_socket, "PipeWire did not start")
+    with service("wireplumber"):
+        exercise()

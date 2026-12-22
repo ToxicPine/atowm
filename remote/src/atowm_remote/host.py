@@ -79,6 +79,7 @@ def host() -> None:
     directory = Path(os.environ["RUNTIME_DIRECTORY"])
     desktop = os.environ["ATOWM_DESKTOP"]
     app = application(desktop)
+    sway.use(os.environ["SWAYSOCK"])
     (directory / "ipc").symlink_to(os.environ["SWAYSOCK"])
     info = dict(desktop=desktop, name=app.get_display_name(), path=os.environ["ATOWM_PROJECT"])
     pending = directory / "pending"

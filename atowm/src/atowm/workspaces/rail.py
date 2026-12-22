@@ -30,12 +30,8 @@ class Options:
     showShortcutHints: bool = True
 
     def __post_init__(self) -> None:
-        if type(self.maxDockedRows) is not int or self.maxDockedRows < 1:
-            raise ValueError("sidebar.maxDockedRows must be a positive integer")
-        if not isinstance(self.showToggleButton, bool):
-            raise ValueError("sidebar.showToggleButton must be a boolean")
-        if not isinstance(self.showShortcutHints, bool):
-            raise ValueError("sidebar.showShortcutHints must be a boolean")
+        if self.maxDockedRows < 1:
+            raise ValueError("sidebar.maxDockedRows must be positive")
 
 
 class Monitors:
@@ -64,9 +60,9 @@ class Monitors:
 class RailBody(Gtk.Box):
     """Paint the frame in one coordinate space, under the native GTK controls."""
 
-    def __init__(self, *, floating_grip: bool = False) -> None:
+    def __init__(self) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
-        self.content_inset = chrome.GRIP_WIDTH - chrome.RIM if floating_grip else 0
+        self.count_insets: dict[Gtk.Widget, int] = {}
         self.set_size_request(WIDTH, -1)
         self.get_style_context().add_class("rail")
         self._headers: list[Gtk.Widget] = []
@@ -116,7 +112,7 @@ class RailBody(Gtk.Box):
                 above=y - bands[i - 1][2] if i else None,
                 below=bands[i + 1][1] - end if i + 1 < len(bands) else None,
                 hover=bool(header.get_state_flags() & Gtk.StateFlags.PRELIGHT),
-                count_inset=self.content_inset,
+                count_inset=self.count_insets.get(header, 0),
             )
             cr.restore()
 
@@ -202,7 +198,7 @@ class Rail(Gtk.Stack):
             pair for pair in hints if keys.first("guideHold") and pair[0].startswith("Super+")
         )
         hints = tuple(pair for pair in hints if pair not in self.guide_hints)
-        self.body = RailBody(floating_grip=options.showToggleButton and not hints)
+        self.body = RailBody()
         self.sections = {name: Section(name, catalogue, options.maxDockedRows) for name in SECTIONS}
         for name, group in self.sections.items():
             self.body.add_section(group, group.header, expand=name == "Active")
@@ -212,9 +208,11 @@ class Rail(Gtk.Stack):
             self.body.add(footer_trim(self.sections["Working"], self.sections["Snoozed"]))
             self.body.add(footer(self.handle, hints))
         elif self.handle is not None:
-            # Keep counts and task menus clear. The scrollbar runs behind the grip.
+            # Follow folds, new rows and scrolling, which all move content past the grip.
+            self.body.connect("size-allocate", self.content_moved)
             for section in self.sections.values():
-                section.count.set_margin_end(self.body.content_inset)
+                section.scroll.get_vadjustment().connect("value-changed", self.content_moved)
+            self.connect("destroy", self.cancel_clearance)
             opened = Gtk.Overlay()
             opened.add(self.body)
             self.handle.set_halign(Gtk.Align.END)
@@ -222,9 +220,42 @@ class Rail(Gtk.Stack):
             self.handle.set_margin_bottom(10)
             opened.add_overlay(self.handle)
         self.add_named(opened, "open")
+        self.clearance: int | None = None
         self.edge = grip(toggle, keys, collapsed=True) if options.showToggleButton else None
         if self.edge is not None:
             self.add_named(self.edge, "collapsed")
+
+    def content_moved(self, *_: object) -> None:
+        # GTK ignores resize requests while it is allocating children. Outrank
+        # drawing, so that the inset is at most one frame behind.
+        if self.clearance is None:
+            self.clearance = GLib.idle_add(self.clear_grip, priority=GLib.PRIORITY_HIGH_IDLE)
+
+    def cancel_clearance(self, *_: object) -> None:
+        if self.clearance is not None:
+            GLib.source_remove(self.clearance)
+            self.clearance = None
+
+    def clear_grip(self) -> bool:
+        """Inset only the content beside the floating grip. The scrollbar runs behind it."""
+        self.clearance = None
+        for section in self.sections.values():
+            if section.header.get_mapped():
+                inset = self.grip_inset(section.header)
+                if inset != self.body.count_insets.get(section.header, 0):
+                    self.body.count_insets[section.header] = inset
+                    section.count.set_margin_end(inset)
+                    self.body.queue_draw()
+            for row in section.members.values():
+                if row.get_mapped():
+                    row.set_insets(self.grip_inset(row.details), self.grip_inset(row.actions))
+        return GLib.SOURCE_REMOVE
+
+    def grip_inset(self, widget: Gtk.Widget) -> int:
+        origin = widget.translate_coordinates(self.handle, 0, 0) if self.handle else None
+        if origin is None or not -widget.get_allocated_height() < origin[1] < chrome.GRIP_HEIGHT:
+            return 0
+        return chrome.GRIP_WIDTH - chrome.RIM
 
     @property
     def expanded(self) -> bool:
@@ -264,7 +295,7 @@ def task_actions(ui: Shell, task: Task) -> ActionMenu:
 class Row(Gtk.Box):
     """Keep task content, branch subscriptions and clocks alive across focus moves."""
 
-    def __init__(self, ui: Shell, task: Task) -> None:
+    def __init__(self, ui: Shell, task: Task, insets: tuple[int, int] = (0, 0)) -> None:
         super().__init__()
         self.snapshot = replace(task)
         self.output: str | None = None
@@ -274,23 +305,26 @@ class Row(Gtk.Box):
         self.gutter.set_size_request(3, -1)
         self.add(self.gutter)
         content = Gtk.Overlay()
-        # Inset the labels and menu trigger without shrinking the row's hit area.
-        inset = ui.rail.body.content_inset
-        details = ui.activity.content(task)
-        details.set_margin_end(inset)
+        self.details = ui.activity.content(task)
         self.open_button = Gtk.Button()
-        self.open_button.add(details)
+        self.open_button.add(self.details)
         self.open_button.connect("clicked", lambda _: ui.open(task))
         content.add(self.open_button)
         self.actions = task_actions(ui, task)
         self.actions.set_halign(Gtk.Align.END)
         self.actions.set_valign(Gtk.Align.START)
-        self.actions.set_margin_end(inset)
-        self.actions.menu.set_property("rect-anchor-dx", chrome.RIM + inset)
         # Keep the project line outside the menu's anchor rectangle.
         self.actions.set_margin_top(27)
         content.add_overlay(self.actions)
         self.pack_start(content, True, True, 0)
+        self.set_insets(*insets)
+
+    def set_insets(self, details: int, actions: int) -> None:
+        """Move the labels and menu trigger without shrinking the row's hit area."""
+        self.insets = details, actions
+        self.details.set_margin_end(details)
+        self.actions.set_margin_end(actions)
+        self.actions.offset = chrome.RIM + actions
 
     def highlight(self, ui: Shell, output: str | None, focused: bool, animate: bool) -> None:
         if (self.output, self.focused) == (output, focused):
@@ -465,9 +499,10 @@ class Section(Gtk.Box):
             output = ui.visible.get(name)
             row = self.members.get(name)
             if row is None or row.snapshot != task:
+                insets = row.insets if row else (0, 0)
                 if row:
                     row.destroy()
-                row = self.members[name] = Row(ui, task)
+                row = self.members[name] = Row(ui, task, insets)
                 row.show_all()
             row.highlight(ui, output, task is ui.current, animate)
             (visible if output else hidden).append(row)
