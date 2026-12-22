@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import json
 import secrets
+import select
 import socket
 import socketserver
 import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import Future
-from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -199,14 +199,23 @@ class Control:
         class Server(socketserver.ThreadingUnixStreamServer):
             daemon_threads = True
 
-        self.server = Server(self.path, Handler)
-        # close() wakes the listener itself, so an idle broker never needs to poll.
-        threading.Thread(target=self.server.serve_forever, args=(3600,), daemon=True).start()
+        server = Server(self.path, Handler)
+        server.socket.setblocking(False)
+        # macOS cannot reliably wake a listening socket with shutdown().
+        # Watch a separate socket for EOF so an idle broker needs no timer.
+        stop, self._wake = socket.socketpair()
+
+        def serve() -> None:
+            with server, stop:
+                poll = select.poll()
+                poll.register(server, select.POLLIN)
+                poll.register(stop, select.POLLIN)
+                while stop.fileno() not in dict(poll.poll()):
+                    server.handle_request()
+
+        self._thread = threading.Thread(target=serve, daemon=True)
+        self._thread.start()
 
     def close(self) -> None:
-        # On Linux shutting down the listener wakes serve_forever immediately.
-        # Existing client sockets are independent of the listener.
-        with suppress(OSError):
-            self.server.socket.shutdown(socket.SHUT_RDWR)
-        self.server.shutdown()
-        self.server.server_close()
+        self._wake.close()
+        self._thread.join()
