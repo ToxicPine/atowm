@@ -40,7 +40,10 @@ def short_path(path: str) -> str:
 def directory(path: str | Path) -> Path:
     if not path:
         raise ValueError("Choose an existing project directory")
-    folder = Path(path).expanduser()
+    folder = Path(path)
+    if folder.parts[:1] == ("~",):
+        folder = HOME.joinpath(*folder.parts[1:])
+    folder = folder.expanduser()  # Another user's home, such as ~root.
     check_directory(folder)
     return folder.resolve()
 
