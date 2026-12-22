@@ -17,6 +17,8 @@ from types import SimpleNamespace
 from unittest.mock import ANY, Mock, patch
 
 import cairo
+from atowm.clipboard.dialog import ClipboardDialog
+from atowm.clipboard.history import Policy as ClipboardPolicy
 from atowm.integrations.waterfall import NAME, PATH
 from atowm.model import Catalogue, Launch, Task, Timer, terminal_command, uid
 from atowm.notifications.feed import Notice
@@ -65,6 +67,75 @@ def pump(until: Callable[[], object], message: str, *, timeout: float = 10) -> N
             return
         time.sleep(0.01)
     raise RuntimeError(message)
+
+
+def exercise_clipboard() -> None:
+    history = shell.clipboard
+    assert history and not history.items
+    sway.command("bindsym --no-repeat Mod4+Shift+v nop atowm-clipboard")
+    shortcut = ("-M", "logo", "-M", "shift", "-k", "v", "-m", "shift", "-m", "logo")
+
+    def copy(data: bytes, mime: str = "text/plain") -> None:
+        subprocess.run(["wl-copy", "--type", mime], input=data, check=True)
+        pump(lambda: history.items and history.items[0].data == data, "Missing clipboard offer")
+
+    def open_dialog() -> ClipboardDialog:
+        keys(*shortcut)
+        pump(lambda: isinstance(shell.prompt, ClipboardDialog), "Clipboard did not open")
+        assert isinstance(shell.prompt, ClipboardDialog)
+        return shell.prompt
+
+    subprocess.run(["wl-copy", "--sensitive"], input=b"private", check=True)
+    subprocess.run(["wl-copy", "--primary"], input=b"selection", check=True)
+    copy(b"I'll bring the USB-C adapter. Can you grab the spare display cable?")
+    assert len(history.items) == 1
+    png = (Path(chrome.__file__).parent / "art" / "meridian.png").read_bytes()
+    copy(png, "image/png")
+    assert history.items[0].thumbnail and history.items[0].thumbnail.get_height() <= 112
+    code = b'output "DP-1" {\n    mode 3840x2160\n    scale 1.5\n    position 1536 0\n}\n'
+    copy(code)
+    copy(b"https://github.com/ToxicPine/atowm/pull/48")
+    dialog = open_dialog()
+    keys("-k", "Down")
+    assert dialog.chosen and dialog.chosen.clip.data == code
+    pump(dialog.chosen.reveal.get_child_revealed, "Clipboard preview did not expand")
+    assert dialog.body.get_allocated_width() == 588
+    detail = dialog.chosen.reveal.get_child()
+    assert isinstance(detail, Gtk.Box)
+    assert detail.get_children()[0].get_allocated_height() == 4 * 22
+    keys("-k", "Tab", "-k", "Tab", "-k", "Return")
+    assert dialog.chosen.clip.pinned
+    copy(b"new arrival")
+    assert dialog.chosen.clip.data == code
+    keys("scale 1.5")
+    assert len(dialog.matches) == 1 and dialog.chosen.clip.data == code
+    keys("-k", "Return")
+    pump(lambda: shell.prompt is None, "Restore did not close history")
+    assert subprocess.check_output(["wl-paste", "-n"]) == code
+    pump(lambda: history.items[0].data == code, "Restored entry did not move to the top")
+    assert len(history.items) == 5 and history.items[0].pinned
+    dialog = open_dialog()
+    keys("image", "-k", "Return")
+    pump(lambda: shell.prompt is None, "Image restore did not close history")
+    assert subprocess.check_output(["wl-paste", "-n", "-t", "image/png"]) == png
+    pump(lambda: history.items[0].data == png, "Restored image was not observed")
+    dialog = open_dialog()
+    keys("-k", "Delete")
+    assert all(clip.data != png for clip in history.items)
+    pause = ("-M", "ctrl", "-M", "shift", "-k", "p", "-m", "shift", "-m", "ctrl")
+    keys(*pause)
+    assert history.paused
+    subprocess.run(["wl-copy"], input=b"not retained", check=True)
+    keys(*pause)
+    copy(b"after pause")
+    assert all(clip.data != b"not retained" for clip in history.items)
+    keys("-M", "ctrl", "-M", "shift", "-k", "Delete", "-m", "shift", "-m", "ctrl")
+    assert dialog.confirm and history.items
+    keys("-k", "Return")
+    assert not history.items and not dialog.matches and not dialog.chosen
+    keys(*shortcut)
+    pump(lambda: shell.prompt is None, "Clipboard shortcut did not toggle")
+    print("Clipboard text, image, filtering, pinning, restore, pause and clear passed")
 
 
 def exercise_network() -> None:
@@ -4305,6 +4376,7 @@ with (
         {"Terminal": ["kitty", "bash", "--norc"]},
         status_items=["waterfall", "waterfall"],
         max_docked_rows=2,
+        clipboard=ClipboardPolicy(enable=True),
     )
     assert "ATOWM_LOGIN_ANIMATION" not in os.environ
     report.assert_called_once_with("Could not save Home workspace", "Disk full")
@@ -4314,6 +4386,7 @@ try:
     assert shell.current in Catalogue().tasks
     surfaces = [shell.window, *(bar.window for bar in shell.bars.views.values())]
     pump(lambda: all(w.get_opacity() == 1 for w in surfaces), "login fade did not complete")
+    exercise_clipboard()
     exercise_network()
     exercise_glyphs()
     exercise_topbar()

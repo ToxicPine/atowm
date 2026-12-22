@@ -1,0 +1,123 @@
+"""Observe only the regular Wayland clipboard, independently of keyboard focus."""
+
+import os
+import signal
+import subprocess
+import sys
+import threading
+from collections.abc import Callable
+from contextlib import suppress
+from pathlib import Path
+
+from atowm.clipboard.history import Clip, History, Policy
+from atowm.ui.bindings import GdkPixbuf, GLib
+
+RECEIVER = Path(__file__).with_name("receive.py")
+
+
+def image(data: bytes) -> Clip | None:
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        kind = "png"
+    elif data.startswith(b"\xff\xd8\xff"):
+        kind = "jpeg"
+    else:
+        return None
+    loader = GdkPixbuf.PixbufLoader.new_with_type(kind)
+    dimensions = ""
+
+    def resize(_: object, width: int, height: int) -> None:
+        nonlocal dimensions
+        if width * height > 32_000_000:
+            loader.set_size(1, 1)
+            return
+        dimensions = f"{width} × {height}"
+        ratio = min(1, 480 / width, 112 / height)
+        loader.set_size(max(1, round(width * ratio)), max(1, round(height * ratio)))
+
+    loader.connect("size-prepared", resize)
+    try:
+        try:
+            loader.write(data)
+        finally:
+            loader.close()
+    except GLib.Error:
+        return None
+    if dimensions and (preview := loader.get_pixbuf()):
+        return Clip(data, f"image/{kind}", "Image", f"Image · {dimensions}", thumbnail=preview)
+    return None
+
+
+def restore(clip: Clip) -> None:
+    # wl-copy unlinks its private staging file and serves the selection until replaced.
+    subprocess.run(
+        ["wl-copy", "--type", clip.mime],
+        input=clip.data,
+        env=dict(os.environ, TMPDIR=os.environ["XDG_RUNTIME_DIR"]),
+        timeout=5,
+        check=True,
+    )
+
+
+class Clipboard(History):
+    def __init__(self, policy: Policy, changed: Callable[[], None]) -> None:
+        super().__init__(policy)
+        self.changed = changed
+        self.watchers: list[subprocess.Popen[bytes]] = []
+        self.stopped = threading.Event()
+        self.pending = threading.Semaphore(2)
+        self.timer = GLib.timeout_add_seconds(15, self.expire)
+        self.watch("text", 256 * 1024)
+        if policy.images:
+            self.watch("image", 8 * 1024 * 1024)
+
+    def watch(self, kind: str, limit: int) -> None:
+        cmd = ["wl-paste", "--type", kind, "--watch", sys.executable, "-I", "-S", str(RECEIVER)]
+        proc = subprocess.Popen(
+            [*cmd, str(min(limit, self.policy.maxBytes))], stdout=subprocess.PIPE, start_new_session=True
+        )
+        self.watchers.append(proc)
+        threading.Thread(target=self.read, args=(proc, kind), daemon=True).start()
+
+    def read(self, proc: subprocess.Popen[bytes], kind: str) -> None:
+        assert proc.stdout
+        with proc.stdout as stream:
+            while header := stream.readline():
+                stamp, length = header.split()
+                data = stream.read(int(length))
+                if self.stopped.is_set() or len(data) != int(length):
+                    return
+                self.offer(data, kind, float(stamp))
+                # Do not retain the previous transfer while waiting for a new offer.
+                del data
+        proc.wait()
+
+    def offer(self, data: bytes, kind: str, stamp: float) -> None:
+        if self.paused or stamp < self.since:
+            return
+        clip = Clip.text(data) if kind == "text" else image(data)
+        if clip:
+            clip.stamp = stamp
+            # Backpressure during GTK stalls keeps queued images bounded.
+            self.pending.acquire()
+            GLib.idle_add(self.receive, clip)
+
+    def receive(self, clip: Clip) -> None:
+        self.pending.release()
+        if not self.stopped.is_set() and self.add(clip):
+            self.changed()
+
+    def expire(self) -> bool:
+        if self.prune():
+            self.changed()
+        return True
+
+    def stop(self) -> None:
+        self.stopped.set()
+        GLib.source_remove(self.timer)
+        self.pending.release(len(self.watchers))
+        for proc in self.watchers:
+            if proc.poll() is None:
+                with suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGTERM)
+                proc.wait()
+        self.clear()

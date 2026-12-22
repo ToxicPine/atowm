@@ -25,6 +25,7 @@ let
     enable = true;
     kitty.enable = false;
     sidebar.maxDockedRows = 5;
+    clipboard = { enable = true; images = false; limit = 12; minutes = 5; maxBytes = 2048; };
     topBar.clock.enable = false;
     topBar.battery.enable = false;
     wallpaper = {
@@ -86,6 +87,10 @@ assert !(systemAudio.systemd.user.services ? atowm-camera);
 assert !(systemAudio.services.pipewire.wireplumber.extraConfig ? "90-atowm-camera");
 assert !(builtins.elem waterfall wm.environment.systemPackages);
 assert !builtins.hasAttr waterfallStyle wm.environment.etc;
+assert !wm.programs.atowm.clipboard.enable;
+assert custom.programs.atowm.clipboard == {
+  enable = true; images = false; limit = 12; minutes = 5; maxBytes = 2048;
+};
 assert wm.programs.atowm.statusItems == [ ] && wm.programs.atowm.extraSwayConfig == "";
 assert wm.programs.atowm.sidebar.maxDockedRows == 3;
 assert custom.programs.atowm.sidebar.maxDockedRows == 5;

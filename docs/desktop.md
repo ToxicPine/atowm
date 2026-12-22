@@ -212,6 +212,36 @@ If a window remains open, finish saving and try again. Branches and worktrees st
 
 Projects, tasks and history live in `$XDG_STATE_HOME/atowm/tasks.json`. The default state directory is `~/.local/state`.
 
+## Clipboard history
+
+Clipboard history is off by default. Enable it in the desktop module and start a new session. The other settings below show their defaults.
+
+```nix
+programs.atowm.clipboard = {
+  enable = true;
+  images = true;
+  limit = 50;
+  minutes = 60;
+  maxBytes = 32 * 1024 * 1024;
+};
+```
+
+Press **Super+Shift+V** on the focused display. Type words from anywhere in the copied text, or search for `image`, `link`, `code` or `pinned`. The selected row expands to show a preview. Use **↑ ↓** or **Page Up / Page Down** to browse. Press **Enter** to restore the original contents and close the dialog, then paste normally in the destination app. **Esc** closes without changing the clipboard.
+
+| In the clipboard dialog | Action |
+| --- | --- |
+| Tab / Shift+Tab | Cycle through search, Restore, Pin or Unpin, and Delete |
+| Ctrl+P | Pin or unpin the selected entry |
+| Delete | Remove the selected entry. In search, edit selected text or text after the cursor first. |
+| Ctrl+Shift+P | Pause or resume new history entries. The title shows when history is paused. |
+| Ctrl+Shift+Delete, then Enter | Clear all history, including pins. Another key cancels. |
+
+The history is shared across workspaces and held in memory until the shell exits. Copies of the same content move to the top and retain their pin. Pins survive expiry and ordinary eviction. They count toward both limits. If pins leave too little room, the new copy is skipped. Expiry runs every 15 seconds and when opening the dialog. Deleting or clearing history leaves the current system clipboard and other clipboard managers alone.
+
+The manager watches the regular Wayland clipboard, including its current selection at startup. It ignores the primary selection and offers marked sensitive through the password-manager hint recognized by `wl-paste`. **Some apps copy secrets without marking them.** Pause history before copying sensitive material. Copies made while paused stay out of history when you resume.
+
+Text is stored as UTF-8 up to 256 KiB per entry, preserving whitespace and trailing newlines. Images must be PNG or JPEG, up to 8 MiB and 32 megapixels each. Set `images = false;` for text only. The total byte limit applies to the original payloads. Thumbnails and the search interface use additional memory.
+
 ## Notifications
 
 Switching workspaces keeps previews and their timers running. A dialog or keyboard guide hides the stack and pauses its timers. When it closes, existing previews resume with their remaining time and new arrivals get their full duration. Messages you read in the inbox, dismiss or acknowledge stay out of the stack.

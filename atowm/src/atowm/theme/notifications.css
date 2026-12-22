@@ -77,3 +77,18 @@
   border: 1px solid transparent;
 }
 .inboxRow .noticeDismiss .dismissSquare > .glyph { color: @glassHighlight; }
+
+/* The list supplies selection and keyboard traversal. Inbox rows paint their own surface. */
+#clipboardRows { background: @surfaceInset; }
+#clipboardRows row, #clipboardRows row:selected {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  box-shadow: none;
+}
+#clipboardRows .inboxRow:not(.chosen):hover { background-color: @surfaceHover; }
+#clipboardRows .code .subject, #clipboardRows .code .message {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 12px;
+}
+#clipboardRows .noticeHeadline .glyph { color: @accentHighlight; }

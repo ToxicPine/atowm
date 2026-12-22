@@ -159,6 +159,18 @@ class Help(Overlay):
         self.scroll.set_max_content_height(max(140, (geometry.height if geometry else 720) - 180))
 
         right = RIGHT + tuple(item.shortcuts for item in ui.bars.items.values() if item.shortcuts)
+        if ui.clipboard:
+            right += (
+                (
+                    "Clipboard",
+                    (
+                        ("Super+Shift+V", "Search clipboard history"),
+                        ("Ctrl+P", "Pin or unpin selection"),
+                        ("Ctrl+Shift+P", "Pause or resume history"),
+                        ("Ctrl+Shift+Delete", "Clear history…"),
+                    ),
+                ),
+            )
         columns = box(spacing=32, style="fields")
         columns.set_homogeneous(True)
         sections = (LEFT + right,) if narrow else (LEFT, right)
