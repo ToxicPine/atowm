@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
+from atowm.keybindings import DEFAULTS, Keybindings
 from atowm.session import sway
 from atowm.status.capture import Source
 from atowm.status.item import Shortcuts, Status, StatusItem, Tone
@@ -61,8 +62,8 @@ PROMPT_KEYS = {
 class Waterfall(StatusItem):
     shortcuts: Shortcuts = SHORTCUTS
 
-    def __init__(self, changed: Callable[[], None]) -> None:
-        super().__init__(changed)
+    def __init__(self, changed: Callable[[], None], keys: Keybindings = DEFAULTS) -> None:
+        super().__init__(changed, keys)
         self.actions: Gio.DBusActionGroup | None = None
         self.action: str | None = None
         self.offline = Status("Offline", "Skydive  ·  Run waterfall serve to start the provider")
@@ -92,6 +93,12 @@ class Waterfall(StatusItem):
 
     def bind_prompt(self, accelerator: str) -> None:
         binding, label = PROMPT_KEYS.get(accelerator, (None, ""))
+        # A runtime preference must never replace a shortcut owned by the session.
+        if binding and any(
+            label.replace("+Return", "+Enter") in choices for choices in self.keys.labels.values()
+        ):
+            logging.warning("Waterfall shortcut %s is already assigned", label)
+            binding = None
         if self.binding == binding:
             return
         if self.binding:

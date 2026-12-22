@@ -19,7 +19,8 @@ from atowm_viewer.client import RemoteApp, RemoteSession
 from atowm.clipboard.dialog import ClipboardDialog
 from atowm.clipboard.history import Policy as ClipboardPolicy
 from atowm.clipboard.watch import Clipboard
-from atowm.model import LAST_WORKSPACE, SECTIONS, Catalogue, Task, terminal_command
+from atowm.keybindings import DEFAULTS, Keybindings
+from atowm.model import SECTIONS, Catalogue, Task, terminal_command
 from atowm.notifications.center import Notifications
 from atowm.notifications.feed import Notice, Policy
 from atowm.notifications.inbox import Inbox
@@ -68,6 +69,7 @@ class Shell:
         runtime: Path,
         policy: Policy | None = None,
         *,
+        keys: Keybindings = DEFAULTS,
         clipboard: ClipboardPolicy = ClipboardPolicy(),
         status_items: list[str] | None = None,
         bar_options: BarOptions = BarOptions(),
@@ -75,6 +77,7 @@ class Shell:
         presets: dict[str, Preset] | None = None,
         default_presets: dict[str, str | None] | None = None,
     ) -> None:
+        self.keys = keys
         self.catalogue = Catalogue()
         self.default_presets = default_presets or {}
         self.presets = presets or {}
@@ -103,7 +106,7 @@ class Shell:
         win.set_name("sidebar")
         win.set_visual(win.get_screen().get_rgba_visual())
         outputs.place(win, outputs.leftmost(win.get_display()))
-        self.rail = rail.Rail(win, self.catalogue, self.toggle, sidebar_options)
+        self.rail = rail.Rail(win, self.catalogue, self.toggle, sidebar_options, keys)
         self.sections = self.rail.sections
         win.add(self.rail)
         self.rail.show_all()
@@ -119,6 +122,7 @@ class Shell:
             self.action,
             status_items or [],
             options=bar_options,
+            keys=keys,
         )
         self.local_apps = LocalApps()
         self.ssh = Connections(self.pool, self.location_changed)
@@ -580,7 +584,7 @@ class Shell:
         # Check both before showing the dialog and on acceptance. Another
         # close may already have reserved the last remaining workspace.
         if not any(t is not task and t.id not in self.closing for t in self.catalogue.tasks):
-            self.notifications.error("Cannot close the last workspace", LAST_WORKSPACE)
+            self.notifications.error("Cannot close the last workspace", self.keys.last_workspace())
             return False
         if confirm:
             self.prompt = ConfirmClose(self, task)
@@ -824,6 +828,9 @@ def run(config: Path | None) -> None:
         shell = Shell(
             Path(tmp),
             policy,
+            keys=Keybindings(
+                settings.get("keybindings", DEFAULTS.labels), bool(os.getenv("ATOWM_NESTED"))
+            ),
             clipboard=ClipboardPolicy(**settings.get("clipboard", {})),
             status_items=settings.get("statusItems"),
             bar_options=BarOptions.from_settings(settings.get("topBar", {})),

@@ -2,6 +2,8 @@
 
 In long dialog lists, scroll to browse without changing the selection. Use **↑ ↓** to move one row or **Page Up / Page Down** to move one screenful.
 
+The shortcuts in this guide are defaults. [Change or disable them in NixOS](keybindings.md).
+
 ## Workspaces
 
 You start in a Home workspace with no windows open. Press **Super+Return** to open a terminal in your home directory. **Super+Shift+N** or **Super+N** followed by **Enter** creates another Home workspace. New workspaces start empty unless you choose a [preset](controllers.md#workspace-presets). Press **Shift+Enter** in the project picker to skip a preset once.
@@ -69,7 +71,7 @@ The sidebar starts collapsed on the leftmost monitor. Click the ribbed tab near 
 
 **Working** and **Snoozed** each show up to three rows when expanded. Scroll within either section to see the rest. On-screen workspaces count toward the limit. Short displays can show fewer rows. **Pinned** and **Active** use the available space.
 
-The toggle button and shortcut hints are both visible by default. Set `showToggleButton` to `false` to hide the tab in both states. **Super+B** still expands and collapses the sidebar. Set `showShortcutHints` to `false` to hide the four shortcuts at the bottom. **Super+/** still opens the full shortcut reference.
+The toggle button and shortcut hints are both visible by default. Set `showToggleButton` to `false` to hide the tab in both states. The sidebar shortcut (default **Super+B**) still works if assigned. Set `showShortcutHints` to `false` to hide the shortcut hints at the bottom. This leaves keyboard help (default **Super+/**) available if assigned.
 
 This NixOS example hides the button, keeps the hints and raises the row limit to five. Use a positive integer for the limit. Restart the session after rebuilding.
 

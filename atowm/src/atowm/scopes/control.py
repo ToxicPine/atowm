@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 from atowm_common.protocol import MAX_REQUEST_BYTES, NotPlaced, OutcomeUnknown
 
-from atowm.model import LAST_WORKSPACE, TASK_ACTIONS, Launch, Task
+from atowm.model import TASK_ACTIONS, Launch, Task
 from atowm.scopes.protocol import Request, parse_request
 
 if TYPE_CHECKING:
@@ -130,7 +130,7 @@ class Control:
                 return None
             if op == "close":
                 if not self.ui.close_workspace(task):
-                    raise ValueError(LAST_WORKSPACE)
+                    raise ValueError(self.ui.keys.last_workspace())
                 return None
             self.ui.change(task, op, req.get("value", ""))
             return task.section

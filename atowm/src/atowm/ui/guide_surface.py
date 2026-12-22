@@ -139,7 +139,7 @@ class GuideSurface(Gtk.Window):
                 branch.set_margin_start(6)
                 branch.set_spacing(self.heading.get_spacing())
                 self.heading.add(branch)
-        number = optical_label(str(index % 9 + 1), "workspaceNumber")
+        number = optical_label(self.ui.keys.badge(index % 9 + 1), "workspaceNumber")
         self.heading.pack_end(number, False, False, 0)
         self.heading.show_all()
 

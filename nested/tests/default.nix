@@ -8,6 +8,8 @@ let
   # Trace both sides of Sway. Its clients can reuse the host connection's
   # object IDs, so keep their own client-side logs out of the trace.
   traced = app.override (args: {
+    # Check that host-safe Alt alternatives follow a reassigned action.
+    keybindings = lib.optionalAttrs (host == "gnome") { controls = "Super+Y"; };
     atowm = symlinkJoin {
       name = "atowm-test-session";
       paths = [ args.atowm ];

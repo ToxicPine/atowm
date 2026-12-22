@@ -8,6 +8,7 @@ from math import tau
 import cairo
 from atowm_common.colors import rgb
 
+from atowm.keybindings import Keybindings
 from atowm.model import Catalogue
 from atowm.reading import Unavailable
 from atowm.status.capture import Source
@@ -16,7 +17,6 @@ from atowm.status.devices import device_state
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gtk
 from atowm.ui.motion import FEEDBACK, Transition, enabled
-from atowm.ui.shortcuts import DEVICES
 from atowm.ui.widgets import set_class
 
 INDICATORS = {
@@ -76,10 +76,13 @@ class CaptureControl(Device[bool]):
 
 
 class Lamp(glyphs.Icon):
-    def __init__(self, source: Source, catalogue: Catalogue, control: CaptureControl | None) -> None:
+    def __init__(
+        self, source: Source, catalogue: Catalogue, control: CaptureControl | None, keys: Keybindings
+    ) -> None:
         glyph, self.color = INDICATORS[source]
         super().__init__(glyph)
         self.source = source
+        self.keys = keys
         self.catalogue = catalogue
         self.control = control
         self.button: Gtk.Button | None = None
@@ -103,7 +106,7 @@ class Lamp(glyphs.Icon):
             self.button.set_sensitive(self.control.ready)
             action = self.control.action()
             if self.control.ready:
-                action += f"  ·  {DEVICES[self.source][0]}"
+                action = self.keys.hint(self.source.lower(), action)
             description = f"{action}\n{description}"
             off = self.control.enabled is False
             if self.off != off:

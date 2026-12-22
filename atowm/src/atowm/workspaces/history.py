@@ -172,8 +172,8 @@ class ConfirmClose(Overlay):
         body.add(label("Close every window here? Unsaved work may be lost."))
         if task.remote:
             body.add(label("This also closes remote windows in this workspace.", "path"))
-        if any(e.origin == task.id for e in ui.catalogue.history):
-            body.add(label("Reopen from History  ·  Super+R", "path"))
+        if ui.keys.first("history") and any(e.origin == task.id for e in ui.catalogue.history):
+            body.add(label(ui.keys.hint("history", "Reopen from History"), "path"))
         self.body.add(body)
         footer = box(spacing=8, style="actions")
         footer.pack_start(box(), True, True, 0)

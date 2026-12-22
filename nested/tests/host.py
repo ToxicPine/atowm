@@ -38,7 +38,7 @@ def kwin(action: str, name: str) -> None:
 
 
 Session = tuple[str, str, str]
-BELL_X = 860  # Centre of the inbox button at the initial 1120px width.
+BELL_X = 877  # Centre of the inbox button at the initial 1120px width.
 SUPER, ALT, SHIFT, ESCAPE = 0xFFEB, 0xFFE9, 0xFFE1, 0xFF1B
 
 
@@ -142,12 +142,28 @@ def check_input(session: Session, surface: str) -> None:
     # A completed drag leaves the pointer on the same part of the header.
     expect(r"wl_pointer#\d+\.enter\(\d+, wl_surface#\d+, 560\.0+, 15\.0+", mark)
     move(session, 0, 120)
+    # A new Home starts empty. Check the workspace transition before
+    # separately exercising the terminal shortcut.
+    (sock,) = runtime.glob("atowm-nested.*/sway-ipc.*.sock")
+
+    def focused() -> str:
+        workspaces = json.loads(subprocess.check_output(["swaymsg", "-s", str(sock), "-rt", "get_workspaces"]))
+        return next(w["name"] for w in workspaces if w["focused"])
+
+    previous = focused()
+    shortcut(session, SUPER, SHIFT, ord("n"))
+    deadline = time.monotonic() + 3
+    while focused() == previous:
+        if time.monotonic() >= deadline:
+            raise AssertionError("New Home shortcut did not switch workspaces")
+        time.sleep(0.05)
     terminal = r'set_app_id\("kitty"\)'
     for keys, event in [
         ((SUPER, ALT, ord("n")), '"atowm-create"'),
         ((SUPER, ord("i")), '"atowm-inbox"'),
         ((SUPER, ord("/")), '"atowm-help"'),
-        ((SUPER, SHIFT, ord("n")), terminal),
+        ((SUPER, ALT, ord("y")), '"atowm-controls"'),
+        ((SUPER, 0xFF0D), terminal),
         ((SUPER, 0xFF0D), terminal),
         ((SUPER, ALT, ord("d")), '"atowm-apps"'),
         ((SUPER, ALT, ord(" ")), '"atowm-switch"'),

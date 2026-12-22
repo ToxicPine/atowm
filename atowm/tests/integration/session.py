@@ -21,6 +21,7 @@ import cairo
 from atowm.clipboard.dialog import ClipboardDialog
 from atowm.clipboard.history import Policy as ClipboardPolicy
 from atowm.integrations.waterfall import NAME, PATH
+from atowm.keybindings import DEFAULTS, Keybindings
 from atowm.model import Catalogue, Launch, Task, Timer, terminal_command, uid
 from atowm.notifications.feed import Notice, Policy
 from atowm.notifications.inbox import Inbox
@@ -73,7 +74,6 @@ def pump(until: Callable[[], object], message: str, *, timeout: float = 10) -> N
 def exercise_clipboard() -> None:
     history = shell.clipboard
     assert history and not history.items
-    sway.command("bindsym --no-repeat Mod4+Shift+v nop atowm-clipboard")
     shortcut = ("-M", "logo", "-M", "shift", "-k", "v", "-m", "shift", "-m", "logo")
 
     def copy(data: bytes, mime: str = "text/plain") -> None:
@@ -1488,13 +1488,16 @@ def exercise_floating_toggle_row(sidebar: rail.Rail) -> None:
 
 
 def exercise_sidebar_options() -> None:
-    for button, hints in ((False, True), (True, False), (False, False)):
+    for button, hints, keys in (
+        (False, True, DEFAULTS), (True, False, DEFAULTS), (False, False, DEFAULTS),
+        (True, True, Keybindings({})), (False, True, Keybindings({})),
+    ):
         options = rail.Options(showToggleButton=button, showShortcutHints=hints)
         window = Gtk.Window(decorated=False)
         Layer.init_for_window(window)
         for edge in (Layer.Edge.LEFT, Layer.Edge.BOTTOM):
             Layer.set_anchor(window, edge, True)
-        sidebar = rail.Rail(window, Catalogue(), lambda: sidebar.collapse(sidebar.expanded), options)
+        sidebar = rail.Rail(window, Catalogue(), lambda: sidebar.collapse(sidebar.expanded), options, keys)
         window.add(sidebar)
         sidebar.show_all()
         try:
@@ -1504,7 +1507,7 @@ def exercise_sidebar_options() -> None:
             sidebar.collapse(False)
             assert sidebar.expanded
             last = next(w for w in reversed(sidebar.body.get_children()) if w.get_visible())
-            if hints:
+            if hints and keys.legend():
                 assert isinstance(last, Gtk.Box)
                 (legend,) = last.get_children()
                 assert legend.get_margin_start() == legend.get_margin_end()
@@ -4984,6 +4987,7 @@ with (
         status_items=["waterfall", "waterfall"],
         sidebar_options=rail.Options(maxDockedRows=2),
         clipboard=ClipboardPolicy(enable=True),
+        keys=Keybindings(json.loads(os.environ["TEST_KEYS"])),
     )
     assert "ATOWM_LOGIN_ANIMATION" not in os.environ
     report.assert_called_once_with("Could not save Home workspace", "Disk full")
