@@ -1,0 +1,95 @@
+# Keyboard shortcuts
+
+Set `programs.atowm.keybindings` in your NixOS configuration. Rebuild and
+restart the session. The [desktop guide](desktop.md) describes the defaults.
+Open keyboard help with **Super+/** to see your active shortcuts.
+
+```nix
+programs.atowm.keybindings = {
+  session = "Super+Shift+P";
+  launcher = [ "Super+D" "Alt+F2" ];
+  controls = "Super+C";
+  history = null;
+  previousTab = "Super+Left";
+};
+```
+
+Omit an action to keep its defaults. A string or nonempty list replaces the
+whole assignment. Above, `previousTab` keeps the arrow shortcut and drops
+**Super+[**. Use `null` to remove every shortcut for an action. Buttons and
+other ways to invoke the action keep working.
+
+Help shows all alternatives in order. Tooltips, guide badges and sidebar hints
+use the first. Disabled shortcuts disappear, including the entire hint panel
+if none of its four actions have bindings. The [sidebar settings](desktop.md#sidebar-and-monitors)
+control visibility independently. Keep a sidebar shortcut if you hide the toggle.
+
+## Names
+
+| Area | Action names |
+| --- | --- |
+| Launch | `new`, `home`, `terminal`, `launcher`, `horizontal`, `vertical`, `tab` |
+| Workspaces | `switch`, `back`, `previousWorkspace`, `nextWorkspace`, `closeWorkspace`, `history`, `recover` |
+| Numbered guides | `guideHold`, `workspaces`, `panes`, `tabs`, `workspace1` through `workspace9`, `nextPage` |
+| Focus | `previousTab`, `nextTab`, `focusParent`, `focusChild`, `focusLeft`, `focusDown`, `focusUp`, `focusRight` |
+| Windows | `closeWindow`, `fullscreen`, `floating`, `tabbed`, `stacking`, `split` |
+| Move and resize | `moveLeft`, `moveDown`, `moveUp`, `moveRight`, `resizeLeft`, `resizeDown`, `resizeUp`, `resizeRight` |
+| Desktop | `help`, `sidebar`, `controls`, `power` (power mode), `session`, `inbox`, `hideNotifications`, `microphone`, `camera`, `clipboard` |
+
+Use one key with optional **Super**, **Alt**, **Ctrl** and **Shift** modifiers.
+Letters, digits, F1–F35, punctuation, navigation keys and common media keys
+are supported. The [catalogue](../atowm/keybindings.nix) lists the accepted
+names and defaults. Key names ignore case. Use **Shift** explicitly.
+**Mod4**, **Mod1**, **Control**, **Return**, **Escape** and **slash** are
+accepted aliases. Use `"Super+backslash"` to avoid escaping a backslash in Nix.
+
+Nix checks the effective assignments, including generated chords. Reusing
+**Super+C** for the launcher conflicts with controls even if written as
+`"mod4+c"`. Move or disable controls in the same change. For example, swap two
+actions with `{ launcher = "Super+C"; controls = "Super+D"; }`.
+
+## Holds and nested sessions
+
+The compositor starts the workspace guide after 300 ms of holding **Super**
+alone. Set `guideHold = null;` to disable that gesture. Releasing **Super**
+still commits a selection after browsing, including a quick arrow chord.
+The three immediate guides, workspace steps, numbered selections and next page
+must include **Super** so they work while it is held. Arrows and Enter are
+reserved as the second key of each immediate guide. For example,
+`panes = "Super+U";` also moves the held pane guide's navigation to
+**Super+U+Arrows** and **Super+U+Enter**.
+
+The nested package adds **Alt** alternatives to Super chords that lack Alt.
+It shares the bare hold and release. Its `session` shortcut exits only the
+nested desktop. The standalone flake uses defaults. To share overrides, pass
+the same attribute set to both packages.
+
+```nix
+let
+  keys = { launcher = "Super+Y"; history = null; };
+in {
+  programs.atowm.keybindings = keys;
+  environment.systemPackages = [
+    (inputs.atowm.packages.${pkgs.stdenv.hostPlatform.system}.nested.override {
+      keybindings = keys;
+    })
+  ];
+}
+```
+
+## Scope and escape hatch
+
+The clipboard shortcut is active only with `clipboard.enable`. Waterfall
+keeps its own shortcuts. Its fixed keys participate in collision checks when
+enabled, and its live prompt preference yields to managed shortcuts.
+
+Dialog navigation stays local, including Enter, Escape, arrows, Tab, row
+numbers, form submission, clipboard actions and recovery choices. The greeter,
+remote terminal prompts and application accelerators keep their own controls.
+Title-bar clicks, the floating mouse modifier and the `atowm key` input
+command are independent of global keyboard shortcuts.
+
+Use `programs.atowm.extraSwayConfig` for custom commands, input settings or
+[preset shortcuts](controllers.md#workspace-presets). It is appended last.
+Raw Sway commands can override managed bindings and are outside collision
+checks and generated help. Use `keybindings` for changes to listed actions.

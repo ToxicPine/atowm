@@ -3,25 +3,39 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 import cairo
 from atowm_common.colors import accent
 
+from atowm.keybindings import Keybindings, Rows
 from atowm.model import SECTIONS, Catalogue, Task
 from atowm.theme import chrome
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.motion import RESIZE, Transition, ease_in_out, enabled
-from atowm.ui.shortcuts import LEGEND
-from atowm.ui.widgets import ActionMenu, TextLines, box, label, optical_label, set_class
+from atowm.ui.widgets import ActionMenu, TextLines, box, clipped_label, label, optical_label, set_class
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
 
 WIDTH = 244
-DEFAULT_DOCKED_ROWS = 3
+
+
+@dataclass(frozen=True, kw_only=True)
+class Options:
+    maxDockedRows: int = 3
+    showToggleButton: bool = True
+    showShortcutHints: bool = True
+
+    def __post_init__(self) -> None:
+        if type(self.maxDockedRows) is not int or self.maxDockedRows < 1:
+            raise ValueError("sidebar.maxDockedRows must be a positive integer")
+        if not isinstance(self.showToggleButton, bool):
+            raise ValueError("sidebar.showToggleButton must be a boolean")
+        if not isinstance(self.showShortcutHints, bool):
+            raise ValueError("sidebar.showShortcutHints must be a boolean")
 
 
 class Monitors:
@@ -50,8 +64,9 @@ class Monitors:
 class RailBody(Gtk.Box):
     """Paint the frame in one coordinate space, under the native GTK controls."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, floating_grip: bool = False) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        self.content_inset = chrome.GRIP_WIDTH - chrome.RIM if floating_grip else 0
         self.set_size_request(WIDTH, -1)
         self.get_style_context().add_class("rail")
         self._headers: list[Gtk.Widget] = []
@@ -101,16 +116,17 @@ class RailBody(Gtk.Box):
                 above=y - bands[i - 1][2] if i else None,
                 below=bands[i + 1][1] - end if i + 1 < len(bands) else None,
                 hover=bool(header.get_state_flags() & Gtk.StateFlags.PRELIGHT),
+                count_inset=self.content_inset,
             )
             cr.restore()
 
 
-def grip(toggle: Callable[[], None], *, collapsed: bool) -> Gtk.Button:
+def grip(toggle: Callable[[], None], keys: Keybindings, *, collapsed: bool) -> Gtk.Button:
     action = "Expand sidebar" if collapsed else "Collapse sidebar"
     button = Gtk.Button()
     button.get_style_context().add_class("grip")
     button.set_size_request(chrome.GRIP_WIDTH, chrome.GRIP_HEIGHT)
-    button.set_tooltip_text(f"{action}  ·  Super+B")
+    button.set_tooltip_text(keys.hint("sidebar", action))
     button.get_accessible().set_name(action)
     button.connect("clicked", lambda _: toggle())
     button.connect("draw", chrome.grip, collapsed)
@@ -133,25 +149,31 @@ def footer_trim(*docked: Gtk.Widget) -> Gtk.DrawingArea:
     return trim
 
 
-def footer(toggle: Gtk.Button) -> Gtk.Overlay:
-    area = Gtk.Overlay()
+def footer(toggle: Gtk.Button | None, hints: Rows) -> Gtk.Widget:
     base = box(style="grain")
     base.set_margin_end(chrome.RIM)
     legend = TextLines("legend")
+    notched = toggle is not None
+    set_class(legend, "notched", notched)
     legend.set_margin_start(6)
-    legend.set_margin_end(4)
+    legend.set_margin_end(4 if notched else 6)
     legend.set_margin_top(6)
     legend.set_margin_bottom(6)
-    legend.connect("draw", chrome.hints)
-    for shortcut, title in LEGEND:
+    legend.connect("draw", chrome.hints, notched)
+    if notched:
+        legend.set_size_request(-1, chrome.GRIP_HEIGHT)
+    for shortcut, title in hints:
         row = box(spacing=7)
         row.add(label(title))
         rule = Gtk.Separator()
         rule.set_valign(Gtk.Align.CENTER)
         row.pack_start(rule, True, True, 0)
-        row.add(label(shortcut, "shortcut"))
+        row.add(clipped_label(shortcut, "shortcut", 15))
         legend.add(row)
     base.pack_start(legend, True, True, 0)
+    if toggle is None:
+        return base
+    area = Gtk.Overlay()
     area.add(base)
     toggle.set_halign(Gtk.Align.END)
     toggle.set_valign(Gtk.Align.CENTER)
@@ -163,32 +185,56 @@ class Rail(Gtk.Stack):
     """Only the expanded rail reserves space. The closed tab is its own small surface."""
 
     def __init__(
-        self, window: Gtk.Window, catalogue: Catalogue, toggle: Callable[[], None], max_docked_rows: int
+        self,
+        window: Gtk.Window,
+        catalogue: Catalogue,
+        toggle: Callable[[], None],
+        options: Options,
+        keys: Keybindings,
     ) -> None:
         super().__init__()
         self.window = window
         self.set_homogeneous(False)
-        self.body = RailBody()
-        self.sections = {name: Section(name, catalogue, max_docked_rows) for name in SECTIONS}
+        hints = keys.legend() if options.showShortcutHints else ()
+        self.body = RailBody(floating_grip=options.showToggleButton and not hints)
+        self.sections = {name: Section(name, catalogue, options.maxDockedRows) for name in SECTIONS}
         for name, group in self.sections.items():
             self.body.add_section(group, group.header, expand=name == "Active")
-        self.handle = grip(toggle, collapsed=False)
-        self.body.add(footer_trim(self.sections["Working"], self.sections["Snoozed"]))
-        self.body.add(footer(self.handle))
-        self.add_named(self.body, "open")
-        self.edge = grip(toggle, collapsed=True)
-        self.add_named(self.edge, "collapsed")
+        self.handle = grip(toggle, keys, collapsed=False) if options.showToggleButton else None
+        opened: Gtk.Widget = self.body
+        if hints:
+            self.body.add(footer_trim(self.sections["Working"], self.sections["Snoozed"]))
+            self.body.add(footer(self.handle, hints))
+        elif self.handle is not None:
+            # Keep counts and task menus clear. The scrollbar runs behind the grip.
+            for section in self.sections.values():
+                section.count.set_margin_end(self.body.content_inset)
+            opened = Gtk.Overlay()
+            opened.add(self.body)
+            self.handle.set_halign(Gtk.Align.END)
+            self.handle.set_valign(Gtk.Align.END)
+            self.handle.set_margin_bottom(10)
+            opened.add_overlay(self.handle)
+        self.add_named(opened, "open")
+        self.edge = grip(toggle, keys, collapsed=True) if options.showToggleButton else None
+        if self.edge is not None:
+            self.add_named(self.edge, "collapsed")
+
+    @property
+    def expanded(self) -> bool:
+        return self.window.get_visible() and self.get_visible_child_name() == "open"
 
     def collapse(self, collapsed: bool) -> None:
         Layer.set_exclusive_zone(self.window, -1 if collapsed else WIDTH)
         Layer.set_anchor(self.window, Layer.Edge.TOP, not collapsed)
         Layer.set_margin(self.window, Layer.Edge.BOTTOM, 10 if collapsed else 0)
-        self.set_visible_child_name("collapsed" if collapsed else "open")
+        if self.edge is not None:
+            self.set_visible_child_name("collapsed" if collapsed else "open")
+        self.window.set_visible(not collapsed or self.edge is not None)
 
 
 def task_actions(ui: Shell, task: Task) -> ActionMenu:
     actions = ActionMenu("Task actions")
-    actions.menu.set_property("rect-anchor-dx", chrome.RIM)
     actions.add_action(
         "Unpin" if task.pinned else "Pin", glyphs.PIN, lambda: ui.edit_workspace(task, "pin")
     )
@@ -222,13 +268,19 @@ class Row(Gtk.Box):
         self.gutter.set_size_request(3, -1)
         self.add(self.gutter)
         content = Gtk.Overlay()
+        # Inset the labels and menu trigger without shrinking the row's hit area.
+        inset = ui.rail.body.content_inset
+        details = ui.activity.content(task)
+        details.set_margin_end(inset)
         self.open_button = Gtk.Button()
-        self.open_button.add(ui.activity.content(task))
+        self.open_button.add(details)
         self.open_button.connect("clicked", lambda _: ui.open(task))
         content.add(self.open_button)
         self.actions = task_actions(ui, task)
         self.actions.set_halign(Gtk.Align.END)
         self.actions.set_valign(Gtk.Align.START)
+        self.actions.set_margin_end(inset)
+        self.actions.menu.set_property("rect-anchor-dx", chrome.RIM + inset)
         # Keep the project line outside the menu's anchor rectangle.
         self.actions.set_margin_top(27)
         content.add_overlay(self.actions)

@@ -34,7 +34,9 @@ class Selector:
         choose: Callable[[str | None], None],
         browse: Callable[[Gtk.Button], None],
         on_select: Callable[[str | None], None],
+        home_hint: str,
     ) -> None:
+        self.home_hint = home_hint
         self.on_select = on_select
         self.projects = projects
         self.ssh = ssh
@@ -95,7 +97,7 @@ class Selector:
             return RemoteLocation(remote, self.ssh if path in self.projects else None)
         inner = box(spacing=10)
         name = "Home" if path is None else Path(path).name or path
-        detail = "~   ·   Super+Shift+N" if path is None else short_path(path)
+        detail = self.home_hint if path is None else short_path(path)
         if path and path.startswith("ssh://"):
             name = "Remote workspace"
         elif path is not None and path not in self.projects:

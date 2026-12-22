@@ -147,6 +147,8 @@ stays available.
 For a full workstation or a fresh install on x86-64 or Arm64, see the
 [workstation guide](docs/workstation.md).
 
+[Configure keyboard shortcuts](docs/keybindings.md) with `programs.atowm.keybindings`.
+
 ### Optional features
 
 atowm installs Kitty with the [atowm theme](docs/desktop.md#kitty-and-nushell).

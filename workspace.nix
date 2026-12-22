@@ -31,6 +31,8 @@ in (callPackage pyproject-nix.build.packages {
     atowm = (member prev.atowm ./atowm).overrideAttrs (old: {
       preBuild = (old.preBuild or "") + ''
         cp ${callPackage ./art/notice.nix { }}/*.png src/atowm/theme/art/
+        cp ${builtins.toFile "keybindings.json" (builtins.toJSON
+          (import ./atowm/keybindings.nix { inherit lib; }).labels)} src/atowm/keybindings.json
       '';
     });
     atowm-codex = member prev.atowm-codex ./codex;

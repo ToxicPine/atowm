@@ -78,8 +78,8 @@
   box-shadow: 0 1px @enamelEdge;
 }
 .rail .selected .elapsed { box-shadow: 0 1px @glassEdge; }
-/* Center the text between the left bevel and the straight part of the grip notch. */
-.rail .legend { padding: 10px 20px 10px 10px; }
+.rail .legend { padding: 10px; }
+.rail .legend.notched { padding-right: 20px; }
 .legend label {
   color: @glassText; text-shadow: 0 1px @glassDeep;
 }

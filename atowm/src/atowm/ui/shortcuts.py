@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING
 
 from atowm_common.gtk import wrap_body
 
-from atowm.status.capture import Source
+from atowm.keybindings import HELP, LAUNCH, Keybindings, Rows
 from atowm.ui.bindings import Gdk, Gtk
 from atowm.ui.overlay import Overlay, VerticalScroll
 from atowm.ui.widgets import KeyHints, box, clipped_label
@@ -16,121 +15,130 @@ if TYPE_CHECKING:
     from atowm.session.shell import Shell
     from atowm.status.item import Shortcuts
 
-LAUNCH = (
-    ("Super+N", "Workspace"),
-    ("Super+Enter", "Terminal"),
-    ("Super+D", "Apps"),
-)
-HELP = ("Super+/", "Help")
-LEGEND = (*LAUNCH, HELP)
-DEVICES = {
-    Source.MIC: ("Super+M", "Mute / unmute default microphone"),
-    Source.CAMERA: ("Super+V", "Enable / disable cameras"),
-}
 
-LEFT = (
-    (
-        "Workspaces",
-        (
-            ("Super+↑ / ↓", "Browse workspaces"),
-            ("Super+Space", "Search workspaces"),
-            ("Super+1–9", "Jump by number"),
-            ("Super+Tab", "Previous workspace"),
-            ("Super+Shift+Q", "Close workspace…"),
-        ),
-    ),
-    (
-        "Numbered guides",
-        (
-            ("Hold Super", "Show workspace numbers"),
-            ("Super+G", "Workspace guide"),
-            ("Super+P", "Pane guide"),
-            ("Super+Backtick", "Tab guide"),
-        ),
-    ),
-    (
-        "Guide controls",
-        (
+def reference(keys: Keybindings) -> tuple[tuple[Shortcuts, ...], tuple[Shortcuts, ...]]:
+    rows = keys.rows
+    numbers = rows(*((f"workspace{i}", f"Select number {i}") for i in range(1, 10)))
+    # Collapse a complete consecutive run only when every digit still agrees.
+    if len(numbers) == 9 and all(
+        keys.labels[f"workspace{i}"] == [numbers[0][0][:-1] + str(i)] for i in range(1, 10)
+    ):
+        numbers = ((numbers[0][0] + "–9", "Select by number"),)
+    hold = keys.first("guideHold")
+    guides = rows(("workspaces", "Workspace guide"), ("panes", "Pane guide"), ("tabs", "Tab guide"))
+    steps = rows(
+        ("previousWorkspace", "Browse previous workspace"), ("nextWorkspace", "Browse next workspace")
+    )
+    navigation: Rows = ()
+    if guides:
+        navigation = (
             ("Arrows", "Browse with guide keys held"),
             ("Enter", "Select with guide keys held"),
-            ("1–9", "Select by number"),
-            ("0", "Next page"),
+        )
+    if hold or guides or steps:
+        navigation += (
+            *rows(("nextPage", "Next page")),
             ("Release Super", "Switch after browsing"),
             ("Esc", "Cancel selection"),
-        ),
-    ),
-    (
-        "Terminals",
+        )
+    left = (
         (
-            ("Super+\\", "Open beside"),
-            ("Super+−", "Open below"),
-            ("Super+T", "Open in a tab"),
+            "Workspaces",
+            (
+                *steps,
+                *rows(
+                    ("switch", "Search workspaces"),
+                    ("back", "Previous workspace"),
+                    ("closeWorkspace", "Close workspace…"),
+                ),
+                *numbers,
+            ),
         ),
-    ),
-    (
-        "Launch",
+        ("Numbered guides", (((f"Hold {hold}", "Show workspace numbers"),) if hold else ()) + guides),
+        ("Guide controls", navigation),
         (
-            *LAUNCH,
-            ("Super+Shift+N", "Home workspace"),
-            ("Super+R", "Workspace history"),
-            ("Super+Shift+R", "Recover remote windows"),
+            "Terminals",
+            rows(("horizontal", "Open beside"), ("vertical", "Open below"), ("tab", "Open in a tab")),
         ),
-    ),
-    ("Devices", tuple(DEVICES.values())),
-)
+        (
+            "Launch",
+            rows(
+                *LAUNCH,
+                ("home", "Home workspace"),
+                ("history", "Workspace history"),
+                ("recover", "Recover remote windows"),
+            ),
+        ),
+        (
+            "Devices",
+            rows(
+                ("microphone", "Mute / unmute default microphone"),
+                ("camera", "Enable / disable cameras"),
+            ),
+        ),
+    )
 
-RIGHT = (
-    (
-        "Focus and tabs",
+    def directions(action: str, title: str) -> Rows:
+        names = ("Left", "Down", "Up", "Right")
+        group = rows(*((action + d, f"{title} {d.lower()}") for d in names))
+        if len(group) == 4 and all(len(keys.labels[action + d]) == 1 for d in names):
+            prefix = group[0][0].removesuffix("Left")
+            if all(key == prefix + d for (key, _), d in zip(group, names, strict=True)):
+                return ((prefix + "Arrows", title),)
+        return group
+
+    right = (
         (
-            ("Super+← or Super+[", "Previous tab"),
-            ("Super+→ or Super+]", "Next tab"),
-            ("Super+H J K L", "Focus left, down, up, right"),
-            ("Super+A", "Focus parent container"),
-            ("Super+Z", "Focus child container"),
+            "Focus and tabs",
+            (
+                *rows(("previousTab", "Previous tab"), ("nextTab", "Next tab")),
+                *directions("focus", "Focus"),
+                *rows(
+                    ("focusParent", "Focus parent container"), ("focusChild", "Focus child container")
+                ),
+            ),
         ),
-    ),
-    (
-        "Layouts",
         (
-            ("Super+W", "Tabbed layout"),
-            ("Super+S", "Stacked layout"),
-            ("Super+E", "Toggle split direction"),
+            "Layouts",
+            rows(
+                ("tabbed", "Tabbed layout"),
+                ("stacking", "Stacked layout"),
+                ("split", "Toggle split direction"),
+            ),
         ),
-    ),
-    (
-        "Windows",
         (
-            ("Super+Shift+Arrows", "Move window"),
-            ("Super+Ctrl+Arrows", "Resize window"),
-            ("Super+Shift+Space", "Toggle floating"),
-            ("Super+F", "Toggle fullscreen"),
-            ("Super+Q", "Close window"),
+            "Windows",
+            (
+                *directions("move", "Move window"),
+                *directions("resize", "Resize window"),
+                *rows(
+                    ("floating", "Toggle floating"),
+                    ("fullscreen", "Toggle fullscreen"),
+                    ("closeWindow", "Close window"),
+                ),
+            ),
         ),
-    ),
-    (
-        "Session",
         (
-            HELP,
-            ("Super+C", "System controls"),
-            ("Super+Shift+B", "Power mode"),
-            ("Super+I", "Notifications"),
-            ("Super+Esc", "Hide previews"),
-            ("Super+B", "Toggle sidebar"),
-            ("Super+Shift+E", "Exit nested desktop" if os.getenv("ATOWM_NESTED") else "Power & session"),
+            "Session",
+            rows(
+                HELP,
+                ("controls", "System controls"),
+                ("power", "Power mode"),
+                ("inbox", "Notifications"),
+                ("hideNotifications", "Hide previews"),
+                ("sidebar", "Toggle sidebar"),
+                ("session", "Exit nested desktop" if keys.nested else "Power & session"),
+            ),
         ),
-    ),
-)
+    )
+    return left, right
+
 
 CLIPBOARD = (
-    "Clipboard",
-    (
-        ("Super+Shift+V", "Search clipboard history"),
-        ("Ctrl+↑ ↓", "Scroll clip preview"),
-        ("Ctrl+P", "Pin or unpin selection"),
-        ("Ctrl+Shift+P", "Pause or resume history"),
-        ("Ctrl+Shift+Delete", "Clear history…"),
-    ),
+    ("Ctrl+↑ ↓", "Scroll clip preview"),
+    ("Ctrl+P", "Pin or unpin selection"),
+    ("Ctrl+Shift+P", "Pause or resume history"),
+    ("Ctrl+Shift+Delete", "Clear history…"),
 )
 
 
@@ -149,7 +157,11 @@ def section(shortcuts: Shortcuts) -> Gtk.Box:
         wrap_body(action)
         action.set_lines(2)
         row.pack_start(action, True, True, 0)
-        combo = clipped_label(keys, "combo", 22)
+        combo = box(True, 2)
+        for shortcut in keys.splitlines():
+            item = clipped_label(shortcut, "combo", 22)
+            item.set_xalign(1)
+            combo.add(item)
         combo.set_valign(Gtk.Align.CENTER)
         row.add(combo)
         group.add(row)
@@ -166,16 +178,20 @@ class Help(Overlay):
         self.scroll.get_style_context().add_class("helpScroll")
         self.scroll.set_propagate_natural_height(True)
 
-        right = RIGHT + tuple(item.shortcuts for item in ui.bars.items.values() if item.shortcuts)
+        left, right = reference(ui.keys)
+        right += tuple(item.shortcuts for item in ui.bars.items.values() if item.shortcuts)
         if ui.clipboard:
-            right += (CLIPBOARD,)
+            right += (
+                ("Clipboard", (*ui.keys.rows(("clipboard", "Search clipboard history")), *CLIPBOARD)),
+            )
         columns = box(spacing=32, style="fields")
         self.columns = columns
         self.refit()
-        for groups in (LEFT, right):
+        for groups in (left, right):
             column = box(True, spacing=16)
             for group in groups:
-                column.add(section(group))
+                if group[1]:
+                    column.add(section(group))
             columns.pack_start(column, True, True, 0)
         self.scroll.add(columns)
         self.body.add(self.scroll)
