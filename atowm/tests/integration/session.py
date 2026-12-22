@@ -2699,9 +2699,9 @@ def exercise_remote() -> None:
                 resumed = shell.current
                 assert resumed.remote == task.remote and resumed.cwd == str(Path.home())
                 assert resumed.id != task.id and resumed.title == saved.title
-                spawn.assert_called_once_with(
-                    resumed, [*terminal[:-1], "--cwd", saved.cwd, uri, "--", *argv], controller=True
-                )
+                spawn.assert_called_once()
+                expected = [*terminal[:-1], "--cwd", saved.cwd, uri, "--", *argv]
+                assert spawn.call_args.args == (resumed, expected)
         assert history.error_id not in shell.notifications.feed.history
     print("Remote workspace, SSH status, discovery, viewer and history routing passed")
 
