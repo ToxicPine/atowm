@@ -28,7 +28,7 @@ in runCommand launcher {
   Name=${title}
   Exec=${launcher}
   Terminal=true
-  Icon=utilities-terminal
+  Icon=${spec.icon or "utilities-terminal"}
   Categories=Development;ConsoleOnly;
   X-Atowm-RemoteBackend=true
   EOF
