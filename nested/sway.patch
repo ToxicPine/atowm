@@ -192,12 +192,12 @@
 @@ -111,4 +111,5 @@
  sway_cmd cmd_atowm_input;
 +sway_cmd cmd_atowm_nested_fullscreen;
+ sway_cmd cmd_atowm_origin;
  sway_cmd cmd_atowm_place;
  sway_cmd cmd_atowm_reserve;
- sway_cmd cmd_atowm_resize;
 --- a/sway/commands.c
 +++ b/sway/commands.c
-@@ -117,4 +117,5 @@
+@@ -118,4 +118,5 @@
  	{ "atowm_controllers", cmd_atowm_controllers },
  	{ "atowm_input", cmd_atowm_input },
 +	{ "atowm_nested_fullscreen", cmd_atowm_nested_fullscreen },

@@ -1,0 +1,133 @@
+--- a/include/sway/config.h
++++ b/include/sway/config.h
+@@ -580,6 +580,7 @@ struct sway_config {
+ 		struct border_colors placeholder;
+ 		float background[4];
+ 	} border_colors;
++	struct border_colors atowm_origin_colors[4];
+ 
+ 	bool has_focused_tab_title;
+ 
+--- a/include/sway/tree/container.h
++++ b/include/sway/tree/container.h
+@@ -80,6 +80,7 @@ struct sway_container {
+ 		struct sway_text_node *title_text;
+ 		struct sway_text_node *marks_text;
+ 	} title_bar;
++	struct atowm_origin *atowm_origin;  // Where the window was launched.
+ 
+ 	struct {
+ 		struct wlr_scene_tree *tree;
+--- a/sway/ipc-json.c
++++ b/sway/ipc-json.c
+@@ -12,6 +12,7 @@
+ #include "log.h"
+ #include "sway/config.h"
+ #include "sway/ipc-json.h"
++#include "sway/origin.h"
+ #include "sway/server.h"
+ #include "sway/tree/container.h"
+ #include "sway/tree/view.h"
+@@ -593,6 +594,11 @@ static void ipc_json_describe_view(struct sway_container *c, json_object *object
+ 	bool visible = view_is_visible(c->view);
+ 	json_object_object_add(object, "visible", json_object_new_boolean(visible));
+ 
++	json_object *origin = atowm_origin_describe(c);
++	if (origin) {
++		json_object_object_add(object, "atowm_origin", origin);
++	}
++
+ 	bool has_titlebar = c->title_bar.tree->node.enabled;
+ 	struct wlr_box window_box = {
+ 		c->pending.content_x - c->pending.x,
+--- a/sway/tree/container.c
++++ b/sway/tree/container.c
+@@ -13,6 +13,7 @@
+ #include "sway/input/input-manager.h"
+ #include "sway/input/seat.h"
+ #include "sway/ipc-server.h"
++#include "sway/origin.h"
+ #include "sway/scene_descriptor.h"
+ #include "sway/sway_text_node.h"
+ #include "sway/output.h"
+@@ -285,6 +286,7 @@ void container_update(struct sway_container *con) {
+ 		sway_text_node_set_color(con->title_bar.marks_text, colors->text);
+ 		sway_text_node_set_background(con->title_bar.marks_text, colors->background);
+ 	}
++	atowm_origin_paint(con, colors == &config->border_colors.focused);
+ }
+ 
+ void container_update_itself_and_parents(struct sway_container *con) {
+@@ -322,6 +324,8 @@ void container_arrange_title_bar(struct sway_container *con) {
+ 	enum alignment title_align = config->title_align;
+ 	int marks_buffer_width = 0;
+ 	int width = con->title_width;
++	int origin = atowm_origin_fit(con);
++	int room = width - origin - (origin ? config->titlebar_border_thickness : 0);
+ 	int height = container_titlebar_height();
+ 
+ 	pixman_region32_t text_area;
+@@ -335,13 +339,13 @@ void container_arrange_title_bar(struct sway_container *con) {
+ 		if (title_align == ALIGN_RIGHT) {
+ 			h_padding = config->titlebar_h_padding;
+ 		} else {
+-			h_padding = width - config->titlebar_h_padding - marks_buffer_width;
++			h_padding = room - config->titlebar_h_padding - marks_buffer_width;
+ 		}
+ 
+ 		h_padding = MAX(h_padding, config->titlebar_h_padding);
+ 
+ 		int alloc_width = MIN((int)node->width,
+-			width - h_padding - config->titlebar_h_padding);
++			room - h_padding - config->titlebar_h_padding);
+ 		alloc_width = MAX(alloc_width, 0);
+ 
+ 		sway_text_node_set_max_width(node, alloc_width);
+@@ -357,9 +361,9 @@ void container_arrange_title_bar(struct sway_container *con) {
+ 
+ 		int h_padding;
+ 		if (title_align == ALIGN_RIGHT) {
+-			h_padding = width - config->titlebar_h_padding - node->width;
++			h_padding = room - config->titlebar_h_padding - node->width;
+ 		} else if (title_align == ALIGN_CENTER) {
+-			h_padding = ((int)width - marks_buffer_width - node->width) >> 1;
++			h_padding = (room - marks_buffer_width - node->width) >> 1;
+ 		} else {
+ 			h_padding = config->titlebar_h_padding;
+ 		}
+@@ -367,7 +371,7 @@ void container_arrange_title_bar(struct sway_container *con) {
+ 		h_padding = MAX(h_padding, config->titlebar_h_padding);
+ 
+ 		int alloc_width = MIN((int) node->width,
+-			width - h_padding - config->titlebar_h_padding);
++			room - h_padding - config->titlebar_h_padding);
+ 		alloc_width = MAX(alloc_width, 0);
+ 
+ 		sway_text_node_set_max_width(node, alloc_width);
+@@ -405,6 +409,11 @@ void container_arrange_title_bar(struct sway_container *con) {
+ 	pixman_region32_init_rect(&border, 0, 0, width, height);
+ 	pixman_region32_subtract(&border, &border, &background);
+ 
++	if (origin) {
++		int x = width - right - origin;
++		atowm_origin_place(con, x, top, height - rule);
++		pixman_region32_union_rect(&text_area, &text_area, x, 0, origin, height);
++	}
+ 	pixman_region32_subtract(&background, &background, &text_area);
+ 	pixman_region32_fini(&text_area);
+ 
+@@ -468,6 +477,7 @@ void container_update_title_bar(struct sway_container *con) {
+ 	if (!con->formatted_title) {
+ 		return;
+ 	}
++	atowm_origin_erase(con);
+ 
+ 	struct border_colors *colors = container_get_current_colors(con);
+ 
+@@ -502,5 +512,6 @@ void container_destroy(struct sway_container *con) {
+ 	free(con->title);
+ 	free(con->formatted_title);
+ 	free(con->title_format);
++	atowm_origin_destroy(con);
+ 	list_free(con->pending.children);
+ 	list_free(con->current.children);

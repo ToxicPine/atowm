@@ -13,10 +13,21 @@ from typing import Any, Literal, TypedDict, overload
 from atowm_common.protocol import OutcomeUnknown
 
 
+class OriginTag(TypedDict):
+    """Where a window came from, as shown at the end of its title."""
+
+    open: bool
+    label: str
+    named: bool  # False once only the arrow fits.
+    visible: bool
+    rect: dict[str, int]
+
+
 class Node(TypedDict, total=False):
     id: int
     pid: int
     atowm_close_id: int
+    atowm_origin: OriginTag
     type: str
     layout: str
     name: str

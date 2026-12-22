@@ -5,6 +5,7 @@ from __future__ import annotations
 import ipaddress
 import os
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Literal
@@ -41,12 +42,12 @@ class Target:
         return cls(user + host, parts.port, path)
 
     @classmethod
-    def from_environment(cls) -> Target | None:
-        destination = os.getenv("ATOWM_SSH_DESTINATION")
+    def from_environment(cls, variables: Mapping[str, str] = os.environ) -> Target | None:
+        destination = variables.get("ATOWM_SSH_DESTINATION")
         if not destination:
             return None
-        port = os.getenv("ATOWM_SSH_PORT")
-        target = cls(destination, int(port) if port else None, os.getenv("ATOWM_REMOTE_PATH", ""))
+        port = variables.get("ATOWM_SSH_PORT")
+        target = cls(destination, int(port) if port else None, variables.get("ATOWM_REMOTE_PATH", ""))
         # Accept only what a workspace address can express.
         if cls.parse(target.uri) != target:
             raise ValueError("Invalid SSH workspace environment")
