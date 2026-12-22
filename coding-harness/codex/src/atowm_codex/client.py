@@ -11,13 +11,13 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
+from atowm_harness.activity import Reporter
 from atowm_viewer import Target, ssh_environment
 from websockets.asyncio.client import unix_connect
 from websockets.asyncio.connection import Connection
 from websockets.asyncio.server import unix_serve
 from websockets.exceptions import ConnectionClosed
 
-from .activity import Reporter
 from .hooks import ConnectionState, Hooks
 
 

@@ -1,10 +1,7 @@
-{ lib, runCommand, makeWrapper, bash, openssh, pythonSet, codex }:
+{ lib, callPackage, runCommand, makeWrapper, bash, openssh, pythonSet, codex }:
 let
   env = pythonSet.mkVirtualEnv "atowm-codex-env" { atowm-codex = [ ]; };
-  opencode = runCommand "atowm-opencode" { nativeBuildInputs = [ makeWrapper ]; } ''
-    makeWrapper ${env}/bin/python "$out/bin/atowm-opencode" \
-      --add-flags "-I -m atowm_codex.opencode" --prefix PATH : "${lib.makeBinPath [ openssh ]}"
-  '';
+  opencode = callPackage ../opencode/legacy.nix { inherit pythonSet; };
 in runCommand "atowm-codex" {
   nativeBuildInputs = [ makeWrapper ];
   passthru = { inherit env codex opencode; };
