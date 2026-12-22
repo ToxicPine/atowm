@@ -299,9 +299,17 @@ Press **Super+/** for keyboard shortcuts, including enabled integrations. Use **
 
 Hold **Super** for 300 ms to reveal numbered workspaces, even with the sidebar hidden. Press **↑/↓** to browse. You can start moving immediately with **Super+↑/↓**. Release **Super** to switch, or press **Esc** while holding it to cancel. A hold without movement leaves the current workspace alone.
 
-The guide dims each window from border to border, including its title bar. App icons stay centered over the window contents. Windows stop taking input until the guide closes. The top bar shows the highlighted workspace’s status, name, project and linked worktree branch on the left. Its number replaces the clock and indicators on the right.
+The guide dims each window from border to border, including its title bar. App icons stay centered over the window contents, with the app’s name below when there’s room. Windows stop taking input until the guide closes. The top bar shows the highlighted workspace’s status, name, project and linked worktree branch on the left. Its number replaces the clock and indicators on the right.
 
 **Super+G**, **Super+P** and **Super+Backtick** open the workspace, pane and tab guides immediately. Keep **Super** down to browse. **1–9** selects a target and **0** moves to the next page. Outside the guide, **Super+1–9** goes straight to a workspace on the first page.
+
+### Windows from another workspace
+
+Move a window to another workspace and the end of its title bar names the one it came from. If two workspaces share a title, the project comes first, as in `atowm / Review`. The name shortens as the title bar narrows, then leaves just the **↳** arrow.
+
+Hold **Super** and the arrow becomes the number that takes you there. The name also appears under the app’s icon, which covers fullscreen windows and apps that draw their own title bar. Browse to a workspace to highlight its windows.
+
+If that workspace has closed, a gray tag shows the folder the app is still running in, with the device for an SSH project. Hold **Super** to see the linked worktree’s branch as well. Apps started by a system service can lack this information and show no tag. The tag never affects [which controller can use the window](controllers.md).
 
 | Shortcut | Action |
 | --- | --- |
@@ -337,6 +345,8 @@ In the [nested desktop](../nested/README.md), **Super+Shift+E** still exits the 
 ## Close and reopen
 
 **Super+Shift+Q** asks for confirmation before closing the workspace. As in Power & session, **Cancel** starts focused. Press **Tab** or **→** and then **Enter** to confirm. If this is the last workspace, atowm asks you to create another first. Closing a visible workspace on another monitor keeps focus where it is and leaves a Home workspace on that monitor.
+
+Closing affects the windows in the workspace now. The dialog names any that came from another workspace, and any launched here that will stay open elsewhere.
 
 If a window remains open, finish saving and try again. Branches and worktrees stay on disk.
 

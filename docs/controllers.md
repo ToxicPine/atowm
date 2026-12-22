@@ -178,7 +178,7 @@ The controller is responsible for restoring its conversation or application stat
 
 **Use trusted applications and agents.** The broker limits its own commands to the controller’s workspace. All processes still run as the same Unix user with ordinary access to that user's filesystem, session bus and discoverable sockets. A malicious process could bypass the broker. Use a separate OS account or VM for untrusted code.
 
-Run these commands from the controller in your workspace. Choose a window’s numeric `id` from `atowm windows`, including windows in hidden tabs.
+Run these commands from the controller in your workspace. Choose a window’s numeric `id` from `atowm windows`, including windows in hidden tabs. A window from another workspace also has `atowm_origin`, with that workspace’s title in `label`. If `open` is false, the workspace has closed and `label` is its folder.
 
 ```sh
 atowm windows
