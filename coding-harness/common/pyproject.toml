@@ -1,0 +1,13 @@
+[project]
+name = "atowm-harness"
+version = "0.1.0"
+description = "Shared workspace activity and SSH reporting for coding agents"
+requires-python = ">=3.13"
+dependencies = ["atowm-tools", "atowm-viewer"]
+
+[project.optional-dependencies]
+opencode = ["json5==0.13.0"]
+
+[build-system]
+requires = ["uv_build>=0.10,<0.12"]
+build-backend = "uv_build"

@@ -7,8 +7,7 @@ from typing import Any
 from uuid import UUID
 
 from atowm_common import DEFAULT_TERMINAL
-
-from .activity import Activity
+from atowm_harness.activity import Activity
 
 APPROVALS = {
     "item/commandExecution/requestApproval",

@@ -26,7 +26,14 @@ let
   terminal = { localCommand = [ "kitty" ]; };
   wm = evaluate modules.wm { enable = true; };
   agent = wm.systemd.user.services.atowm-polkit-agent;
-  codexDesktop = evaluate modules.wm { enable = true; codex.enable = true; };
+  agents = [ packages.codex packages.opencode packages.claude-code packages.antigravity ];
+  agentDesktop = evaluate modules.wm {
+    enable = true;
+    codex.enable = true;
+    opencode.enable = true;
+    claude-code.enable = true;
+    antigravity.enable = true;
+  };
   kitty = evaluate modules.kitty { kitty.enable = true; };
   shell = evaluate modules.nushell { nushell.enable = true; };
   themed = evaluate modules.nushell {
@@ -111,8 +118,8 @@ assert !(builtins.tryEval (builtins.length (evaluate modules.wm {
   enable = true;
   keybindings.launcher = "Super+C";
 }).assertions)).success;
-assert !(builtins.elem packages.codex wm.environment.systemPackages);
-assert builtins.elem packages.codex codexDesktop.environment.systemPackages;
+assert builtins.all (client: !(builtins.elem client wm.environment.systemPackages)) agents;
+assert builtins.all (client: builtins.elem client agentDesktop.environment.systemPackages) agents;
 assert wm.security.polkit.enable;
 assert agent.wantedBy == [ "sway-session.target" ] && agent.partOf == agent.wantedBy;
 assert !(custom.systemd.user.services ? atowm-polkit-agent);

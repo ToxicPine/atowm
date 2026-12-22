@@ -9,9 +9,9 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
-from atowm_codex.activity import Activity
 from atowm_codex.client import tunnel
 from atowm_codex.hooks import ConnectionState, Hooks
+from atowm_harness.activity import Activity
 from atowm_viewer import Target
 from websockets.asyncio.client import unix_connect
 
@@ -97,6 +97,7 @@ class Codex(unittest.IsolatedAsyncioTestCase):
                 await client.send(json.dumps(dict(id=2, method="thread/start", params=params)))
                 while (reply := json.loads(await client.recv())).get("id") != 2:
                     pass
+                self.assertNotIn("error", reply)
                 self.assertEqual(reply["result"]["cwd"], cwd)
                 return reply["result"]["thread"]["id"]
 
@@ -113,7 +114,7 @@ class Codex(unittest.IsolatedAsyncioTestCase):
             endpoint.parent.mkdir(mode=0o700)
             with socket.socket(socket.AF_UNIX) as stale:
                 stale.bind(str(endpoint))
-            folder = Path(root) / "two 'quoted' $HOME"
+            folder = Path(root).resolve() / "two 'quoted' $HOME"
             folder.mkdir()
             try:
                 async with asyncio.timeout(30):
