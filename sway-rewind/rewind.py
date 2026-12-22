@@ -132,12 +132,11 @@ def desktop(output: str | None) -> tuple[dict, dict[str, dict]]:
     return outputs, windows
 
 
-def filter_previews(event: dict, rect: dict) -> None:
+def filter_previews(event: dict, output: str) -> None:
     """Filter both snapshots and page changes before storing any preview text."""
-    origin = [rect["x"], rect["y"]]
 
     def local(cards: list[dict]) -> list[dict]:
-        return [card for card in cards if card.get("origin") == origin]
+        return [card for card in cards if card.get("output") == output]
 
     if event["event"] == "notifications":
         event["value"] = local(event["value"])
@@ -394,7 +393,7 @@ def capture_loop(args: argparse.Namespace, audio: int | None, partial: Path, she
                 time.sleep(max(0, deadline - time.monotonic()))
                 for when, event in shell.updates():
                     if args.output:
-                        filter_previews(event, outputs[args.output]["rect"])
+                        filter_previews(event, args.output)
                     if event["event"] == "shell":
                         state = event["state"].copy()
                     else:

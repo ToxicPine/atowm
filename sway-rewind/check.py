@@ -227,14 +227,15 @@ with ExitStack() as stack:
     recorder = subprocess.Popen(record, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     stack.callback(stop, recorder)
     client = stack.enter_context(listener.accept()[0])
-    selected = next(o for o in json.loads(subprocess.check_output(
-        ["swaymsg", "-r", "-t", "get_outputs"],
-    )) if o["name"] == "HEADLESS-2")["rect"]
-    notice = {"title": "brief", "origin": [selected["x"], selected["y"]]}
-    initial = {"notifications": [{"title": "private", "origin": [-1, -1]}], "quiet": False}
+    # Both outputs can occupy the same coordinates, or trade places between
+    # samples. Only the name identifies the intended output. Unknown stays private.
+    notice = {"title": "brief", "output": "HEADLESS-2"}
+    private = [{"title": "other output", "output": "HEADLESS-1"}, {"title": "unknown", "output": None}]
+    initial = {"notifications": private, "quiet": False}
     client.send(json.dumps({"time": time.monotonic(), "event": "shell", "state": initial}).encode())
     client.send(json.dumps({"time": time.monotonic(), "event": "quiet", "value": True}).encode())
-    for value in [[notice, {"title": "other output", "origin": [-1, -1]}], []]:
+    swaycmd("output HEADLESS-1 position 321 0; output HEADLESS-2 position 0 0")
+    for value in [[notice, *private], []]:
         client.send(json.dumps({
             "time": time.monotonic(), "event": "notifications", "value": value,
         }).encode())

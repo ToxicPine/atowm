@@ -174,6 +174,8 @@ windows or extending beyond the selected output.** Sway's visibility flag
 excludes hidden workspaces and inactive tabs. The cursor, shell animations,
 wallpaper and layer surfaces are omitted. Notification text comes from
 the displayed preview, which may include more characters than fit onscreen.
+With `--output`, only previews with that exact Wayland output name are stored.
+An unidentified preview is omitted even if its position matches the output.
 The feed excludes queued and suppressed previews, inbox counts, network names
 and addresses. Status and audio are session-wide even with `--output`.
 
