@@ -1629,11 +1629,14 @@ def check_section_join(section: rail.Section, *, stacked: bool) -> None:
 def exercise_floating_toggle_row(sidebar: rail.Rail) -> None:
     task = Task(uid(), "Project", "", str(Path.home()), ["kitty"])
     ui = Mock(rail=sidebar, visible={})
-    ui.activity.content.return_value = Gtk.Label(label="Project\nWorkspace")
+    ui.activity.content.side_effect = lambda _: Gtk.Label(label="Project\nWorkspace")
     active = sidebar.sections["Active"]
     active.sync(ui, {task.id: task}, animate=False)
     row = active.members[task.id]
-    pump(lambda: row.get_allocated_width() > 1, "Workspace row did not appear")
+    pump(
+        lambda: row.get_allocated_width() > 1 and row.insets == (0, 0) and sidebar.clearance is None,
+        "Workspace row did not settle at the edge",
+    )
     # Click just inside the rim on the project line, well above the toggle.
     point = row.translate_coordinates(sidebar.window, rail.WIDTH - chrome.RIM - 7, 15)
     assert point is not None
@@ -1645,6 +1648,57 @@ def exercise_floating_toggle_row(sidebar: rail.Rail) -> None:
         pump(lambda: ui.open.called, "Click at the right edge did not open the workspace")
         ui.open.assert_called_once_with(task)
         exercise_task_menu(row)
+        exercise_toggle_clearance(sidebar, ui, task)
+
+
+def exercise_toggle_clearance(sidebar: rail.Rail, ui: Mock, first: Task) -> None:
+    active, handle = sidebar.sections["Active"], sidebar.handle
+    assert handle is not None
+
+    def beside(widget: Gtk.Widget) -> bool:
+        origin = widget.translate_coordinates(handle, 0, 0)
+        return origin is not None and -widget.get_allocated_height() < origin[1] < chrome.GRIP_HEIGHT
+
+    def clear(row: rail.Row) -> bool:
+        # Only a trigger level with the toggle gives up the edge.
+        width = row.actions.get_allocated_width()
+        right = row.actions.translate_coordinates(row, width, 0)
+        inset = chrome.GRIP_WIDTH - chrome.RIM if beside(row.actions) else 0
+        return right is not None and row.get_allocated_width() - right[0] == inset
+
+    def rows() -> list[rail.Row]:
+        return list(active.members.values())
+
+    def fill(count: int) -> None:
+        tasks = [first, *(replace(first, id=uid()) for _ in range(count - 1))]
+        active.sync(ui, {task.id: task for task in tasks}, animate=False)
+        pump(lambda: all(map(clear, rows())) and any(beside(row.actions) for row in rows()), "Rows not clear")
+        assert not beside(rows()[0]) and active.count.get_margin_end() == 0
+
+    def scroll(row: rail.Row, top: int) -> None:
+        """Bring the top of the row's trigger to a height relative to the toggle."""
+        origin = row.actions.translate_coordinates(handle, 0, 0)
+        assert origin is not None
+        adjustment = active.scroll.get_vadjustment()
+        adjustment.set_value(adjustment.get_value() + origin[1] - top)
+        pump(lambda: all(map(clear, rows())), "Scrolled rows kept their old inset")
+        moved = row.actions.translate_coordinates(handle, 0, 0)
+        assert moved is not None and moved[1] == top
+
+    height = rows()[0].get_allocated_height()
+    fill(4 * active.get_allocated_height() // height)
+    # Both insets apply to a menu that is already built.
+    row = rows()[len(rows()) // 2]
+    trigger = row.actions.get_allocated_height()
+    scroll(row, 0)
+    assert beside(row.actions)
+    exercise_task_menu(row)
+    scroll(row, -trigger - 100)
+    assert not beside(row)
+    exercise_task_menu(row)
+    # The bottom of a row can reach the toggle while its trigger is still above it.
+    scroll(row, -trigger)
+    assert beside(row) and row.insets[1] == 0
 
 
 def exercise_sidebar_options() -> None:
