@@ -222,6 +222,8 @@ def exercise_clipboard() -> None:
         check_centered(dialog)
         assert dialog.chosen and dialog.chosen.clip.data == png
         assert 1 < dialog.chosen.image.get_allocated_height() < 112
+        offset = dialog.chosen.image.translate_coordinates(dialog.chosen.title, 0, 0)
+        assert offset and offset[0] == 0, "Image preview must align with the headline"
         scroll("Down")
         assert dialog.index == 4
         keys("-k", "Down")

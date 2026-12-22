@@ -56,8 +56,9 @@ class ClipRow(Gtk.Box):
         if self.clip.thumbnail:
             self.image = image = Gtk.DrawingArea()
             image.connect("draw", self.draw_thumbnail)
-            image.get_style_context().add_class("noticeBody")
-            detail.add(image)
+            body = box(True, style="noticeBody")
+            body.add(image)
+            detail.add(body)
             self.get_style_context().add_class("hasBody")
         else:
             self.title.connect("size-allocate", self.preview_text, dialog)
