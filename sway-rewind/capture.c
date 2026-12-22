@@ -5,7 +5,7 @@
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
 #include <errno.h>
-#include <limits.h>
+#include <time.h>
 #include <poll.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -34,7 +34,7 @@ struct window {
     struct wl_buffer *buffer;
     unsigned char *data;
     int w, h, format, new_w, new_h, new_format;
-    bool ready, stopped, resize, delivered;
+    bool ready, stopped, resize, delivered, requested;
 };
 static struct window *windows;
 
@@ -158,10 +158,10 @@ static int allocate(struct window *win) {
     win->h = win->new_h;
     win->format = win->new_format;
     win->new_format = -1;
-    if (win->format < 0 || win->w <= 0 || win->h <= 0 || win->w > INT_MAX / 4 / win->h) {
-        PyErr_SetString(PyExc_ValueError, "Unsupported Wayland capture buffer");
-        return -1;
-    }
+    // Leave unsupported windows without a stream until their next constraints
+    // change. Enforce the decoder's RGB limit before allocating the SHM pool.
+    if (win->format < 0 || win->w <= 0 || win->h <= 0 || win->w > 65535 || win->h > 65535 ||
+            win->w > (256 << 20) / 3 / win->h) return 0;
     int bytes = win->w * win->h * 4;
     int fd = memfd_create("sway-rewind", MFD_CLOEXEC);
     if (fd < 0) return -1;
@@ -194,7 +194,46 @@ static PyObject *pixels(struct window *win) {
     return Py_BuildValue("iiN", win->w, win->h, rgb);
 }
 
+static int store(PyObject *result, struct window *win, bool valid) {
+    PyObject *frame = valid ? pixels(win) : Py_NewRef(Py_None);
+    if (!frame) return -1;
+    int status = PyDict_SetItemString(result, win->id, frame);
+    Py_DECREF(frame);
+    return status;
+}
+
+static int64_t milliseconds(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+// One shared presentation budget, even when unrelated events wake poll or
+// some windows stay idle. Callbacks can remove windows, so rescan after dispatch.
+static int collect(void) {
+    int64_t deadline = milliseconds() + 40;
+    for (;;) {
+        struct window *win = windows;
+        while (win && !(win->requested && win->frame)) win = win->next;
+        if (!win) return 0;
+        struct pollfd fd = {.fd = wl_display_get_fd(display), .events = POLLIN};
+        if (wl_display_flush(display) < 0) {
+            if (errno != EAGAIN) return -1;
+            fd.events |= POLLOUT;
+        }
+        int remaining = deadline - milliseconds();
+        if (remaining <= 0) return 0;
+        int n = poll(&fd, 1, remaining);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return n;
+        if (fd.revents & (POLLIN | POLLERR | POLLHUP)) {
+            if (wl_display_dispatch(display) < 0) return -1;
+        }
+    }
+}
+
 static PyObject *grab(PyObject *self, PyObject *ids) {
+    PyObject *result = NULL;
     if (!PyDict_Check(ids)) return PyErr_Format(PyExc_TypeError, "Expected visible toplevel identifiers");
     if (!display) {
         display = wl_display_connect(NULL);
@@ -220,44 +259,37 @@ static PyObject *grab(PyObject *self, PyObject *ids) {
         started = true;
     }
     if (started && wl_display_roundtrip(display) < 0) goto error;
-    bool requested = false;
+    result = PyDict_New();
+    if (!result) return NULL;
     for (struct window *win = windows; win; win = win->next) {
+        win->requested = false;
         if (!win->session || win->stopped) continue;
         bool fresh = win->resize;
         if (fresh && allocate(win)) goto error;
-        if (!win->buffer || win->frame || win->ready) continue;
+        if (!win->buffer || win->frame) continue;
+        // An idle request can have completed on the first repaint since our
+        // last sample. Save it before reusing the buffer, then ask for any
+        // further damage. A newer image replaces this fallback below.
+        if (win->ready && store(result, win, true)) goto error;
         win->frame = ext_image_copy_capture_session_v1_create_frame(win->session);
         ext_image_copy_capture_frame_v1_add_listener(win->frame, &frames, win);
         ext_image_copy_capture_frame_v1_attach_buffer(win->frame, win->buffer);
         if (fresh) ext_image_copy_capture_frame_v1_damage_buffer(win->frame, 0, 0, win->w, win->h);
         ext_image_copy_capture_frame_v1_capture(win->frame);
-        requested = true;
+        win->requested = true;
     }
-    if (requested) {
-        if (wl_display_flush(display) < 0 && errno != EAGAIN) goto error;
-        // Allow one presentation cycle. Never block on a still window.
-        struct pollfd fd = {.fd = wl_display_get_fd(display), .events = POLLIN};
-        if (poll(&fd, 1, 40) > 0 && wl_display_dispatch(display) < 0) goto error;
-        if (wl_display_roundtrip(display) < 0) goto error;
-    }
-    PyObject *result = PyDict_New();
-    if (!result) return NULL;
+    if (collect()) goto error;
     for (struct window *win = windows; win; win = win->next) {
         if (!win->id || !PyDict_GetItemString(ids, win->id)) continue;
         // A pending copy on a resized or stopped session has no valid
         // previous pixels. An ordinary undamaged window keeps its last image.
         bool valid = !win->resize && !win->stopped;
         if (valid && win->delivered && !win->ready) continue;
-        PyObject *frame = valid && win->ready ? pixels(win) : Py_NewRef(Py_None);
-        if (!frame || PyDict_SetItemString(result, win->id, frame)) {
-            Py_XDECREF(frame);
-            Py_DECREF(result);
-            return NULL;
-        }
-        Py_DECREF(frame);
+        if (store(result, win, valid && win->ready)) goto error;
     }
     return result;
 error:
+    Py_XDECREF(result);
     if (!PyErr_Occurred()) PyErr_SetFromErrno(PyExc_OSError);
     return NULL;
 }

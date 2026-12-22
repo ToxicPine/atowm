@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, sys.argv[1])
+import rewind
 from atowm_common.events import event_path
 
 runtime = Path(os.environ["XDG_RUNTIME_DIR"])
@@ -44,6 +45,39 @@ def streams(path: Path) -> list[dict[str, Any]]:
     return json.loads(subprocess.check_output([
         "ffprobe", "-v", "error", "-show_streams", "-of", "json", path,
     ]))["streams"]
+
+
+def burst_check(stack: ExitStack) -> None:
+    """The first damage after an idle request can be older than this sample."""
+    rewind.sway.use(os.environ["SWAYSOCK"])
+    script = r"""
+        printf '\033[?25l'
+        for color in '192;16;16' '24;192;40'; do
+            while [ ! -e "${color}" ]; do sleep .01; done
+            printf '\033[48;2;%sm\033[2J' "${color}"
+        done
+        sleep 15
+    """
+    process = subprocess.Popen(["foot", "-T", "burst", "sh", "-c", script], stderr=subprocess.DEVNULL)
+    stack.callback(stop, process)
+    while True:
+        assert process.poll() is None
+        _, windows = rewind.desktop(None)
+        ids = {k: w for k, w in windows.items() if w["title"] == "burst"}
+        if ids and any(rewind.capture.grab(ids).values()):
+            break
+        time.sleep(0.05)
+    time.sleep(0.15)
+    # Leave an idle capture pending. The first paint satisfies that request.
+    while rewind.capture.grab(ids):
+        time.sleep(0.05)
+    for color in ("192;16;16", "24;192;40"):
+        Path(color).touch()
+        time.sleep(0.20)
+    ((width, height, pixels),) = rewind.capture.grab(ids).values()
+    assert pixels.count(bytes((24, 192, 40))) > width * height // 2, "Captured stale first paint"
+    stop(process)
+    rewind.capture.grab({})
 
 
 def audio_check(stack: ExitStack) -> None:
@@ -332,6 +366,7 @@ with ExitStack() as stack:
             assert ppm.startswith(f"P6\n{video['width']} {video['height']}\n".encode())
     snapshot(Path("stopped"))
     assert (Path("stopped") / latest.name).read_bytes() == latest.read_bytes()
+    burst_check(stack)
     audio_check(stack)
 
     # Losing an output must publish the last successful samples before exit.
