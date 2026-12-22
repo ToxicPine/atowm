@@ -178,6 +178,10 @@ class Inbox(SearchOverlay):
         self.entry.connect("changed", self.filter)
         self.show(self.entry)
 
+    def refit(self) -> None:
+        super().refit()
+        self.scroll.set_max_content_height(self.scroll.height_limit(self.window, self.body))
+
     def refresh(self) -> None:
         if self.closing:
             return

@@ -549,6 +549,20 @@ def exercise_topbar() -> None:
     other.network.display(links.Link("Studio", 72), "wlan0", "")
     other.battery.display(battery.Battery(8, 2, 3))
     check_bar_spacing(other, narrow=True)
+    # Drop only optional metadata as the rail takes space. A network
+    # change while compact must still leave a readable wired status.
+    other.refit(519)
+    assert time.strptime(other.clock.get_text(), "%H:%M") and other.battery.percent.get_visible()
+    other.refit(439)
+    assert not other.battery.percent.get_visible() and not other.network.name.get_visible()
+    assert other.network.signal.get_tooltip_text() and other.network.signal.get_visible()
+    other.network.display(links.Link("Ethernet"), "eth0", "")
+    assert other.network.name.get_visible()
+    other.refit(440)
+    assert other.battery.percent.get_visible()
+    other.refit(520)
+    assert len(other.clock.get_text()) > 5
+    other.refit(576)
     provider.publish(Status("", "Unavailable"))
     other.items["first"].refresh()
     muted.publish(Status("", "Muted", glyph=glyphs.MUTED_MIC))
@@ -2988,10 +3002,33 @@ def exercise_keyboard() -> None:
             assert small.window.get_allocated_height() == 480
             assert small.body.get_allocated_height() <= 460
             check_centered(small)
+            # A 720p output at 1.75× has only 411 logical pixels. The app
+            # moves beside the title without losing focus or changing its value.
+            small.initial_app.set_active_id("Editor")
+            small.initial_app.grab_focus()
+            focus = small.window.get_focus()
+            assert focus and focus.is_ancestor(small.initial_app)
+            sway.command("output HEADLESS-1 mode 1280x720 scale 1.75")
+            pump(
+                lambda: small.window.get_allocated_height() == 411
+                and small.body.get_allocated_height() <= 391,
+                "Workspace actions clipped at 1.75×",
+            )
+            check_centered(small)
+            assert small.initial_app.get_active_id() == "Editor" and small.window.get_focus() == focus
+            keys("-M", "shift", "-k", "Tab", "-m", "shift")
+            assert small.window.get_focus() == small.title
+            keys("-k", "Tab")
+            assert small.window.get_focus() == focus
+            sway.command("output HEADLESS-1 mode 640x480 scale 1")
+            pump(lambda: small.body.get_allocated_height() > 391, "Workspace fields stayed compact")
+            assert small.window.get_focus() == focus
+            keys("-k", "Tab")
+            assert small.window.get_focus() == small.submit
             small.dismiss()
             pump(lambda: shell.form is None, "Small workspace form did not close")
     finally:
-        sway.command(f"output HEADLESS-1 mode {original.width}x{original.height}")
+        sway.command(f"output HEADLESS-1 mode {original.width}x{original.height} scale 1")
         pump(lambda: monitor.get_geometry().height == original.height, "Output did not recover")
 
     keys("-M", "logo", "-k", "n", "-m", "logo")
@@ -3464,8 +3501,41 @@ def exercise_live_scaling(monitor: Gdk.Monitor) -> None:
     pump(lambda: help_dialog.body.get_allocated_width() > 822, "Help did not open wide")
     resize(1.75, 514)
     pump(lambda: help_dialog.body.get_allocated_width() < 822, "Help did not reflow")
+    sway.command("output HEADLESS-2 mode 860x520 scale 1 position -860 0")
+    pump(lambda: help_dialog.body.get_allocated_width() == 828, "Help did not expand at 860px")
+    sway.command("output HEADLESS-2 mode 859x520 position -859 0")
+    pump(lambda: help_dialog.body.get_allocated_width() == 480, "Help stayed wide below 860px")
+    assert help_dialog.window.get_focus() == help_dialog.close
     help_dialog.dismiss()
     pump(lambda: shell.help is None and not stack.feed.paused, "Help stayed open")
+
+    shell.action("controls")
+    panel = shell.prompt
+    assert isinstance(panel, Controls)
+    pump(lambda: panel.body.get_allocated_width() == 588, "Controls did not open")
+    height = panel.volume.get_allocated_height()
+    sway.command("output HEADLESS-2 mode 1280x720 scale 1.75 position -731 0")
+    pump(
+        lambda: panel.window.get_allocated_height() == 411 and panel.body.get_allocated_height() <= 391,
+        "Controls did not fit the short display",
+    )
+    check_centered(panel)
+    assert panel.volume.get_allocated_height() == height and panel.window.get_focus() == panel.quiet
+    # With the sidebar expanded, leave just 341px for the top bar.
+    sway.command("output HEADLESS-2 mode 1024x768 position -585 0")
+    bar = shell.bars.views[monitor]
+    pump(
+        lambda: bar.window.get_allocated_width() == 585 - rail.WIDTH
+        and panel.body.get_allocated_width() == 585 - 32,
+        "Clock or controls clipped on the narrow display",
+    )
+    assert bar.clock and not bar.clock.get_layout().is_ellipsized()
+    assert bar.controls.get_allocated_width() == bar.inbox.get_allocated_width() == 30
+    resize(1.25, 720)
+    pump(lambda: panel.body.get_allocated_width() == 588, "Controls stayed narrow")
+    assert not bar.items["waterfall"].caption.get_layout().is_ellipsized()
+    panel.dismiss()
+    pump(lambda: shell.prompt is None, "Controls stayed open")
 
 
 def exercise_scaling(first: Gdk.Monitor, second: Gdk.Monitor) -> None:

@@ -141,8 +141,17 @@ class Controls(Overlay):
             style = bar.controls.get_style_context()
             style.add_class("open")
             self.window.connect("destroy", lambda _: style.remove_class("open"))
+        self.refit()
         self.show(self.quiet)
         self.window.set_focus_visible(monitor is None)
+
+    def refit(self) -> None:
+        super().refit()
+        monitor = Layer.get_monitor(self.window)
+        # Leave room for the frame around both the tile grid and the three-row device list.
+        short = monitor is not None and monitor.get_geometry().height < 440
+        set_class(self.stack, "short", short)
+        self.home.set_spacing(12 if short else 16)
 
     @property
     def origin(self) -> tuple[int, int] | None:

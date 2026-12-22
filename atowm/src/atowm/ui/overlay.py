@@ -55,7 +55,8 @@ class Overlay:
         outer = self.outer = box(True)
         win.add(outer)
         frame = self.body = box(True, style="workspace")
-        frame.set_size_request(width, -1)
+        self.preferred_width = width
+        self.fit_width()
         frame.set_halign(Gtk.Align.CENTER)
         frame.set_valign(Gtk.Align.CENTER)
         outer.pack_start(frame, True, True, 0)
@@ -83,8 +84,15 @@ class Overlay:
         self.transition = Transition(win, self.pose)
         self.pose(0)
 
+    def fit_width(self) -> None:
+        width = self.preferred_width
+        if monitor := Layer.get_monitor(self.window):
+            width = min(width, max(1, monitor.get_geometry().width - 32))
+        self.body.set_size_request(width, -1)
+
     def refit(self) -> None:
         """Update any output-dependent dimensions after a monitor change."""
+        self.fit_width()
 
     def show(self, focus: Gtk.Widget) -> None:
         self.ui.notifications.previews.cover(self.window)
@@ -320,10 +328,6 @@ class SearchOverlay(Overlay):
         self.position = optical_label("", "position")
         self.header.add(self.position)
         self.body.add(footer)
-
-    def refit(self) -> None:
-        """Recompute the list viewport when scaling changes the logical output height."""
-        self.scroll.set_max_content_height(self.scroll.height_limit(self.window, self.body))
 
     def defer_rows(self, append_batch: Callable[[], bool]) -> None:
         """Schedule one batch per frame, always reading the latest matches."""

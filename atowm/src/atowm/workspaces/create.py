@@ -69,21 +69,21 @@ class Create(Overlay):
         self.pages.add_named(self.selector.page, "pick")
         self.details = details = box(True)
         self.pages.add_named(details, "details")
-        # The checkout and application fields can both be present. Tighten
-        # only the gaps between groups on short outputs, keeping controls full size.
-        self.fields = body = box(True, style="fields")
-        self.fit_details()
-        details.add(body)
+        self.fields = Gtk.Grid(column_spacing=16, column_homogeneous=True)
+        self.fields.get_style_context().add_class("fields")
+        details.add(self.fields)
 
         self.title = Gtk.Entry()
         self.title.set_max_length(160)
-        body.add(field_group("Workspace name  ·  Optional", self.title))
+        self.name_field = field_group("Workspace name  ·  Optional", self.title)
+        self.name_field.set_hexpand(True)
+        self.fields.attach(self.name_field, 0, 0, 2, 1)
 
         self.git = box(spacing=16)
         self.reveal = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN)
         self.reveal.set_transition_duration(self.pages.get_transition_duration())
         self.reveal.add(self.git)
-        body.add(self.reveal)
+        self.fields.attach(self.reveal, 0, 1, 2, 1)
         self.mode = Gtk.ComboBoxText()
         self.choice = Gtk.ComboBoxText()
         self.choice_label = label("BRANCH", "field")
@@ -100,9 +100,11 @@ class Create(Overlay):
                 cell.set_property("single-paragraph-mode", True)
                 cell.set_property("ellipsize", Pango.EllipsizeMode.MIDDLE)
                 cell.set_property("max-width-chars", limit)
+        self.app_field = None
         if len(ui.controllers) > 1:
             self.initial_app.get_accessible().set_name("Open with")
-            body.add(field_group("Open with", self.initial_app))
+            self.app_field = field_group("Open with", self.initial_app)
+            self.fields.attach(self.app_field, 0, 2, 2, 1)
 
         summary = TextLines("summary")
         self.status = label("", "status", 54)
@@ -124,13 +126,7 @@ class Create(Overlay):
             self.selector.browse_button,
             self.selector.go,
         ]
-        self.detail_order: list[Gtk.Widget] = [
-            self.title,
-            self.mode,
-            self.choice,
-            *([self.initial_app] if len(ui.controllers) > 1 else []),
-            self.submit,
-        ]
+        self.fit_details()
         self.window.connect("set-focus", self.focus_changed)
         self.outer.show_all()
         self.selector.present(self.window, self.body)
@@ -138,11 +134,24 @@ class Create(Overlay):
 
     def fit_details(self) -> None:
         monitor = Layer.get_monitor(self.window)
-        short = monitor is not None and monitor.get_geometry().height < 504
+        height = monitor.get_geometry().height if monitor else 720
+        short = height < 504
         set_class(self.details, "short", short)
-        self.fields.set_spacing(12 if short else 16)
+        self.fields.set_row_spacing(12 if short else 16)
+        self.detail_order: list[Gtk.Widget] = [self.title, self.mode, self.choice, self.submit]
+        if self.app_field is not None:
+            # The stacked form needs 450px plus two 10px margins. Move
+            # cells in place so a focused combo stays focused.
+            side_by_side = height < 470
+            span = 1 if side_by_side else 2
+            self.fields.child_set_property(self.name_field, "width", span)
+            self.fields.child_set_property(self.app_field, "width", span)
+            self.fields.child_set_property(self.app_field, "left-attach", 1 if side_by_side else 0)
+            self.fields.child_set_property(self.app_field, "top-attach", 0 if side_by_side else 2)
+            self.detail_order.insert(1 if side_by_side else 3, self.initial_app)
 
     def refit(self) -> None:
+        super().refit()
         self.fit_details()
         self.selector.refit(self.window)
         if self.browser:

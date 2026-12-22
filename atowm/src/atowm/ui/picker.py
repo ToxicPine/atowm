@@ -191,6 +191,7 @@ class Picker[T](SearchOverlay):
         self.page_size = self.rows.fit(self.limit)
 
     def refit(self) -> None:
+        super().refit()
         self.limit = self.scroll.height_limit(self.window, self.body)
         self.page_size = self.rows.fit(self.limit)
 

@@ -87,7 +87,7 @@ Red indicates screen capture, amber indicates microphone use and green indicates
 
 The 24-hour clock and laptop battery are on by default. Hover for the full date and time zone or the battery’s charge and status. Under `programs.atowm.topBar`, set `clock.enable` or `battery.enable` to `false` to hide either.
 
-This example keeps the date and charge percentage visible.
+This example adds the date and charge percentage. On narrow bars, the date and then the percentage move to the tooltips to keep the clock and controls visible. Collapsing the sidebar makes more room on its display.
 
 ```nix
 programs.atowm.topBar = {
