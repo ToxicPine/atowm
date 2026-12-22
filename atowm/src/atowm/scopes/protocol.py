@@ -85,9 +85,7 @@ _OPTIONAL = {
     **{op: {"value"} for op in (*RUN_ACTIONS, "attention", "ack")},
 }
 _OPERATIONS = (
-    _REQUIRED.keys()
-    | _OPTIONAL.keys()
-    | {"lock", "unlock", "status", "tree", "windows", "refresh-apps"}
+    _REQUIRED.keys() | _OPTIONAL.keys() | {"lock", "unlock", "status", "tree", "windows", "refresh-apps"}
 )
 
 

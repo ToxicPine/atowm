@@ -94,7 +94,9 @@ class Control:
             if not Path(cwd).is_absolute():
                 raise ValueError("A resume directory must be an absolute path")
         branch = "" if task.remote else self.ui.activity.worktrees.branch(cwd)
-        self.ui.catalogue.remember(Launch.from_task(task, cwd, req.get("title", ""), argv, branch=branch))
+        self.ui.catalogue.remember(
+            Launch.from_task(task, cwd, req.get("title", ""), argv, branch=branch)
+        )
         self.ui.history_changed()
 
     def prepare(self, req: Request) -> object:
