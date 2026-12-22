@@ -9,7 +9,8 @@ let
   explicitTlp = options.services.tlp.enable.highestPrio < (lib.mkDefault true).priority
     && config.services.tlp.enable;
   settings = pkgs.writeText "atowm.json" (builtins.toJSON {
-    inherit (cfg) clipboard controllers notifications sidebar statusItems topBar;
+    inherit (cfg) controllers notifications sidebar statusItems topBar;
+    inherit (cfg) clipboard;
   });
   hostSway = config.programs.sway.package.override {
     sway-unwrapped = pkgs.callPackage ./sway { };
