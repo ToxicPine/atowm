@@ -1,6 +1,6 @@
 # Dialog navigation and sizing
 
-Captured in headless Sway on a 1440 × 900 display at 1×. The last three comparisons use 540 × 900 at 1.5×, giving 360 × 600 logical pixels. The sidebar and guide crops show the left edge of the display.
+Captured in headless Sway on a 1440 × 900 display at 1×. The last five comparisons use 540 × 900 at 1.5×, giving 360 × 600 logical pixels. The sidebar and guide crops show the left edge of the display.
 
 | Surface | Before | After |
 | --- | --- | --- |
@@ -14,6 +14,15 @@ Captured in headless Sway on a 1440 × 900 display at 1×. The last three compar
 | Workspace search | ![Before Workspace search](before/workspace.png) | ![After Workspace search](after/workspace.png) |
 | Workspace search while holding Ctrl | ![Before Workspace search while holding Ctrl](before/workspace-ctrl.png) | ![After Workspace search while holding Ctrl](after/workspace-ctrl.png) |
 | Workspace search while holding Shift | ![Before Workspace search while holding Shift](before/workspace-shift.png) | ![After Workspace search while holding Shift](after/workspace-shift.png) |
+| Workspace with Browse focused | ![Before Workspace with Browse focused](before/workspace-browse.png) | ![After Workspace with Browse focused](after/workspace-browse.png) |
+| Workspace with Continue focused | ![Before Workspace with Continue focused](before/workspace-go.png) | ![After Workspace with Continue focused](after/workspace-go.png) |
+| Workspace name | ![Before Workspace name](before/workspace-title.png) | ![After Workspace name](after/workspace-title.png) |
+| Workspace preset | ![Before Workspace preset](before/workspace-combo.png) | ![After Workspace preset](after/workspace-combo.png) |
+| Workspace options with Close focused | ![Before Workspace options with Close focused](before/workspace-close.png) | ![After Workspace options with Close focused](after/workspace-close.png) |
+| Notification with a default action | ![Before Notification with a default action](before/inbox-default.png) | ![After Notification with a default action](after/inbox-default.png) |
+| Notification without a default action | ![Before Notification without a default action](before/inbox-plain.png) | ![After Notification without a default action](after/inbox-plain.png) |
+| Remote recovery with Expand focused | ![Before Remote recovery with Expand focused](before/recovery-expand.png) | ![After Remote recovery with Expand focused](after/recovery-expand.png) |
+| Remote recovery while holding Alt | ![Before Remote recovery while holding Alt](before/recovery-alt.png) | ![After Remote recovery while holding Alt](after/recovery-alt.png) |
 | Clipboard | ![Before Clipboard](before/clipboard.png) | ![After Clipboard](after/clipboard.png) |
 | Clipboard while holding Ctrl | ![Before Clipboard while holding Ctrl](before/clipboard-ctrl.png) | ![After Clipboard while holding Ctrl](after/clipboard-ctrl.png) |
 | Clear clipboard history | ![Before Clear clipboard history](before/clipboard-clear.png) | ![After Clear clipboard history](after/clipboard-clear.png) |
@@ -26,3 +35,5 @@ Captured in headless Sway on a 1440 × 900 display at 1×. The last three compar
 | Narrow System controls | ![Before Narrow System controls](before/controls-narrow.png) | ![After Narrow System controls](after/controls-narrow.png) |
 | Narrow Close workspace | ![Before Narrow Close workspace](before/confirm-narrow.png) | ![After Narrow Close workspace](after/confirm-narrow.png) |
 | Narrow Clear clipboard history | ![Before Narrow Clear clipboard history](before/clipboard-clear-narrow.png) | ![After Narrow Clear clipboard history](after/clipboard-clear-narrow.png) |
+| Narrow workspace preset | ![Before Narrow workspace preset](before/workspace-combo-narrow.png) | ![After Narrow workspace preset](after/workspace-combo-narrow.png) |
+| Narrow launcher with Close focused | ![Before Narrow launcher with Close focused](before/launcher-close-narrow.png) | ![After Narrow launcher with Close focused](after/launcher-close-narrow.png) |
