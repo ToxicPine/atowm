@@ -38,13 +38,10 @@ def _parse_remote(uri: str) -> Target | None:
         return None  # A malformed saved address must not prevent shell startup.
 
 
-def terminal_command(project: str, cwd: str = "", command: list[str] | None = None) -> list[str]:
+def terminal_command(project: str, command: list[str] | None = None) -> list[str]:
     if remote_project(project):
         # Kitty owns a local SSH session, even if the guest also offers Kitty.
-        argv = [DEFAULT_TERMINAL, "-o", "close_on_child_death=yes", "atowm-ssh"]
-        if cwd:
-            argv.extend(["--cwd", cwd])
-        argv.append(project)
+        argv = [DEFAULT_TERMINAL, "-o", "close_on_child_death=yes", "atowm-ssh", project]
         if command:
             argv.extend(["--", *command])
         return argv
@@ -202,15 +199,12 @@ class Launch:
         *,
         branch: str = "",
     ) -> Launch:
-        # History records the program and directory on the computer where
-        # they run. The local Kitty wrapper belongs only to a live task.
-        remote = task.remote
         return cls(
             task.id,
             title.strip()[:160] or task.title,
             task.project,
-            cwd or (remote.path if remote else task.cwd),
-            list(command or ([] if remote else task.command)),
+            cwd or task.cwd,
+            list(command or task.command),
             branch=branch,
         )
 
@@ -240,13 +234,7 @@ class Launch:
 
     def recreate(self) -> Task:
         if self.project.startswith("ssh://"):
-            # Fail closed on a corrupt saved address. Never treat its argv as local.
-            target = Target.parse(self.project)
-            cwd = self.cwd if self.cwd != target.path else ""
-            if cwd and (not cwd.startswith("/") or not cwd.isprintable()):
-                raise ValueError("Invalid remote directory")
-            argv = terminal_command(self.project, cwd, self.command)
-            return Task(uid(), self.title, self.project, str(Path.home()), argv)
+            Target.parse(self.project)
         return Task(uid(), self.title, self.project, self.cwd, self.command.copy())
 
 
@@ -269,11 +257,6 @@ class Catalogue:
                     case ["foot"] | ["foot", "opencode", "--session", _]:
                         if not remote_project(entry["project"]):
                             entry["command"][0] = DEFAULT_TERMINAL
-                    case [_, _, _, "atowm-ssh", _] as command if group == "history":
-                        # Early SSH entries saved Kitty and its local working directory.
-                        project = entry["project"]
-                        if (remote := remote_project(project)) and command == terminal_command(project):
-                            entry.update(command=[], cwd=remote.path)
         self.appearance: dict[str, bool] = data.get("appearance", {})
         self.projects: list[str] = data.get("projects", [])
         self.history = [Launch.restored(entry) for entry in data.get("history", [])]

@@ -67,9 +67,9 @@ To try it with OpenCode 1.19.3, copy the file to `~/.config/opencode/plugins/ato
 
 ## Resume a session
 
-For an [SSH workspace](remote.md#resume-from-history), run `atowmctl remember -- vim forecast.py` on the host. Supply the remote program directly. History starts Kitty and SSH for you.
+Run `atowm remember` from the controller or its hook to save a launch for **Super+R**. The directory defaults to the caller’s current directory. Each save replaces the workspace’s previous entry. Closing the workspace leaves history unchanged.
 
-Open workspaces persist across logins. To save a separate entry in **Super+R** history, run `atowm remember` from the controller or its hook. This works the same way for Home, projects and worktrees. The directory defaults to the caller’s current directory. Calling `remember` again replaces the entry for that workspace. Closing the workspace leaves history unchanged.
+In [SSH workspaces](remote.md#resume-from-history), desktop commands run locally with the workspace’s SSH variables. Use `atowm remember -- on-remote -- vim forecast.py` to reopen Vim on the host.
 
 This Bash exit hook saves a command to reopen the current checkout in Vim. It ignores further hangups during the save and disconnects from the closing terminal.
 

@@ -36,6 +36,24 @@ SESSION = "a" * 32
 
 
 class Client(unittest.TestCase):
+    def test_workspace_environment(self) -> None:
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertIsNone(Target.from_environment())
+            for uri in ("ssh://dev", "ssh://me@[::1]:2222/a%20%3F%23%25"):
+                target = Target.parse(uri)
+                os.environ.update(target.environment())
+                self.assertEqual(Target.from_environment(), target)
+            for field, value in (
+                ("ATOWM_SSH_PORT", "0"),
+                ("ATOWM_SSH_PORT", "ssh"),
+                ("ATOWM_SSH_PORT", "65536"),
+                ("ATOWM_SSH_DESTINATION", "-V"),
+                ("ATOWM_REMOTE_PATH", "relative"),
+                ("ATOWM_REMOTE_PATH", "/bad\n"),
+            ):
+                with patch.dict(os.environ, {field: value}), self.assertRaises(ValueError):
+                    Target.from_environment()
+
     def test_sessions_stay_on_the_queried_login(self) -> None:
         login = Target.parse("ssh://me@[::1]:2222")
         folder = Target.parse("ssh://me@[::1]:2222/a%20%3F%23%25")
@@ -202,11 +220,9 @@ class Client(unittest.TestCase):
                 path.mkdir()
                 check_project(target, "none")
 
-    def test_history_checks_and_runs_literal_arguments_in_the_saved_remote_directory(self) -> None:
+    def test_terminal_runs_literal_arguments_in_the_saved_remote_directory(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder).resolve()
-            target = Target.parse(f"ssh://lab{root}")
-            cwd = root / "space ' $(false) é"
+            cwd = Path(folder).resolve() / "space ' $(false) é"
             exe = "./saved command"
             program = (exe, "", "a ; touch injected", "a $(false)", "a' b", "--", "last\n")
 
@@ -214,19 +230,12 @@ class Client(unittest.TestCase):
                 return ["sh", "-c", command]
 
             with patch.object(Target, "ssh_args", side_effect=shell):
-                with self.assertRaisesRegex(DirectoryError, "Directory not found") as error:
-                    check_project(target, "none", cwd=str(cwd), executable=exe)
-                self.assertIn(str(cwd), str(error.exception))
                 cwd.mkdir()
-                with self.assertRaisesRegex(ValueError, "Command unavailable"):
-                    check_project(target, "none", cwd=str(cwd), executable=exe)
                 script = cwd / exe
                 script.write_text(
                     f"#!{sys.executable}\nimport json,sys\nprint(json.dumps(sys.argv[1:]))"
                 )
                 script.chmod(0o700)
-                check_project(target, "none", cwd=str(cwd), executable=exe)
-                self.assertFalse((cwd / "injected").exists())
                 argv = terminal.command(Target.parse(f"ssh://lab{cwd}"), program=program)
                 self.assertNotIn("touch injected", argv[-1])
                 self.assertEqual(json.loads(subprocess.check_output(argv)), list(program[1:]))

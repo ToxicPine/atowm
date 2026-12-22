@@ -40,6 +40,18 @@ class Target:
             raise ValueError("Invalid remote directory")
         return cls(user + host, parts.port, path)
 
+    @classmethod
+    def from_environment(cls) -> Target | None:
+        destination = os.getenv("ATOWM_SSH_DESTINATION")
+        if not destination:
+            return None
+        port = os.getenv("ATOWM_SSH_PORT")
+        target = cls(destination, int(port) if port else None, os.getenv("ATOWM_REMOTE_PATH", ""))
+        # Accept only what a workspace address can express.
+        if cls.parse(target.uri) != target:
+            raise ValueError("Invalid SSH workspace environment")
+        return target
+
     @property
     def endpoint(self) -> Target:
         """Workspaces in different directories can share the same SSH connection."""

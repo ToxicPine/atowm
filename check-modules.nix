@@ -16,6 +16,7 @@ let
     ];
   }).config;
   wm = evaluate modules.wm { enable = true; };
+  codexDesktop = evaluate modules.wm { enable = true; codex.enable = true; };
   kitty = evaluate modules.kitty { kitty.enable = true; };
   shell = evaluate modules.nushell { nushell.enable = true; };
   themed = evaluate modules.nushell {
@@ -78,6 +79,8 @@ let
   } { workstation = { enable = true; user = "example"; }; };
   inherit (packages) kitty-theme nushell-theme waterfall;
 in
+assert !(builtins.elem packages.codex wm.environment.systemPackages);
+assert builtins.elem packages.codex codexDesktop.environment.systemPackages;
 assert cameras.services.pipewire.wireplumber.extraConfig."90-atowm-camera"."wireplumber.profiles".main."hardware.video-capture" == "disabled";
 assert cameraService.wantedBy == [ "pipewire.service" ];
 assert cameraService.unitConfig.ConditionPathExists == "!%S/atowm/camera-disabled";

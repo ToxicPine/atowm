@@ -1,0 +1,132 @@
+"""Attach each workspace TUI to a local or SSH Codex daemon."""
+
+import asyncio
+import os
+import shlex
+import signal
+import socket
+import sys
+import tempfile
+from collections.abc import AsyncIterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager, suppress
+from pathlib import Path
+
+from atowm_viewer import Target, ssh_environment
+from websockets.asyncio.client import unix_connect
+from websockets.asyncio.connection import Connection
+from websockets.asyncio.server import unix_serve
+from websockets.exceptions import ConnectionClosed
+
+from .hooks import Hooks, report
+
+
+@asynccontextmanager
+async def child(argv: list[str], peer: int | None = None) -> AsyncIterator[asyncio.subprocess.Process]:
+    proc = await asyncio.create_subprocess_exec(*argv, stdin=peer, stdout=peer, env=ssh_environment())
+    try:
+        yield proc
+    finally:
+        if proc.returncode is None:
+            with suppress(ProcessLookupError):
+                proc.terminate()
+            try:
+                await asyncio.wait_for(proc.wait(), 3)
+            except TimeoutError:
+                proc.kill()
+                await proc.wait()
+
+
+@asynccontextmanager
+async def tunnel(host: Target | None) -> AsyncIterator[tuple[str, socket.socket]]:
+    script = Path(__file__).with_name("connect.sh").read_text()
+    argv = host.ssh_args(command="sh -c " + shlex.quote(script)) if host else ["sh", "-c", script]
+    directory = host.path if host else os.getcwd()
+    if not directory.isprintable():
+        raise ValueError("Invalid workspace directory")
+    local, peer = socket.socketpair()
+    with local, peer:
+        async with child(argv, peer.fileno()):
+            peer.close()
+            local.setblocking(False)
+            line = b""
+            async with asyncio.timeout(30):
+                # Send path data on stdin so it never passes through a login shell.
+                await asyncio.get_running_loop().sock_sendall(local, directory.encode() + b"\n")
+                while not line.endswith(b"\n"):
+                    part = await asyncio.get_running_loop().sock_recv(local, 8192)
+                    if not part or len(line) + len(part) > 32768:
+                        raise OSError("Could not start the Codex app-server")
+                    line += part
+            cwd = line[:-1].decode()
+            if not cwd.startswith("/") or not cwd.isprintable():
+                raise ValueError("Invalid Codex working directory")
+            yield cwd, local
+
+
+async def relay(ui: Connection, stream: socket.socket, worker: ThreadPoolExecutor) -> None:
+    hooks = Hooks(report)
+
+    async def copy(source: Connection, destination: Connection) -> None:
+        async for data in source:
+            # Keep lock replies and hook state ordered without blocking either socket.
+            worker.submit(hooks.observe, source is ui, data)
+            await destination.send(data)
+
+    try:
+        async with unix_connect(sock=stream, max_size=None, close_timeout=1) as server:
+            async with asyncio.TaskGroup() as group:
+                tasks = [group.create_task(copy(ui, server)), group.create_task(copy(server, ui))]
+                _, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                for task in pending:
+                    task.cancel()
+    finally:
+        worker.submit(hooks.finish)
+
+
+async def run(host: Target | None) -> int:
+    current = asyncio.current_task()
+    assert current
+    for sig in (signal.SIGHUP, signal.SIGTERM):
+        asyncio.get_running_loop().add_signal_handler(sig, current.cancel)
+    # Serialize controller requests without delaying the TUI or SSH traffic.
+    with tempfile.TemporaryDirectory(dir="/tmp") as folder, ThreadPoolExecutor(1) as worker:
+        path = str(Path(folder) / "client")
+        async with tunnel(host) as (cwd, first):
+            ready = [first]
+
+            async def connected(ui: Connection) -> None:
+                try:
+                    if ready:
+                        await relay(ui, ready.pop(), worker)
+                    else:
+                        # Codex may reconnect or open an auxiliary connection.
+                        async with tunnel(host) as (_, stream):
+                            await relay(ui, stream, worker)
+                except* (ConnectionClosed, OSError, TimeoutError):
+                    await ui.close(1011, "Codex connection closed")
+
+            async with await unix_serve(connected, path, max_size=None, close_timeout=1):
+                argv = ["codex", "--remote", "unix://" + path, "--cd", cwd, *sys.argv[1:]]
+                async with child(argv) as proc:
+                    return await proc.wait()
+
+
+def main() -> None:
+    try:
+        host = Target.from_environment()
+        managed = os.getenv("ATOWM_SOCKET") and os.getenv("ATOWM_TOKEN")
+        # Keep local CLI commands and custom flag combinations on the native CLI.
+        first = sys.argv[1] if len(sys.argv) > 1 else ""
+        cli = first.startswith("-") or first in (
+            "exec e review login logout mcp plugin app-server remote-control completion "
+            "update doctor sandbox debug queue archive delete migrate-rollouts migrate-nfs-db "
+            "unarchive exec-server features help".split()
+        )
+        if not host and (not managed or cli):
+            os.execvp("codex", ["codex", *sys.argv[1:]])
+        sys.exit(asyncio.run(run(host)))
+    except (OSError, ValueError) as error:
+        sys.exit(f"atowm-codex: {error}")
+    except (asyncio.CancelledError, KeyboardInterrupt):
+        sys.exit(130)

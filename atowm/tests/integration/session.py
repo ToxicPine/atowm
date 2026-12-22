@@ -4,6 +4,7 @@ import concurrent.futures
 import gc
 import json
 import os
+import shlex
 import socket
 import subprocess
 import time
@@ -2686,37 +2687,42 @@ def exercise_remote() -> None:
         assert not server.get_visible() and not shell.ssh.links
 
         argv = ["remote-only", "--resume", "two words"]
-        saved = Launch.from_task(task, "/remote only/sub", "Saved SSH session", argv)
-        shell.catalogue.remember(saved)
+        directory = "/remote only/sub"
+        shell.control.remember(
+            task, dict(op="remember", remote=True, cwd=directory, command=argv, title="Saved SSH session")
+        )
+        saved = shell.catalogue.history[0]
         shell.action("history")
         history = shell.prompt
         assert isinstance(history, History)
         history.entry.set_text(saved.title)
-        assert history.matches == [saved] and history.location.get_text() == saved.cwd
-        before = shell.catalogue.tasks.copy()
-        with patch("atowm.workspaces.history.check_project") as probe:
-            probe.side_effect = DirectoryError(DirectoryIssue.MISSING, f"user@lab · {saved.cwd}")
+        command = ["on-remote", "--cwd", directory, "--", *argv]
+        assert history.matches == [saved] and history.command.get_text() == shlex.join(command)
+        with patch.object(shell, "spawn") as spawn:
             history.accept()
-            check_error(history, "Cannot open project")
-            probe.assert_called_once_with(task.remote, "none", cwd=saved.cwd, executable=argv[0])
-            assert saved.cwd in shell.notifications.feed.history[history.error_id].body
-            assert shell.catalogue.tasks == before and shell.current is previous
-            assert history.entry.get_text() == saved.title and history.matches == [saved]
-            probe.side_effect = ValueError("Command unavailable · user@lab · remote-only")
-            history.accept()
-            check_error(history, "Could not resume workspace")
-            assert shell.catalogue.tasks == before and shell.current is previous
-            probe.side_effect = None
-            with patch.object(shell, "spawn") as spawn:
-                history.accept()
-                pump(lambda: spawn.called, "History did not start the SSH terminal")
-                resumed = shell.current
-                assert resumed.remote == task.remote and resumed.cwd == str(Path.home())
-                assert resumed.id != task.id and resumed.title == saved.title
-                spawn.assert_called_once_with(
-                    resumed, [*terminal[:-1], "--cwd", saved.cwd, uri, "--", *argv], controller=True
-                )
-        assert history.error_id not in shell.notifications.feed.history
+            pump(lambda: spawn.called, "History did not start the SSH terminal")
+            resumed = shell.current
+            assert resumed.remote == task.remote and resumed.cwd == str(Path.home())
+            assert resumed.id != task.id and resumed.title == saved.title
+            spawn.assert_called_once()
+            assert spawn.call_args.args == (resumed, command)
+
+        # A desktop controller can resume locally even when the project is offline.
+        proof.unlink()
+        local = ["sh", "-c", 'env > "$HOME/backend-env"']
+        shell.control.remember(task, dict(op="remember", command=local, title="Local SSH client"))
+        shell.action("history")
+        history = shell.prompt
+        assert isinstance(history, History)
+        history.entry.set_text("Local SSH client")
+        history.accept()
+        pump(
+            lambda: proof.exists() and "ATOWM_SSH_PORT=2222" in proof.read_text(),
+            "History did not launch the local SSH client",
+        )
+        assert shell.current.command == local and shell.current.remote == target
+        for key, value in target.environment().items():
+            assert f"{key}={value}" in proof.read_text().splitlines()
     print("Remote workspace, SSH status, discovery, viewer and history routing passed")
 
 
