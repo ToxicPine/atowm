@@ -124,6 +124,22 @@ Hover over a disabled microphone or camera control to see why it’s unavailable
 
 With per-user PipeWire, the NixOS module runs camera discovery separately for all sessions. Disabling it survives restarts and logins. Apps that open video devices directly can still use them.
 
+## Keyboard input
+
+Click the layout code in the top bar to choose a keyboard layout. **Super+Ctrl+Space** opens the picker on the focused monitor. The checkmark shows the active layout. Use **↑ ↓** to browse, **Enter** or **Space** to switch, and **Esc** to cancel.
+
+The button appears when Sway has multiple layouts. To configure US English and German on NixOS, add this to your configuration, rebuild and restart the session.
+
+```nix
+programs.atowm.extraSwayConfig = ''
+  input type:keyboard xkb_layout us,de
+'';
+```
+
+Switching changes all keyboards with multiple layouts together. They must have the same layouts in the same order. A dash means they currently disagree. Numbers distinguish variants with the same code or layouts without a known code. Hover over the button for the full name.
+
+In a nested desktop, switch layouts on the host.
+
 ## Display scaling
 
 Each display can have its own scale, including fractional ones. Run `swaymsg -t get_outputs` for connector names and try a scale live with `swaymsg 'output eDP-1 scale 1.5'`. To keep it across logins, add Sway output rules to your NixOS configuration.

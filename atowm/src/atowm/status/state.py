@@ -7,7 +7,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 from atowm.reading import Failed, Ready, State, Unavailable
-from atowm.status import dbus, displays, login, network, power, system
+from atowm.status import dbus, displays, keyboard, login, network, power, system
 from atowm.status.battery import BatteryMonitor
 from atowm.status.capture import PipeWire, Snapshot, Source, direct_recorder
 from atowm.status.device import Device, Report
@@ -61,6 +61,7 @@ class SystemState:
         self.mobile = Radio(self.pool, report, "Mobile Data", lambda on: system.mobile(on))
         self.bluetooth = Radio(self.pool, report, "Bluetooth", lambda on: system.bluetooth(on))
         self.session = login.SessionActions(self.pool, report)
+        self.keyboard = keyboard.Keyboard(self.pool, report, nested=self.session.nested)
         self.power = power.PowerProfiles(self.pool, report)
         self.link = Device[network.Connection](self.pool, report, "network", network.connection)
         self.devices = (
@@ -68,6 +69,7 @@ class SystemState:
             self.mobile,
             self.bluetooth,
             self.power,
+            self.keyboard,
             *self.session.capabilities.values(),
             self.link,
             self.light,

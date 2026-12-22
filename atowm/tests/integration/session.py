@@ -38,6 +38,7 @@ from atowm.status import network as links
 from atowm.status.capture import Sink, Source
 from atowm.status.controls import Controls, tile_row_sizes
 from atowm.status.item import Status, StatusItem
+from atowm.status.keyboard import KeyboardPicker
 from atowm.status.login import Action
 from atowm.status.state import Radio
 from atowm.status.topbar import BarOptions, TopBar
@@ -711,7 +712,7 @@ def check_dividers(bar: TopBar) -> None:
     assert isinstance(divider, Gtk.Separator)
     assert divider.get_visible() == (network.get_visible() and server.get_visible())
     indicators = bar.lamps[Source.SCREEN].get_parent()
-    expected = [*bar.items.values(), bar.inbox, bar.controls, indicators]
+    expected = [*bar.items.values(), bar.inbox, bar.controls, indicators, bar.keyboard]
     if bar.battery is not None:
         expected.append(bar.battery)
     if bar.clock is not None:
@@ -799,6 +800,59 @@ def exercise_glyphs() -> None:
     assert glyphs.DEVICE.grid == glyphs.BRANCH.grid
     assert glyphs.RECOVER.grid == glyphs.PIN.grid == glyphs.CLOSE.grid
     print("Shared masks and top-bar glyph dimensions at 1× and 2× passed")
+
+
+def exercise_keyboard_layouts() -> None:
+    ((monitor, bar),) = shell.bars.views.items()
+    button = bar.keyboard
+    device = shell.system.keyboard
+    shortcut = ("-M", "logo", "-M", "ctrl", "-k", "space", "-m", "ctrl", "-m", "logo")
+    pump(lambda: isinstance(device.current, Absent), "Expected no layouts on the empty seat")
+    assert not button.get_visible()
+    with patch.object(device, "refresh") as refresh, patch.object(device, "read") as read:
+        shell.action("keyboard")
+        panel = shell.prompt
+        assert isinstance(panel, KeyboardPicker) and not panel.ticks
+        refresh.assert_not_called()
+        read.assert_not_called()
+
+    with input_devices("us,gb,de"):
+        # Sway does not emit "added" for a virtual keyboard. A real layout
+        # event must update the empty picker without reopening it.
+        sway.command("input type:keyboard xkb_switch_layout 1")
+        pump(lambda: button.get_mapped() and button.get_label() == "GB", "Missed layout change")
+        check_dividers(bar)
+        assert panel.ticks[1].get_opacity() == button.ticks[1].get_opacity() == 1
+        keys("-k", "Down", "-k", "Escape")
+        pump(lambda: shell.prompt is None, "Escape did not cancel keyboard selection")
+        assert button.get_label() == "GB"
+
+        point = button.translate_coordinates(bar.window, 10, 10)
+        assert point is not None
+        sway.command(f"seat seat0 cursor set {point[0]} {point[1]}")
+        pump(lambda: button.get_state_flags() & Gtk.StateFlags.PRELIGHT, "No keyboard hover")
+        pump(lambda: not device.running and device.refresh not in shell.system.pending, "Read pending")
+        with patch.object(device, "refresh") as refresh, patch.object(device, "read") as read:
+            sway.command("seat seat0 cursor press button1")
+            sway.command("seat seat0 cursor release button1")
+            pump(button.menu.get_mapped, "Keyboard menu did not open")
+            refresh.assert_not_called()
+            read.assert_not_called()
+        button.menu.get_children()[2].activate()
+        button.menu.deactivate()
+        pump(lambda: button.get_label() == "DE" and not device.writing, "Menu did not switch")
+        keys(*shortcut)
+        pump(lambda: isinstance(shell.prompt, KeyboardPicker), "Keyboard shortcut did not open")
+        picker = shell.prompt
+        assert isinstance(picker, KeyboardPicker)
+        assert Layer.get_monitor(picker.window) == monitor and picker.ticks[2].get_opacity() == 1
+        keys("-k", "Down", "-k", "Return")
+        pump(lambda: shell.prompt is None and not device.writing, "Layout change did not finish")
+        assert button.get_label() == "US"
+        assert any(d.get("xkb_active_layout_index") == 0 for d in sway.query("get_inputs"))
+    pump(lambda: not button.get_visible(), "Stale layout after unplug")
+    check_dividers(bar)
+    print("Keyboard hotplug, shared menu and picker, external changes and cancellation passed")
 
 
 def exercise_topbar() -> None:
@@ -1580,9 +1634,10 @@ def check_section_join(section: rail.Section, *, stacked: bool) -> None:
 
 
 @contextmanager
-def input_devices() -> Iterator[None]:
+def input_devices(layouts: str = "us") -> Iterator[None]:
     # Headless wlroots has no input devices. Attach a test keyboard and pointer.
-    with subprocess.Popen(["test-devices"], stdout=subprocess.PIPE, text=True) as devices:
+    env = {**os.environ, "XKB_DEFAULT_LAYOUT": layouts}
+    with subprocess.Popen(["test-devices"], stdout=subprocess.PIPE, text=True, env=env) as devices:
         try:
             assert devices.stdout and devices.stdout.readline().strip() == "ready"
             yield
@@ -5125,6 +5180,7 @@ try:
     exercise_session_menu()
     exercise_network()
     exercise_glyphs()
+    exercise_keyboard_layouts()
     exercise_topbar()
     exercise_radio_signals()
     with patch.object(shell.system.monitor, "notify"):

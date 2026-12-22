@@ -20,6 +20,7 @@ from atowm.status.battery import Battery, BatteryIndicator
 from atowm.status.capture import Source
 from atowm.status.indicators import CaptureControl, Lamp
 from atowm.status.item import StatusButton, StatusItem
+from atowm.status.keyboard import KeyboardButton
 from atowm.status.network import Connection, Link
 from atowm.status.remote import Server
 from atowm.status.state import SystemState
@@ -197,6 +198,7 @@ class TopBar:
         self.lamps = {source: Lamp(source, catalogue, controls.get(source), keys) for source in Source}
         for lamp in self.lamps.values():
             indicators.add(lamp.button or lamp)
+        self.keyboard = KeyboardButton(keys)
         self.battery = (
             BatteryIndicator(options.show_battery_percentage, keys.hint("power", "Change power mode"))
             if options.battery_enabled
@@ -213,6 +215,7 @@ class TopBar:
             self.inbox,
             self.controls,
             indicators,
+            self.keyboard,
             self.battery,
             self.clock,
         )
@@ -314,6 +317,7 @@ class TopBars:
                 bar.battery.connect("clicked", lambda _, target: self.action("power", target), monitor)
                 detach_battery = self.system.battery.subscribe(bar.set_battery)
                 bar.window.connect("destroy", lambda _, detach=detach_battery: detach())
+            bar.keyboard.bind(self.system.keyboard)
             detach_link = self.system.link.subscribe(bar.network.update)
             bar.window.connect("destroy", lambda _, detach=detach_link: detach())
             self.render_indicators(bar)

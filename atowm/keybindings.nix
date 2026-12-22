@@ -25,6 +25,7 @@ let
     sidebar = action "Super+B" "sidebar";
     inbox = action "Super+I" "inbox";
     controls = action "Super+C" "controls";
+    keyboard = (action "Super+Ctrl+Space" "keyboard") // { enabled = !nested; };
     power = action "Super+Shift+B" "power";
     microphone = action "Super+M" "microphone";
     camera = action "Super+V" "camera";
