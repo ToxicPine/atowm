@@ -10,7 +10,6 @@ import tempfile
 from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, suppress
-from functools import partial
 from pathlib import Path
 
 from atowm_viewer import Target, ssh_environment
@@ -66,13 +65,12 @@ async def tunnel(host: Target | None) -> AsyncIterator[tuple[str, socket.socket]
 
 
 async def relay(ui: Connection, stream: socket.socket, worker: ThreadPoolExecutor) -> None:
-    hooks = Hooks(partial(worker.submit, report))
+    hooks = Hooks(report)
 
     async def copy(source: Connection, destination: Connection) -> None:
         async for data in source:
-            # A new protocol field must never block the actual client.
-            with suppress(ValueError, TypeError, KeyError, AttributeError, RecursionError):
-                hooks.observe(source is ui, data)
+            # Keep lock replies and hook state ordered without blocking either socket.
+            worker.submit(hooks.observe, source is ui, data)
             await destination.send(data)
 
     try:
@@ -83,7 +81,7 @@ async def relay(ui: Connection, stream: socket.socket, worker: ThreadPoolExecuto
                 for task in pending:
                     task.cancel()
     finally:
-        hooks.finish()
+        worker.submit(hooks.finish)
 
 
 async def run(host: Target | None) -> int:

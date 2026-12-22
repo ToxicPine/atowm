@@ -3,7 +3,6 @@
 import json
 import os
 from collections.abc import Callable
-from contextlib import suppress
 from uuid import UUID
 
 from atowm_common import DEFAULT_TERMINAL
@@ -18,14 +17,17 @@ APPROVALS = {
 }
 
 
-def report(op: str, **fields: object) -> None:
+def report(op: str, **fields: object) -> bool:
     # The broker checks controller ownership on every operation.
-    with suppress(ValueError, OSError):
+    try:
         request({"op": op, **fields}, timeout=3)
+        return True
+    except (ValueError, OSError):
+        return False
 
 
 class Hooks:
-    def __init__(self, send: Callable[..., object]) -> None:
+    def __init__(self, send: Callable[..., bool]) -> None:
         self.send = send
         self.threads: dict[str, str] = {}
         self.pending: dict[int | str, tuple[str, str]] = {}
@@ -65,7 +67,9 @@ class Hooks:
                 match reply:
                     case {"result": {"turn": {"id": str(turn)}}}:
                         self.finish()
-                        self.send("lock")
+                        if not self.send("lock"):
+                            self.session = ""
+                            return
                         if self.session != session:
                             self.session = session
                             self.remember(prompt)

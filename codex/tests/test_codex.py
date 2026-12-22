@@ -26,8 +26,10 @@ class Codex(unittest.IsolatedAsyncioTestCase):
                 thread["id"] = session
             hooks.observe(False, json.dumps(dict(result=dict(thread=thread))))
             params = dict(threadId=thread["id"], input=[dict(text="Test")])
-            hooks.observe(True, json.dumps(dict(id=1, method="turn/start", params=params)))
-            hooks.observe(False, '{"id":1,"result":{"turn":{"id":"turn"}}}')
+            for acquired in (False, True):
+                send.return_value = acquired
+                hooks.observe(True, json.dumps(dict(id=1, method="turn/start", params=params)))
+                hooks.observe(False, '{"id":1,"result":{"turn":{"id":"turn"}}}')
         for ident in (str(uuid4()), session):
             params = dict(threadId=ident, turnId="turn")
             hooks.observe(
@@ -37,9 +39,9 @@ class Codex(unittest.IsolatedAsyncioTestCase):
             hooks.observe(False, json.dumps(dict(method="turn/completed", params=done)))
         self.assertEqual(
             [c.args[0] for c in send.call_args_list],
-            ["lock", "title", "remember", "working", "attention", "ack", "failed"],
+            ["lock", "lock", "title", "remember", "working", "attention", "ack", "failed"],
         )
-        self.assertEqual(send.call_args_list[2].kwargs["command"][-1], session)
+        self.assertEqual(send.call_args_list[3].kwargs["command"][-1], session)
 
     async def test_shared_daemon(self) -> None:
         # Substitute a shell for SSH. Use real Codex startup, proxy and thread creation.
