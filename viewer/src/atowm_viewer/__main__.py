@@ -56,8 +56,11 @@ def main() -> None:
     if not DISPLAY_ID.fullmatch(args.session):
         parser.error("Invalid display ID")
 
+    from atowm_common.diagnostics import log_json
+
     from atowm_viewer.viewer import view
 
+    log_json()
     view(args.uri, args.session, args.name, args.desktop)
 
 
