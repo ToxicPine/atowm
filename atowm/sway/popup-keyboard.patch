@@ -1,0 +1,145 @@
+--- a/include/wlr/types/wlr_xdg_shell.h
++++ b/include/wlr/types/wlr_xdg_shell.h
+@@ -129,6 +129,10 @@
+ 
+ 	struct {
+ 		struct wl_listener seat_destroy;
++		// Gets keyboard focus back from the popups, if they took it
++		bool took_keyboard;
++		struct wlr_surface *keyboard_return;
++		struct wl_listener keyboard_return_destroy;
+ 	} WLR_PRIVATE;
+ };
+ 
+--- a/types/xdg_shell/wlr_xdg_popup.c
++++ b/types/xdg_shell/wlr_xdg_popup.c
+@@ -38,6 +38,62 @@
+ 	return configure;
+ }
+ 
++static void grab_set_keyboard_return(struct wlr_xdg_popup_grab *popup_grab,
++		struct wlr_surface *surface) {
++	if (popup_grab->keyboard_return != NULL) {
++		wl_list_remove(&popup_grab->keyboard_return_destroy.link);
++	}
++	popup_grab->keyboard_return = surface;
++	if (surface != NULL) {
++		wl_signal_add(&surface->events.destroy, &popup_grab->keyboard_return_destroy);
++	}
++}
++
++static void grab_handle_keyboard_return_destroy(struct wl_listener *listener, void *data) {
++	struct wlr_xdg_popup_grab *popup_grab =
++		wl_container_of(listener, popup_grab, keyboard_return_destroy);
++	grab_set_keyboard_return(popup_grab, NULL);
++}
++
++static void grab_enter_keyboard(struct wlr_seat *seat, struct wlr_surface *surface) {
++	struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(seat);
++	if (keyboard != NULL) {
++		wlr_seat_keyboard_enter(seat, surface, keyboard->keycodes,
++			keyboard->num_keycodes, &keyboard->modifiers);
++	} else {
++		wlr_seat_keyboard_enter(seat, surface, NULL, 0, NULL);
++	}
++}
++
++// The topmost grabbing popup has keyboard focus. Another surface of the same
++// client serves as well, because the client forwards keys to its own popups.
++static void grab_take_keyboard(struct wlr_xdg_popup_grab *popup_grab,
++		struct wlr_surface *popup) {
++	struct wlr_seat *seat = popup_grab->seat;
++	struct wlr_surface *focused = seat->keyboard_state.focused_surface;
++	if (popup_grab->took_keyboard || (focused != NULL &&
++			wl_resource_get_client(focused->resource) == popup_grab->client)) {
++		return;
++	}
++	popup_grab->took_keyboard = true;
++	grab_set_keyboard_return(popup_grab, focused);
++	grab_enter_keyboard(seat, popup);
++}
++
++static void grab_return_keyboard(struct wlr_xdg_popup_grab *popup_grab) {
++	if (!popup_grab->took_keyboard) {
++		return;
++	}
++	struct wlr_surface *surface = popup_grab->keyboard_return;
++	popup_grab->took_keyboard = false;
++	grab_set_keyboard_return(popup_grab, NULL);
++	if (surface != NULL) {
++		grab_enter_keyboard(popup_grab->seat, surface);
++	} else {
++		wlr_seat_keyboard_clear_focus(popup_grab->seat);
++	}
++}
++
+ static void xdg_popup_grab_end(struct wlr_xdg_popup_grab *popup_grab) {
+ 	struct wlr_xdg_popup *popup, *tmp;
+ 	wl_list_for_each_safe(popup, tmp, &popup_grab->popups, grab_link) {
+@@ -46,6 +102,7 @@
+ 
+ 	wlr_seat_pointer_end_grab(popup_grab->seat);
+ 	wlr_seat_keyboard_end_grab(popup_grab->seat);
++	grab_return_keyboard(popup_grab);
+ 	wlr_seat_touch_end_grab(popup_grab->seat);
+ }
+ 
+@@ -110,10 +167,15 @@
+ 		struct wlr_surface *surface, const uint32_t keycodes[], size_t num_keycodes,
+ 		const struct wlr_keyboard_modifiers *modifiers) {
+ 	// keyboard focus should remain on the popup
++	struct wlr_xdg_popup_grab *popup_grab = grab->data;
++	if (popup_grab->took_keyboard) {
++		grab_set_keyboard_return(popup_grab, surface);
++	}
+ }
+ 
+ static void xdg_keyboard_grab_clear_focus(struct wlr_seat_keyboard_grab *grab) {
+ 	// keyboard focus should remain on the popup
++	grab_set_keyboard_return(grab->data, NULL);
+ }
+ 
+ static void xdg_keyboard_grab_key(struct wlr_seat_keyboard_grab *grab, uint32_t time,
+@@ -195,6 +257,7 @@
+ 	}
+ 
+ 	wl_list_remove(&xdg_grab->seat_destroy.link);
++	grab_set_keyboard_return(xdg_grab, NULL);
+ 
+ 	struct wlr_xdg_popup *popup, *tmp;
+ 	wl_list_for_each_safe(popup, tmp, &xdg_grab->popups, grab_link) {
+@@ -238,6 +301,7 @@
+ 	wl_list_insert(&shell->popup_grabs, &xdg_grab->link);
+ 	xdg_grab->seat = seat;
+ 
++	xdg_grab->keyboard_return_destroy.notify = grab_handle_keyboard_return_destroy;
+ 	xdg_grab->seat_destroy.notify = xdg_popup_grab_handle_seat_destroy;
+ 	wl_signal_add(&seat->events.destroy, &xdg_grab->seat_destroy);
+ 
+@@ -314,6 +378,7 @@
+ 		&popup_grab->keyboard_grab);
+ 	wlr_seat_touch_start_grab(seat_client->seat,
+ 		&popup_grab->touch_grab);
++	grab_take_keyboard(popup_grab, popup->base->surface);
+ }
+ 
+ static void xdg_popup_handle_reposition(
+@@ -457,12 +522,18 @@
+ 			}
+ 			if (grab->seat->keyboard_state.grab == &grab->keyboard_grab) {
+ 				wlr_seat_keyboard_end_grab(grab->seat);
++				grab_return_keyboard(grab);
+ 			}
+ 			if (grab->seat->touch_state.grab == &grab->touch_grab) {
+ 				wlr_seat_touch_end_grab(grab->seat);
+ 			}
+ 
+ 			destroy_xdg_popup_grab(grab);
++		} else if (grab->took_keyboard &&
++				grab->seat->keyboard_state.focused_surface == popup->base->surface) {
++			struct wlr_xdg_popup *topmost =
++				wl_container_of(grab->popups.next, topmost, grab_link);
++			grab_enter_keyboard(grab->seat, topmost->base->surface);
+ 		}
+ 
+ 		popup->seat = NULL;

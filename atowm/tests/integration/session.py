@@ -2532,6 +2532,14 @@ def exercise_task_menu(workspace: rail.Row) -> None:
         assert icon.get_style_context().get_color(icon.get_state_flags()) == (
             caption.get_style_context().get_color(caption.get_state_flags())
         )
+    # A click inside the menu leaves focus with the window.
+    focus = sway.focus_path(sway.query("get_tree"))[-1]["id"]
+    separator = next(i for i in trigger.menu.get_children() if isinstance(i, Gtk.SeparatorMenuItem))
+    spot = separator.get_allocation()
+    sway.command(f"seat seat0 cursor set {rail.WIDTH + spot.x + spot.width // 2} {top + spot.y + spot.height // 2}")
+    sway.command("seat seat0 cursor press button1")
+    sway.command("seat seat0 cursor release button1")
+    assert sway.focus_path(sway.query("get_tree"))[-1]["id"] == focus, "Menu click took focus"
     trigger.hide()
     pump(lambda: not trigger.get_active() and not trigger.menu.get_mapped(), "Task menu stayed active")
     trigger.show()

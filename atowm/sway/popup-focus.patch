@@ -1,0 +1,24 @@
+Subject: [PATCH] Keep focus when clicking a layer surface's popup
+
+Popups of layer surfaces belong to no view, so node_at_coords() falls
+through to the workspace under them. A click in a bar's menu then moves
+focus from the window to its workspace.
+
+Report no node for them, as for the layer surfaces themselves.
+
+--- a/sway/input/cursor.c
++++ b/sway/input/cursor.c
+@@ -87,8 +87,12 @@
+ 			if (!con) {
+ 				struct sway_popup_desc *popup =
+ 					scene_descriptor_try_get(current, SWAY_SCENE_DESC_POPUP);
+-				if (popup && popup->view) {
++				if (popup) {
++					// Popups of layer surfaces have no view
++					if (!popup->view) {
++						return NULL;
++					}
+ 					con = popup->view->container;
+ 				}
+ 			}
+ 
