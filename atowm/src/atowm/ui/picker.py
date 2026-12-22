@@ -6,8 +6,8 @@ from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
 from atowm.ui.bindings import Gdk, Gtk
-from atowm.ui.overlay import Results, SearchOverlay
-from atowm.ui.widgets import label, selection_index
+from atowm.ui.overlay import Overlay, Results, SearchOverlay
+from atowm.ui.widgets import box, label, selection_index
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -138,6 +138,60 @@ class PickerRows(Gtk.ListBox):
     def reveal(self, *_: object) -> None:
         if row := self.get_selected_row():
             self.scroll.follow(row, row.get_header())
+
+
+class ChoicePicker(Overlay):
+    """A live list of choices with a separate cursor and active checkmark."""
+
+    def __init__(
+        self, ui: Shell, title: str, namespace: str, width: int, monitor: Gdk.Monitor | None = None
+    ) -> None:
+        super().__init__(ui, title, namespace, width, ui.clear_prompt, monitor)
+        self.scroll = Results(ui.catalogue)
+        self.rows = PickerRows(self.scroll)
+        self.rows.set_can_focus(True)
+        self.rows.set_activate_on_single_click(True)
+        self.rows.connect("row-activated", lambda _, row: self.choose(row.get_index()))
+        self.message = label("Checking…", "emptyState", 30)
+        self.message.set_size_request(-1, 40)
+        self.message.show()
+        self.rows.set_placeholder(self.message)
+        fields = box(True, style="fields")
+        fields.add(self.scroll)
+        self.body.add(fields)
+        self.page_size = 1
+
+    def choose(self, index: int) -> None:
+        raise NotImplementedError
+
+    def refit(self) -> None:
+        super().refit()
+        self.page_size = self.rows.fit(self.scroll.height_limit(self.window, self.body))
+
+    def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
+        key = event.keyval
+        if key in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
+            shortcuts = (
+                Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK | Gdk.ModifierType.SUPER_MASK
+            )
+            if event.state & shortcuts:
+                return False
+            win.set_focus_visible(True)
+            (self.rows if win.get_focus() == self.close else self.close).grab_focus()
+            return True
+        if row := self.rows.get_selected_row():
+            index = selection_index(key, row.get_index(), len(self.rows.entries), self.page_size)
+            if index is not None:
+                self.rows.grab_focus()
+                self.rows.select(index)
+                return True
+            if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_space):
+                if win.get_focus() == self.close:
+                    self.dismiss()
+                else:
+                    self.choose(row.get_index())
+                return True
+        return super().key(win, event)
 
 
 class Picker[T](SearchOverlay):
