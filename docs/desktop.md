@@ -211,9 +211,17 @@ The guide dims each window from border to border, including its title bar. App i
 | Super+Q | Close the focused window |
 | Super+Tab | Return to the previous open, awake workspace |
 | Super+/ | Show keyboard help |
-| Super+Shift+E | Confirm session exit |
+| Super+Shift+E | Open Power & session |
 
 Right-click a title bar to add a terminal tab. Scroll over the strip to switch tabs. Middle-click a tab to close its window. See the [Sway configuration](../atowm/config/sway.conf) for the complete bindings.
+
+## Power and session
+
+On the installed desktop, press **Super+Shift+E**. Use **↑/↓** or the number shown beside a row to select an action, then press **Enter**. You can also click a row.
+
+**Suspend** puts the computer to sleep immediately. **Log out**, **Restart** and **Power off** ask for confirmation. Press **Esc** to go back or close the menu. Only available actions appear. Logging out ends only this Sway session.
+
+In the [nested desktop](../nested/README.md), **Super+Shift+E** still exits the nested window.
 
 ## Close and reopen
 

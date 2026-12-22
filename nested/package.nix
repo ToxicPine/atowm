@@ -60,6 +60,7 @@ let
     runtimeInputs = [ compositor atowm dbus kitty swaybg ];
     runtimeEnv = {
       ATOWM_CONFIG = config;
+      ATOWM_NESTED = "1";
       ATOWM_DBUS_CONFIG = "${dbus}/share/dbus-1/session.conf";
       FONTCONFIG_FILE = fonts;
     };

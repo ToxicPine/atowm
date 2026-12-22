@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import TYPE_CHECKING
 
 from atowm_common.gtk import wrap_body
@@ -116,7 +117,7 @@ RIGHT = (
             ("Super+I", "Notifications"),
             ("Super+Esc", "Hide previews"),
             ("Super+B", "Toggle sidebar"),
-            ("Super+Shift+E", "End session…"),
+            ("Super+Shift+E", "Exit nested desktop" if os.getenv("ATOWM_NESTED") else "Power & session"),
         ),
     ),
 )

@@ -58,7 +58,7 @@ let
     ${background "*" cfg.wallpaper}
     ${lib.concatStringsSep "\n" (lib.mapAttrsToList background cfg.wallpaper.outputs)}
     include ''${XDG_CONFIG_HOME:-$HOME/.config}/atowm/wallpaper.conf
-    bindsym Mod4+Shift+e exec ${pkgs.sway-unwrapped}/bin/swaynag -t warning -m 'End the atowm session and close all applications?' -b 'End session' 'swaymsg exit'
+    bindsym --no-repeat Mod4+Shift+e nop atowm-session
     exec ${cfg.package}/bin/atowm session --config ${settings}
     ${lib.optionalString cfg.clipboard.enable "bindsym --no-repeat Mod4+Shift+v nop atowm-clipboard"}
     ${cfg.extraSwayConfig}
