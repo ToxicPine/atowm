@@ -1,5 +1,5 @@
 use super::*;
-use crate::backend::capture::encode_rgba;
+use crate::backend::capture::prepare_frame_from_rgba;
 use crate::ink::{Ink, Tone};
 use serde_json::json;
 
@@ -199,7 +199,7 @@ fn selected_regions_only_and_jpeg_preserves_arrangement_and_black_gaps() -> Resu
                 Rgba(palette[index]),
             ))
         })?;
-        let jpeg = encode_rgba(image, layout.screen, None)?;
+        let jpeg = prepare_frame_from_rgba(&image, layout.screen, None)?.jpeg()?;
         let decoded = image::load_from_memory(&jpeg)?.to_rgb8();
         assert_eq!(decoded.dimensions(), (layout.screen.width, 720));
         if target == Monitors::Primary {

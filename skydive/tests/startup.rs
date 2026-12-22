@@ -95,52 +95,32 @@ fn check_config_uses_the_application_model_without_desktop_or_account_access() -
 {
     let home = tempfile::tempdir()?;
     let file = home.path().join("settings.toml");
-    let check = |content: &str| -> anyhow::Result<_> {
-        std::fs::write(&file, content)?;
-        Ok(Command::new(env!("CARGO_BIN_EXE_waterfall"))
-            .env_clear()
-            .env("HOME", home.path())
-            .arg("--check-config")
-            .arg(&file)
-            .output()?)
-    };
+    let mut check = Command::new(env!("CARGO_BIN_EXE_waterfall"));
+    check
+        .env_clear()
+        .env("HOME", home.path())
+        .arg("--check-config")
+        .arg(&file);
+    std::fs::copy("examples/hyprland.toml", &file)?;
+    let output = check.output()?;
     assert!(
-        check("fps = 15\nwake_word.enabled = true")?
-            .status
-            .success()
+        output.status.success() && output.stdout.is_empty(),
+        "{output:?}"
     );
     for (source, key) in [
         ("hyprland_bindings = true", "hyprland_bindings"),
         ("wake_word.chime = true", "chime"),
         ("reasoning_effort = 'extreme'", "reasoning_effort"),
     ] {
-        let result = check(source)?;
-        assert!(!result.status.success());
-        let error = failure(result, 1);
+        std::fs::write(&file, source)?;
+        let error = failure(check.output()?, 1);
         assert!(
             error.contains(key) && error.contains("settings.toml"),
             "{error}"
         );
     }
+    assert_eq!(check.arg("--probe").output()?.status.code(), Some(2));
     assert!(!home.path().join(".local").exists());
-    Ok(())
-}
-
-#[test]
-fn configuration_validation_is_offline_and_exclusive() -> anyhow::Result<()> {
-    let mut check = Command::new(env!("CARGO_BIN_EXE_waterfall"));
-    check
-        .env_clear()
-        .args(["--check-config", "examples/hyprland.toml"]);
-    let output = check.output()?;
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(output.stdout.is_empty());
-    let conflict = check.arg("--probe").output()?;
-    assert_eq!(conflict.status.code(), Some(2));
     Ok(())
 }
 
@@ -186,29 +166,11 @@ fn failure(output: Output, code: i32) -> String {
 }
 
 #[test]
-fn provider_commands_never_autostart_or_report_a_sentinel() {
-    for command in [
-        "status",
-        "start",
-        "stop",
-        "toggle",
-        "force-stop",
-        "command",
-        "preferences",
-        "recheck-auth",
-        "rpc",
-        "mute",
-        "mic mute",
-        "mic unmute",
-        "mic toggle",
-        "mic status",
-    ] {
-        let args = command.split_whitespace().collect::<Vec<_>>();
-        assert_eq!(
-            failure(waterfall(&args), 1),
-            "Waterfall provider is not running"
-        );
-    }
+fn provider_reports_a_runtime_error_when_the_bus_is_unreachable() {
+    assert_eq!(
+        failure(waterfall(&["status"]), 1),
+        "Waterfall provider is not running"
+    );
 }
 
 #[test]

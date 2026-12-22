@@ -1,4 +1,4 @@
-{ lib, writeText, runCommand, atowm, remote, viewer, sway, makeFontsConf, dejavu_fonts, dbus, mesa, pipewire, wireplumber
+{ lib, linkFarm, writeText, runCommand, atowm, remote, viewer, sway, makeFontsConf, dejavu_fonts, dbus, mesa, pipewire, wireplumber
 , stdenv, wayland, wayland-scanner, wayland-protocols, wlroots_0_20, libxkbcommon
 , gdk-pixbuf, librsvg, orbitron, jetbrains-mono
 , gtk3, gtk-layer-shell, gtk-vnc, gobject-introspection, grim, wl-clipboard, wtype, util-linux, kitty, xmessage, gitMinimal, libnotify }:
@@ -39,37 +39,42 @@ let
       -lwayland-client -lxkbcommon -o "$out/bin/test-devices"
     cc -I. ${./integration/probe.c} xdg-shell.c xdg-activation.c -lwayland-client -o "$out/bin/placement-probe"
   '';
-in runCommand "atowm-session-test" {
-  nativeBuildInputs = [
-    atowm remote viewer sway dbus libnotify grim wl-clipboard wtype util-linux kitty xmessage gitMinimal gobject-introspection
-    atowm.devEnv probe
-  ];
-  buildInputs = [ gtk3 gtk-layer-shell gtk-vnc ];
-  __EGL_VENDOR_LIBRARY_FILENAMES = "${mesa}/share/glvnd/egl_vendor.d/50_mesa.json";
-  FONTCONFIG_FILE = makeFontsConf { fontDirectories = [ dejavu_fonts orbitron jetbrains-mono ]; };
-} ''
-  export HOME=$TMPDIR/home XDG_RUNTIME_DIR=$TMPDIR/run
-  mkdir -m 700 "$HOME" "$XDG_RUNTIME_DIR"
-  # Our --norc Bash fixtures lack prompt integration. Kitty otherwise treats
-  # each idle test shell as a running job and waits for a second confirmation.
-  mkdir -p "$HOME/.config/kitty"
-  echo 'confirm_os_window_close 2' > "$HOME/.config/kitty/kitty.conf"
-  export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1
-  export GSETTINGS_BACKEND=memory LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe LP_NUM_THREADS=2
-  # This test imports the shell directly, outside the GTK application wrapper.
-  export XDG_DATA_DIRS="${atowm.desktopData}''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
-  for dir in ${gtk3}/share/gsettings-schemas/*; do
-    export XDG_DATA_DIRS="$dir:$XDG_DATA_DIRS"
-  done
-  export GDK_PIXBUF_MODULE_FILE="$TMPDIR/loaders.cache"
-  ${gdk-pixbuf.dev}/bin/gdk-pixbuf-query-loaders \
-    ${librsvg}/lib/gdk-pixbuf-2.0/*/loaders/*.so > "$GDK_PIXBUF_MODULE_FILE"
-  PATH=${pipewire}/bin:${wireplumber}/bin:$PATH \
-    dbus-run-session --config-file=${dbus}/share/dbus-1/session.conf -- timeout 40 python ${./integration/audio.py}
-  mkdir -m 700 "$TMPDIR/key-runtime"
-  XDG_RUNTIME_DIR="$TMPDIR/key-runtime" XDG_STATE_HOME="$TMPDIR/key-state" TEST_KEYS='${builtins.toJSON custom.labels}' \
-    dbus-run-session --config-file=${dbus}/share/dbus-1/session.conf -- bash ${./integration/session.sh} ${./integration/keybindings.py} ${swayConfig custom}
-  TEST_KEYS='${builtins.toJSON defaults.labels}' \
-    dbus-run-session --config-file=${dbus}/share/dbus-1/session.conf -- bash ${./integration/session.sh} ${./integration/session.py} ${swayConfig defaults} ${./integration/remote.py}
-  touch "$out"
-''
+  # Each scenario gets a private home, runtime directory, and bus. Nix can
+  # run them concurrently and reuse the others when one fixture changes.
+  check = name: extra: bindings: command: runCommand "atowm-${name}-test" {
+    nativeBuildInputs = extra ++ [
+      atowm sway dbus libnotify grim wl-clipboard wtype util-linux kitty xmessage gitMinimal gobject-introspection
+      atowm.devEnv probe
+    ];
+    TEST_KEYS = builtins.toJSON bindings.labels;
+    buildInputs = [ gtk3 gtk-layer-shell gtk-vnc ];
+    __EGL_VENDOR_LIBRARY_FILENAMES = "${mesa}/share/glvnd/egl_vendor.d/50_mesa.json";
+    FONTCONFIG_FILE = makeFontsConf { fontDirectories = [ dejavu_fonts orbitron jetbrains-mono ]; };
+  } ''
+    export HOME=$TMPDIR/home XDG_RUNTIME_DIR=$TMPDIR/run
+    mkdir -m 700 "$HOME" "$XDG_RUNTIME_DIR"
+    # Our --norc Bash fixtures lack prompt integration. Kitty otherwise treats
+    # each idle test shell as a running job and waits for a second confirmation.
+    mkdir -p "$HOME/.config/kitty"
+    echo 'confirm_os_window_close 2' > "$HOME/.config/kitty/kitty.conf"
+    export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1
+    export GSETTINGS_BACKEND=memory LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe LP_NUM_THREADS=2
+    # This test imports the shell directly, outside the GTK application wrapper.
+    export XDG_DATA_DIRS="${atowm.desktopData}''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
+    for dir in ${gtk3}/share/gsettings-schemas/*; do
+      export XDG_DATA_DIRS="$dir:$XDG_DATA_DIRS"
+    done
+    export GDK_PIXBUF_MODULE_FILE="$TMPDIR/loaders.cache"
+    ${gdk-pixbuf.dev}/bin/gdk-pixbuf-query-loaders \
+      ${librsvg}/lib/gdk-pixbuf-2.0/*/loaders/*.so > "$GDK_PIXBUF_MODULE_FILE"
+    dbus-run-session --config-file=${dbus}/share/dbus-1/session.conf -- ${command}
+    touch "$out"
+  '';
+  desktop = name: extra: bindings: script: timeout:
+    check name extra bindings "bash ${./integration/session.sh} ${script} ${swayConfig bindings} ${toString timeout}";
+in linkFarm "atowm-session-test" {
+  audio = check "audio" [ pipewire wireplumber ] defaults "timeout 40 python ${./integration/audio.py}";
+  keybindings = desktop "keybindings" [] custom ./integration/keybindings.py 40;
+  remote = desktop "remote-session" [ remote viewer ] defaults ./integration/remote.py 50;
+  session = desktop "desktop-session" [ viewer ] defaults ./integration/session.py 180;
+}

@@ -9,6 +9,10 @@ let
   onRemote = callPackage ./on-remote.nix { inherit viewer; };
   palette = callPackage ../common/palette.nix { };
   env = pythonSet.mkVirtualEnv "atowm-env" { atowm = [ ]; };
+  unitTests = lib.fileset.toSource {
+    root = ./tests;
+    fileset = lib.fileset.difference ./tests (lib.fileset.unions [ ./tests/integration ./tests/keybindings.nix ]);
+  };
   desktopData = lib.makeSearchPath "share" [ kitty adwaita-icon-theme ];
   tools = [ sway-unwrapped grim pipewire wireplumber systemd brightnessctl ddcutil gitMinimal iw util-linux kitty
     openssh viewer wl-clipboard ];
@@ -31,7 +35,7 @@ in stdenvNoCC.mkDerivation {
   dontWrapGApps = true;
   doCheck = true;
   checkPhase = ''
-    ${env}/bin/python -I -m unittest discover -s ${./tests} -v
+    ${env}/bin/python -I -m unittest discover -s ${unitTests} -v
   '';
   installPhase = ''
     mkdir -p $out/bin $out/share/atowm

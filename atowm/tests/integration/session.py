@@ -2090,7 +2090,7 @@ def scroll_down(widget: Gtk.Widget) -> None:
 
 
 def keys(*args: str) -> None:
-    with subprocess.Popen(["wtype", "-s", "100", *args, "-s", "120"]) as keyboard:
+    with subprocess.Popen(["wtype", "-s", "100", *args, "-s", "50"]) as keyboard:
         pump(lambda: keyboard.poll() is not None, "Keyboard input timed out")
         assert keyboard.wait() == 0
 
@@ -2672,7 +2672,8 @@ def exercise() -> None:
     keys(
         # The terminal may send another hangup while Bash is running its EXIT trap.
         """mkdir -p sub; cd sub; trap 'trap "" HUP; trap - EXIT; exec atowm remember """
-        """--title "Resume test" -- kitty bash --norc </dev/null >hook.log 2>&1' HUP EXIT; touch ready""",
+        """--title "Resume test" -- kitty bash --norc -c "pwd > resume-cwd; exec bash --norc" """
+        """</dev/null >hook.log 2>&1' HUP EXIT; touch ready""",
         "-k",
         "Return",
     )
@@ -2706,10 +2707,10 @@ def exercise() -> None:
     keys("-k", "Return")
     pump(lambda: shell.current and shell.current.title == "Resume test", "History did not resume")
     resumed = shell.current
-    assert resumed and resumed.id != other.id and resumed.command == ["kitty", "bash", "--norc"]
+    assert resumed and resumed.id != other.id
+    assert resumed.command == ["kitty", "bash", "--norc", "-c", "pwd > resume-cwd; exec bash --norc"]
     pump(lambda: len(sway.windows(sway.subtree(resumed))) == 1, "Resumed terminal missing")
     assert resumed.id not in shell.control.owners
-    keys("pwd > resume-cwd", "-k", "Return")
     proof = project / "sub" / "resume-cwd"
     pump(proof.exists, "Resumed shell did not start")
     assert proof.read_text().strip() == str(project / "sub")
@@ -5222,7 +5223,8 @@ try:
         exercise_targets()
     exercise_status_icons()
     exercise_subscription()
-    exercise_home()
+    with input_devices():
+        exercise_home()
     exercise_sections()
     exercise()
     exercise_help()

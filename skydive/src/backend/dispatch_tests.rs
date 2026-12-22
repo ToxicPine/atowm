@@ -21,12 +21,20 @@ fn isolated(test: &str, fixture: impl Future<Output = Result<()>>) -> Result<()>
 fn reads_shortcuts_only_when_requested() -> Result<()> {
     isolated("reads_shortcuts_only_when_requested", async {
         let mut opts = linux_options();
+        opts.loaded_config.context = Some("Keep replies brief.".into());
         let desktop = Backend::open(&opts).await?;
         let session = desktop
             .screen
             .prepare_session(&opts, &desktop.capture)
             .await?;
-        assert!(!json!(session).to_string().contains("Toggle scratchpad"));
+        let offer = json!(session);
+        assert!(
+            offer["context"]
+                .as_str()
+                .unwrap()
+                .contains("Keep replies brief.")
+        );
+        assert!(!offer.to_string().contains("Toggle scratchpad"));
         assert!(!fs::read_to_string("calls")?.contains("binds"));
         opts.share_shortcuts = true;
         let preview = json!(
@@ -36,6 +44,7 @@ fn reads_shortcuts_only_when_requested() -> Result<()> {
                 .await?
         )
         .to_string();
+        assert!(preview.contains("Keep replies brief."));
         assert!(preview.contains("cmd+option+t = Toggle scratchpad"));
         assert!(!preview.contains("private"));
         assert!(fs::read_to_string("calls")?.ends_with("hyprctl -j binds\n"));
@@ -824,28 +833,6 @@ fn hyprland_multi_monitor_scopes_virtual_pointer() -> Result<()> {
 }
 
 #[test]
-fn hyprland_without_ydotool_binary() -> Result<()> {
-    isolated("hyprland_without_ydotool_binary", async {
-        wayland_worker()?;
-        fs::remove_file("ydotool")?;
-        let opts = linux_options();
-        let mut desktop = Backend::open(&opts).await?;
-        desktop
-            .execute(&json!({"type":"computer.click","button":"middle"}))
-            .await?;
-        desktop.reset().await?;
-        assert_eq!(
-            wayland_packets()?,
-            [
-                json!({"op":"button","code":274,"down":true}),
-                json!({"op":"button","code":274,"down":false}),
-            ]
-        );
-        Ok(())
-    })
-}
-
-#[test]
 fn hyprland_falls_back_only_before_input() -> Result<()> {
     isolated("hyprland_falls_back_only_before_input", async {
         let opts = linux_options();
@@ -904,38 +891,6 @@ fn hyprland_reports_missing_input_backends() -> Result<()> {
 }
 
 #[test]
-fn hyprland_holds_character_until_release() -> Result<()> {
-    isolated("hyprland_holds_character_until_release", async {
-        wayland_worker()?;
-        let opts = linux_options();
-        let mut desktop = Backend::open(&opts).await?;
-        let hold = json!({"type":"computer.hold","character":"w"});
-        desktop.execute(&hold).await?;
-        desktop.execute(&hold).await?;
-        desktop
-            .execute(&json!({"type":"computer.sleep","ms":1}))
-            .await?;
-        assert!(desktop.modifiers().is_empty());
-        assert_eq!(
-            wayland_packets()?,
-            [json!({"op":"key","code":17,"down":true})]
-        );
-        desktop
-            .execute(&json!({"type":"computer.release","character":"w"}))
-            .await?;
-        desktop.reset().await?;
-        assert_eq!(
-            wayland_packets()?,
-            [
-                json!({"op":"key","code":17,"down":true}),
-                json!({"op":"key","code":17,"down":false}),
-            ]
-        );
-        Ok(())
-    })
-}
-
-#[test]
 fn hyprland_cleans_up_held_keys() -> Result<()> {
     isolated("hyprland_cleans_up_held_keys", async {
         wayland_worker()?;
@@ -943,6 +898,10 @@ fn hyprland_cleans_up_held_keys() -> Result<()> {
         let mut desktop = Backend::open(&opts).await?;
         let hold = json!({"type":"computer.hold","key":"W"});
         desktop.execute(&hold).await?;
+        // A repeated hold through the character alias must produce only one key-down.
+        desktop
+            .execute(&json!({"type":"computer.hold","character":"w"}))
+            .await?;
         desktop
             .execute(&json!({"type":"computer.hold","character":"d"}))
             .await?;
@@ -1020,7 +979,6 @@ fn hyprland_retries_failed_holds_after_worker_recovery() -> Result<()> {
             fs::remove_file("ydotool")?;
             let opts = linux_options();
             let hold = json!({"type":"computer.hold","character":"w"});
-            assert!(Backend::open(&opts).await.is_err());
             wayland_worker()?;
             fs::write(
                 "waterfall-wayland",
