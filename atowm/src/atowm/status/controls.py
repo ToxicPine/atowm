@@ -147,19 +147,15 @@ class Controls(Overlay):
 
     def refit(self) -> None:
         super().refit()
-        monitor = Layer.get_monitor(self.window)
         # Leave room for the frame around both the tile grid and the three-row device list.
-        short = monitor is not None and monitor.get_geometry().height < 440
+        short = (output := self.output) is not None and output.height < 440
         set_class(self.stack, "short", short)
         self.home.set_spacing(12 if short else 16)
 
     @property
     def origin(self) -> tuple[int, int] | None:
-        monitor = Layer.get_monitor(self.window)
-        if monitor is None:
-            return None
-        rect = monitor.get_geometry()
-        return rect.x, rect.y
+        rect = self.output
+        return (rect.x, rect.y) if rect else None
 
     def show_page(self, page: Levels | None) -> None:
         previous = self.page

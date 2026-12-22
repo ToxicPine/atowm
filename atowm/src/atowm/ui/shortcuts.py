@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from atowm_common.gtk import wrap_body
 
 from atowm.status.capture import Source
-from atowm.ui.bindings import Gdk, Gtk, Layer
+from atowm.ui.bindings import Gdk, Gtk
 from atowm.ui.overlay import Overlay, VerticalScroll
 from atowm.ui.widgets import KeyHints, box, clipped_label
 
@@ -144,16 +144,18 @@ def section(shortcuts: Shortcuts) -> Gtk.Box:
     return group
 
 
+WIDTH = 828
+
+
 class Help(Overlay):
     def __init__(self, ui: Shell) -> None:
-        super().__init__(ui, "Keyboard shortcuts", "atowm-help", 828, ui.clear_help)
+        super().__init__(ui, "Keyboard shortcuts", "atowm-help", WIDTH, ui.clear_help)
         self.scroll = VerticalScroll()
         self.scroll.get_style_context().add_class("helpScroll")
         self.scroll.set_propagate_natural_height(True)
 
         right = RIGHT + tuple(item.shortcuts for item in ui.bars.items.values() if item.shortcuts)
-        columns = box(spacing=32, style="fields")
-        self.columns = columns
+        self.columns = columns = box(style="fields")
         self.refit()
         for groups in (LEFT, right):
             column = box(True, spacing=16)
@@ -178,14 +180,14 @@ class Help(Overlay):
         self.show(self.close)
 
     def refit(self) -> None:
-        monitor = Layer.get_monitor(self.window)
-        geometry = monitor.get_geometry() if monitor else None
-        narrow = geometry is not None and geometry.width < 828 + 32
-        self.body.set_size_request(min(480, geometry.width - 32) if geometry and narrow else 828, -1)
+        output = self.output
+        narrow = output is not None and output.width < WIDTH + 32
+        self.preferred_width = 480 if narrow else WIDTH
+        super().refit()
         self.columns.set_orientation(Gtk.Orientation.VERTICAL if narrow else Gtk.Orientation.HORIZONTAL)
         self.columns.set_homogeneous(not narrow)
         self.columns.set_spacing(16 if narrow else 32)
-        self.scroll.set_max_content_height(max(140, (geometry.height if geometry else 720) - 180))
+        self.scroll.set_max_content_height(max(140, (output.height if output else 720) - 180))
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
         adjustment = self.scroll.get_vadjustment()

@@ -87,7 +87,7 @@ Red indicates screen capture, amber indicates microphone use and green indicates
 
 The 24-hour clock and laptop battery are on by default. Hover for the full date and time zone or the battery’s charge and status. Under `programs.atowm.topBar`, set `clock.enable` or `battery.enable` to `false` to hide either.
 
-This example adds the date and charge percentage. On narrow bars, the date and then the percentage move to the tooltips to keep the clock and controls visible. Collapsing the sidebar makes more room on its display.
+This example keeps the date and charge percentage visible. Narrow bars show them only in the tooltips.
 
 ```nix
 programs.atowm.topBar = {
@@ -108,27 +108,16 @@ With per-user PipeWire, the NixOS module runs camera discovery separately for al
 
 ## Display scaling
 
-Run `swaymsg -t get_outputs` for connector names and current scales. Try a change
-live with `swaymsg 'output eDP-1 scale 1.5'`. To keep it across logins, put
-Sway output rules in your NixOS configuration and rebuild.
+Each display can have its own scale, including fractional ones. Run `swaymsg -t get_outputs` for connector names and try a scale live with `swaymsg 'output eDP-1 scale 1.5'`. To keep it across logins, add Sway output rules to your NixOS configuration.
 
 ```nix
 programs.atowm.extraSwayConfig = ''
   output eDP-1 scale 1.5
   output DP-1 scale 1.25
-  output HDMI-A-1 scale 1.75
 '';
 ```
 
-Unlisted displays keep their Sway settings. If you specify positions, use
-logical pixels. A 3840×2160 display at 1.5 starting at `0 0` ends at x=2560,
-so place its right neighbour at `position 2560 0`. Check the reported rectangles
-after changing scale. Use `scale 1` for an unscaled output.
-
-The sidebar follows the leftmost display. Each top bar reserves 30 logical
-pixels. GTK 3 draws at integer buffer scales and Sway resamples for fractional
-outputs, so fine lines can look slightly softer. Leave global GTK scale
-overrides unset so windows can adapt when moved between displays.
+Output positions use logical pixels, so a 3840×2160 display at 1.5 is 2560 wide. GTK 3 draws at integer scales and Sway resamples for fractional outputs, so fine lines can look slightly softer.
 
 ## Wallpaper
 

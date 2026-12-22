@@ -399,10 +399,10 @@ class Previews:
             available = self.max_height - TOP - DEPTH
             feed.capacity = max(1, min(feed.policy.visible, (available + NOTICE.gap) // STEP))
             feed.scroll(0)
-        if feed.visible and not showing:
-            self.wheel = Wheel()
-            self.window.show()
-            self.fade.play(1, NOTICE.reveal_ms if enabled(self.catalogue) else 0)
+            if not showing:
+                self.wheel = Wheel()
+                self.window.show()
+                self.fade.play(1, NOTICE.reveal_ms if enabled(self.catalogue) else 0)
         current = feed.visible
         # Trackpads can advance several notices in one event. Keep the
         # entrance and exit offsets independent of the number skipped.

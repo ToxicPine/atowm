@@ -140,7 +140,7 @@ in {
       type = lib.types.lines;
       default = "";
       example = lib.literalExpression "''\n  output eDP-1 scale 1.5\n  output DP-1 scale 1.25\n''";
-      description = "Sway settings appended to the session config, including per-output fractional scales.";
+      description = "Host Sway settings, for example input configuration and per-output scales.";
     };
   };
   config = lib.mkIf cfg.enable {

@@ -84,14 +84,19 @@ class Overlay:
         self.transition = Transition(win, self.pose)
         self.pose(0)
 
+    @property
+    def output(self) -> Gdk.Rectangle | None:
+        monitor = Layer.get_monitor(self.window)
+        return monitor.get_geometry() if monitor else None
+
     def fit_width(self) -> None:
         width = self.preferred_width
-        if monitor := Layer.get_monitor(self.window):
-            width = min(width, max(1, monitor.get_geometry().width - 32))
+        if output := self.output:
+            width = min(width, max(1, output.width - 32))
         self.body.set_size_request(width, -1)
 
     def refit(self) -> None:
-        """Update any output-dependent dimensions after a monitor change."""
+        """Update output-dependent dimensions after a monitor change."""
         self.fit_width()
 
     def show(self, focus: Gtk.Widget) -> None:
