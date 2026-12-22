@@ -59,7 +59,9 @@ Type `$` for skills enabled in the folder shown below the editor, or start with 
 
 Take Action checks project names against saved projects and nearby directories. If a name doesn’t match, the footer keeps the last verified folder or falls back to the current workspace. For ambiguous names, enter a full path. A new worktree needs a base branch that contains the selected subfolder. You can’t combine `/worktree` with `/here` or `/review`.
 
-Check the footer, then press **Enter** or click **Start**. If a pending check changes the destination, review the new details and press **Enter** again to confirm. No checkout is created during preview. If staging fails after creating a worktree, retrying the same destination in the open dialog reuses it.
+Check the footer, then press **Enter** or click **Start**. If a pending check changes the destination, review the new details and press **Enter** again to confirm. No checkout is created during preview.
+
+If atowm can’t save the workspace, it asks Codex to archive the staged chat before any work starts. The dialog stays open. Press **Enter** to retry after fixing the problem. Retrying the same destination and base in that dialog reuses any worktree it created.
 
 The new workspace appears in the sidebar while you stay where you are. Codex stages the request and opens its terminal UI. You may see “Start the staged request.” in the terminal. The model receives your original request once. If Codex asks you to trust a checkout or sign in, open that workspace to answer. History resumes the conversation without resubmitting the request.
 

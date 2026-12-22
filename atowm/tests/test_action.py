@@ -110,7 +110,7 @@ class TakeAction(unittest.TestCase):
             launch = Preparation(ActionOptions())
             with self.assertRaisesRegex(ValueError, "offline"):
                 launch.prepare(plan)
-            task, _ = launch.prepare(plan)
+            task = launch.prepare(plan).task
             branches = git(root, "branch", "--format=%(refname:short)", "--list", "atowm/*")
             self.assertEqual(branches.splitlines(), [f"atowm/{task.id}"])
 

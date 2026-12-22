@@ -12,6 +12,7 @@ FIELDS = {
     "skills/list": "cwds",
     "thread/start": "ephemeral model baseInstructions sandbox approvalPolicy environments config",
     "thread/inject_items": "threadId items",
+    "thread/archive": "threadId",
     "thread/name/set": "threadId name",
     "turn/start": "threadId input effort outputSchema",
 }

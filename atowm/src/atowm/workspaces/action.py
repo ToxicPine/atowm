@@ -185,6 +185,13 @@ def infer(
     raise DraftError(f"Choose an existing base branch in {short_path(str(path))}.")
 
 
+@dataclass
+class Prepared:
+    task: Task
+    session: str
+    argv: list[str]
+
+
 class Preparation:
     """Retain only checkouts created by this composer, never adopt another workspace's tree."""
 
@@ -192,7 +199,7 @@ class Preparation:
         self.options = options
         self.created: dict[tuple[Path, str], tuple[str, Path]] = {}
 
-    def prepare(self, plan: Plan, picked: dict[str, Path] | None = None) -> tuple[Task, list[str]]:
+    def prepare(self, plan: Plan, picked: dict[str, Path] | None = None) -> Prepared:
         folder = directory(plan.folder)
         if folder != plan.folder:
             raise ValueError("The destination changed. Check the location and try again.")
@@ -241,4 +248,4 @@ class Preparation:
             json.dumps(skills),
             json.dumps(asdict(self.options)),
         ]
-        return task, launch
+        return Prepared(task, session, launch)

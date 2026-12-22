@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING
 import cairo
 from atowm_common.projects import DirectoryError
 
-from atowm.model import Task
 from atowm.projects import short_path
 from atowm.theme import COLORS
 from atowm.ui.bindings import Gdk, GLib, Gtk, Pango
@@ -36,12 +35,13 @@ from atowm.workspaces.action import (
     DraftError,
     Plan,
     Preparation,
+    Prepared,
     command_choices,
     current_location,
     infer,
     parse,
 )
-from atowm.workspaces.action_server import SKILL, Skill, skill_hints
+from atowm.workspaces.action_server import SKILL, Skill, archive, skill_hints
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -413,25 +413,33 @@ class TakeAction(Overlay):
 
         picked = self.picked.copy()
 
-        def resolve() -> tuple[Task, list[str]]:
+        def resolve() -> Prepared:
             try:
                 return self.preparation.prepare(plan, picked)
             except DirectoryError as error:
                 raise ValueError("The destination changed. Check the location and try again.") from error
 
-        def register(result: tuple[Task, list[str]]) -> None:
-            task, _ = result
+        def archived(result: Future[None]) -> None:
+            if error := result.exception():
+                self.ui.notifications.error("Could not archive the unstarted Codex chat", str(error))
+
+        def register(result: Prepared) -> None:
+            task = result.task
             try:
                 self.ui.catalogue.add(task, register=True)
             except OSError as error:
+                # Catalogue.add rolled back. No terminal has been launched.
+                cleanup = self.ui.pool.submit(
+                    archive, Path(task.cwd), result.session, self.ui.take_action
+                )
+                cleanup.add_done_callback(lambda done: GLib.idle_add(archived, done))
                 if task.project != task.cwd:
                     raise ValueError(f"Worktree saved at {short_path(task.cwd)}. {error}") from error
                 raise
 
-        def launch(result: tuple[Task, list[str]]) -> None:
-            task, argv = result
+        def launch(result: Prepared) -> None:
             self.ui.sidebar()
-            self.ui.spawn(task, argv)
+            self.ui.spawn(result.task, result.argv)
 
         self.run_action(
             "Could not start Codex",

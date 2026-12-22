@@ -160,9 +160,21 @@ try:
     pump(lambda: dialog.matches, "Missing destination skill", timeout=20)
     keys("-k", "Return")
     assert dialog.text().endswith("$repo-check ")
-    with patch("atowm.workspaces.action.uid", return_value="abcdef123456"):
+    # Fail the catalogue write after staging. Retrying must leave one active
+    # chat and start exactly one turn in the original worktree.
+    with (
+        patch("atowm.workspaces.action.uid", return_value="abcdef123456"),
+        patch.object(shell.catalogue, "file", home),
+    ):
         keys("-k", "Return")
-        pump(lambda: len(shell.catalogue.tasks) == 2, "Workspace did not open", timeout=20)
+        pump(
+            lambda: any((codex / "archived_sessions").glob("*.jsonl")),
+            "Chat was not archived",
+            timeout=20,
+        )
+    assert not runs and shell.catalogue.tasks == [home_task]
+    keys("-k", "Return")
+    pump(lambda: len(shell.catalogue.tasks) == 2, "Workspace did not open", timeout=20)
     task = shell.catalogue.tasks[0]
     assert task.cwd == str(home / ".atowm/worktrees" / task.id)
     pump(lambda: task.working and runs, "Codex did not start", timeout=25)

@@ -55,6 +55,14 @@ def skill_hints(cwd: Path, options: ActionOptions) -> dict[str, Skill]:
     return run(cwd, lambda server: skills(server, cwd), home=options.codexHome)
 
 
+def archive(cwd: Path, session: str, options: ActionOptions) -> None:
+    run(
+        cwd,
+        lambda server: server.call(requests.thread_archive(threadId=session)),
+        home=options.codexHome,
+    )
+
+
 def stage(
     cwd: Path, text: str, options: ActionOptions, picked: dict[str, Path] | None = None
 ) -> tuple[str, list[dict[str, str]]]:
