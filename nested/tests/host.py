@@ -194,14 +194,17 @@ def presented(size: tuple[int, int], pixels: tuple[int, int]) -> bool:
         return False
     viewport, surface = target.groups()
     destination = f"-> {viewport}.set_destination({size[0]}, {size[1]})"
-    _, _, frame = events.partition(destination)
+    # Returning from fullscreen must present a new frame at the old size.
+    _, found, frame = events.rpartition(destination)
+    if not found:
+        return False
     buffer = re.search(
         rf"-> wl_shm_pool#\d+\.create_buffer\(new id (wl_buffer#\d+), 0, {pixels[0]}, {pixels[1]},", frame
     )
     return buffer is not None and f"-> {surface}.attach({buffer[1]}," in frame[buffer.end():]
 
 
-def check_output(scale: float, width: int = 1120) -> None:
+def check_output(scale: float, width: int = 1120) -> tuple[int, int]:
     deadline = time.monotonic() + 6
     size = None
     while time.monotonic() < deadline:
@@ -221,7 +224,7 @@ def check_output(scale: float, width: int = 1120) -> None:
         if not presented(size, pixels):
             continue
         print(f"Host scale {scale}, logical size {size}, buffer pixels {pixels}")
-        return
+        return size
     raise AssertionError(f"Expected scale {scale}, width={width}, last size {size}")
 
 
@@ -310,18 +313,29 @@ def check_live_resize(session: Session, surface: str) -> None:
     # The opposite handle must follow the new width after the shadow returns.
     move(session, width + 8, 0)
     expect(r"-> wp_cursor_shape_device_v1#\d+\.set_shape\(\d+, 18\)", end)
-    check_output(1.5, width)
+    restored = check_output(1.5, width)
+
+    # Keep both terminals open while changing the outer window at 150%.
+    mark = trace.stat().st_size
+    shortcut(session, SUPER, SHIFT, ord("f"))
+    expect(r"-> xdg_toplevel#\d+\.set_fullscreen\(", mark)
+    assert check_output(1.5, 1280) == (1280, 800)
+    mark = trace.stat().st_size
+    shortcut(session, SUPER, ALT, SHIFT, ord("f"))
+    expect(r"-> xdg_toplevel#\d+\.unset_fullscreen\(", mark)
+    assert check_output(1.5, width) == restored
 
 
 @contextmanager
-def nested_session() -> Iterator[subprocess.Popen[bytes]]:
+def nested_session(*args: str) -> Iterator[subprocess.Popen[bytes]]:
     entry = GioUnix.DesktopAppInfo.new("atowm-nested.desktop")
     assert entry is not None and entry.should_show()
     assert entry.get_icon().to_string() == "atowm-nested"
     assert entry.get_commandline() == "atowm-nested"
     # An inherited host plugin path must not displace the bundled frame.
     env = {**os.environ, "WAYLAND_DEBUG": "1", "LIBDECOR_PLUGIN_DIR": "/nonexistent"}
-    with trace.open("wb") as log, subprocess.Popen([entry.get_executable()], stderr=log, env=env) as app:
+    command = [entry.get_executable(), *args]
+    with trace.open("wb") as log, subprocess.Popen(command, stderr=log, env=env) as app:
         try:
             expect(r'-> xdg_toplevel#\d+\.set_app_id\("atowm-nested"\)')
             yield app
@@ -329,6 +343,11 @@ def nested_session() -> Iterator[subprocess.Popen[bytes]]:
             if app.poll() is None:
                 app.terminate()
     assert not list(runtime.glob("atowm-nested.*"))
+
+
+def toggle_fullscreen() -> None:
+    (sock,) = runtime.glob("atowm-nested.*/sway-ipc.*.sock")
+    subprocess.run(["swaymsg", "-s", str(sock), "atowm_nested_fullscreen"], check=True)
 
 
 def exercise() -> None:
@@ -343,7 +362,12 @@ def exercise() -> None:
             # At 120%, truncating 1032 / 1.2f loses one logical column.
             set_scale(1.2)
             kwin("win.frameGeometry = {x: 30, y: 40, width: 860, height: 625};", "fractional")
-            check_output(1.2, 860)
+            restored = check_output(1.2, 860)
+            # Start fullscreen from the host, then leave it from Nested.
+            kwin("win.fullScreen = true;", "fullscreen")
+            assert check_output(1.2, 1600) == (1600, 1000)
+            toggle_fullscreen()
+            assert check_output(1.2, 860) == restored
             kwin("win.closeWindow();", "close")
         else:
             with gnome_input() as session:
@@ -395,6 +419,10 @@ def check_sway_host() -> None:
                 check_output(1.0)
                 # Sway chooses server-side decorations despite the request.
                 expect(r"-> xdg_surface#\d+\.set_window_geometry\(0, 0, 1120, 700\)")
+                toggle_fullscreen()
+                assert check_output(1.0, 1920) == (1920, 1200)
+                subprocess.run(["swaymsg", "fullscreen disable"], check=True)
+                assert check_output(1.0) == (1120, 700)
                 (sock,) = runtime.glob("atowm-nested.*/sway-ipc.*.sock")
                 sway_pid = int(sock.stem.split(".")[-1])
                 app.terminate()
@@ -440,8 +468,14 @@ def main() -> None:
             if kde:
                 # A lost host must take down Sway and its private runtime.
                 os.environ["WAYLAND_DISPLAY"] = str(runtime / "host")
-                with nested_session() as app:
-                    check_output(1.2)
+                with nested_session("--fullscreen") as app:
+                    assert check_output(1.2, 1600) == (1600, 1000)
+                    # With no prior window, KWin leaves the restored size to Nested.
+                    mark = trace.stat().st_size
+                    toggle_fullscreen()
+                    toplevel = expect(r"-> (xdg_toplevel#\d+)\.unset_fullscreen\(", mark)[1]
+                    expect(rf"{toplevel}\.configure\(0, 0,", mark)
+                    assert check_output(1.2) == (1120, 700)
                     host.kill()
                     host.wait(timeout=5)
                     assert app.wait(timeout=5) == 1

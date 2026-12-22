@@ -1,5 +1,6 @@
 # Resolve once, before either Sway or the shell sees a shortcut.
-{ lib, overrides ? {}, nested ? false, session ? false, clipboard ? false, waterfall ? false }:
+{ lib, overrides ? {}, session ? false, clipboard ? false, waterfall ? false
+, extendActions ? _: {}, alternatives ? _: [], option ? "programs.atowm.keybindings" }:
 let
   bind = keys: command: { inherit keys command; };
   action = keys: name: bind keys "nop atowm-${name}";
@@ -11,7 +12,7 @@ let
     Left = "shrink width"; Right = "grow width";
     Up = "shrink height"; Down = "grow height";
   };
-  actions = {
+  defaults = {
     new = action "Super+N" "new";
     home = action "Super+Shift+N" "home";
     terminal = action "Super+Enter" "terminal";
@@ -25,7 +26,7 @@ let
     sidebar = action "Super+B" "sidebar";
     inbox = action "Super+I" "inbox";
     controls = action "Super+C" "controls";
-    keyboard = (action "Super+Ctrl+Space" "keyboard") // { enabled = !nested; };
+    keyboard = action "Super+Ctrl+Space" "keyboard";
     power = action "Super+Shift+B" "power";
     microphone = action "Super+M" "microphone";
     camera = action "Super+V" "camera";
@@ -51,10 +52,7 @@ let
     nextPage = action "Super+0" "0";
     hideNotifications = action "Super+Esc" "hide-notifications";
     clipboard = (action "Super+Shift+V" "clipboard") // { enabled = clipboard; };
-    session = (bind "Super+Shift+E" (if nested then "exit" else "nop atowm-session")) // {
-      enabled = nested || session;
-      repeat = nested;
-    };
+    session = (action "Super+Shift+E" "session") // { enabled = session; };
   } // lib.genAttrs (map (n: "workspace${n}") digits) (name:
     let n = lib.removePrefix "workspace" name; in action "Super+${n}" n
   ) // lib.concatMapAttrs (dir: key: {
@@ -62,6 +60,7 @@ let
     "move${dir}" = repeat (bind "Super+Shift+${dir}" "move ${lib.toLower dir}");
     "resize${dir}" = repeat (bind "Super+Ctrl+${dir}" "resize ${resize.${dir}} 24 px or 3 ppt");
   }) directions;
+  actions = defaults // extendActions defaults;
 
   # Accept a bounded vocabulary of keysyms. No user-supplied Sway fragments.
   modifiers = { super = "Super"; mod4 = "Super"; alt = "Alt"; mod1 = "Alt";
@@ -86,7 +85,7 @@ let
     (if builtins.stringLength key == 1 then lib.toLower key else key);
   parse = name: chord:
     let
-      fail = throw "programs.atowm.keybindings.${name}: invalid shortcut '${chord}'";
+      fail = throw "${option}.${name}: invalid shortcut '${chord}'";
       parts = lib.splitString "+" (lib.toLower chord);
       raw = map (s: modifiers.${s} or fail) (lib.init parts);
       mods = builtins.filter (m: builtins.elem m raw) [ "Super" "Alt" "Ctrl" "Shift" ];
@@ -98,18 +97,15 @@ let
       if (modifiers.${lib.toLower chord} or null) == "Super" then [ "Super" ] else fail
     else if builtins.length raw != builtins.length mods then fail
     else if momentary && !(builtins.elem "Super" mods) then
-      throw "programs.atowm.keybindings.${name}: keep Super in '${chord}' for guide release"
+      throw "${option}.${name}: keep Super in '${chord}' for guide release"
     else if actions.${name}.guide or false && builtins.elem key [ "Left" "Right" "Up" "Down" "Enter" ] then fail
     else mods ++ [ key ];
-  alternatives = keys:
-    lib.optional (nested && builtins.head keys == "Super" && builtins.length keys > 1
-      && !(builtins.elem "Alt" keys)) ([ "Super" "Alt" ] ++ builtins.tail keys);
   resolve = name: spec:
     let
       value = overrides.${name} or spec.keys;
       chords = if value == null then [] else lib.toList value;
       keys = map (parse name) chords;
-    in if value == [] then throw "programs.atowm.keybindings.${name}: use null to disable"
+    in if value == [] then throw "${option}.${name}: use null to disable"
       else builtins.deepSeq keys (if spec.enabled or true then keys ++ lib.concatMap alternatives keys else []);
   resolved = lib.mapAttrs resolve actions;
   entry = name: spec: keys: {
@@ -133,8 +129,8 @@ let
     (map (chord: { name = "Waterfall"; inherit chord; }) (builtins.attrNames (import ../skydive/shortcuts.nix))));
   conflicts = lib.filterAttrs (_: owners: builtins.length owners > 1) grouped;
   unknown = lib.subtractLists (builtins.attrNames actions) (builtins.attrNames overrides);
-  check = if unknown != [] then throw "Unknown programs.atowm.keybindings: ${lib.concatStringsSep ", " unknown}"
-    else if conflicts != {} then throw ("Conflicting programs.atowm.keybindings: " +
+  check = if unknown != [] then throw "Unknown ${option}: ${lib.concatStringsSep ", " unknown}"
+    else if conflicts != {} then throw ("Conflicting ${option}: " +
       lib.concatStringsSep ", " (lib.mapAttrsToList (chord: owners:
         "${chord} (${lib.concatMapStringsSep ", " (o: o.name) owners})") conflicts))
     else true;
