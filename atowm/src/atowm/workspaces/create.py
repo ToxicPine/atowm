@@ -11,7 +11,7 @@ from atowm_viewer.project import check_project
 
 from atowm.model import Task, uid
 from atowm.projects import Project, directory, short_path, worktree_path
-from atowm.ui.bindings import Gdk, GLib, Gtk, Layer, Pango
+from atowm.ui.bindings import Gdk, GLib, Gtk, Pango
 from atowm.ui.motion import RESIZE, enabled
 from atowm.ui.overlay import Overlay
 from atowm.ui.widgets import (
@@ -71,25 +71,25 @@ class Create(Overlay):
         self.selector = Selector(ui.catalogue, projects, ui.ssh, self.choose, self.browse)
         self.header.add(self.selector.position)
         self.pages.add_named(self.selector.page, "pick")
-        details = box(True)
+        self.details = details = box(True)
         self.pages.add_named(details, "details")
-        # The checkout and application fields can both be present. Tighten
-        # only the gaps between groups on short outputs, keeping controls full size.
-        monitor = Layer.get_monitor(self.window)
-        short = monitor is not None and monitor.get_geometry().height < 504
-        set_class(details, "short", short)
-        body = box(True, 12 if short else 16, "fields")
+        self.fields = body = Gtk.Grid(
+            orientation=Gtk.Orientation.VERTICAL, column_spacing=16, column_homogeneous=True
+        )
+        body.get_style_context().add_class("fields")
         details.add(body)
 
         self.title = Gtk.Entry()
         self.title.set_max_length(160)
-        body.add(field_group("Workspace name  ·  Optional", self.title))
+        self.name_field = field_group("Workspace name  ·  Optional", self.title)
+        self.name_field.set_hexpand(True)
+        body.attach(self.name_field, 0, 0, 2, 1)
 
         self.git = box(spacing=16)
         self.reveal = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN)
         self.reveal.set_transition_duration(self.pages.get_transition_duration())
         self.reveal.add(self.git)
-        body.add(self.reveal)
+        body.attach(self.reveal, 0, 1, 2, 1)
         self.mode = Gtk.ComboBoxText()
         self.choice = Gtk.ComboBoxText()
         self.choice_label = label("BRANCH", "field")
@@ -140,10 +140,35 @@ class Create(Overlay):
             *([self.initial_app] if len(self.local) > 1 else []),
             self.submit,
         ]
+        self.fit_details()
         self.window.connect("set-focus", self.focus_changed)
         self.outer.show_all()
         self.selector.present(self.window, self.body)
         self.show(self.selector.entry)
+
+    def fit_details(self) -> None:
+        height = output.height if (output := self.output) else 720
+        short = height < 504
+        set_class(self.details, "short", short)
+        self.fields.set_row_spacing(12 if short else 16)
+        if app_field := self.initial_app.get_parent():
+            # The stacked form needs 450px plus two 10px margins. Move
+            # cells in place so a focused combo stays focused.
+            side_by_side = height < 470
+            span = 1 if side_by_side else 2
+            self.fields.child_set_property(self.name_field, "width", span)
+            self.fields.child_set_property(app_field, "width", span)
+            self.fields.child_set_property(app_field, "left-attach", 1 if side_by_side else 0)
+            self.fields.child_set_property(app_field, "top-attach", 0 if side_by_side else 2)
+            self.detail_order.remove(self.initial_app)
+            self.detail_order.insert(1 if side_by_side else 3, self.initial_app)
+
+    def refit(self) -> None:
+        super().refit()
+        self.fit_details()
+        self.selector.refit(self.window)
+        if self.browser:
+            self.browser.refit(self.window)
 
     def browse(self, _: Gtk.Button) -> None:
         if self.browser is None:

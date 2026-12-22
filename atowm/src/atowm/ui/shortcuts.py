@@ -121,6 +121,17 @@ RIGHT = (
     ),
 )
 
+CLIPBOARD = (
+    "Clipboard",
+    (
+        ("Super+Shift+V", "Search clipboard history"),
+        ("Ctrl+↑ ↓", "Scroll clip preview"),
+        ("Ctrl+P", "Pin or unpin selection"),
+        ("Ctrl+Shift+P", "Pause or resume history"),
+        ("Ctrl+Shift+Delete", "Clear history…"),
+    ),
+)
+
 
 def section(shortcuts: Shortcuts) -> Gtk.Box:
     name, bindings = shortcuts
@@ -144,25 +155,23 @@ def section(shortcuts: Shortcuts) -> Gtk.Box:
     return group
 
 
+WIDTH = 828
+
+
 class Help(Overlay):
     def __init__(self, ui: Shell) -> None:
-        monitor = ui.focused_monitor
-        geometry = monitor.get_geometry() if monitor else None
-        width = 828
-        narrow = geometry is not None and geometry.width < width + 32
-        if geometry and narrow:
-            width = min(480, geometry.width - 32)
-        super().__init__(ui, "Keyboard shortcuts", "atowm-help", width, ui.clear_help, monitor)
+        super().__init__(ui, "Keyboard shortcuts", "atowm-help", WIDTH, ui.clear_help)
         self.scroll = VerticalScroll()
         self.scroll.get_style_context().add_class("helpScroll")
         self.scroll.set_propagate_natural_height(True)
-        self.scroll.set_max_content_height(max(140, (geometry.height if geometry else 720) - 180))
 
         right = RIGHT + tuple(item.shortcuts for item in ui.bars.items.values() if item.shortcuts)
+        if ui.clipboard:
+            right += (CLIPBOARD,)
         columns = box(spacing=32, style="fields")
-        columns.set_homogeneous(True)
-        sections = (LEFT + right,) if narrow else (LEFT, right)
-        for groups in sections:
+        self.columns = columns
+        self.refit()
+        for groups in (LEFT, right):
             column = box(True, spacing=16)
             for group in groups:
                 column.add(section(group))
@@ -184,16 +193,17 @@ class Help(Overlay):
         self.body.add(footer)
         self.show(self.close)
 
+    def refit(self) -> None:
+        output = self.output
+        narrow = output is not None and output.width < WIDTH + 32
+        self.preferred_width = 480 if narrow else WIDTH
+        super().refit()
+        self.columns.set_orientation(Gtk.Orientation.VERTICAL if narrow else Gtk.Orientation.HORIZONTAL)
+        self.columns.set_homogeneous(not narrow)
+        self.columns.set_spacing(16 if narrow else 32)
+        self.scroll.set_max_content_height(max(140, (output.height if output else 720) - 180))
+
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
-        adjustment = self.scroll.get_vadjustment()
-        page = adjustment.get_page_size()
-        if event.keyval in (Gdk.KEY_Home, Gdk.KEY_End):
-            adjustment.set_value(0 if event.keyval == Gdk.KEY_Home else adjustment.get_upper() - page)
-            return True
-        delta = {Gdk.KEY_Up: -36, Gdk.KEY_Down: 36, Gdk.KEY_Page_Up: -page, Gdk.KEY_Page_Down: page}.get(
-            event.keyval
-        )
-        if delta:
-            adjustment.set_value(adjustment.get_value() + delta)
+        if self.scroll.scroll_key(event.keyval, 36):
             return True
         return super().key(win, event)

@@ -122,6 +122,10 @@ class PowerMode(Overlay):
             content.add(self.ticks[mode])
             contents.append(content)
         self.rows.replace(contents, lambda widget: widget)
+        self.refit()
+
+    def refit(self) -> None:
+        super().refit()
         self.page_size = self.rows.fit(self.scroll.height_limit(self.window, self.body))
 
     def display(self, reading: Reading[Profiles]) -> None:

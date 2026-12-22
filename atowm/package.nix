@@ -1,15 +1,16 @@
 { lib, callPackage, stdenvNoCC, makeWrapper, python3, gtk3, gtk-layer-shell
 , gobject-introspection, sway-unwrapped, grim, pipewire, wireplumber, systemd, brightnessctl, ddcutil, gitMinimal, iw, util-linux
 , kitty, adwaita-icon-theme, gsettings-desktop-schemas, wrapGAppsHook3
-, openssh
+, openssh, wl-clipboard
 , pythonSet }:
 let
   viewer = callPackage ../viewer/package.nix { inherit pythonSet; };
+  onRemote = callPackage ./on-remote.nix { inherit viewer; };
   palette = callPackage ../common/palette.nix { };
   env = pythonSet.mkVirtualEnv "atowm-env" { atowm = [ ]; };
   desktopData = lib.makeSearchPath "share" [ kitty adwaita-icon-theme ];
   tools = [ sway-unwrapped grim pipewire wireplumber systemd brightnessctl ddcutil gitMinimal iw util-linux kitty
-    openssh viewer ];
+    openssh viewer wl-clipboard ];
 in stdenvNoCC.mkDerivation {
   pname = "atowm";
   version = (builtins.fromTOML (builtins.readFile ./pyproject.toml)).project.version;
@@ -22,6 +23,7 @@ in stdenvNoCC.mkDerivation {
     devEnv = pythonSet.mkVirtualEnv "atowm-dev" {
       atowm = [ ];
       atowm-remote = [ ];
+      atowm-codex = [ ];
       pygobject-stubs = [ ];
     };
   };
@@ -33,6 +35,7 @@ in stdenvNoCC.mkDerivation {
   installPhase = ''
     mkdir -p $out/bin $out/share/atowm
     ln -s ${env}/${python3.sitePackages}/atowm/theme/art/*.png $out/share/atowm/
+    ln -s ${onRemote}/bin/on-remote "''${out}/bin/on-remote"
     ln -s ${env}/bin/atowmctl $out/bin/atowmctl
     ${palette.render} < ${./config/sway.conf} > "$out/share/atowm/sway.conf"
   '';

@@ -87,7 +87,7 @@ Red indicates screen capture, amber indicates microphone use and green indicates
 
 The 24-hour clock and laptop battery are on by default. Hover for the full date and time zone or the battery’s charge and status. Under `programs.atowm.topBar`, set `clock.enable` or `battery.enable` to `false` to hide either.
 
-This example keeps the date and charge percentage visible.
+This example keeps the date and charge percentage visible. Narrow bars show them only in the tooltips.
 
 ```nix
 programs.atowm.topBar = {
@@ -105,6 +105,19 @@ Click the microphone (**Super+M**) to mute the default input or the camera (**Su
 Hover over a disabled microphone or camera control to see why it’s unavailable. Using its shortcut also shows the reason in a notification. If the camera service fails, the camera control stays unavailable until the service recovers.
 
 With per-user PipeWire, the NixOS module runs camera discovery separately for all sessions. Disabling it survives restarts and logins. Apps that open video devices directly can still use them.
+
+## Display scaling
+
+Each display can have its own scale, including fractional ones. Run `swaymsg -t get_outputs` for connector names and try a scale live with `swaymsg 'output eDP-1 scale 1.5'`. To keep it across logins, add Sway output rules to your NixOS configuration.
+
+```nix
+programs.atowm.extraSwayConfig = ''
+  output eDP-1 scale 1.5
+  output DP-1 scale 1.25
+'';
+```
+
+Output positions use logical pixels, so a 3840×2160 display at 1.5 is 2560 wide. GTK 3 draws at integer scales and Sway resamples for fractional outputs, so fine lines can look slightly softer.
 
 ## Wallpaper
 
@@ -208,9 +221,42 @@ Right-click a title bar to add a terminal tab. Scroll over the strip to switch t
 
 If a window remains open, finish saving and try again. Branches and worktrees stay on disk.
 
-**Super+R** opens history. Only the controller or its hook can save an entry with `atowm remember` or `atowmctl remember`. Closing a workspace alone leaves history unchanged. Search by title, project, branch or path, check the saved command and press **Enter**. This creates a fresh workspace and runs the command in the recorded directory. [SSH entries](remote.md#resume-from-history) run on the original host through a local Kitty terminal. Other windows and layouts last only for the session. A [resume hook](controllers.md#resume-a-session) can restore a specific editor or agent session.
+**Super+R** opens history. Search by title, project, branch or path, check the command and press **Enter**. The command runs locally in a fresh workspace. [SSH launches](remote.md#resume-from-history) use `on-remote` to run a program on the host.
+
+Only the controller or its [resume hook](controllers.md#resume-a-session) can save an entry with `atowm remember` or `atowmctl remember`. Closing a workspace leaves history unchanged. Other windows and layouts last only for the session.
 
 Projects, tasks and history live in `$XDG_STATE_HOME/atowm/tasks.json`. The default state directory is `~/.local/state`.
+
+## Clipboard history
+
+Clipboard history is off by default. Enable it and start a new session. The other values are the defaults.
+
+```nix
+programs.atowm.clipboard = {
+  enable = true;
+  images = true;
+  limit = 50;
+  minutes = 60;
+  maxBytes = 32 * 1024 * 1024;
+};
+```
+
+Press **Super+Shift+V**. Search for copied text, or for `image`, `link`, `code` or `pinned`. The selected row expands into a preview. **Enter** restores the original contents and closes the dialog, ready to paste.
+
+| Key | Action |
+| --- | --- |
+| Ctrl+↑ ↓, Ctrl+Page Up / Down, Ctrl+Home / End | Scroll the preview without moving the selection |
+| Tab / Shift+Tab | Cycle through search, Restore, Pin and Delete |
+| Ctrl+P | Pin or unpin the selected entry |
+| Delete | Remove the selected entry. In search, it first edits selected text or text after the cursor |
+| Ctrl+Shift+P | Pause or resume recording. The title shows when history is paused |
+| Ctrl+Shift+Delete, then Enter | Clear everything, including pins |
+
+History stays in memory, is shared across workspaces and ends with the session. Copying the same content again moves it to the top and keeps its pin. Pinned entries never expire but count toward both limits, so a new copy is skipped when pins leave no room. Deleting or clearing leaves the current clipboard untouched.
+
+Only the regular clipboard is recorded, never the primary selection. Offers that a password manager marks as sensitive are skipped. **Some apps copy secrets without marking them**, so pause history first.
+
+Text entries hold up to 256 KiB of UTF-8 and restore byte for byte. Images must be PNG or JPEG, up to 8 MiB and 32 megapixels. Set `images = false;` to record text only.
 
 ## Notifications
 

@@ -25,6 +25,7 @@ let
   in (builtins.tryEval (builtins.deepSeq presets true)).success;
   terminal = { localCommand = [ "kitty" ]; };
   wm = evaluate modules.wm { enable = true; };
+  codexDesktop = evaluate modules.wm { enable = true; codex.enable = true; };
   kitty = evaluate modules.kitty { kitty.enable = true; };
   shell = evaluate modules.nushell { nushell.enable = true; };
   themed = evaluate modules.nushell {
@@ -43,6 +44,7 @@ let
       ];
     };
     sidebar.maxDockedRows = 5;
+    clipboard = { enable = true; images = false; limit = 12; minutes = 5; maxBytes = 2048; };
     topBar.clock.enable = false;
     topBar.battery.enable = false;
     wallpaper = {
@@ -96,6 +98,8 @@ let
   } { workstation = { enable = true; user = "example"; }; };
   inherit (packages) kitty-theme nushell-theme waterfall;
 in
+assert !(builtins.elem packages.codex wm.environment.systemPackages);
+assert builtins.elem packages.codex codexDesktop.environment.systemPackages;
 assert cameras.services.pipewire.wireplumber.extraConfig."90-atowm-camera"."wireplumber.profiles".main."hardware.video-capture" == "disabled";
 assert cameraService.wantedBy == [ "pipewire.service" ];
 assert cameraService.unitConfig.ConditionPathExists == "!%S/atowm/camera-disabled";
@@ -104,6 +108,10 @@ assert !(systemAudio.systemd.user.services ? atowm-camera);
 assert !(systemAudio.services.pipewire.wireplumber.extraConfig ? "90-atowm-camera");
 assert !(builtins.elem waterfall wm.environment.systemPackages);
 assert !builtins.hasAttr waterfallStyle wm.environment.etc;
+assert !wm.programs.atowm.clipboard.enable;
+assert custom.programs.atowm.clipboard == {
+  enable = true; images = false; limit = 12; minutes = 5; maxBytes = 2048;
+};
 assert wm.programs.atowm.statusItems == [ ] && wm.programs.atowm.extraSwayConfig == "";
 assert validLayout [ terminal (terminal // { tabWith = 1; }) ];
 assert !(validLayout [ { remoteCommand = [ "htop" ]; } ]);

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Codex
+Comment=Codex TUI
+Exec=atowm-codex
+Terminal=true
+Icon=chatgpt
+Categories=Development;ConsoleOnly;
+X-Atowm-RemoteBackend=true

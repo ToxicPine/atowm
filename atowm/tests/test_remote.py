@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from atowm.model import Catalogue, Launch, Task, terminal_command
+from atowm.model import Catalogue, Launch, Task
 from atowm.scopes.control import Control
 from atowm_viewer import Target
 from atowm_viewer.reports import reports
@@ -51,14 +51,23 @@ class Remote(unittest.TestCase):
             ui.catalogue.remember.assert_not_called()
             with self.assertRaises(ValueError):
                 Launch("a", "Bad", "ssh://-invalid", folder, ["false"]).recreate()
-            uri = "ssh://lab/work"
-            task = Task("r", "Lab", uri, folder, terminal_command(uri))
-            saved = Catalogue(Path(folder))
-            saved.remember(Launch.from_task(task))
-            saved.remember(Launch("old", "Lab", uri, folder, terminal_command(uri)))
-            for entry in Catalogue(Path(folder)).history:
-                self.assertEqual((entry.cwd, entry.command), ("/work", []))
-                self.assertEqual(entry.recreate().command, terminal_command(uri))
+
+    def test_only_local_controllers_can_save_an_ssh_frontend(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            ui = Mock(catalogue=Catalogue(Path(root)))
+            control = Control(Path(root) / "broker", ui, lambda f: f())
+            task = Task.for_remote("r", "ssh://lab/work")
+            token = control.grant(task)["ATOWM_TOKEN"]
+            control.prepare(dict(op="lock", token=token))
+            argv = ["kitty", "--", "example", "resume", "1"]
+            control.prepare(dict(op="remember", token=token, command=argv, cwd=root))
+            resumed = Catalogue(Path(root)).history[0].recreate()
+            self.assertEqual((resumed.command, resumed.remote, resumed.cwd), (argv, task.remote, root))
+            control.prepare(dict(op="remember", token=token, command=argv, remote=True))
+            resumed = Catalogue(Path(root)).history[0].recreate()
+            self.assertEqual(resumed.command, ["on-remote", "--", *argv])
+            control.prepare(dict(op="remember", token=token))
+            self.assertEqual(Catalogue(Path(root)).history[0].recreate().command, task.command)
 
     def test_remote_reports_share_one_local_lock_without_exporting_full_control(self) -> None:
         ui = Mock()
@@ -102,29 +111,16 @@ class Remote(unittest.TestCase):
                 self.assertIn(
                     "result",
                     send(
-                        "remember", cwd="/srv/sub", command=argv, project="ssh://another", remote=False
+                        "remember",
+                        cwd="/srv/sub",
+                        command=argv,
+                        project="ssh://another",
+                        remote=False,
                     ),
                 )
-                entry = ui.catalogue.remember.call_args.args[0]
-                self.assertEqual(
-                    (entry.project, entry.cwd, entry.command), ("ssh://lab", "/srv/sub", argv)
-                )
-                resumed = entry.recreate()
-                self.assertEqual(resumed.cwd, str(Path.home()))
-                self.assertEqual(
-                    resumed.command,
-                    [
-                        "kitty",
-                        "-o",
-                        "close_on_child_death=yes",
-                        "atowm-ssh",
-                        "--cwd",
-                        "/srv/sub",
-                        "ssh://lab",
-                        "--",
-                        *argv,
-                    ],
-                )
+                resumed = ui.catalogue.remember.call_args.args[0].recreate()
+                self.assertEqual((resumed.project, resumed.cwd), ("ssh://lab", str(Path.home())))
+                self.assertEqual(resumed.command, ["on-remote", "--cwd", "/srv/sub", "--", *argv])
                 for op in ("close", "tab", "capture", "windows", "key", "status"):
                     self.assertIn("error", send(op))
                 ui.close_workspace.assert_not_called()

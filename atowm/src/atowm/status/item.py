@@ -8,7 +8,7 @@ from typing import Literal
 
 from atowm.status.capture import Source
 from atowm.ui import glyphs
-from atowm.ui.bindings import Gtk
+from atowm.ui.bindings import Gtk, Pango
 from atowm.ui.widgets import label
 
 type Shortcuts = tuple[str, tuple[tuple[str, str], ...]]
@@ -58,6 +58,8 @@ class StatusButton(Gtk.Button):
         self.set_can_focus(False)
         self.row = Gtk.Box()
         self.caption = label("")
+        # Leave the adjacent controls and clock intact on a narrow output.
+        self.caption.set_ellipsize(Pango.EllipsizeMode.END)
         self.row.add(self.caption)
         self.icon: glyphs.Icon | None = None
         self.add(self.row)

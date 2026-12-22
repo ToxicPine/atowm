@@ -11,6 +11,7 @@ let
     pygobject = python3.pkgs.pygobject3;
     pycairo = python3.pkgs.pycairo;
     netifaces = python3.pkgs.netifaces;
+    websockets = python3.pkgs.websockets;
   };
 
   # Changes to packaging, tests or other workspace members need no new wheel.
@@ -32,6 +33,7 @@ in (callPackage pyproject-nix.build.packages {
         cp ${callPackage ./art/notice.nix { }}/*.png src/atowm/theme/art/
       '';
     });
+    atowm-codex = member prev.atowm-codex ./codex;
     atowm-common = (member prev.atowm-common ./common).overrideAttrs (old: {
       preBuild = (old.preBuild or "") + ''
         cp ${callPackage ./common/palette.nix { }} src/atowm_common/palette.json

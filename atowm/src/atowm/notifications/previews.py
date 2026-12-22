@@ -390,8 +390,8 @@ class Previews:
         # without a timer is hovered and must stay paused through updates.
         running = bool(self.timer) or not showing
         self.pause_timer()
-        if feed.visible and not showing:
-            monitor = self.focused()
+        if feed.visible:
+            monitor = Layer.get_monitor(self.window) if showing else self.focused()
             outputs.place(self.window, monitor)
             height = monitor.get_geometry().height if monitor else 720
             # Clip only the shadow on short outputs. Keep every visible card clickable.
@@ -399,9 +399,10 @@ class Previews:
             available = self.max_height - TOP - DEPTH
             feed.capacity = max(1, min(feed.policy.visible, (available + NOTICE.gap) // STEP))
             feed.scroll(0)
-            self.wheel = Wheel()
-            self.window.show()
-            self.fade.play(1, NOTICE.reveal_ms if enabled(self.catalogue) else 0)
+            if not showing:
+                self.wheel = Wheel()
+                self.window.show()
+                self.fade.play(1, NOTICE.reveal_ms if enabled(self.catalogue) else 0)
         current = feed.visible
         # Trackpads can advance several notices in one event. Keep the
         # entrance and exit offsets independent of the number skipped.

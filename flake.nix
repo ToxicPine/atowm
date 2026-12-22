@@ -58,6 +58,11 @@
         # The pinned 26.05 package set doesn't include zmx yet.
         zmx = pkgs.zmx or inputs.nixpkgs-unstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.zmx;
       };
+      codexFor = pkgs: inputs.nixpkgs-unstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.codex;
+      clientFor = pkgs: codex: pkgs.callPackage ./codex/package.nix {
+        inherit codex;
+        pythonSet = workspaceFor pkgs;
+      };
       viewerFor = build ./viewer/package.nix;
       toolsFor = build ./tools/package.nix;
       kittyThemeFor = build ./kitty-theme/package.nix;
@@ -74,11 +79,13 @@
         wm.imports = [
           (import ./atowm/module.nix { inherit packageFor; })
           self.nixosModules.kitty
+          (import ./codex/module.nix { inherit clientFor codexFor; })
           ./skydive/module.nix
         ];
         kitty = import ./kitty-theme/module.nix { themeFor = kittyThemeFor; };
         nushell = import ./nushell-theme/module.nix { themeFor = nushellThemeFor; };
         plymouth = ./plymouth-theme;
+        sway-rewind = ./sway-rewind/module.nix;
         login = ./greeter;
         workstation = import ./nixos/workstation.nix { inherit inputs; };
         default.imports = with self.nixosModules; [ wm nushell plymouth login ];
@@ -104,6 +111,7 @@
         };
       } // lib.optionalAttrs pkgs.stdenv.isLinux {
         default = packageFor pkgs;
+        codex = clientFor pkgs (codexFor pkgs);
         remote = remoteFor pkgs;
         viewer = viewerFor pkgs;
         sway = pkgs.callPackage ./atowm/sway { };
@@ -116,6 +124,7 @@
           sessions = [{ name = "atowm"; command = [ "/run/current-system/sw/bin/atowm-session" ]; }];
         };
         waterfall = pkgs.callPackage ./skydive/package.nix { };
+        sway-rewind = pkgs.callPackage ./sway-rewind/package.nix { };
       });
 
       checks = each (system: let
@@ -147,6 +156,7 @@
         '';
       } // lib.optionalAttrs pkgs.stdenv.isLinux {
         inherit (packages) default remote viewer;
+        codex = pkgs.callPackage ./codex/check.nix { client = packages.codex; };
         types = pkgs.callPackage ./check-python.nix { inherit (packages.default) devEnv; };
         sway-focus = pkgs.callPackage ./atowm/sway/upstream/check.nix {
           sway = pkgs.callPackage ./atowm/sway/upstream { };
@@ -156,6 +166,7 @@
           inherit (packages) sway remote viewer;
         };
         login = import ./greeter/check.nix moduleArgs;
+        sway-rewind = import ./sway-rewind/check.nix (moduleArgs // { inherit packages; });
         modules = import ./check-modules.nix (moduleArgs // { inherit packages; });
       });
 

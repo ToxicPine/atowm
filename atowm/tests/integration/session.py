@@ -4,6 +4,7 @@ import concurrent.futures
 import gc
 import json
 import os
+import shlex
 import socket
 import subprocess
 import time
@@ -17,9 +18,11 @@ from types import SimpleNamespace
 from unittest.mock import ANY, Mock, patch
 
 import cairo
+from atowm.clipboard.dialog import ClipboardDialog
+from atowm.clipboard.history import Policy as ClipboardPolicy
 from atowm.integrations.waterfall import NAME, PATH
 from atowm.model import Catalogue, Launch, Task, Timer, terminal_command, uid
-from atowm.notifications.feed import Notice
+from atowm.notifications.feed import Notice, Policy
 from atowm.notifications.inbox import Inbox
 from atowm.projects import Project
 from atowm.reading import Checking, Failed, Ready
@@ -37,7 +40,7 @@ from atowm.status.state import Radio
 from atowm.status.topbar import BarOptions, TopBar
 from atowm.theme import COLORS, NOTICE, chrome, load_theme
 from atowm.ui import glyphs
-from atowm.ui.bindings import Gdk, Gio, GLib, Gtk, Layer, Pango
+from atowm.ui.bindings import Gdk, GdkPixbuf, Gio, GLib, Gtk, Layer, Pango
 from atowm.ui.guide_surface import GuideSurface, application_icon
 from atowm.ui.overlay import Overlay
 from atowm.ui.widgets import Wheel
@@ -65,6 +68,190 @@ def pump(until: Callable[[], object], message: str, *, timeout: float = 10) -> N
             return
         time.sleep(0.01)
     raise RuntimeError(message)
+
+
+def exercise_clipboard() -> None:
+    history = shell.clipboard
+    assert history and not history.items
+    sway.command("bindsym --no-repeat Mod4+Shift+v nop atowm-clipboard")
+    shortcut = ("-M", "logo", "-M", "shift", "-k", "v", "-m", "shift", "-m", "logo")
+
+    def copy(data: bytes, mime: str = "text/plain") -> None:
+        subprocess.run(["wl-copy", "--type", mime], input=data, check=True)
+        pump(lambda: history.items and history.items[0].data == data, "Missing clipboard offer")
+
+    def open_dialog() -> ClipboardDialog:
+        keys(*shortcut)
+        pump(lambda: isinstance(shell.prompt, ClipboardDialog), "Clipboard did not open")
+        assert isinstance(shell.prompt, ClipboardDialog)
+        return shell.prompt
+
+    subprocess.run(["wl-copy", "--sensitive"], input=b"private", check=True)
+    subprocess.run(["wl-copy", "--primary"], input=b"selection", check=True)
+    copy(b"I'll bring the USB-C adapter. Can you grab the spare display cable?")
+    assert len(history.items) == 1
+    png = (Path(chrome.__file__).parent / "art" / "meridian.png").read_bytes()
+    # The thumbnail should outlive its decoder without waiting for cyclic GC.
+    loader = GdkPixbuf.PixbufLoader.new_with_type("png")
+    decoder = weakref.ref(loader)
+    with patch.object(GdkPixbuf.PixbufLoader, "new_with_type", lambda _, source=loader: source):
+        copy(png, "image/png")
+    del loader
+    assert decoder() is None
+    assert history.items[0].thumbnail and history.items[0].thumbnail.get_height() <= 112
+    code = b'output "DP-1" {\n    mode 3840x2160\n    scale 1.5\n    position 1536 0\n}\n'
+    copy(code)
+    copy(b"https://github.com/ToxicPine/atowm/pull/48")
+    dialog = open_dialog()
+    assert dialog.chosen and not dialog.chosen.preview
+    keys("-M", "ctrl", "-k", "Down", "-m", "ctrl")
+    assert dialog.index == 0 and dialog.window.get_focus() == dialog.entry
+    keys("-k", "Down")
+    assert dialog.chosen and dialog.chosen.clip.data == code
+    assert dialog.chosen.title.get_text() == 'output "DP-1" {'
+    pump(dialog.chosen.reveal.get_child_revealed, "Clipboard preview did not expand")
+    code_row = dialog.chosen
+    keys("-k", "Up")
+    assert code_row.title.get_text() == 'output "DP-1" { …'
+    keys("-k", "Down")
+    pump(code_row.reveal.get_child_revealed, "Clipboard preview did not reopen")
+    assert dialog.body.get_allocated_width() == 588
+    detail = dialog.chosen.reveal.get_child()
+    assert isinstance(detail, Gtk.Box)
+    assert detail.get_children()[0].get_allocated_height() == 4 * 22
+    keys("-k", "Tab", "-k", "Tab", "-k", "Return")
+    assert dialog.chosen.clip.pinned
+    copy(b"new arrival")
+    assert dialog.chosen.clip.data == code
+    keys("scale 1.5")
+    assert len(dialog.matches) == 1 and dialog.chosen.clip.data == code
+    keys("-k", "Return")
+    pump(lambda: shell.prompt is None, "Restore did not close history")
+    assert subprocess.check_output(["wl-paste", "-n"]) == code
+    pump(lambda: history.items[0].data == code, "Restored entry did not move to the top")
+    assert len(history.items) == 5 and history.items[0].pinned
+    dialog = open_dialog()
+    keys("image", "-k", "Return")
+    pump(lambda: shell.prompt is None, "Image restore did not close history")
+    assert subprocess.check_output(["wl-paste", "-n", "-t", "image/png"]) == png
+    pump(lambda: history.items[0].data == png, "Restored image was not observed")
+    dialog = open_dialog()
+    keys("-k", "Delete")
+    assert all(clip.data != png for clip in history.items)
+    pause = ("-M", "ctrl", "-M", "shift", "-k", "p", "-m", "shift", "-m", "ctrl")
+    keys(*pause)
+    assert history.paused
+    subprocess.run(["wl-copy"], input=b"not retained", check=True)
+    keys(*pause)
+    copy(b"after pause")
+    assert all(clip.data != b"not retained" for clip in history.items)
+    keys("-M", "ctrl", "-M", "shift", "-k", "Delete", "-m", "shift", "-m", "ctrl")
+    assert dialog.confirm and history.items
+    keys("-k", "Return")
+    assert not history.items and not dialog.matches and not dialog.chosen
+    keys(*shortcut)
+    pump(lambda: shell.prompt is None, "Clipboard shortcut did not toggle")
+    # Scrolling a preview must leave both the selected clip and search focus intact.
+    long_line = b"x" * 5000 + b" unabridged"
+    copy(long_line)
+    copy(b"Header\n" + b"\n".join(f"Line {i}".encode() for i in range(20)))
+    dialog = open_dialog()
+    assert dialog.chosen and dialog.chosen.preview
+    view = dialog.chosen.preview.get_vadjustment()
+    assert view.get_value() == 0 and view.get_page_size() == 4 * 22
+
+    def scroll(key: str) -> None:
+        keys("-M", "ctrl", "-k", key, "-m", "ctrl")
+        assert dialog.window.get_focus() == dialog.entry
+
+    scroll("Down")
+    assert view.get_value() == 22
+    scroll("Page_Down")
+    assert view.get_value() == 22 + view.get_page_size()
+    scroll("Page_Up")
+    scroll("Up")
+    assert view.get_value() == 0 and dialog.index == 0
+    keys("-k", "Down")
+    assert dialog.chosen.clip.data == long_line and dialog.chosen.preview
+    pump(dialog.chosen.reveal.get_child_revealed, "Long single line did not expand")
+    view = dialog.chosen.preview.get_vadjustment()
+    assert view.get_upper() > view.get_page_size() and view.get_value() == 0
+    scroll("End")
+    assert view.get_value() == view.get_upper() - view.get_page_size()
+    body = dialog.chosen.preview.get_child()
+    assert isinstance(body, Gtk.TextView)
+    buffer = body.get_buffer()
+    assert buffer.get_text(*buffer.get_bounds(), False).endswith("unabridged")
+    # Park the row during filtering without keeping a TextView for every hit.
+    long_row = dialog.chosen
+    end = view.get_value()
+    dialog.entry.set_text("Header")
+    pump(lambda: long_row.preview is None, "Filtered preview kept its text layout")
+    dialog.entry.set_text("")
+    keys("-k", "Down")
+    pump(long_row.reveal.get_child_revealed, "Long preview did not reopen")
+    assert dialog.chosen is long_row and long_row.preview
+    view = long_row.preview.get_vadjustment()
+    assert view.get_value() == end
+    scroll("Home")
+    assert view.get_value() == 0 and dialog.chosen.clip.data == long_line
+    keys("-k", "Return")
+    pump(lambda: shell.prompt is None, "Long text restore did not close history")
+    assert subprocess.check_output(["wl-paste", "-n"]) == long_line
+    pump(lambda: history.items[0].data == long_line, "Missing restored long line")
+    copy(png, "image/png")
+    for i in range(4):
+        copy(f"Recent {i}".encode())
+
+    # A 720p display at 1.75× has 411 logical pixels. Refitting a full
+    # list must leave room for the selected preview and its action strip.
+    monitor = shell.window.get_display().get_monitor(0)
+    assert monitor
+    original = monitor.get_geometry()
+    try:
+        sway.command("output HEADLESS-1 mode 1280x720 scale 1.75")
+        pump(lambda: monitor.get_geometry().height == 411, "Output did not shrink")
+        dialog = open_dialog()
+        dialog.rows.fit(dialog.limit)
+        assert dialog.scroll.get_max_content_height() == dialog.limit
+
+        def visible() -> bool:
+            row = dialog.rows.get_selected_row()
+            if not row or not dialog.chosen or not dialog.chosen.reveal.get_child_revealed():
+                return False
+            rect = row.get_allocation()
+            page = dialog.scroll.get_vadjustment()
+            start = rect.y - page.get_value()
+            return start >= 0 and start + rect.height <= page.get_page_size()
+
+        dialog.select(4)
+        pump(visible, "Image preview clipped the clipboard actions")
+        check_centered(dialog)
+        assert dialog.chosen and dialog.chosen.clip.data == png
+        assert 1 < dialog.chosen.image.get_allocated_height() < 112
+        offset = dialog.chosen.image.translate_coordinates(dialog.chosen.title, 0, 0)
+        assert offset and offset[0] == 0, "Image preview must align with the headline"
+        scroll("Down")
+        assert dialog.index == 4
+        keys("-k", "Down")
+        pump(visible, "Long text clipped the clipboard actions")
+        assert dialog.chosen.clip.data == long_line and dialog.chosen.preview
+        # Simulate the narrower frame requested on an 800×600 display at 1.5×.
+        dialog.body.set_size_request(501, -1)
+        pump(lambda: dialog.body.get_allocated_width() == 501, "Clipboard kept its old width")
+        across = dialog.chosen.preview.get_hadjustment()
+        assert across.get_upper() == across.get_page_size()
+        view = dialog.chosen.preview.get_vadjustment()
+        scroll("End")
+        assert view.get_value() > 0 and view.get_value() + view.get_page_size() == view.get_upper()
+        assert dialog.index == 5 and visible()
+        keys("-k", "Escape")
+        pump(lambda: shell.prompt is None, "Small clipboard did not close")
+    finally:
+        sway.command(f"output HEADLESS-1 mode {original.width}x{original.height} scale 1")
+        pump(lambda: monitor.get_geometry().height == original.height, "Output did not recover")
+    history.clear()
+    print("Clipboard text, image, scrolling, filtering, pinning, restore, pause and clear passed")
 
 
 def exercise_network() -> None:
@@ -549,6 +736,20 @@ def exercise_topbar() -> None:
     other.network.display(links.Link("Studio", 72), "wlan0", "")
     other.battery.display(battery.Battery(8, 2, 3))
     check_bar_spacing(other, narrow=True)
+    # Drop only optional metadata as the rail takes space. A network
+    # change while compact must still leave a readable wired status.
+    other.refit(519)
+    assert time.strptime(other.clock.get_text(), "%H:%M") and other.battery.percent.get_visible()
+    other.refit(439)
+    assert not other.battery.percent.get_visible() and not other.network.name.get_visible()
+    assert other.network.signal.get_tooltip_text() and other.network.signal.get_visible()
+    other.network.display(links.Link("Ethernet"), "eth0", "")
+    assert other.network.name.get_visible()
+    other.refit(440)
+    assert other.battery.percent.get_visible()
+    other.refit(520)
+    assert len(other.clock.get_text()) > 5
+    other.refit(576)
     provider.publish(Status("", "Unavailable"))
     other.items["first"].refresh()
     muted.publish(Status("", "Muted", glyph=glyphs.MUTED_MIC))
@@ -2680,37 +2881,42 @@ def exercise_remote() -> None:
         assert not server.get_visible() and not shell.ssh.links
 
         argv = ["remote-only", "--resume", "two words"]
-        saved = Launch.from_task(task, "/remote only/sub", "Saved SSH session", argv)
-        shell.catalogue.remember(saved)
+        directory = "/remote only/sub"
+        shell.control.remember(
+            task, dict(op="remember", remote=True, cwd=directory, command=argv, title="Saved SSH session")
+        )
+        saved = shell.catalogue.history[0]
         shell.action("history")
         history = shell.prompt
         assert isinstance(history, History)
         history.entry.set_text(saved.title)
-        assert history.matches == [saved] and history.location.get_text() == saved.cwd
-        before = shell.catalogue.tasks.copy()
-        with patch("atowm.workspaces.history.check_project") as probe:
-            probe.side_effect = DirectoryError(DirectoryIssue.MISSING, f"user@lab · {saved.cwd}")
+        command = ["on-remote", "--cwd", directory, "--", *argv]
+        assert history.matches == [saved] and history.command.get_text() == shlex.join(command)
+        with patch.object(shell, "spawn") as spawn:
             history.accept()
-            check_error(history, "Cannot open project")
-            probe.assert_called_once_with(task.remote, "none", cwd=saved.cwd, executable=argv[0])
-            assert saved.cwd in shell.notifications.feed.history[history.error_id].body
-            assert shell.catalogue.tasks == before and shell.current is previous
-            assert history.entry.get_text() == saved.title and history.matches == [saved]
-            probe.side_effect = ValueError("Command unavailable · user@lab · remote-only")
-            history.accept()
-            check_error(history, "Could not resume workspace")
-            assert shell.catalogue.tasks == before and shell.current is previous
-            probe.side_effect = None
-            with patch.object(shell, "spawn") as spawn:
-                history.accept()
-                pump(lambda: spawn.called, "History did not start the SSH terminal")
-                resumed = shell.current
-                assert resumed.remote == task.remote and resumed.cwd == str(Path.home())
-                assert resumed.id != task.id and resumed.title == saved.title
-                spawn.assert_called_once()
-                expected = [*terminal[:-1], "--cwd", saved.cwd, uri, "--", *argv]
-                assert spawn.call_args.args == (resumed, expected)
-        assert history.error_id not in shell.notifications.feed.history
+            pump(lambda: spawn.called, "History did not start the SSH terminal")
+            resumed = shell.current
+            assert resumed.remote == task.remote and resumed.cwd == str(Path.home())
+            assert resumed.id != task.id and resumed.title == saved.title
+            spawn.assert_called_once()
+            assert spawn.call_args.args == (resumed, command)
+
+        # A desktop controller can resume locally even when the project is offline.
+        proof.unlink()
+        local = ["sh", "-c", 'env > "$HOME/backend-env"']
+        shell.control.remember(task, dict(op="remember", command=local, title="Local SSH client"))
+        shell.action("history")
+        history = shell.prompt
+        assert isinstance(history, History)
+        history.entry.set_text("Local SSH client")
+        history.accept()
+        pump(
+            lambda: proof.exists() and "ATOWM_SSH_PORT=2222" in proof.read_text(),
+            "History did not launch the local SSH client",
+        )
+        assert shell.current.command == local and shell.current.remote == target
+        for key, value in target.environment().items():
+            assert f"{key}={value}" in proof.read_text().splitlines()
     print("Remote workspace, SSH status, discovery, viewer and history routing passed")
 
 
@@ -3134,10 +3340,33 @@ def exercise_keyboard() -> None:
             assert small.window.get_allocated_height() == 480
             assert small.body.get_allocated_height() <= 460
             check_centered(small)
+            # A 720p output at 1.75× has only 411 logical pixels. The app
+            # moves beside the title without losing focus or changing its value.
+            small.initial_app.set_active_id("Editor")
+            small.initial_app.grab_focus()
+            focus = small.window.get_focus()
+            assert focus and focus.is_ancestor(small.initial_app)
+            sway.command("output HEADLESS-1 mode 1280x720 scale 1.75")
+            pump(
+                lambda: small.window.get_allocated_height() == 411
+                and small.body.get_allocated_height() <= 391,
+                "Workspace actions clipped at 1.75×",
+            )
+            check_centered(small)
+            assert small.initial_app.get_active_id() == "Editor" and small.window.get_focus() == focus
+            keys("-M", "shift", "-k", "Tab", "-m", "shift")
+            assert small.window.get_focus() == small.title
+            keys("-k", "Tab")
+            assert small.window.get_focus() == focus
+            sway.command("output HEADLESS-1 mode 640x480 scale 1")
+            pump(lambda: small.body.get_allocated_height() > 391, "Workspace fields stayed compact")
+            assert small.window.get_focus() == focus
+            keys("-k", "Tab")
+            assert small.window.get_focus() == small.submit
             small.dismiss()
             pump(lambda: shell.form is None, "Small workspace form did not close")
     finally:
-        sway.command(f"output HEADLESS-1 mode {original.width}x{original.height}")
+        sway.command(f"output HEADLESS-1 mode {original.width}x{original.height} scale 1")
         pump(lambda: monitor.get_geometry().height == original.height, "Output did not recover")
 
     keys("-M", "logo", "-k", "n", "-m", "logo")
@@ -3540,6 +3769,204 @@ def exercise_waterfall() -> None:
     print("Waterfall status actions, transitions and provider loss passed")
 
 
+def exercise_live_scaling(monitor: Gdk.Monitor) -> None:
+    def resize(scale: float, height: int) -> None:
+        width = round(1440 / scale)
+        sway.command(f"output HEADLESS-2 mode 1440x900 scale {scale} position -{width} 0")
+        pump(lambda: monitor.get_geometry().height == height, "Logical output height did not change")
+
+    def fits(child: Gtk.Widget, parent: Gtk.Widget, height: int) -> bool:
+        pos = child.translate_coordinates(parent, 0, 0)
+        return bool(pos and pos[1] >= 0 and pos[1] + child.get_allocated_height() <= height)
+
+    resize(1.25, 720)
+    stack = shell.notifications.previews
+    with patch.object(stack.feed, "policy", Policy(visible=6, timeout=30)):
+        ids = [shell.notifications.push(Notice("Scale", f"Build {i}", "Finished")) for i in range(12)]
+        pump(lambda: len(stack.cards) == 6 and stack.window.get_allocated_height() > 514, "Short stack")
+        resize(1.75, 514)
+        pump(
+            lambda: len(stack.cards) == 4 and stack.window.get_allocated_height() <= 514 - 30,
+            "Preview stack did not shrink",
+        )
+        resize(1.25, 720)
+        pump(lambda: list(stack.cards) == ids[:6], "Queued previews did not return")
+        stack.hide()
+
+    shell.action("inbox")
+    inbox = shell.prompt
+    assert isinstance(inbox, Inbox)
+    inbox.select(8)
+    selected = inbox.by_id[inbox.selected]
+    pump(lambda: selected.get_mapped() and inbox.scroll.get_allocated_height() > 350, "Inbox too short")
+    resize(1.75, 514)
+    pump(
+        lambda: inbox.scroll.get_allocated_height() < 300
+        and fits(selected, inbox.scroll, inbox.scroll.get_allocated_height()),
+        "Inbox selection scrolled out of view",
+    )
+    assert inbox.by_id[inbox.selected] == selected
+    inbox.dismiss()
+    pump(lambda: shell.prompt is None, "Inbox stayed open")
+    for ident in ids:
+        shell.notifications.remove(ident)
+
+    resize(1.25, 720)
+    shell.create()
+    form = shell.form
+    assert form
+    selector = form.selector
+    selector.projects.extend(f"/project/{n}" for n in range(20))
+    selector.filter()
+    selector.rows.select(10)
+    page = selector.page_size
+    selector.browse_button.clicked()
+    browser = form.browser
+    assert browser
+    pump(lambda: browser.select.get_mapped() and form.body.get_allocated_height() > 514, "No browser")
+    resize(1.75, 514)
+    pump(lambda: fits(browser.select, form.window, 514), "Folder chooser actions off screen")
+    form.show_picker()
+    pump(lambda: selector.go.get_mapped() and fits(selector.go, form.window, 514), "Picker off screen")
+    assert selector.page_size < page and selector.index == 10
+    resize(1.25, 720)
+    pump(lambda: selector.page_size == page and selector.index == 10, "Project picker lost its place")
+    form.dismiss()
+    pump(lambda: shell.form is None, "Picker stayed open")
+
+    shell.action("help")
+    help_dialog = shell.help
+    assert help_dialog
+    pump(lambda: help_dialog.body.get_allocated_width() > 822, "Help did not open wide")
+    resize(1.75, 514)
+    pump(lambda: help_dialog.body.get_allocated_width() < 822, "Help did not reflow")
+    sway.command("output HEADLESS-2 mode 860x520 scale 1 position -860 0")
+    pump(lambda: help_dialog.body.get_allocated_width() == 828, "Help did not expand at 860px")
+    sway.command("output HEADLESS-2 mode 859x520 position -859 0")
+    pump(lambda: help_dialog.body.get_allocated_width() == 480, "Help stayed wide below 860px")
+    assert help_dialog.window.get_focus() == help_dialog.close
+    help_dialog.dismiss()
+    pump(lambda: shell.help is None and not stack.feed.paused, "Help stayed open")
+
+    shell.action("controls")
+    panel = shell.prompt
+    assert isinstance(panel, Controls)
+    pump(lambda: panel.body.get_allocated_width() == 588, "Controls did not open")
+    height = panel.volume.get_allocated_height()
+    sway.command("output HEADLESS-2 mode 1280x720 scale 1.75 position -731 0")
+    pump(
+        lambda: panel.window.get_allocated_height() == 411 and panel.body.get_allocated_height() <= 391,
+        "Controls did not fit the short display",
+    )
+    check_centered(panel)
+    assert panel.volume.get_allocated_height() == height and panel.window.get_focus() == panel.quiet
+    # With the sidebar expanded, leave just 341px for the top bar.
+    sway.command("output HEADLESS-2 mode 1024x768 position -585 0")
+    bar = shell.bars.views[monitor]
+    pump(
+        lambda: bar.window.get_allocated_width() == 585 - rail.WIDTH
+        and panel.body.get_allocated_width() == 585 - 32,
+        "Clock or controls clipped on the narrow display",
+    )
+    assert bar.clock and not bar.clock.get_layout().is_ellipsized()
+    assert bar.controls.get_allocated_width() == bar.inbox.get_allocated_width() == 30
+    resize(1.25, 720)
+    pump(lambda: panel.body.get_allocated_width() == 588, "Controls stayed narrow")
+    assert not bar.items["waterfall"].caption.get_layout().is_ellipsized()
+    panel.dismiss()
+    pump(lambda: shell.prompt is None, "Controls stayed open")
+
+
+def exercise_scaling(first: Gdk.Monitor, second: Gdk.Monitor) -> None:
+    # Change the logical extent as well as the buffer scale. Keep the right
+    # edge of the scaled monitor at x=0 throughout.
+    primary, secondary = (shell.bars.views[m].window for m in (first, second))
+    sway.command("focus output HEADLESS-2")
+    pump(lambda: shell.focused_monitor == second, "Focus did not cross to the scaled display")
+    stack = shell.notifications.previews
+    stack.hide()
+    with subprocess.Popen(["kitty", "--title", "Mixed DPI", "bash", "--norc"]) as client:
+
+        def window() -> sway.Node:
+            return next(
+                (w for w in sway.windows(sway.query("get_tree")) if w.get("pid") == client.pid),
+                sway.Node(),
+            )
+
+        try:
+            pump(lambda: (w := window()) and w["deco_rect"]["height"], "Missing client title")
+            node = window()
+            title_height = node["deco_rect"]["height"]
+            for scale, width, height in ((1.25, 1344, 840), (1.5, 1120, 700), (1.75, 960, 600)):
+                sway.command(f"output HEADLESS-2 mode 1680x1050 scale {scale} position -{width} 0")
+                pump(
+                    lambda: (
+                        second.get_geometry().width == width
+                        and secondary.get_allocated_width() == width - rail.WIDTH
+                        and shell.window.get_allocated_height() == height
+                        and secondary.get_scale_factor() == shell.window.get_scale_factor() == 2
+                    ),
+                    f"Incorrect shell geometry at {scale}",
+                )
+                assert primary.get_scale_factor() == 1 and primary.get_allocated_width() == 1440
+                assert secondary.get_allocated_height() == primary.get_allocated_height() == 30
+                assert shell.window.get_allocated_width() == rail.WIDTH
+                shell.action("apps")
+                dialog = shell.prompt
+                assert isinstance(dialog, Launcher)
+                pump(
+                    lambda: dialog.body.get_opacity() == 1 and dialog.window.get_scale_factor() == 2,
+                    "Launcher did not open",
+                )
+                check_centered(dialog)
+                assert dialog.window.get_allocated_width() == width
+                assert dialog.body.get_allocated_height() <= height
+                row = dialog.rows.entries[0][1].get_child()
+                assert isinstance(row, Gtk.Box)
+                icon = row.get_children()[0]
+                assert isinstance(icon, Gtk.Image) and icon.get_scale_factor() == 2
+                assert icon.get_allocated_width() == icon.get_pixel_size()
+                if scale == 1.75:
+                    # A live change must also refit an already open picker.
+                    before = dialog.limit
+                    sway.command("output HEADLESS-2 scale 1.5 position -1120 0")
+                    pump(lambda: dialog.limit > before, "Picker retained its old height limit")
+                    sway.command("output HEADLESS-2 scale 1.75 position -960 0")
+                    pump(lambda: dialog.limit == before, "Picker no longer fits the output")
+                dialog.dismiss()
+                pump(lambda: shell.prompt is None and not stack.feed.paused, "Launcher stayed open")
+                ident = shell.notifications.push(Notice("Build", "Finished", "All tests passed"))
+                pump(
+                    lambda: (
+                        ident in stack.cards
+                        and stack.cards[ident].widget.get_allocated_width() > 1
+                        and stack.window.get_scale_factor() == 2
+                    ),
+                    "Missing scaled notification",
+                )
+                assert Layer.get_monitor(stack.window) == second
+                assert stack.cards[ident].widget.get_allocated_width() == NOTICE.width
+                shell.notifications.remove(ident)
+
+                for output, monitor in (("HEADLESS-1", first), ("HEADLESS-2", second)):
+                    sway.command(f"[con_id={node['id']}] move container to output {output}, focus")
+                    pump(
+                        lambda: shell.focused_monitor == monitor and window().get("focused"),
+                        "Move failed",
+                    )
+                    moved = window()
+                    assert moved["id"] == node["id"] and moved["deco_rect"]["height"] == title_height
+                    assert (moved["rect"]["x"] < 0) == (monitor == second)
+        finally:
+            client.terminate()
+    pump(lambda: not window(), "Mixed-DPI client stayed mapped")
+    with patch.dict(shell.catalogue.appearance, motion=False):
+        exercise_live_scaling(second)
+    sway.command("output HEADLESS-2 mode 1280x720 scale 1 position -1280 0")
+    pump(lambda: shell.window.get_scale_factor() == 1, "Sidebar retained high-DPI buffers")
+    print("Fractional scaling and window moves passed")
+
+
 def exercise_displays() -> None:
     display = shell.window.get_display()
     first = display.get_monitor(0)
@@ -3628,6 +4055,8 @@ def exercise_displays() -> None:
 
     sway.command("output HEADLESS-2 mode 1280x720 position -1280 0")
     pump(lambda: Layer.get_monitor(shell.window) == second, "Rail did not follow leftmost output")
+    check_bars(1440, 1280 - rail.WIDTH)
+    exercise_scaling(first, second)
     check_bars(1440, 1280 - rail.WIDTH)
     sway.command("focus output HEADLESS-1")
     secondary.controls.clicked()
@@ -4454,6 +4883,7 @@ with (
         default_preset="Terminal",
         status_items=["waterfall", "waterfall"],
         max_docked_rows=2,
+        clipboard=ClipboardPolicy(enable=True),
     )
     assert "ATOWM_LOGIN_ANIMATION" not in os.environ
     report.assert_called_once_with("Could not save Home workspace", "Disk full")
@@ -4463,6 +4893,7 @@ try:
     assert shell.current in Catalogue().tasks
     surfaces = [shell.window, *(bar.window for bar in shell.bars.views.values())]
     pump(lambda: all(w.get_opacity() == 1 for w in surfaces), "login fade did not complete")
+    exercise_clipboard()
     exercise_network()
     exercise_glyphs()
     exercise_topbar()

@@ -94,11 +94,14 @@ class KeyHints(Gtk.Label):
         super().__init__(xalign=0)
         self.get_style_context().add_class("keys")
         if clip:
-            self.set_ellipsize(Pango.EllipsizeMode.END)
-            self.set_max_width_chars(1)
-            self.set_has_tooltip(True)
-            self.connect("query-tooltip", show_truncated)
+            self.allow_clipping()
         self.set_hints(*bindings)
+
+    def allow_clipping(self) -> None:
+        self.set_ellipsize(Pango.EllipsizeMode.END)
+        self.set_max_width_chars(1)
+        self.set_has_tooltip(True)
+        self.connect("query-tooltip", show_truncated)
 
     def set_hints(self, *bindings: tuple[str, str]) -> None:
         color = COLORS["glassHighlight"]

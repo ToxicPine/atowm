@@ -55,7 +55,8 @@ class Overlay:
         outer = self.outer = box(True)
         win.add(outer)
         frame = self.body = box(True, style="workspace")
-        frame.set_size_request(width, -1)
+        self.preferred_width = width
+        self.fit_width()
         frame.set_halign(Gtk.Align.CENTER)
         frame.set_valign(Gtk.Align.CENTER)
         outer.pack_start(frame, True, True, 0)
@@ -82,6 +83,21 @@ class Overlay:
         frame.add(self.header)
         self.transition = Transition(win, self.pose)
         self.pose(0)
+
+    @property
+    def output(self) -> Gdk.Rectangle | None:
+        monitor = Layer.get_monitor(self.window)
+        return monitor.get_geometry() if monitor else None
+
+    def fit_width(self) -> None:
+        width = self.preferred_width
+        if output := self.output:
+            width = min(width, max(1, output.width - 32))
+        self.body.set_size_request(width, -1)
+
+    def refit(self) -> None:
+        """Update output-dependent dimensions after a monitor change."""
+        self.fit_width()
 
     def show(self, focus: Gtk.Widget) -> None:
         self.ui.notifications.previews.cover(self.window)
@@ -203,6 +219,23 @@ class VerticalScroll(Gtk.ScrolledWindow):
         self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.set_overlay_scrolling(False)
 
+    def scroll_key(self, key: int, step: int) -> bool:
+        adjustment = self.get_vadjustment()
+        page = adjustment.get_page_size()
+        if key in (Gdk.KEY_Home, Gdk.KEY_End):
+            adjustment.set_value(0 if key == Gdk.KEY_Home else adjustment.get_upper() - page)
+            return True
+        delta = {
+            Gdk.KEY_Up: -step,
+            Gdk.KEY_Down: step,
+            Gdk.KEY_Page_Up: -page,
+            Gdk.KEY_Page_Down: page,
+        }.get(key)
+        if delta:
+            adjustment.set_value(adjustment.get_value() + delta)
+            return True
+        return False
+
     def reveal(self, row: Gtk.Widget, header: Gtk.Widget | None = None) -> None:
         rect = row.get_allocation()
         top = header.get_allocation().y if header else rect.y
@@ -238,9 +271,12 @@ class Results(VerticalScroll):
             self.get_vadjustment().set_value(rect.y - offset)
 
     def height_limit(self, window: Gtk.Window, body: Gtk.Box) -> int:
+        return self.available_height(window, body.get_preferred_height()[1] - self.get_preferred_height()[1])
+
+    @staticmethod
+    def available_height(window: Gtk.Window, frame: int) -> int:
         monitor = Layer.get_monitor(window)
         height = monitor.get_geometry().height if monitor else 720
-        frame = body.get_preferred_height()[1] - self.get_preferred_height()[1]
         # The content limit excludes the two border pixels.
         return max(80, min(624, height - 32) - frame) - 2
 

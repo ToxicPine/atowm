@@ -16,6 +16,9 @@ from pathlib import Path
 from atowm_viewer import Target
 from atowm_viewer.client import RemoteApp, RemoteSession
 
+from atowm.clipboard.dialog import ClipboardDialog
+from atowm.clipboard.history import Policy as ClipboardPolicy
+from atowm.clipboard.watch import Clipboard
 from atowm.model import DEFAULT_TERMINAL, LAST_WORKSPACE, SECTIONS, Catalogue, Task, terminal_command
 from atowm.notifications.center import Notifications
 from atowm.notifications.feed import Notice, Policy
@@ -65,6 +68,7 @@ class Shell:
         runtime: Path,
         policy: Policy | None = None,
         *,
+        clipboard: ClipboardPolicy = ClipboardPolicy(),
         status_items: list[str] | None = None,
         bar_options: BarOptions = BarOptions(),
         max_docked_rows: int = rail.DEFAULT_DOCKED_ROWS,
@@ -121,6 +125,7 @@ class Shell:
         self.ssh = Connections(self.pool, self.location_changed)
         self.activity = Activity(self.pool, self.ssh, self.location_changed)
         self.bars.sync(outputs.monitors(win.get_display()))
+        self.fit_bars()
         if os.environ.pop("ATOWM_LOGIN_ANIMATION", "") == "1" and enabled(self.catalogue):
             # Reserve the final geometry immediately, then reveal the chrome.
             for surface in (win, *(bar.window for bar in self.bars.views.values())):
@@ -128,6 +133,7 @@ class Shell:
                 Transition(surface, surface.set_opacity).play(1, 280)
         self.focused_monitor: Gdk.Monitor | None = None
         self.notifications = Notifications(self, policy or Policy())
+        self.clipboard = Clipboard(clipboard, self.clipboard_changed) if clipboard.enable else None
         self.network_notice = 0
         self.system.link.subscribe(self.network_changed)
         self.desktops = Desktops(self.apply_desktops, self.action, self.notifications.error)
@@ -135,6 +141,10 @@ class Shell:
         # The initial catalogue must be usable before Shell is returned.
         self.sync(force=True)
         self.monitor_signal = win.get_screen().connect("monitors-changed", self.reposition)
+
+    def clipboard_changed(self) -> None:
+        if isinstance(self.prompt, ClipboardDialog):
+            self.prompt.filter(preserve=True)
 
     def network_changed(self, reading: Reading[Connection]) -> None:
         # One temporary preview per failure, even across retries and new bars.
@@ -173,12 +183,16 @@ class Shell:
                     self.notifications.end_review()
                 overlay.window.destroy()
                 overlay.on_close()
+            elif overlay and not overlay.closing:
+                overlay.refit()
         previews = self.notifications.previews
-        if previews.window.get_visible() and Layer.get_monitor(previews.window) not in monitors:
-            previews.unmap()
+        if previews.window.get_visible():
+            if Layer.get_monitor(previews.window) not in monitors:
+                previews.unmap()
             previews.render()
         outputs.place(self.window, outputs.leftmost(display))
         self.bars.sync(monitors)
+        self.fit_bars()
         if self.guide:
             self.guide.close()
         self.desktops.refresh()
@@ -191,6 +205,15 @@ class Shell:
             self.notifications.error("Could not save sidebar preference", str(error))
             return
         self.rail.collapse(collapsed)
+        self.fit_bars()
+
+    def fit_bars(self) -> None:
+        # GTK can request more than Sway's usable width, so use the logical
+        # output rectangle and subtract only the expanded rail's reservation.
+        expanded = self.rail.get_visible_child() == self.rail.body
+        sidebar = Layer.get_monitor(self.window) if expanded else None
+        for monitor, bar in self.bars.views.items():
+            bar.refit(monitor.get_geometry().width - (rail.WIDTH if monitor == sidebar else 0))
 
     def local_presets(self, preset: str) -> dict[str, list[Window]]:
         choices = {name: entries for name, p in self.presets.items() if (entries := p.get("local"))}
@@ -445,6 +468,7 @@ class Shell:
                 or (action == "power" and isinstance(self.prompt, PowerMode))
                 or (action == "apps" and isinstance(self.prompt, Launcher))
                 or (action == "switch" and isinstance(self.prompt, Switcher))
+                or (action == "clipboard" and isinstance(self.prompt, ClipboardDialog))
                 or (action == "inbox" and isinstance(self.prompt, Inbox))
             ):
                 self.prompt.dismiss()
@@ -453,6 +477,9 @@ class Shell:
             return
         if self.help:
             self.help.dismiss(after=None if action == "help" else lambda: self.action(action, monitor))
+            return
+        if action == "clipboard" and self.clipboard:
+            self.prompt = ClipboardDialog(self, self.clipboard)
             return
         if action == "inbox":
             self.notifications.open(monitor=monitor)
@@ -778,6 +805,8 @@ class Shell:
                 overlay.window.destroy()
         self.window.destroy()
         self.system.stop()
+        if self.clipboard:
+            self.clipboard.stop()
         self.notifications.stop()
         self.local_apps.stop()
         self.ssh.stop()
@@ -805,6 +834,7 @@ def run(config: Path | None) -> None:
         shell = Shell(
             Path(tmp),
             policy,
+            clipboard=ClipboardPolicy(**settings.get("clipboard", {})),
             status_items=settings.get("statusItems"),
             bar_options=BarOptions.from_settings(settings.get("topBar", {})),
             max_docked_rows=max_docked_rows,

@@ -97,6 +97,10 @@ guide. The plugin puts the conversation title in the sidebar, starts the timer
 and alerts you if OpenCode needs approval. Press `Super+R` to
 [resume the conversation](docs/controllers.md#resume-a-session) later.
 
+The optional [Codex integration](codex/README.md) runs locally or connects
+to an SSH project. It reports progress and saves the conversation for
+`Super+R`.
+
 ## Try it in a window
 
 On a Linux Wayland desktop with Nix, run this from the repository root.
@@ -153,9 +157,16 @@ Set `programs.atowm.kitty.enable = false;` to keep your own terminal styling.
 | `programs.atowm.plymouth.enable`  | [Boot splash and disk unlock theme](docs/login.md)                                   |
 | `programs.atowm.login.enable`     | [Graphical login with greetd and PAM](docs/login.md)                                 |
 | `programs.atowm.nushell.enable`   | [Nushell as the default shell with its own theme](docs/desktop.md#kitty-and-nushell) |
+| `programs.atowm.clipboard.enable` | [Search and restore recent text and images](docs/desktop.md#clipboard-history)       |
 | `programs.atowm.waterfall.enable` | [Skydive screen sharing and remote control](docs/desktop.md#skydive)                 |
 
 Disable any other display manager before enabling the login module.
+
+## Standalone screen history
+
+[**sway-rewind**](sway-rewind) keeps a rolling screen recording on any Sway
+desktop. Run `nix run .#sway-rewind -- record` and save recent video from
+another terminal with `nix run .#sway-rewind -- snapshot ./recent`.
 
 ## Development
 

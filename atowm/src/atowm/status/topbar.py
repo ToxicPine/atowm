@@ -50,6 +50,7 @@ class BarOptions:
 class Network(Gtk.Box):
     def __init__(self) -> None:
         super().__init__()
+        self.compact = False
         self.name = label("", "linkName", 26)
         self.signal = glyphs.Icon(glyphs.SIGNAL[0])
         self.signal.get_style_context().add_class("signal")
@@ -80,10 +81,16 @@ class Network(Gtk.Box):
         self.name.set_text(link.label)
         self.name.get_accessible().set_name(description)
         self.name.set_tooltip_text(tip)
+        self.signal.get_accessible().set_name(description)
         self.signal.set_tooltip_text(tip)
         self.signal.set_visible(link.strength is not None)
         self.signal.display(glyphs.SIGNAL[link.bars])
+        self.refit(self.compact)
         self.set_visible(bool(link.label))
+
+    def refit(self, compact: bool) -> None:
+        self.compact = compact
+        self.name.set_visible(not compact or not self.signal.get_visible())
 
 
 class Bell(glyphs.Icon):
@@ -161,7 +168,8 @@ class TopBar:
         for edge in (Layer.Edge.LEFT, Layer.Edge.RIGHT, Layer.Edge.TOP):
             Layer.set_anchor(win, edge, True)
         Layer.auto_exclusive_zone_enable(win)
-        bar = box(style="topbar")
+        self.options = options
+        self.bar = bar = box(style="topbar")
         bar.set_size_request(-1, BAR_HEIGHT)
         bar.connect("draw", chrome.topbar)
         win.add(bar)
@@ -190,10 +198,7 @@ class TopBar:
             BatteryIndicator(options.show_battery_percentage) if options.battery_enabled else None
         )
         self.clock = label("", "clock") if options.clock_enabled else None
-        self.clock_format = "%H:%M"
-        if self.clock is not None and options.show_clock_date:
-            self.clock_format = "%d %b  %H:%M"
-            self.clock.get_style_context().add_class("withDate")
+        self.refit(monitor.get_geometry().width)
 
         # The expanding network area separates the two ends of the bar.
         # On the right, each provider is a section and the capture icons share one.
@@ -206,6 +211,20 @@ class TopBar:
             self.battery,
             self.clock,
         )
+
+    def refit(self, width: int) -> None:
+        # Tighten gaps first, then drop the date and finally the percentage.
+        # Both remain available in tooltips. Keep every control at full size.
+        set_class(self.bar, "compact", width < 576)
+        compact = width < 440
+        self.network.refit(compact)
+        if self.battery is not None:
+            self.battery.percent.set_visible(self.options.show_battery_percentage and not compact)
+        if self.clock is not None:
+            date = self.options.show_clock_date and width >= 520
+            set_class(self.clock, "withDate", date)
+            self.clock_format = "%d %b  %H:%M" if date else "%H:%M"
+            self.set_time(time.localtime())
 
     def set_battery(self, reading: Reading[Battery]) -> None:
         if self.battery is None:
