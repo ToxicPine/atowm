@@ -165,6 +165,7 @@ class Help(Overlay):
                     "Clipboard",
                     (
                         ("Super+Shift+V", "Search clipboard history"),
+                        ("Ctrl+↑ ↓", "Scroll clip preview"),
                         ("Ctrl+P", "Pin or unpin selection"),
                         ("Ctrl+Shift+P", "Pause or resume history"),
                         ("Ctrl+Shift+Delete", "Clear history…"),
@@ -197,15 +198,6 @@ class Help(Overlay):
         self.show(self.close)
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
-        adjustment = self.scroll.get_vadjustment()
-        page = adjustment.get_page_size()
-        if event.keyval in (Gdk.KEY_Home, Gdk.KEY_End):
-            adjustment.set_value(0 if event.keyval == Gdk.KEY_Home else adjustment.get_upper() - page)
-            return True
-        delta = {Gdk.KEY_Up: -36, Gdk.KEY_Down: 36, Gdk.KEY_Page_Up: -page, Gdk.KEY_Page_Down: page}.get(
-            event.keyval
-        )
-        if delta:
-            adjustment.set_value(adjustment.get_value() + delta)
+        if self.scroll.scroll_key(event.keyval, 36):
             return True
         return super().key(win, event)

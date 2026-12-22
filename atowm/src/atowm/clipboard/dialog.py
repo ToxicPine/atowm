@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from typing import TYPE_CHECKING
 
@@ -36,7 +37,7 @@ class ClipRow(Gtk.Box):
         header.add(self.pin)
         header.reorder_child(self.pin, 1)
         headline.add(header)
-        title = label(clip.title[:512], "subject", 44)
+        self.title = title = label(clip.title[:512], "subject", 44)
         title.set_has_tooltip(False)
         headline.add(title)
         self.add(headline)
@@ -45,27 +46,14 @@ class ClipRow(Gtk.Box):
         self.add(self.reveal)
         detail = box(True, 10)
         self.reveal.add(detail)
+        self.preview: VerticalScroll | None = None
         if clip.thumbnail:
             image = Gtk.Image.new_from_pixbuf(clip.thumbnail)
             image.set_halign(Gtk.Align.START)
             image.get_style_context().add_class("noticeBody")
             detail.add(image)
-        elif clip.body or len(clip.title) > 55:
-            # Limit layout work even for large pastes. Search and restore use the full data.
-            text = clip.data.decode() if len(clip.title) > 55 else clip.body
-            text = text.rstrip("\r\n")
-            body = label(text[:4096] + ("…" if len(text) > 4096 else ""), "message")
-            wrap_body(body)
-            body.set_max_width_chars(55)
-            body.set_valign(Gtk.Align.START)
-            pane = VerticalScroll()
-            pane.set_can_focus(False)
-            pane.set_propagate_natural_height(True)
-            pane.set_min_content_height(min(4, 1 + text.count("\n")) * BODY_LINE)
-            pane.set_max_content_height(4 * BODY_LINE)
-            pane.get_style_context().add_class("noticeBody")
-            pane.add(body)
-            detail.add(pane)
+        else:
+            title.connect("size-allocate", self.preview_text)
         set_class(self, "hasBody", bool(detail.get_children()))
         set_class(self, "code", clip.kind == "Code")
         strip = box(style="noticeActions")
@@ -82,6 +70,46 @@ class ClipRow(Gtk.Box):
         detail.add(strip)
         self.update_pin()
 
+    def preview_text(self, title: Gtk.Label, *_: object) -> None:
+        # Only lay out the selected text, once the headline has its actual width.
+        if self.preview or not self.reveal.get_reveal_child():
+            return
+        clipped = len(self.clip.title) > 512 or title.get_layout().is_ellipsized()
+        text = self.clip.data.decode() if clipped else self.clip.body
+        text = text.rstrip("\r\n")
+        if not text:
+            return
+        self.preview = pane = VerticalScroll()
+        pane.set_can_focus(False)
+        pane.set_propagate_natural_height(True)
+        pane.set_max_content_height(4 * BODY_LINE)
+        pane.get_style_context().add_class("noticeBody")
+        if len(text) > 1024:
+            # TextView lays out paragraphs incrementally. Bound wrapping work
+            # even for a single unbroken token, without changing the stored clip.
+            view = Gtk.TextView(editable=False, cursor_visible=False, can_focus=False)
+            view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+            view.set_pixels_inside_wrap(5)
+            view.set_pixels_above_lines(2)
+            view.set_pixels_below_lines(3)
+            view.get_style_context().add_class("message")
+            view.get_buffer().set_text(re.sub(r"(.{512})(?=.)", r"\1\n", text))
+            pane.set_min_content_height(4 * BODY_LINE)
+            pane.add(view)
+        else:
+            body = label(text, "message")
+            wrap_body(body)
+            body.set_max_width_chars(55)
+            body.set_valign(Gtk.Align.START)
+            pane.set_min_content_height(min(4, 1 + text.count("\n")) * BODY_LINE)
+            pane.add(body)
+        detail = self.reveal.get_child()
+        assert isinstance(detail, Gtk.Box)
+        detail.add(pane)
+        detail.reorder_child(pane, 0)
+        set_class(self, "hasBody", True)
+        pane.show_all()
+
     def update_pin(self) -> None:
         self.pin.set_visible(self.clip.pinned)
         self.toggle.set_label("Unpin" if self.clip.pinned else "Pin")
@@ -91,11 +119,13 @@ class ClipRow(Gtk.Box):
         self.reveal.set_sensitive(selected)
         self.reveal.set_transition_duration(RESIZE if animate else 0)
         self.reveal.set_reveal_child(selected)
+        if selected and not self.preview:
+            self.title.queue_allocate()
 
 
 class ClipboardDialog(Picker[Clip]):
     batch_size = 12
-    bindings = (("↑↓", "Select"), ("Enter", "Restore"), ("Tab", "Actions"), ("Del", "Delete"))
+    bindings = (("↑↓", "Select"), ("Enter", "Restore"), ("Tab", "Actions"), ("Ctrl+↑↓", "Scroll"))
 
     def __init__(self, ui: Shell, history: Clipboard) -> None:
         super().__init__(ui, "Clipboard", "atowm-clipboard", "Search clipboard…", "Restore")
@@ -178,6 +208,8 @@ class ClipboardDialog(Picker[Clip]):
             self.caption_state()
             return True
         if event.state & Gdk.ModifierType.CONTROL_MASK:
+            if self.chosen and self.chosen.preview and self.chosen.preview.scroll_key(key, BODY_LINE):
+                return True
             if key in (Gdk.KEY_p, Gdk.KEY_P):
                 if event.state & Gdk.ModifierType.SHIFT_MASK:
                     self.history.pause()

@@ -135,7 +135,44 @@ def exercise_clipboard() -> None:
     assert not history.items and not dialog.matches and not dialog.chosen
     keys(*shortcut)
     pump(lambda: shell.prompt is None, "Clipboard shortcut did not toggle")
-    print("Clipboard text, image, filtering, pinning, restore, pause and clear passed")
+    # Scrolling a preview must leave both the selected clip and search focus intact.
+    long_line = b"x" * 5000 + b" unabridged"
+    copy(long_line)
+    copy(b"Header\n" + b"\n".join(f"Line {i}".encode() for i in range(20)))
+    dialog = open_dialog()
+    assert dialog.chosen and dialog.chosen.preview
+    view = dialog.chosen.preview.get_vadjustment()
+    assert view.get_value() == 0 and view.get_page_size() == 4 * 22
+
+    def scroll(key: str) -> None:
+        keys("-M", "ctrl", "-k", key, "-m", "ctrl")
+        assert dialog.window.get_focus() == dialog.entry
+
+    scroll("Down")
+    assert view.get_value() == 22
+    scroll("Page_Down")
+    assert view.get_value() == 22 + view.get_page_size()
+    scroll("Page_Up")
+    scroll("Up")
+    assert view.get_value() == 0 and dialog.index == 0
+    keys("-k", "Down")
+    assert dialog.chosen.clip.data == long_line and dialog.chosen.preview
+    pump(dialog.chosen.reveal.get_child_revealed, "Long single line did not expand")
+    view = dialog.chosen.preview.get_vadjustment()
+    assert view.get_upper() > view.get_page_size() and view.get_value() == 0
+    scroll("End")
+    assert view.get_value() == view.get_upper() - view.get_page_size()
+    body = dialog.chosen.preview.get_child()
+    assert isinstance(body, Gtk.TextView)
+    buffer = body.get_buffer()
+    assert buffer.get_text(*buffer.get_bounds(), False).endswith("unabridged")
+    scroll("Home")
+    assert view.get_value() == 0 and dialog.chosen.clip.data == long_line
+    keys("-k", "Return")
+    pump(lambda: shell.prompt is None, "Long text restore did not close history")
+    assert subprocess.check_output(["wl-paste", "-n"]) == long_line
+    history.clear()
+    print("Clipboard text, image, scrolling, filtering, pinning, restore, pause and clear passed")
 
 
 def exercise_network() -> None:

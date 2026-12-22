@@ -230,6 +230,9 @@ Press **Super+Shift+V** on the focused display. Type words from anywhere in the 
 
 | In the clipboard dialog | Action |
 | --- | --- |
+| Ctrl+↑ / Ctrl+↓ | Scroll the selected preview one line without moving the selection. |
+| Ctrl+Page Up / Ctrl+Page Down | Scroll the preview one page. |
+| Ctrl+Home / Ctrl+End | Jump to the beginning or end of the preview. |
 | Tab / Shift+Tab | Cycle through search, Restore, Pin or Unpin, and Delete |
 | Ctrl+P | Pin or unpin the selected entry |
 | Delete | Remove the selected entry. In search, edit selected text or text after the cursor first. |
