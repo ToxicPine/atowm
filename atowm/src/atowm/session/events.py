@@ -45,21 +45,31 @@ class DesktopEvents:
             self.listener.bind(str(path))
             path.chmod(0o600)
             self.listener.listen(1)
-            self.accept_watch = GLib.io_add_watch(
-                GLib.IOChannel.unix_new(self.listener.fileno()),
-                GLib.PRIORITY_DEFAULT,
-                GLib.IOCondition.IN,
-                self.accept,
-            )
+            self.watch_listener()
         except OSError:
             self.listener.close()
             raise
 
+    def watch_listener(self) -> bool:
+        self.accept_watch = GLib.io_add_watch(
+            GLib.IOChannel.unix_new(self.listener.fileno()),
+            GLib.PRIORITY_DEFAULT,
+            GLib.IOCondition.IN,
+            self.accept,
+        )
+        return False
+
     def accept(self, *_: object) -> bool:
         try:
             client, _ = self.listener.accept()
-        except OSError:
+        except BlockingIOError:
             return True
+        except OSError as error:
+            # With no file descriptors left the listener stays readable. Give
+            # GTK a chance to recover instead of spinning on the same client.
+            logging.warning("Could not accept desktop event reader: %s", error)
+            self.accept_watch = GLib.timeout_add_seconds(1, self.watch_listener)
+            return False
         if self.client:
             client.close()
             return True

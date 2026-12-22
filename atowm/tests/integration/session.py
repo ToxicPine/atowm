@@ -5350,7 +5350,15 @@ def exercise_desktop_events() -> None:
         assert DesktopEvents.start(environment.runtime, {}) is None
     path = event_path(environment.runtime, environment.applications["WAYLAND_DISPLAY"])
     reader = Reader(path)
-    reader.connect()
+    # A queued connection keeps the socket readable even when accept fails.
+    # Back off, then serve that same reader once resources are available.
+    with patch.object(server, "listener", wraps=server.listener) as listener, patch(
+        "atowm.session.events.logging.warning"
+    ):
+        listener.accept.side_effect = OSError("No descriptors")
+        reader.connect()
+        pump(lambda: listener.accept.called, "Listener did not attempt to accept")
+        listener.accept.assert_called_once()
     center = shell.notifications
     quiet = center.feed.quiet
     received = []
