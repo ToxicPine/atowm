@@ -288,6 +288,7 @@ class Tunnel:
     process: subprocess.Popen[bytes]
     stream: socket.socket
     control: str = ""
+    menus: bool = False
 
     def stop(self) -> None:
         self.stream.close()
@@ -296,6 +297,39 @@ class Tunnel:
         self.process.wait()
         if self.control:
             Path(self.control).unlink(missing_ok=True)
+
+
+def open_tunnel(command: list[str], control: str = "") -> Tunnel:
+    stream, child = socket.socketpair()
+    try:
+        with child:
+            process = subprocess.Popen(
+                command,
+                stdin=child.fileno(),
+                stdout=child.fileno(),
+                env=ssh_environment(),
+            )
+    except OSError:
+        stream.close()
+        raise
+    return Tunnel(process, stream, control)
+
+
+def menus(target: Target, session: str, control: str) -> Tunnel | None:
+    """A stream of menu requests and replies, if the remote application has menus."""
+    tunnel = open_tunnel(target.ssh(control=control))
+    try:
+        tunnel.stream.settimeout(15)
+        tunnel.stream.sendall(json.dumps(dict(op="menus", session=session)).encode() + b"\n")
+        with tunnel.stream.makefile("rb", buffering=0) as reader:
+            if response(reader.readline(4096))["status"] == "ready":
+                tunnel.stream.settimeout(None)
+                return tunnel
+    except BaseException:
+        tunnel.stop()
+        raise
+    tunnel.stop()
+    return None
 
 
 def forward_reports(control: str, local: str, remote: object, session: str) -> None:
@@ -349,19 +383,8 @@ def attach(
         message["reports"] = "1"
     else:
         command = target.ssh()
-    stream, child = socket.socketpair()
-    try:
-        with child:
-            process = subprocess.Popen(
-                command,
-                stdin=child.fileno(),
-                stdout=child.fileno(),
-                env=ssh_environment(),
-            )
-    except OSError:
-        stream.close()
-        raise
-    tunnel = Tunnel(process, stream, control)
+    tunnel = open_tunnel(command, control)
+    process, stream = tunnel.process, tunnel.stream
     try:
         stream.settimeout(15)
         stream.sendall(json.dumps(message).encode() + b"\n")
@@ -384,6 +407,7 @@ def attach(
                     raise DisplayPending("Waiting for remote launch")
         if status == "ready":
             stream.settimeout(None)
+            tunnel.menus = reply.get("menus") is True
             return tunnel
         if status != "gone":
             raise ValueError("Unexpected attachment response")

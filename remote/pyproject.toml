@@ -8,6 +8,7 @@ dependencies = ["atowm-common[desktop]"]
 [project.scripts]
 atowm-remote = "atowm_remote.__main__:main"
 atowm-remote-host = "atowm_remote.host:host"
+atowm-remote-display = "atowm_remote.macos:display"
 
 [build-system]
 requires = ["uv_build>=0.10,<0.12"]

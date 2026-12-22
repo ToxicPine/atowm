@@ -19,7 +19,7 @@ from atowm_common.desktop import Application, GLib, description, installed, keyw
 from atowm_common.projects import DirectoryError, check_directory
 from atowm_common.protocol import DISPLAY_ID, OutcomeUnknown
 
-from atowm_remote import receipts
+from atowm_remote import macos, receipts
 from atowm_remote.receipts import Reply
 
 
@@ -83,6 +83,19 @@ def project_directory(path: str) -> Path:
 def start(directory: Path, desktop: str, path: str) -> None:
     cwd = project_directory(path)
     application(desktop)
+    environment = dict(
+        PATH=os.environ["PATH"],
+        XDG_DATA_DIRS=os.environ["XDG_DATA_DIRS"],
+        ATOWM_DESKTOP=desktop,
+        ATOWM_SOCKET=str(directory / "reports"),
+        ATOWM_TOKEN="remote",
+        ATOWM_PROJECT=path,
+        WLR_BACKENDS="headless",
+        WLR_RENDERER="pixman",
+    )
+    if sys.platform == "darwin":
+        macos.start(directory, cwd, environment)
+        return
     # Type=exec waits for the private runtime directory to exist. The manager
     # removes it and all remaining children when the compositor exits.
     subprocess.run(
@@ -97,14 +110,7 @@ def start(directory: Path, desktop: str, path: str) -> None:
             f"--property=RuntimeDirectory={directory.name}",
             "--property=RuntimeDirectoryMode=0700",
             f"--working-directory={cwd}",
-            "--setenv=PATH",
-            "--setenv=XDG_DATA_DIRS",
-            f"--setenv=ATOWM_DESKTOP={desktop}",
-            f"--setenv=ATOWM_SOCKET={directory / 'reports'}",
-            "--setenv=ATOWM_TOKEN=remote",
-            f"--setenv=ATOWM_PROJECT={path}",
-            "--setenv=WLR_BACKENDS=headless",
-            "--setenv=WLR_RENDERER=pixman",
+            *(f"--setenv={name}={value}" for name, value in environment.items()),
             f"--setenv=__EGL_VENDOR_LIBRARY_FILENAMES={os.environ['ATOWM_HEADLESS_EGL']}",
             "--setenv=LIBGL_ALWAYS_SOFTWARE=1",
             "--setenv=WLR_LIBINPUT_NO_DEVICES=1",
@@ -138,9 +144,12 @@ def handle(message: dict[str, str]) -> dict[str, object]:
         from atowm_remote.icons import fetch
 
         return dict(status="ok", icons=fetch(message["desktops"]))
-    if not os.environ.get("XDG_RUNTIME_DIR"):
+    if sys.platform == "darwin":
+        runtime = macos.runtime()
+    elif not os.environ.get("XDG_RUNTIME_DIR"):
         raise ValueError("Remote user session unavailable. XDG_RUNTIME_DIR is unset.")
-    runtime = Path(os.environ["XDG_RUNTIME_DIR"])
+    else:
+        runtime = Path(os.environ["XDG_RUNTIME_DIR"])
     if op == "sessions":
         # A pathless project means the login directory. Only an explicit
         # device query includes sessions from every folder on this account.
@@ -165,7 +174,17 @@ def handle(message: dict[str, str]) -> dict[str, object]:
         return dict(status="ok", receipt=lookup(message))
     if op == "attach":
         return attach(directory, message)
+    if op == "menus":
+        return menus(directory)
     raise ValueError("Unknown remote operation")
+
+
+def menus(directory: Path) -> Reply:
+    # macOS keeps menus outside the windows, so the picture lacks them.
+    for endpoint in directory.glob("menu-*.sock"):
+        print(json.dumps(dict(status="ready")), flush=True)
+        os.execlp("socat", "socat", "STDIO", f"UNIX-CONNECT:{endpoint}")
+    return dict(status="gone")
 
 
 def attach(directory: Path, message: dict[str, str]) -> Reply:
@@ -173,6 +192,8 @@ def attach(directory: Path, message: dict[str, str]) -> Reply:
         reply: Reply = dict(status=status)
         if "check" in message:
             reply["receipt"] = lookup(message)
+        if status == "ready" and sys.platform == "darwin":
+            reply["menus"] = True
         return reply
 
     if not directory.is_dir():

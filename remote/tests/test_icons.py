@@ -1,3 +1,4 @@
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +10,7 @@ from atowm_remote.icons import Artwork, GdkPixbuf, fetch
 from atowm_remote.server import catalogue, handle
 
 
+@unittest.skipIf(sys.platform == "darwin", "macOS has bundles instead of desktop entries")
 class Icons(unittest.TestCase):
     def test_file_icon_is_resolved_only_from_the_menu_and_tracks_replacements(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
