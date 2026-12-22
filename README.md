@@ -77,30 +77,20 @@ window. Windows and layouts last only for the session.
 
 ## Control a second window from the first
 
-The controller can also
-[open, arrange and interact with windows](docs/controllers.md#background-control)
-in its workspace. From the project terminal, run
-`atowmctl lock && atowm split horizontal -- kitty` to open a second terminal on the right.
+To [control another window](docs/controllers.md#background-control), run
+`atowmctl lock && atowm split horizontal -- kitty` in the project terminal.
+A second terminal opens on the right. Run `atowm windows` to see both IDs.
 
-Back in the first terminal, `atowm windows` lists both windows. A program can
-use the second window’s ID to type a command, press Enter and capture the result
-while you keep typing in the first.
-
-Install the [OpenCode plugin](docs/controllers.md#opencode-example), start
-OpenCode in the first terminal and try this with a model that can read images.
+Start [`atowm-opencode`](docs/controllers.md#opencode-example) in the first
+terminal. Try this with a model that can read images.
 
 > Which shortcut opens the workspace switcher? Use `atowm` to search the Sway
 > config in the terminal on the right, then read the result from a screenshot.
 
-You can watch the search run beside the conversation or go back to writing the
-guide. The plugin puts the conversation title in the sidebar, starts the timer
-and alerts you if OpenCode needs approval. Press `Super+R` to
-[resume the conversation](docs/controllers.md#resume-a-session) later.
-
-The optional [Codex integration](codex/README.md) runs locally or connects
-to an SSH project. [Codex and OpenCode windows](codex/README.md#multiple-windows)
-can report progress together through one controller. Any window can request
-attention, and the timer runs until the last busy window finishes.
+ATOWM shows the conversation title and timer and alerts you to approval requests.
+Press `Super+R` to [resume](docs/controllers.md#resume-a-session).
+[Codex, OpenCode, Claude Code and Antigravity](coding-harness/README.md)
+can share a workspace locally or over SSH.
 
 ## Try it in a window
 
