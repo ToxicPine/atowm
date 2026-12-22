@@ -155,7 +155,8 @@ class Help(Overlay):
         self.scroll.set_propagate_natural_height(True)
 
         right = RIGHT + tuple(item.shortcuts for item in ui.bars.items.values() if item.shortcuts)
-        self.columns = columns = box(style="fields")
+        columns = box(spacing=32, style="fields")
+        self.columns = columns
         self.refit()
         for groups in (LEFT, right):
             column = box(True, spacing=16)
