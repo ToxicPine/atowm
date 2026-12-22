@@ -191,8 +191,7 @@ class Launch:
     command: list[str]
     saved: float = field(default_factory=time.time)
     branch: str = ""
-    # Older SSH history always describes a command on the host.
-    local_command: bool = False
+    remote_command: bool = False
 
     @classmethod
     def from_task(
@@ -203,11 +202,9 @@ class Launch:
         command: list[str] | None = None,
         *,
         branch: str = "",
-        local_command: bool = False,
+        remote_command: bool = False,
     ) -> Launch:
-        # History records the program and directory on the computer where
-        # they run. The local Kitty wrapper belongs only to a live task.
-        remote = None if local_command else task.remote
+        remote = task.remote if remote_command else None
         return cls(
             task.id,
             title.strip()[:160] or task.title,
@@ -215,7 +212,7 @@ class Launch:
             cwd or (remote.path if remote else task.cwd),
             list(command or ([] if remote else task.command)),
             branch=branch,
-            local_command=local_command,
+            remote_command=remote_command,
         )
 
     @cached_property
@@ -243,10 +240,9 @@ class Launch:
         return cls(**raw)
 
     def recreate(self) -> Task:
-        if self.project.startswith("ssh://"):
-            # Fail closed on a corrupt saved address. Only an explicit flag makes its argv local.
+        if self.remote_command or self.project.startswith("ssh://"):
             target = Target.parse(self.project)
-            if self.local_command is not True:
+            if self.remote_command:
                 cwd = self.cwd if self.cwd != target.path else ""
                 if cwd and (not cwd.startswith("/") or not cwd.isprintable()):
                     raise ValueError("Invalid remote directory")
@@ -274,21 +270,22 @@ class Catalogue:
                     case ["foot"] | ["foot", "opencode", "--session", _]:
                         if not remote_project(entry["project"]):
                             entry["command"][0] = DEFAULT_TERMINAL
-                    case [_, _, _, "atowm-ssh", _] as command if group == "history":
-                        # Early SSH entries saved Kitty and its local working directory.
-                        project = entry["project"]
-                        if (remote := remote_project(project)) and command == terminal_command(project):
-                            entry.update(command=[], cwd=remote.path)
         self.appearance: dict[str, bool] = data.get("appearance", {})
         self.projects: list[str] = data.get("projects", [])
-        self.history = [Launch.restored(entry) for entry in data.get("history", [])]
+        # Never reinterpret an unmarked SSH command as a desktop launch.
+        self.history = [
+            Launch.restored(entry)
+            for entry in data.get("history", [])
+            if not entry["project"].startswith("ssh://") or isinstance(entry.get("remote_command"), bool)
+        ]
         self._history_snapshot: list[tuple[Launch, list[str]]] = []
         self._history_json = "[]"
         self.tasks: list[Task] = []
         for raw in data.get("tasks", []):
             task = Task.restored(raw)
             if task.status == "settled":  # Migrate old catalogues without launching anything.
-                self.history.append(Launch.from_task(task))
+                if not task.project.startswith("ssh://"):
+                    self.history.append(Launch.from_task(task))
             else:
                 self.tasks.append(task)
 

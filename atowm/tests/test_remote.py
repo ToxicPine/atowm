@@ -50,14 +50,14 @@ class Remote(unittest.TestCase):
             ui.catalogue.remember.assert_not_called()
             with self.assertRaises(ValueError):
                 Launch("a", "Bad", "ssh://-invalid", folder, ["false"]).recreate()
-            uri = "ssh://lab/work"
-            task = Task("r", "Lab", uri, folder, terminal_command(uri))
             saved = Catalogue(Path(folder))
-            saved.remember(Launch.from_task(task))
-            saved.remember(Launch("old", "Lab", uri, folder, terminal_command(uri)))
-            for entry in Catalogue(Path(folder)).history:
-                self.assertEqual((entry.cwd, entry.command), ("/work", []))
-                self.assertEqual(entry.recreate().command, terminal_command(uri))
+            local = Launch("one", "Local", "", folder, ["kitty"])
+            old = Launch("old", "Lab", "ssh://lab/work", "/work", ["remote-only"])
+            history = [entry.persisted() for entry in (old, local)]
+            for raw in history:
+                del raw["remote_command"]
+            saved.file.write_text(json.dumps({"history": history}))
+            self.assertEqual(Catalogue(Path(folder)).history, [local])
 
     def test_only_local_controllers_can_save_an_ssh_frontend(self) -> None:
         with tempfile.TemporaryDirectory() as root:
@@ -121,7 +121,7 @@ class Remote(unittest.TestCase):
                         command=argv,
                         project="ssh://another",
                         remote=False,
-                        local_command=True,
+                        remote_command=False,
                     ),
                 )
                 entry = ui.catalogue.remember.call_args.args[0]

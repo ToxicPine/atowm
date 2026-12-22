@@ -77,22 +77,20 @@ class Control:
                 self.ended(task, token)
 
     def remember(self, task: Task, req: Request) -> None:
-        remote = task.remote
-        if req.get("remote") and not remote:
+        # Only the SSH report bridge marks forwarded commands as remote.
+        remote = req.get("remote", False)
+        host = task.remote if remote else None
+        if remote and not host:
             raise ValueError("An SSH controller can only save a remote launch")
         title, argv = req.get("title", ""), req.get("command", [])
-        # The SSH report bridge marks every forwarded request as remote.
-        # An empty command still saves a login, including for local callers.
-        local = bool(argv and not req.get("remote"))
-        host = None if local else remote
         cwd = req.get("cwd", host.path if host else task.cwd)
         if not Path(cwd).is_absolute() and not (host and not cwd):
             raise ValueError("A resume directory must be an absolute path")
         if host and (not cwd.isprintable() or (argv and not argv[0].isprintable())):
             raise ValueError("Invalid remote directory or executable")
-        branch = "" if remote else self.ui.activity.worktrees.branch(cwd)
+        branch = "" if task.remote else self.ui.activity.worktrees.branch(cwd)
         self.ui.catalogue.remember(
-            Launch.from_task(task, cwd, title, argv, branch=branch, local_command=local)
+            Launch.from_task(task, cwd, title, argv, branch=branch, remote_command=remote)
         )
         self.ui.history_changed()
 

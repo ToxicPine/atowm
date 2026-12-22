@@ -1,7 +1,6 @@
 """Small, silent-on-success commands for shell and agent hooks."""
 
 import argparse
-import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
@@ -38,16 +37,10 @@ def add_reports(add: Callable[..., argparse.ArgumentParser]) -> None:
 def prepare_remember(args: argparse.Namespace) -> None:
     if args.command[:1] == ["--"]:
         args.command.pop(0)
-    if not args.command and "ATOWM_REMOTE_PATH" in os.environ and os.getenv("ATOWM_TOKEN") != "remote":
-        # A bare SSH login defaults to the remote project directory.
-        if args.cwd is None:
-            del args.cwd
-    else:
-        try:
-            args.cwd = str(Path(args.cwd or ".").expanduser().resolve())
-        except RuntimeError as error:
-            # expanduser() cannot resolve a nonexistent account.
-            raise ValueError(str(error)) from error
+    try:
+        args.cwd = str(Path(args.cwd or ".").expanduser().resolve())
+    except RuntimeError as error:
+        raise ValueError(str(error)) from error
 
 
 def main() -> None:

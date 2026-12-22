@@ -117,9 +117,9 @@ class Separators(unittest.TestCase):
                 self.assertEqual(parse(*prefix, *command)["command"], command)
                 self.assertEqual(parse(*prefix, "--", "--", "--help")["command"], ["--", "--help"])
 
-    def test_remember_uses_the_callers_directory_except_for_a_bare_ssh_login(self) -> None:
+    def test_remember_uses_the_callers_directory(self) -> None:
         with patch.dict(os.environ, ATOWM_REMOTE_PATH="/work", ATOWM_TOKEN="local"):
-            self.assertNotIn("cwd", parse("remember"))
+            self.assertEqual(parse("remember")["cwd"], os.getcwd())
             self.assertEqual(parse("remember", "--", "agent")["cwd"], os.getcwd())
             saved = parse("remember", "--cwd", "/work/link", "--", "agent")
             self.assertEqual(saved["cwd"], "/work/link")
