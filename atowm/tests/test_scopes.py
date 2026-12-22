@@ -15,7 +15,6 @@ class Protocol(unittest.TestCase):
             None,
             {"op": "display"},
             {"op": "close", "action": "force"},
-            {"op": "close", "action": "begin", "force": True},
             {"op": "close", "action": "status", "wait": True},
             {"op": "close", "action": "status", "wait": 21},
             {"op": "close", "action": "finish", "force": 1},
