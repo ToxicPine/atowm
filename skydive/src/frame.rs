@@ -308,14 +308,4 @@ mod tests {
 
         Ok(())
     }
-
-    #[test]
-    fn still_image_encodes_rgb24() -> Result<()> {
-        let rgb = VideoFrame::rgb24(4, 4, vec![200u8; 4 * 4 * 3])?;
-        let encoded = rgb.jpeg()?;
-        assert!(encoded.starts_with(&[0xff, 0xd8]));
-        let decoded = image::load_from_memory(&encoded)?.into_rgb8();
-        assert_eq!(decoded.dimensions(), (4, 4));
-        Ok(())
-    }
 }

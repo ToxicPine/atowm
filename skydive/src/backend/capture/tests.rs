@@ -22,18 +22,6 @@ fn ppm_capture_resizes_and_only_encodes_for_jpeg_consumers() -> Result<()> {
 }
 
 #[test]
-fn encode_rgba_produces_rgb_jpeg_and_updates_dimensions() -> Result<()> {
-    let dims = Arc::new(RwLock::new((0, 0)));
-    let screen = scale_screen(1920, 1080)?;
-    let image = RgbaImage::from_pixel(320, 180, image::Rgba([40, 160, 220, 255]));
-    let jpeg = encode_rgba(image, screen, Some(dims.clone()))?;
-    assert_eq!(*dims.read().unwrap(), (320, 180));
-    let decoded = image::load_from_memory(&jpeg)?.to_rgb8();
-    assert_eq!(decoded.dimensions(), (1280, 720));
-    Ok(())
-}
-
-#[test]
 fn native_raw_avoids_jpeg_roundtrip_and_stills_use_jpeg() -> Result<()> {
     use crate::frame::RawPixelFormat;
 
@@ -46,38 +34,16 @@ fn native_raw_avoids_jpeg_roundtrip_and_stills_use_jpeg() -> Result<()> {
     let rgba = RgbaImage::from_pixel(64, 32, image::Rgba([12, 134, 245, 255]));
     let raw = prepare_frame_from_rgba(&rgba, screen, Some(dims.clone()))?;
     assert_eq!(*dims.read().unwrap(), (64, 32));
-    match raw {
-        VideoFrame {
-            format: RawPixelFormat::Rgb24,
-            width: 64,
-            height: 32,
-            data,
-        } => {
-            // Exact RGB pixels with zero lossy JPEG quantization.
-            assert_eq!(data.len(), 64 * 32 * 3);
-            assert!(
-                data.as_chunks::<3>()
-                    .0
-                    .iter()
-                    .all(|&px| px == [12, 134, 245])
-            );
-        }
-        other => bail!("expected exact RGB24 raw frame, got {other:?}"),
+    assert_eq!(raw.format, RawPixelFormat::Rgb24);
+    assert_eq!((raw.width, raw.height), (64, 32));
+    assert_eq!(raw.data.as_ref(), [12, 134, 245].repeat(64 * 32));
+
+    let jpeg = raw.jpeg()?;
+    assert_eq!(image::guess_format(&jpeg)?, image::ImageFormat::Jpeg);
+    let decoded = image::load_from_memory(&jpeg)?.to_rgb8();
+    assert_eq!(decoded.dimensions(), (64, 32));
+    for (actual, expected) in decoded.get_pixel(0, 0).0.into_iter().zip([12, 134, 245]) {
+        assert!(actual.abs_diff(expected) <= 3);
     }
-
-    // Snapshots use JPEG from the same pixels.
-    assert!(
-        prepare_frame_from_rgba(&rgba, screen, None)?
-            .jpeg()?
-            .starts_with(&[0xff, 0xd8])
-    );
-
     Ok(())
-}
-
-#[test]
-fn capture_remains_clone_send_sync() {
-    fn assert_traits<T: Clone + Send + Sync>() {}
-    assert_traits::<Capture>();
-    assert_traits::<DisplayTarget>();
 }

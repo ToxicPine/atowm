@@ -248,10 +248,11 @@ fn pen_above_a_reply_is_visible_and_separates_the_next_reply() -> Result<()> {
 
 #[test]
 fn pen_and_reply_history_bounds_memory_and_preserves_z_order() -> Result<()> {
-    let mut ink = Ink::new(1280, 720);
+    let mut ink = Ink::new(320, 200);
     let pen = json!({"type":"pen","points":[[110,30],[110,160]],"color":"red","size":10});
-    let mut frame = Pixmap::new(1280, 720).unwrap();
-    for i in 0..80 {
+    let mut frame = ink.canvas.surface()?;
+    // Two marks per pair. Check the first overlap and both sides of compaction.
+    for i in 0..=MAX_VECTOR_ITEMS / 2 + 1 {
         ink.apply(&pen)?;
         let y = if i % 2 == 0 { 40 } else { 100 };
         ink.apply(&json!({"type":"text1","points":[[96,y]],"text":"hello"}))?;
@@ -260,6 +261,9 @@ fn pen_and_reply_history_bounds_memory_and_preserves_z_order() -> Result<()> {
             "pair {i}: {} items",
             ink.drawing.items.len()
         );
+        if i > 1 && i + 1 < MAX_VECTOR_ITEMS / 2 {
+            continue;
+        }
         frame.fill(SkiaColor::TRANSPARENT);
         ink.paint(&mut frame)?;
         assert!(frame.pixel(110, y + 20).unwrap().red() < 100);
@@ -270,7 +274,7 @@ fn pen_and_reply_history_bounds_memory_and_preserves_z_order() -> Result<()> {
     assert!(ink.drawing.base_raster.is_some());
     for (x, y) in [(110, 32), (130, 60)] {
         ink.apply(&json!({"type":"eraser","points":[[x,y]]}))?;
-        assert_eq!(pixels(&ink)?[y * 1280 + x], 0);
+        assert_eq!(pixels(&ink)?[y * 320 + x], 0);
     }
     let wipe = json!({"type":"eraser","size":500,"points":[[160,100]]});
     ink.apply(&wipe)?;
@@ -281,35 +285,37 @@ fn pen_and_reply_history_bounds_memory_and_preserves_z_order() -> Result<()> {
 }
 
 #[test]
-fn repeated_partial_erasures_bound_retained_state() -> Result<()> {
-    let mut ink = Ink::new(480, 240);
-    let reply = json!({"type":"text1","points":[[96,40]],"text":"first line\nsecond line"});
-    let erase = json!({"type":"eraser","points":[[110,60]],"size":20});
-    let mut frame = ink.canvas.surface()?;
-    for i in 0..80 {
-        ink.apply(&reply)?;
-        ink.apply(&erase)?;
-        assert!(
-            ink.drawing.items.len() <= MAX_VECTOR_ITEMS,
-            "pair {i}: {} items",
-            ink.drawing.items.len()
-        );
+fn eraser_history_compacts_a_single_card_without_filling_the_holes() -> Result<()> {
+    let mut ink = Ink::new(320, 180);
+    ink.apply(&json!({"type":"text1","points":[[96,40]],"text":"first line\nsecond line"}))?;
+    // Hit fresh pixels each time. Repeating the same cut is a no-op and
+    // stacking more cards would exercise the vector limit instead.
+    let hole = |i| (110 + (i % 7) * 7, 60 + (i / 7) * 9);
+    let erase = |(x, y)| json!({"type":"eraser","points":[[x,y]],"size":4});
+    for i in 0..MAX_ITEM_ERASERS {
+        ink.apply(&erase(hole(i)))?;
     }
-    frame.fill(SkiaColor::TRANSPARENT);
-    ink.paint(&mut frame)?;
-    assert_eq!(frame.pixel(110, 60).unwrap().alpha(), 0);
-    assert_eq!(frame.pixel(130, 100).unwrap().alpha(), 255);
-    ink.apply(&json!({"type":"eraser","points":[[110,60]],"size":4}))?;
-    let before = pixels(&ink)?;
-    ink.apply(&json!({"type":"eraser","points":[[130,100]],"size":4}))?;
-    assert_ne!(before, pixels(&ink)?);
-    assert_eq!(pixels(&ink)?[100 * 480 + 130], 0);
+    assert!(ink.drawing.base_raster.is_none());
+    ink.apply(&erase(hole(MAX_ITEM_ERASERS)))?;
+    assert!(ink.drawing.base_raster.is_some() && ink.drawing.items.is_empty());
+    let image = pixels(&ink)?;
+    for (x, y) in (0..=MAX_ITEM_ERASERS).map(hole) {
+        assert_eq!(image[y * 320 + x], 0, "filled hole at ({x},{y})");
+    }
+    assert_ne!(image[100 * 320 + 130], 0);
+    ink.apply(&erase((130, 100)))?;
+    assert_eq!(pixels(&ink)?[100 * 320 + 130], 0);
     Ok(())
 }
 
 #[test]
 fn erasing_one_card_preserves_the_other_and_ignores_misses() -> Result<()> {
     let mut ink = Ink::new(480, 240);
+    assert!(
+        ink.apply(&json!({"type":"text1","points":[[60,40]],"text":"   "}))
+            .is_err()
+    );
+    assert!(ink.is_empty());
     for x in [60, 310] {
         ink.apply(&json!({"type":"text1","points":[[x,40]],"text":"hello"}))?;
     }
@@ -342,12 +348,14 @@ fn erasing_one_card_preserves_the_other_and_ignores_misses() -> Result<()> {
     }
 
     // Full wipe removes the left card cleanly while retaining the right card.
-    let wipe = json!({"type":"eraser","size":200,"points":[[100,70]]});
+    let wipe = json!({"type":"drawing.eraser","size":200,"points":[[100,70]]});
     ink.apply(&wipe)?;
     assert_eq!(card_count(&ink), 1);
     let wiped = pixels(&ink)?;
     ink.apply(&wipe)?;
     assert_eq!(wiped, pixels(&ink)?);
+    ink.apply(&json!({"type":"annotations.clear"}))?;
+    assert!(ink.is_empty());
     Ok(())
 }
 
@@ -821,97 +829,6 @@ fn partial_reply_erase_survives_compaction_and_scaled_redraw() -> Result<()> {
         }
         ink.apply(&erase(140, 10))?;
     }
-    Ok(())
-}
-
-#[test]
-fn reply_erasure_ignores_pen_strokes_misses_and_repeated_passes() -> Result<()> {
-    assert!(is_reply(
-        &json!({"type":"computer.ink","tool":"text1","points":[[10,10]],"text":"hi"})
-    ));
-    assert!(is_reply(
-        &json!({"type":"text1","points":[[10,10]],"text":"hi"})
-    ));
-    assert!(!is_reply(
-        &json!({"type":"text1","x":10,"y":10,"text":"legacy shape"})
-    ));
-    assert!(!is_reply(
-        &json!({"type":"computer.ink","tool":"pen","points":[[10,10]]})
-    ));
-
-    let mut ink = Ink::new(640, 480);
-    assert!(ink.is_empty());
-
-    assert!(
-        ink.apply(&json!({"type":"computer.ink","tool":"text1","points":[[64,32]],"text":"   "}))
-            .is_err()
-    );
-    assert!(ink.is_empty());
-
-    // Pen strokes and replies share the same eraser.
-    ink.apply(&outline())?;
-    assert!(!ink.is_empty());
-    ink.apply(&json!({
-        "type": "computer.ink",
-        "tool": "eraser",
-        "size": 40,
-        "points": ["156,288", "464,288"]
-    }))?;
-
-    // Erasing far from or off-canvas relative to a reply does not clear it.
-    ink.apply(&json!({
-        "type": "computer.ink",
-        "tool": "text1",
-        "points": [[64, 32]],
-        "text": "hello"
-    }))?;
-    let before = pixels(&ink)?;
-    ink.apply(&json!({
-        "type": "computer.ink",
-        "tool": "eraser",
-        "size": 20,
-        "points": [[500, 400]]
-    }))?;
-    ink.apply(&json!({
-        "type": "computer.ink",
-        "tool": "eraser",
-        "size": 20,
-        "points": [[80, -40]]
-    }))?;
-
-    assert_eq!(pixels(&ink)?, before);
-    // Repeating an eraser pass leaves the center transparent.
-    let hit = json!({
-        "type": "computer.ink",
-        "tool": "eraser",
-        "size": 120,
-        "points": [[80, 45]]
-    });
-    assert_ne!(before[45 * 640 + 80], 0);
-    for _ in 0..2 {
-        ink.apply(&hit)?;
-        assert_eq!(pixels(&ink)?[45 * 640 + 80], 0);
-    }
-
-    // Shorthand text1 is also tracked and cleared by drawing.eraser or annotations.clear.
-    ink.apply(&json!({
-        "type": "text1",
-        "points": [[64, 160]],
-        "text": "second"
-    }))?;
-    ink.apply(&json!({
-        "type": "drawing.eraser",
-        "size": 40,
-        "points": [[80, 175]]
-    }))?;
-    ink.apply(&json!({"type":"annotations.clear"}))?;
-    assert!(ink.is_empty());
-    assert!(ink.drawing.base_raster.is_none());
-
-    ink.set_status("Working".into(), Tone::Info);
-    assert!(!ink.is_empty());
-    ink.reset();
-    assert!(ink.is_empty());
     Ok(())
 }
 

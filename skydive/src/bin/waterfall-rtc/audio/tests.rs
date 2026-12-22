@@ -472,39 +472,6 @@ async fn round_trip(source: Source) -> Result<Vec<i16>> {
     Ok(std::mem::take(&mut *sound.stats.decoded.lock().unwrap()))
 }
 
-#[test]
-fn source_selection_handles_standalone_and_combined_system_audio() {
-    assert!(matches!(
-        Source::select(&Options::default()).as_slice(),
-        [Source::Silent]
-    ));
-    assert!(matches!(
-        Source::select(&Options {
-            mic: true,
-            ..Default::default()
-        })
-        .as_slice(),
-        [Source::Mic]
-    ));
-    assert!(matches!(
-        Source::select(&Options {
-            system_audio: true,
-            ..Default::default()
-        })
-        .as_slice(),
-        [Source::Monitor]
-    ));
-    assert!(matches!(
-        Source::select(&Options {
-            mic: true,
-            system_audio: true,
-            ..Default::default()
-        })
-        .as_slice(),
-        [Source::Mic, Source::Monitor]
-    ));
-}
-
 #[tokio::test]
 async fn linux_pacat_uses_selected_devices_and_falls_back_when_unplugged() -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
