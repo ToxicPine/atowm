@@ -11,7 +11,7 @@ from atowm_viewer import Target
 from atowm_viewer.project import check_project
 
 from atowm.model import Task, uid
-from atowm.projects import Project, directory, short_path, worktree_path
+from atowm.projects import Project, WorktreeBase, base_name, directory, short_path, worktree_path
 from atowm.ui.bindings import Gdk, GLib, Gtk, Pango
 from atowm.ui.motion import RESIZE, enabled
 from atowm.ui.overlay import Overlay
@@ -365,11 +365,11 @@ class Create(Overlay):
         self.mode.append("current", "Current checkout")
         if project.worktrees:
             self.mode.append("existing", "Existing worktree")
-        if project.branches:
+        if project.branches or project.tracking:
             self.mode.append("new", "New worktree")
         self.project = project
         self.mode.set_active(0)
-        show_git = bool(project.worktrees or project.branches or project.branch)
+        show_git = bool(project.worktrees or project.branches or project.branch or project.tracking)
         self.git.set_sensitive(show_git)
         self.reveal.set_reveal_child(show_git)
         self.submit.set_sensitive(True)
@@ -387,10 +387,14 @@ class Create(Overlay):
         set_class(self.choice, "fixed", mode == "current")
         if mode == "current":
             self.choice.append("current", project.branch or "Detached HEAD")
+        elif mode == "new":
+            for ref in project.branches:
+                self.choice.append(ref, base_name(ref))
+            for head, ref in project.tracking.items():
+                self.choice.append(ref, head.name)
         else:
-            for val in project.branches if mode == "new" else project.worktrees:
-                text = val.removeprefix("refs/heads/").removeprefix("refs/remotes/")
-                self.choice.append(val, text)
+            for path in project.worktrees:
+                self.choice.append(path, path)
         self.choice.set_active(0)
 
     @property
@@ -437,7 +441,7 @@ class Create(Overlay):
         self.launch(
             self.project.path,
             mode=mode,
-            choice=choice,
+            choice=self.project.resolve_base(choice) if mode == "new" and choice else choice,
             title=self.title.get_text().strip(),
         )
 
@@ -466,7 +470,7 @@ class Create(Overlay):
         path: Path,
         *,
         mode: str = "current",
-        choice: str | None = None,
+        choice: WorktreeBase | None = None,
         title: str = "",
     ) -> None:
         catalogue, task_id = self.ui.catalogue, self.task_id
@@ -503,4 +507,11 @@ class Create(Overlay):
         def start(task: Task) -> None:
             Layout(self.ui, task, entries).start()
 
-        self.run_action("Could not create workspace", prepare, register, start, dismiss_on_error=True)
+        self.run_action(
+            "Could not create workspace",
+            prepare,
+            register,
+            start,
+            dismiss_on_error=True,
+            finish_detached=mode == "new",
+        )

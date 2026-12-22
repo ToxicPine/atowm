@@ -32,7 +32,9 @@ Leave the name blank to use the preset name or **Workspace**. Additional unnamed
 | Existing worktree | A linked checkout reported by Git |
 | New worktree | A new branch named `atowm/<task-id>` based on the selected ref |
 
-New worktrees live in `~/.atowm/worktrees/<task-id>`. Existing worktrees stay in place. atowm uses local Git information without fetching. Plain directories skip Git settings.
+New worktrees live in `~/.atowm/worktrees/<task-id>`. Existing worktrees stay in place. Plain directories skip Git settings.
+
+A local base works offline. A remote base fetches the latest commit when you create the worktree. If the branch was deleted or Git can’t reach the remote, creation stops and a notification explains the failure.
 
 Press **Enter** in the name field to create the workspace. Use **Tab** to move between fields and **↑ ↓** to change a selection. **Ctrl+Enter** launches from any field. Click the folder in the title bar or press **Esc** to return to your search. **×** closes the dialog.
 

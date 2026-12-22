@@ -3932,6 +3932,9 @@ def exercise_keyboard() -> None:
     created = Path(saving.detail.get_text())
     with patch.object(shell.catalogue, "save", side_effect=OSError("Disk full")):
         saving.create()
+        # Mirror a disconnected output before GTK receives the checkout result.
+        saving.window.destroy()
+        saving.on_close()
         check_error(saving, "Could not create workspace")
     assert shell.form is None and not any(t.id == saving.task_id for t in shell.catalogue.tasks)
     reason = shell.notifications.feed.history[saving.error_id].body
