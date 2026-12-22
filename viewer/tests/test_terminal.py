@@ -48,6 +48,14 @@ class Terminal(unittest.TestCase):
             start.assert_called_once_with(
                 Target("dev", 2222, "/work/sub"), project_shell=True, program=("tool", "--", "")
             )
+        target = Target.parse("ssh://me@[::1]:2222/a%20b")
+        with (
+            patch.dict(os.environ, target.environment()),
+            patch.object(sys, "argv", ["atowm-ssh", "@workspace", "--", "tool", "--", "a b", ""]),
+            patch("atowm_viewer.__main__.run") as start,
+        ):
+            terminal()
+            start.assert_called_once_with(target, project_shell=True, program=("tool", "--", "a b", ""))
         result = subprocess.run(
             ["sh", "-c", SAVED_COMMAND, "sh", "sh", "-c", "exit 7"],
             input="\n",

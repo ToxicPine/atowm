@@ -1,13 +1,11 @@
 import json
 import os
 import socket
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from atowm.__main__ import on_remote
 from atowm.model import Catalogue, Launch, Task, terminal_command
 from atowm.scopes.control import Control
 from atowm_viewer import Target
@@ -81,26 +79,6 @@ class Remote(unittest.TestCase):
             self.assertEqual(Launch.restored(legacy).recreate().command, entry.recreate().command)
             control.prepare(dict(op="remember", token=token))
             self.assertEqual(Catalogue(Path(root)).history[0].recreate().command, task.command)
-
-    def test_on_remote_uses_workspace_ssh_and_preserves_argv(self) -> None:
-        target = Target.parse("ssh://me@[::1]:2222/space%20here")
-        args = ["vim", "--", "two words", "'$HOME", ""]
-        with (
-            patch.dict(os.environ, target.environment()),
-            patch.object(sys, "argv", ["on-remote", "--cwd", "/sub dir", "--", *args]),
-            patch("os.execvp") as launch,
-        ):
-            on_remote()
-            launch.assert_called_once_with("kitty", terminal_command(target.uri, "/sub dir", args))
-        with (
-            patch.dict(os.environ, {}, clear=True),
-            patch.object(sys, "argv", ["on-remote", "--", "false"]),
-            patch("os.execvp") as launch,
-            patch("sys.stderr"),
-            self.assertRaises(SystemExit),
-        ):
-            on_remote()
-        launch.assert_not_called()
 
     def test_remote_reports_share_one_local_lock_without_exporting_full_control(self) -> None:
         ui = Mock()

@@ -5,6 +5,7 @@
 , pythonSet }:
 let
   viewer = callPackage ../viewer/package.nix { inherit pythonSet; };
+  onRemote = callPackage ./on-remote.nix { inherit viewer; };
   palette = callPackage ../common/palette.nix { };
   env = pythonSet.mkVirtualEnv "atowm-env" { atowm = [ ]; };
   desktopData = lib.makeSearchPath "share" [ kitty adwaita-icon-theme ];
@@ -34,12 +35,11 @@ in stdenvNoCC.mkDerivation {
   installPhase = ''
     mkdir -p $out/bin $out/share/atowm
     ln -s ${env}/${python3.sitePackages}/atowm/theme/art/*.png $out/share/atowm/
+    ln -s ${onRemote}/bin/on-remote "''${out}/bin/on-remote"
     ln -s ${env}/bin/atowmctl $out/bin/atowmctl
     ${palette.render} < ${./config/sway.conf} > "$out/share/atowm/sway.conf"
   '';
   preFixup = ''
-    makeWrapper ${env}/bin/on-remote "''${out}/bin/on-remote" \
-      --prefix PATH : "${lib.makeBinPath [ kitty viewer ]}"
     makeWrapper ${env}/bin/atowm $out/bin/atowm \
       "''${gappsWrapperArgs[@]}" --suffix XDG_DATA_DIRS : "${desktopData}" \
       --prefix PATH : "$out/bin:${lib.makeBinPath tools}"

@@ -11,32 +11,6 @@ from atowm_tools.ipc import request
 from atowm.scopes.protocol import BUTTONS, DIRECTIONS, POSITIONS, WINDOW_OPERATIONS
 
 
-def on_remote() -> None:
-    """Open a command in the SSH workspace's normal reconnecting terminal."""
-    from atowm_viewer import Target
-
-    from atowm.model import terminal_command
-
-    parser = Parser(description=on_remote.__doc__)
-    parser.add_argument("--cwd", default="", help="absolute remote working directory")
-    parser.add_argument("command", nargs=argparse.REMAINDER)
-    args = parser.parse_args()
-    if args.command[:1] == ["--"]:
-        args.command.pop(0)
-    if not args.command or not args.command[0]:
-        parser.error("Provide a remote command")
-    if args.cwd and (not args.cwd.startswith("/") or not args.cwd.isprintable()):
-        parser.error("Invalid remote directory")
-    try:
-        target = Target.from_environment()
-        if not target:
-            raise ValueError("Expected an SSH workspace")
-        argv = terminal_command(target.uri, args.cwd, args.command)
-        os.execvp(argv[0], argv)
-    except (OSError, ValueError) as error:
-        fail(str(error))
-
-
 def main() -> None:
     parser = Parser(prog="atowm", description="Control your workspace and its windows.")
     sub = parser.add_subparsers(dest="op", required=True)

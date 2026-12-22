@@ -10,6 +10,10 @@ from atowm_viewer.terminal import run
 
 def destination(uri: str) -> Target:
     try:
+        if uri == "@workspace":
+            if target := Target.from_environment():
+                return target
+            raise ValueError("Expected an SSH workspace")
         return Target.parse(uri)
     except ValueError as error:
         raise argparse.ArgumentTypeError(str(error)) from error
