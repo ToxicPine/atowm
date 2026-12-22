@@ -846,10 +846,23 @@ def exercise_keyboard_layouts() -> None:
         picker = shell.prompt
         assert isinstance(picker, KeyboardPicker)
         assert Layer.get_monitor(picker.window) == monitor and picker.ticks[2].get_opacity() == 1
-        keys("-k", "Down", "-k", "Return")
+        keys("-k", "Down")
+        # An external change moves the checkmark without taking the cursor from US.
+        sway.command("input type:keyboard xkb_switch_layout 1")
+        pump(lambda: picker.ticks[1].get_opacity() == 1, "Missed external layout change")
+        assert picker.rows.get_selected_row() == picker.rows.get_row_at_index(0)
+        keys("-k", "Return")
         pump(lambda: shell.prompt is None and not device.writing, "Layout change did not finish")
         assert button.get_label() == "US"
-        assert any(d.get("xkb_active_layout_index") == 0 for d in sway.query("get_inputs"))
+
+        # Choose US again before GTK processes the external switch to GB.
+        sway.command("input type:keyboard xkb_switch_layout 1")
+        button.menu.get_children()[0].activate()
+        pump(lambda: not device.writing, "Cached layout was not verified")
+        assert any(
+            d.get("xkb_active_layout_index") == 0 and len(d.get("xkb_layout_names", [])) == 3
+            for d in sway.query("get_inputs")
+        )
     pump(lambda: not button.get_visible(), "Stale layout after unplug")
     check_dividers(bar)
     print("Keyboard hotplug, shared menu and picker, external changes and cancellation passed")

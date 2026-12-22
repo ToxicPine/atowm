@@ -82,7 +82,7 @@ class Keyboard(Device[Layouts]):
         if isinstance(self.current, Unavailable):
             return
         state = self.current.value
-        if index == state.active or not 0 <= index < len(state.names):
+        if not 0 <= index < len(state.names):
             return
         target = replace(state, active=index)
 
@@ -91,6 +91,9 @@ class Keyboard(Device[Layouts]):
             before = self.read()
             if not before or before.names != target.names:
                 raise ValueError("Keyboard layouts changed. Choose again.")
+            # An input event may still be queued when the user confirms a layout.
+            if before.active == index:
+                return before
             sway.command(f"input type:keyboard xkb_switch_layout {index}")
             if self.read() != target:
                 raise ValueError("Sway did not confirm the keyboard layout.")
@@ -194,13 +197,13 @@ class KeyboardPicker(ChoicePicker):
                 self.ticks = [glyphs.Icon(glyphs.CHECK, 18) for _ in self.names]
                 rows = [layout_row(state, i, tick, 26) for i, tick in enumerate(self.ticks)]
                 self.rows.replace(rows, lambda widget: widget)
+                self.rows.select(state.active or 0)
             for index, tick in enumerate(self.ticks):
                 active = state.active == index
                 tick.set_opacity(1 if active else 0)
                 row = self.rows.get_row_at_index(index)
                 if row:
                     row.get_accessible().set_description("Active layout" if active else "")
-            self.rows.select(state.active or 0)
         self.update_hints(self.window.get_focus())
         self.refit()
 
