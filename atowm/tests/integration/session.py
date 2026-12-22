@@ -107,7 +107,13 @@ def exercise_clipboard() -> None:
     assert dialog.index == 0 and dialog.window.get_focus() == dialog.entry
     keys("-k", "Down")
     assert dialog.chosen and dialog.chosen.clip.data == code
+    assert dialog.chosen.title.get_text() == 'output "DP-1" {'
     pump(dialog.chosen.reveal.get_child_revealed, "Clipboard preview did not expand")
+    code_row = dialog.chosen
+    keys("-k", "Up")
+    assert code_row.title.get_text() == 'output "DP-1" { …'
+    keys("-k", "Down")
+    pump(code_row.reveal.get_child_revealed, "Clipboard preview did not reopen")
     assert dialog.body.get_allocated_width() == 588
     detail = dialog.chosen.reveal.get_child()
     assert isinstance(detail, Gtk.Box)

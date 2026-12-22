@@ -39,7 +39,8 @@ class ClipRow(Gtk.Box):
         header.add(self.pin)
         header.reorder_child(self.pin, 1)
         headline.add(header)
-        self.title = title = label(clip.title, "subject", 44)
+        self.collapsed = clip.title + " …" if clip.multiline and clip.title != "…" else clip.title
+        self.title = title = label(self.collapsed, "subject", 44)
         title.set_has_tooltip(False)
         headline.add(title)
         self.add(headline)
@@ -167,6 +168,7 @@ class ClipRow(Gtk.Box):
 
     def choose(self, selected: bool, animate: bool) -> None:
         set_class(self, "chosen", selected)
+        self.title.set_text(self.clip.title if selected else self.collapsed)
         self.reveal.set_sensitive(selected)
         self.reveal.set_transition_duration(RESIZE if animate else 0)
         self.reveal.set_reveal_child(selected)

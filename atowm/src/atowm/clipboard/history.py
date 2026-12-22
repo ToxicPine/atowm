@@ -32,6 +32,7 @@ class Clip:
     kind: str
     title: str
     folded: str = ""
+    multiline: bool = False
     thumbnail: GdkPixbuf.Pixbuf | None = None
     pinned: bool = False
     stamp: float = field(default_factory=time.monotonic)
@@ -54,7 +55,8 @@ class Clip:
         # Fold on the reader thread once. Only the expanded row needs the
         # original spelling beyond the headline, available from data.
         title = first.rstrip("\r")[:TITLE_LIMIT] or "…"
-        return cls(data, "text/plain;charset=utf-8", kind, title, value.casefold())
+        multiline = bool(rest) and not rest.isspace()
+        return cls(data, "text/plain;charset=utf-8", kind, title, value.casefold(), multiline=multiline)
 
     def matches(self, words: list[str]) -> bool:
         if not words:
