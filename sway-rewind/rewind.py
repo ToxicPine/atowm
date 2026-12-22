@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from itertools import batched
 from pathlib import Path
@@ -57,6 +57,10 @@ def playback(enabled: bool) -> Generator[int | None]:
     with subprocess.Popen(command, stdout=subprocess.PIPE, env=env) as process:
         assert process.stdout is not None
         try:
+            # Buffer a second of PCM during slow frame grabs and segment cuts.
+            if hasattr(fcntl, "F_SETPIPE_SZ"):
+                with suppress(OSError):  # The kernel may cap pipe growth.
+                    fcntl.fcntl(process.stdout, fcntl.F_SETPIPE_SZ, RATE * SAMPLE_BYTES)
             # Let the graph link before the video clock starts, but never
             # hold up screen recording for a missing sink.
             select.select([process.stdout], [], [], 0.1)
