@@ -418,16 +418,33 @@ def exercise_session_menu() -> None:
         return shell.prompt
 
     with patch("atowm.status.login.perform") as perform:
-        for device in caps.values():
-            device.publish(Ready("yes"))
-        with patch.object(suspend, "refresh", side_effect=AssertionError("Read on open")):
+        # Like the radios, logind updates the session while the picker is closed.
+        # A burst should cause one read per capability and opening should add none.
+        with (
+            patch.object(suspend, "read", return_value="yes") as can_suspend,
+            patch.object(restart, "read", return_value="yes") as can_reboot,
+            patch.object(poweroff, "read", return_value="yes") as can_power_off,
+        ):
+            for _ in range(10):
+                shell.system.properties("org.freedesktop.login1.Manager", {"BlockInhibited"})
+            pump(
+                lambda: all(device.current == Ready("yes") for device in caps.values()),
+                "Missed logind updates with the session menu closed",
+            )
+            assert shell.prompt is None
             menu = open_menu()
+            for read in (can_suspend, can_reboot, can_power_off):
+                read.assert_called_once_with()
+            assert not any(device.refresh in shell.system.pending for device in caps.values())
         assert menu.rows.get_selected_row() == menu.rows.get_row_at_index(0)
         assert all(number.get_visible() for number in menu.numbers.values())
         keys("-k", "Tab")
         assert menu.window.get_focus() == menu.close and "Close" in menu.hints.get_text()
         keys("-k", "Tab", "-k", "KP_3", "-k", "Return", "-k", "Right")
         assert menu.pending == Action.REBOOT and menu.window.get_focus() == menu.confirm
+        keys("-M", "ctrl", "-k", "Return", "-m", "ctrl")
+        assert menu.pending == Action.REBOOT and not menu.closing
+        perform.assert_not_called()
         # A late capability failure must not redirect confirmation to Suspend.
         restart.publish(Failed("Service unavailable"))
         assert menu.pending is None and menu.rows.get_selected_row() is None
@@ -492,6 +509,16 @@ def exercise_session_menu() -> None:
         pump(lambda: not shell.prompt and not session.busy, "Suspend did not finish")
         assert perform.call_count == 2
         perform.assert_called_with(Action.SUSPEND)
+        shell.action("help")
+        assert shell.help
+        menu = open_menu()
+        assert shell.help is None
+        keys("-k", "2", "-k", "Return")
+        assert menu.pending == Action.LOGOUT
+        menu.close.grab_focus()
+        keys("-k", "Return")
+        pump(lambda: shell.prompt is None, "Close did not dismiss confirmation")
+        assert perform.call_count == 2
         open_menu()
         keys(*shortcut)
         pump(lambda: shell.prompt is None, "Shortcut did not toggle session menu")

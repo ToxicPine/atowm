@@ -231,7 +231,7 @@ The guide dims each window from border to border, including its title bar. App i
 | Super+/ | Show keyboard help |
 | Super+Shift+E | Open Power & session |
 
-Right-click a title bar to add a terminal tab. Scroll over the strip to switch tabs. Middle-click a tab to close its window. See the [Sway configuration](../atowm/config/sway.conf) for the complete bindings.
+Right-click a title bar to add a terminal tab. Scroll over the strip to switch tabs. Middle-click a tab to close its window. See the [shortcut catalogue](../atowm/keybindings.nix) for the complete list of defaults.
 
 ## Power and session
 
@@ -239,7 +239,7 @@ On the installed desktop, use the [`session` shortcut](keybindings.md) (default 
 
 **Suspend** puts the computer to sleep immediately. **Log out**, **Restart** and **Power off** ask for confirmation. Press **Esc** to go back or close the menu. Logging out ends only this Sway session.
 
-Only available actions appear. If **Restart** or **Power off** says **Authentication required**, the menu closes after confirmation and polkit prompts for credentials. Cancelling the prompt leaves the session running.
+Only available actions appear. For actions marked **Authentication required**, polkit prompts for credentials after the menu closes. Cancelling the prompt leaves the session running.
 
 The atowm NixOS module starts a graphical polkit agent with Sway for all desktop applications. If you already run an agent, set `programs.atowm.polkitAgent.enable = false;` to disable the bundled one.
 

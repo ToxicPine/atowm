@@ -167,6 +167,11 @@ class SessionMenu(Overlay):
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
         key = event.keyval
+        shortcuts = (
+            Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK | Gdk.ModifierType.SUPER_MASK
+        )
+        if event.state & shortcuts:
+            return False
         if self.pending:
             if key == Gdk.KEY_Escape:
                 self.back()
@@ -182,11 +187,6 @@ class SessionMenu(Overlay):
             if key in (Gdk.KEY_Left, Gdk.KEY_Right):
                 (self.cancel if key == Gdk.KEY_Left else self.confirm).grab_focus()
                 return True
-            return False
-        shortcuts = (
-            Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK | Gdk.ModifierType.SUPER_MASK
-        )
-        if event.state & shortcuts:
             return False
         if key in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
             win.set_focus_visible(True)
