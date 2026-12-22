@@ -6,10 +6,23 @@ Use the same flake revision at both ends so the protocols match.
 
 ## Desktop
 
-Import `atowm.nixosModules.wm` (also included in `default`) and configure
-the [controller shortcuts](../docs/controllers.md#one-key-workspaces).
-For just the launcher, set `programs.atowm.codex.enable = true;`. The
-package is also available as `nix run .#codex`. The desktop entry uses
+Import `atowm.nixosModules.wm` (also included in `default`) and set
+`programs.atowm.codex.enable = true;` to install the launcher. To also
+offer Codex in the **Open with** menu for local projects, add it to your
+[controllers](../docs/controllers.md#initial-application).
+
+```nix
+programs.atowm = {
+  enable = true;
+  codex.enable = true;
+  controllers = {
+    Codex = [ "kitty" "--" "atowm-codex" ];
+    Terminal = [ "kitty" ];
+  };
+};
+```
+
+The package is also available as `nix run .#codex`. The desktop entry uses
 the ChatGPT application icon from the supplied Codex integration.
 
 Run `atowm-codex login` for local authentication. Without an SSH destination

@@ -271,13 +271,9 @@ class Shell:
     def previous(self) -> Task | None:
         return next((t for t in self.recent[1:] if self.available(t)), None)
 
-    def home(self, controller: str = "") -> None:
-        command = self.controllers.get(controller) if controller else None
-        if controller and not command:
-            self.notifications.error("Unknown workspace controller", controller)
-            return
+    def home(self) -> None:
         try:
-            self.start(self.catalogue.add_home(controller, command))
+            self.start(self.catalogue.add_home())
         except OSError as error:
             self.notifications.error("Could not create workspace", str(error))
 
@@ -471,8 +467,8 @@ class Shell:
         if action == "close-workspace":
             self.close_workspace(self.current, confirm=True)
             return
-        if action == "home" or action.startswith("home "):
-            return self.home(action.partition(" ")[2].strip())
+        if action == "home":
+            return self.home()
         if action == "new":
             return self.create()
         if action == "sidebar":

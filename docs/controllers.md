@@ -30,33 +30,6 @@ programs.atowm = {
 
 Use foreground, Wayland-native commands. A GUI that reuses another process or starts through D-Bus can open in a different workspace. Use its independent-instance or separate-profile options. The controller lock follows the foreground process launched by atowm.
 
-## One-key workspaces
-
-Append a controller name to the existing Home action. **Super+Shift+C**
-opens a fresh workspace in your home directory with [Codex](../codex/README.md)
-as its controller. **Super+Shift+Y** does the same for Neovim if installed.
-
-```nix
-programs.atowm = {
-  enable = true;
-  codex.enable = true;
-  controllers = {
-    Codex = [ "kitty" "--" "atowm-codex" ];
-    Editor = [ "kitty" "--" "nvim" ];
-    Terminal = [ "kitty" ];
-  };
-  extraSwayConfig = ''
-    bindsym --no-repeat Mod4+Shift+c nop atowm-home Codex
-    bindsym --no-repeat Mod4+Shift+y nop atowm-home Editor
-  '';
-};
-```
-
-The name selects an argument list from the same **Open with** menu as
-**Super+N**. The first alphabetical entry is still the menu default.
-An unknown name reports an error without creating a workspace.
-Bare `nop atowm-home` keeps the usual **Super+Shift+N** Kitty launch.
-
 ## Report task status
 
 Use [atowmctl](../tools/README.md) in shell hooks or import `atowm_tools` from Python. Both use the workspace inherited from the launching app. The desktop package includes `atowmctl`. To build just the client, run `nix build .#tools` from the repository root.

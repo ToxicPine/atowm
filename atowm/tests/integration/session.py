@@ -1216,22 +1216,6 @@ def exercise_home() -> None:
         assert sway.subtree(home) and shell.current.title == "Scratchpad"
         shell.change(home, "title", "Home")
         spawn.assert_not_called()
-    with patch.object(shell.notifications, "error") as error:
-        shell.action("home Missing")
-        error.assert_called_once()
-        assert shell.catalogue.tasks == [home]
-    argv = ["kitty", "--title", "Named app", "bash", "--norc"]
-    with patch.dict(shell.controllers, Editor=argv):
-        sway.command("bindsym Mod4+Shift+y nop atowm-home Editor")
-        keys("-M", "logo", "-M", "shift", "-k", "y", "-m", "shift", "-m", "logo")
-        pump(lambda: shell.current is not home, "Named controller did not create a workspace")
-        named = shell.current
-        assert named.is_home and named.title == "Editor" and named.command == argv
-        assert named.id in shell.control.owners
-        pump(lambda: sway.windows(sway.subtree(named)), "Named controller did not map")
-        shell.open(home)
-        shell.close_workspace(named)
-        pump(lambda: named not in shell.catalogue.tasks, "Named workspace did not close")
     shell.catalogue.tasks.append(saved)
     shell.catalogue.save()
     shell.sidebar()
