@@ -42,9 +42,9 @@ class Create(Overlay):
         super().__init__(ui, "Workspace", "atowm-create", 528, ui.clear_form, title_button=self.back)
         ui.form = self
         self.preset = preset or ui.default_preset
-        self.caption_text = f"WORKSPACE  ·  {preset}" if preset else "WORKSPACE"
+        self.caption_text = f"WORKSPACE  ·  {self.preset}" if self.preset else "WORKSPACE"
         self.heading.set_text(self.caption_text)
-        if preset:
+        if self.preset:
             self.heading.set_ellipsize(Pango.EllipsizeMode.END)
             self.heading.set_max_width_chars(24)
             self.heading.set_hexpand(True)
@@ -105,7 +105,8 @@ class Create(Overlay):
         self.git.set_homogeneous(True)
 
         self.local = ui.local_presets(self.preset)
-        self.initial_app = picker((name, name or "Terminal") for name in self.local)
+        fallback = "Kitty (default)" if "Terminal" in self.local else "Terminal"
+        self.initial_app = picker((name, name or fallback) for name in self.local)
         self.initial_app.set_active_id(self.preset if self.preset in self.local else "")
         for combo, limit in ((self.choice, 20), (self.initial_app, 40)):
             for cell in combo.get_cells():
@@ -343,7 +344,7 @@ class Create(Overlay):
         target = self.project.path
         name = self.initial_app.get_active_text() or "Terminal"
         self.initial_app.set_tooltip_text(name)
-        if self.caption_text != "WORKSPACE":
+        if self.preset:
             self.heading.set_text(f"WORKSPACE  ·  {name}")
         self.title.set_placeholder_text(self.ui.catalogue.default_title(str(target), name))
         message = f"Open {name}"

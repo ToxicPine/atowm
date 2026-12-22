@@ -2952,6 +2952,7 @@ def exercise_presets() -> None:
         assert shell.form is None and shell.current is previous
 
     terminal = ["kitty", "bash", "--norc"]
+    assert shell.local_presets("")[""] == [{"localCommand": ["kitty"]}]
     uri = "ssh://user@lab:2222/remote%20folder"
     with patch.dict(
         shell.presets,
@@ -2969,6 +2970,10 @@ def exercise_presets() -> None:
             ],
         },
     ):
+        shell.action("new")
+        assert shell.form and shell.form.initial_app.get_active_id() == "Terminal"
+        shell.form.dismiss()
+        pump(lambda: shell.form is None, "Default preset form did not close")
         sway.command("bindsym --no-repeat Mod4+Shift+y nop atowm-new Coding")
         keys("-M", "logo", "-M", "shift", "-k", "y", "-m", "shift", "-m", "logo")
         form = shell.form
