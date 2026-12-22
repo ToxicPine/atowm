@@ -2237,7 +2237,7 @@ def exercise_background(task: Task, visible: Task) -> None:
 
 def exercise() -> None:
     shell.catalogue.projects.append(os.environ["HOME"])
-    shell.home()
+    shell.action("home")
     task = shell.current
     pump(lambda: sway.windows(sway.subtree(task)), "Missing background terminal")
     claim_control(task)
@@ -2668,7 +2668,10 @@ def exercise_remote() -> None:
         pump(lambda: device.get_allocated_height() > 1, "SSH project preview did not lay out")
         check_leading(path, device.name)
         form.selector.accept()
-        pump(lambda: isinstance(shell.prompt, Launcher), "Remote creation did not open the launcher")
+        pump(lambda: shell.current.id == form.task_id, "Remote workspace did not open")
+        assert shell.prompt is None and not shell.launching(shell.current)
+        keys("-M", "logo", "-k", "d", "-m", "logo")
+        pump(lambda: isinstance(shell.prompt, Launcher), "Remote launcher did not open")
         picker = shell.prompt
         assert isinstance(picker, Launcher)
         task = shell.current
@@ -3179,7 +3182,21 @@ def exercise_presets() -> None:
         assert shell.form is None and shell.current is previous
 
     terminal = ["kitty", "bash", "--norc"]
-    assert shell.local_presets("")[""] == [{"localCommand": ["kitty"]}]
+    with patch.object(shell, "default_preset", ""), patch.object(shell, "spawn") as spawn:
+        shell.action("home")
+        assert shell.current.is_home and shell.current is not previous
+        project = Create(shell)
+        project.choose(str(Path.home() / "keyboard"))
+        pump(lambda: project.project is not None, "Project inspection failed")
+        assert project.initial_app.get_active_text() == "None"
+        assert project.status.get_text() == "Create empty workspace"
+        assert project.title.get_placeholder_text() == "Workspace"
+        project.create()
+        pump(lambda: shell.current.id == project.task_id, "Empty workspace did not open")
+        assert shell.current.title == "Workspace" and not sway.windows(sway.subtree(shell.current))
+        spawn.assert_not_called()
+        shell.open(previous)
+
     uri = "ssh://user@lab:2222/remote%20folder"
     with patch.dict(
         shell.presets,
@@ -3210,6 +3227,8 @@ def exercise_presets() -> None:
         pump(lambda: form.project, "Project inspection failed")
         assert not form.heading.get_layout().is_ellipsized()
         assert form.initial_app.get_accessible().get_name() == "Preset"
+        form.initial_app.set_active_id("")
+        assert form.status.get_text() == "Create empty workspace"
         form.initial_app.set_active_id("Terminal")
         assert form.status.get_text() == "Open Terminal"
         form.initial_app.set_active_id("Coding")
@@ -3248,6 +3267,12 @@ def exercise_presets() -> None:
                 shell, "spawn", side_effect=lambda task, _, **options: spawn(task, terminal, **options)
             ) as launches,
         ):
+            empty = Create(shell, "Coding")
+            empty.selector.entry.set_text(uri)
+            keys("-M", "shift", "-k", "Return", "-m", "shift")
+            pump(lambda: shell.current.id == empty.task_id, "Shift+Enter did not open SSH")
+            assert shell.current.project == uri and shell.prompt is None
+            launches.assert_not_called()
             with patch.object(shell, "default_preset", "Coding"):
                 remote = Create(shell)
             remote.choose(uri)
@@ -3457,10 +3482,11 @@ def exercise_keyboard() -> None:
     target = Path(form.detail.get_text())
     assert target == Path.home() / ".atowm" / "worktrees" / form.task_id
     assert not target.exists()
-    assert form.initial_app not in form.detail_order
     keys("-k", "Tab", "-k", "Tab")
+    assert form.initial_app.get_style_context().has_class("current-field")
+    keys("-k", "Tab")
     assert form.window.get_focus() is form.submit, form.window.get_focus()
-    keys("-M", "shift", "-k", "Tab", "-m", "shift")
+    keys("-M", "shift", "-k", "Tab", "-k", "Tab", "-m", "shift")
     pump(lambda: form.choice.get_style_context().has_class("current-field"), "Shift+Tab lost focus")
     plan = form.status.get_text(), form.detail.get_text()
     release = Event()
@@ -3568,7 +3594,8 @@ def exercise_keyboard() -> None:
     assert invalid.picking and invalid.window.get_focus() is invalid.selector.entry
     assert invalid.selector.entry.get_text() == str(repo / "missing")
     hint = invalid.selector.hint.get_label()
-    assert invalid.selector.hint.get_use_markup() and "Ctrl+Enter" in hint
+    assert "Ctrl+Enter" in hint and "Shift+Enter" in hint
+    assert invalid.body.get_allocated_width() == 528 and not invalid.selector.hint.get_layout().is_ellipsized()
     keys("-M", "ctrl", "-k", "Return", "-m", "ctrl")
     check_error(invalid, "Could not create workspace")
     assert invalid.error_id == first_error and shell.form is None
@@ -4127,7 +4154,7 @@ def exercise_displays() -> None:
         "New output did not receive a Home workspace",
     )
     home = shell.current
-    shell.home()
+    shell.action("home")
     extra = shell.current
     pump(lambda: sway.windows(sway.subtree(extra)), "Second output terminal did not open")
     shell.open(original)

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from atowm_viewer import Target
 from atowm_viewer.project import check_project
 
-from atowm.model import Task, uid
+from atowm.model import DEFAULT_TERMINAL, Task, uid
 from atowm.projects import Project, directory, short_path, worktree_path
 from atowm.ui.bindings import Gdk, GLib, Gtk, Pango
 from atowm.ui.motion import RESIZE, enabled
@@ -68,7 +68,9 @@ class Create(Overlay):
             projects.remove(ui.current.project)
             projects.insert(0, ui.current.project)
         self.browser: FolderBrowser | None = None
-        self.selector = Selector(ui.catalogue, projects, ui.ssh, self.choose, self.browse)
+        self.selector = Selector(
+            ui.catalogue, projects, ui.ssh, self.choose, self.browse, ui.presets.get(self.requested, {})
+        )
         self.header.add(self.selector.position)
         self.pages.add_named(self.selector.page, "pick")
         self.details = details = box(True)
@@ -100,16 +102,17 @@ class Create(Overlay):
             self.git.pack_start(field_group(caption, combo), True, True, 0)
         self.git.set_homogeneous(True)
 
-        self.local = ui.local_presets(self.requested)
-        fallback = "Kitty (default)" if "Terminal" in self.local else "Terminal"
-        self.initial_app = picker((name, name or fallback) for name in self.local)
-        self.initial_app.set_active_id(self.requested if self.requested in self.local else "")
+        self.local = {name: p["local"] for name, p in ui.presets.items() if p.get("local")}
+        empty = "None (empty)" if "None" in self.local else "None"
+        self.initial_app = picker((name, name or empty) for name in ("", *self.local))
+        self.local_default = self.requested if self.requested in self.local else ""
+        self.initial_app.set_active_id(self.local_default)
         for combo in (self.choice, self.initial_app):
             for cell in combo.get_cells():
                 cell.set_property("single-paragraph-mode", True)
                 cell.set_property("ellipsize", Pango.EllipsizeMode.MIDDLE)
                 cell.set_property("max-width-chars", 20)
-        if len(self.local) > 1:
+        if self.local:
             self.initial_app.get_accessible().set_name("Preset")
             body.add(field_group("Preset", self.initial_app))
 
@@ -137,7 +140,7 @@ class Create(Overlay):
             self.title,
             self.mode,
             self.choice,
-            *([self.initial_app] if len(self.local) > 1 else []),
+            *([self.initial_app] if self.local else []),
             self.submit,
         ]
         self.fit_details()
@@ -194,6 +197,7 @@ class Create(Overlay):
         self.picking = True
         self.folder.set_reveal_child(False)
         self.workspace_heading(self.requested)
+        self.initial_app.set_active_id(self.local_default)
         self.selector.position.show()
         self.back.set_sensitive(False)
         self.back.set_tooltip_text(None)
@@ -202,14 +206,19 @@ class Create(Overlay):
         self.selector.entry.grab_focus()
         self.selector.entry.select_region(0, -1)
 
-    def choose(self, path: str | None) -> None:
+    def choose(self, path: str | None, *, empty: bool = False) -> None:
         if self.busy or self.closing or not self.picking:
             return
+        preset = "" if empty else self.requested
         if path is None:
-            self.dismiss(after=lambda: self.ui.home(self.requested))
+            self.dismiss(after=lambda: self.ui.home(preset))
             return
         if path.startswith("ssh://"):
-            self.create_remote(path)
+            self.create_remote(path, preset)
+            return
+        if empty:
+            self.initial_app.set_active(0)
+            self.launch(Path(path))
             return
         self.workspace_heading()
         self.picking = False
@@ -260,6 +269,9 @@ class Create(Overlay):
             if event.state & Gdk.ModifierType.SHIFT_MASK:
                 return False
             self.create()
+            return True
+        if self.picking and enter and event.state & Gdk.ModifierType.SHIFT_MASK:
+            self.choose(self.selector.selected_path(), empty=True)
             return True
         if (
             (enter or key == Gdk.KEY_space)
@@ -362,7 +374,7 @@ class Create(Overlay):
 
     @property
     def preset_name(self) -> str:
-        return self.initial_app.get_active_text() or "Terminal"
+        return self.initial_app.get_active_id() or ""
 
     def preview(self, *_: object) -> None:
         if not self.project or self.busy:
@@ -373,9 +385,9 @@ class Create(Overlay):
         self.choice.set_tooltip_text(choice)
         target = self.project.path
         name = self.preset_name
-        self.initial_app.set_tooltip_text(name)
+        self.initial_app.set_tooltip_text(self.initial_app.get_active_text())
         self.title.set_placeholder_text(self.ui.catalogue.default_title(str(target), name))
-        message = f"Open {name}"
+        message = f"Open {name}" if name else "Create empty workspace"
         if mode == "existing":
             target = Path(choice)
         elif mode == "new":
@@ -408,7 +420,7 @@ class Create(Overlay):
             title=self.title.get_text().strip(),
         )
 
-    def create_remote(self, uri: str) -> None:
+    def create_remote(self, uri: str, preset: str) -> None:
         try:
             target = Target.parse(uri)
         except ValueError as error:
@@ -422,15 +434,11 @@ class Create(Overlay):
             check_project(target, control)
             return Task.for_remote(self.task_id, uri)
 
-        def open_launcher(task: Task) -> None:
-            if entries := self.ui.presets.get(self.requested, {}).get("remote"):
-                Layout(self.ui, task, entries).start()
-                return
-            self.ui.open(task)
-            if self.ui.current is task:
-                self.ui.action("apps")
+        def start(task: Task) -> None:
+            entries = self.ui.presets.get(preset, {}).get("remote", [])
+            Layout(self.ui, task, entries).start()
 
-        self.run_action("Cannot open project", prepare, catalogue.add_remote, open_launcher)
+        self.run_action("Cannot open project", prepare, catalogue.add_remote, start)
 
     def launch(
         self,
@@ -442,9 +450,9 @@ class Create(Overlay):
     ) -> None:
         catalogue, task_id = self.ui.catalogue, self.task_id
         name = self.preset_name
-        entries = self.local[self.initial_app.get_active_id() or ""]
+        entries = self.local.get(name, [])
         try:
-            argv = local_command(self.ui, entries[0])
+            argv = local_command(self.ui, entries[0]) if entries else [DEFAULT_TERMINAL]
         except (OSError, ValueError) as error:
             self.dismiss_error("Could not launch application", str(error))
             return

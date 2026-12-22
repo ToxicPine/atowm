@@ -23,6 +23,7 @@ from atowm.ui.widgets import (
     selection_index,
 )
 from atowm.workspaces.activity import RemoteLocation
+from atowm.workspaces.presets import Preset
 
 
 class Selector:
@@ -33,7 +34,9 @@ class Selector:
         ssh: Connections,
         choose: Callable[[str | None], None],
         browse: Callable[[Gtk.Button], None],
+        preset: Preset,
     ) -> None:
+        self.preset = preset
         self.projects = projects
         self.ssh = ssh
         self.choose = choose
@@ -53,7 +56,7 @@ class Selector:
         self.rows.connect("row-activated", lambda *_: self.accept())
         self.body.add(self.scroll)
         footer = box(spacing=8, style="actions")
-        self.hint = KeyHints()
+        self.hint = KeyHints(clip=True)
         footer.pack_start(self.hint, True, True, 0)
         self.position = optical_label("", "position")
         self.go = button("", lambda _: self.accept(), style="primary")
@@ -93,7 +96,7 @@ class Selector:
             return RemoteLocation(remote, self.ssh if path in self.projects else None)
         inner = box(spacing=10)
         name = "Home" if path is None else Path(path).name or path
-        detail = "Terminal in ~   ·   Super+Shift+N" if path is None else short_path(path)
+        detail = "~   ·   Super+Shift+N" if path is None else short_path(path)
         if path and path.startswith("ssh://"):
             name = "Remote workspace"
         elif path is not None and path not in self.projects:
@@ -116,9 +119,16 @@ class Selector:
 
     def update_actions(self) -> None:
         path = self.options[self.index]
-        opens = path is None or path.startswith("ssh://")
-        action = ("Esc", "Close") if opens else ("Ctrl+Enter", "Open defaults")
-        self.hint.set_hints(("↑↓", "Select"), action)
+        remote = path is not None and path.startswith("ssh://")
+        opens = path is None or remote
+        hints = [("↑↓", "Select")]
+        if not opens:
+            hints.append(("Ctrl+Enter", "Open"))
+        if self.preset.get("remote" if remote else "local"):
+            hints.append(("Shift+Enter", "Empty"))
+        elif opens:
+            hints.append(("Esc", "Close"))
+        self.hint.set_hints(*hints)
         caption = "Open" if opens else "Continue"
         if self.go.get_label() != caption:
             self.go.set_label(caption)

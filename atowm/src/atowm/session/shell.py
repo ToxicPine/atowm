@@ -19,7 +19,7 @@ from atowm_viewer.client import RemoteApp, RemoteSession
 from atowm.clipboard.dialog import ClipboardDialog
 from atowm.clipboard.history import Policy as ClipboardPolicy
 from atowm.clipboard.watch import Clipboard
-from atowm.model import DEFAULT_TERMINAL, LAST_WORKSPACE, SECTIONS, Catalogue, Task, terminal_command
+from atowm.model import LAST_WORKSPACE, SECTIONS, Catalogue, Task, terminal_command
 from atowm.notifications.center import Notifications
 from atowm.notifications.feed import Notice, Policy
 from atowm.notifications.inbox import Inbox
@@ -50,7 +50,7 @@ from atowm.workspaces import rail
 from atowm.workspaces.activity import Activity
 from atowm.workspaces.create import Create
 from atowm.workspaces.history import ConfirmClose, History
-from atowm.workspaces.presets import Layout, Preset, Window, local_command
+from atowm.workspaces.presets import Layout, Preset, local_command
 from atowm.workspaces.recovery import Recovery
 from atowm.workspaces.switcher import Switcher
 
@@ -215,12 +215,6 @@ class Shell:
         for monitor, bar in self.bars.views.items():
             bar.refit(monitor.get_geometry().width - (rail.WIDTH if monitor == sidebar else 0))
 
-    def local_presets(self, preset: str) -> dict[str, list[Window]]:
-        choices = {name: entries for name, p in self.presets.items() if (entries := p.get("local"))}
-        if preset not in choices:
-            return {"": [{"localCommand": [DEFAULT_TERMINAL]}], **choices}
-        return choices
-
     def create(self, preset: str = "") -> None:
         if preset and preset not in self.presets:
             self.notifications.error("Unknown workspace preset", preset)
@@ -308,14 +302,12 @@ class Shell:
     def previous(self) -> Task | None:
         return next((t for t in self.recent[1:] if self.available(t)), None)
 
-    def home(self, preset: str = "") -> None:
-        entries = self.presets.get(preset or self.default_preset, {}).get("local")
+    def home(self, preset: str) -> None:
+        entries = self.presets.get(preset, {}).get("local", [])
         try:
-            if not entries:
-                self.start(self.catalogue.add_home())
-                return
             task = self.catalogue.new_home()
-            task.command = local_command(self, entries[0])
+            if entries:
+                task.command = local_command(self, entries[0])
             self.catalogue.add(task)
             Layout(self, task, entries).start()
         except (OSError, ValueError) as error:
@@ -518,7 +510,7 @@ class Shell:
             self.close_workspace(self.current, confirm=True)
             return
         if action == "home":
-            return self.home()
+            return self.home(self.default_preset)
         if verb == "new":
             return self.create(preset)
         if action == "sidebar":

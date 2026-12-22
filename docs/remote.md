@@ -4,10 +4,11 @@ The other computer only needs SSH. It can run any operating system. The
 local app launcher and workspace shortcuts work without installing atowm
 there. The optional Linux package adds remote app discovery and VNC windows.
 
-Press **Super+N**, type `ssh://dev/home/sam/project` and press **Enter**. The
-workspace opens its app launcher. **Super+D** opens it again. **Super+Return**
-opens an SSH terminal. The tab and split shortcuts use SSH too. You can
-create the workspace and launch a local frontend even while offline.
+Press **Super+N**, type `ssh://dev/home/sam/project` and press **Enter**.
+The workspace starts empty unless you set a [remote layout](controllers.md#workspace-presets).
+Press **Super+D** for the app launcher or **Super+Return** for an SSH terminal.
+The tab and split shortcuts use SSH too. You can create the workspace and
+launch a local frontend even while offline.
 
 Install the normal atowm desktop on your computer. Connect once with
 `ssh dev` to check the host key. Background checks use noninteractive SSH,

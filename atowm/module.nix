@@ -91,7 +91,7 @@ in {
       type = lib.types.nullOr lib.types.nonEmptyStr;
       default = null;
       example = "Dev";
-      description = "Workspace preset used unless a shortcut names another. By default, open Kitty locally and the launcher on SSH.";
+      description = "Preset for new workspaces unless a shortcut names another. By default, start empty.";
     };
     wallpaper = wallpaperOptions { image = mesh; mode = null; color = null; } // {
       outputs = lib.mkOption {

@@ -272,7 +272,7 @@ class Catalogue:
 
     def default_title(self, project: str, app: str) -> str:
         """Keep unnamed workspaces distinguishable under the same project label."""
-        base = app.strip() or "Terminal"
+        base = app.strip() or "Workspace"
         used = {t.title.casefold() for t in self.tasks if t.project == project}
         title = base
         number = 2

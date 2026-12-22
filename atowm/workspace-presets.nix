@@ -22,7 +22,9 @@ let
   layout = remote: mkOption {
     type = types.listOf window;
     default = [];
-    description = if remote then "Windows for SSH projects." else "Windows for Home and local projects.";
+    description = if remote
+      then "Windows for SSH projects. Omit to start empty."
+      else "Windows for Home and local projects. Omit to start empty.";
     apply = entries: lib.imap1 (i: entry:
       let
         targets = [ entry.localApp entry.localCommand entry.remoteApp entry.remoteCommand ];

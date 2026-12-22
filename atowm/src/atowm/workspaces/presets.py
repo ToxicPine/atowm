@@ -55,7 +55,7 @@ class Layout:
 
     def start(self) -> None:
         self.ui.open(self.task)
-        if self.ui.current is not self.task or not self.ui.available(self.task):
+        if not self.entries or self.ui.current is not self.task or not self.ui.available(self.task):
             return
         try:
             pid = self.launch(self.entries[0])

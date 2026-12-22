@@ -16,7 +16,7 @@ Rebuild and launch **atowm Nested** from GNOME, KDE Plasma or another Wayland de
 
 ## Using the window
 
-Focus the window and press **Super+Shift+N** for a terminal, **Super+N** for a project or **Super+/** for help. Close the window or press **Super+Shift+E** to exit.
+Focus the window and press **Super+Return** for a terminal, **Super+N** for a project or **Super+/** for help. Close the window or press **Super+Shift+E** to exit.
 
 If the host reserves a shortcut, add **Alt**. For example, **Super+Alt+N** opens the project picker on GNOME. If the host captures a bare **Super** hold, use **Super+Alt+G** to show workspace numbers.
 
