@@ -11,7 +11,17 @@ from atowm_viewer import Target
 from atowm_viewer.project import check_project
 
 from atowm.model import Task, uid
-from atowm.projects import Project, WorktreeBase, base_name, directory, short_path, worktree_path
+from atowm.projects import (
+    MissingBase,
+    Project,
+    Worktree,
+    WorktreeBase,
+    WorktreeCreated,
+    base_name,
+    directory,
+    short_path,
+    worktree_path,
+)
 from atowm.ui.bindings import Gdk, GLib, Gtk, Pango
 from atowm.ui.motion import RESIZE, enabled
 from atowm.ui.overlay import Overlay
@@ -54,6 +64,7 @@ class Create(Overlay):
         self.picking = True
         self.inspection: Future[Project] | None = None
         self.task_id = uid()
+        self.saved: dict[str, Worktree] = {}
         self.project: Project | None = None
         self.pages = Gtk.Stack()
         self.pages.set_homogeneous(False)
@@ -352,13 +363,12 @@ class Create(Overlay):
         try:
             project = future.result()
         except (ValueError, OSError, RuntimeError) as exc:
-            if submitted:
-                self.dismiss_error("Could not create workspace", str(exc))
-            else:
-                self.show_picker()
-                self.notify_error("Cannot open project", str(exc))
+            self.body.set_sensitive(True)
+            self.show_picker()
+            self.notify_error("Cannot open project", str(exc))
             return
         if submitted:
+            self.body.set_sensitive(True)
             self.launch(project.path, title=self.title.get_text().strip())
             return
         self.mode.remove_all()
@@ -405,7 +415,12 @@ class Create(Overlay):
         if not self.project or self.busy:
             return
         mode, choice = self.mode.get_active_id(), self.choice.get_active_id()
-        if not mode or not choice:
+        if not mode:
+            return
+        self.submit.set_sensitive(bool(choice))
+        if not choice:
+            if mode == "new":
+                self.report("Choose a base branch", str(worktree_path(self.task_id)))
             return
         self.choice.set_tooltip_text(choice)
         target = self.project.path
@@ -465,6 +480,37 @@ class Create(Overlay):
 
         self.run_action("Cannot open project", prepare, catalogue.add_remote, start)
 
+    def missing_base(self, error: MissingBase) -> None:
+        project = self.project
+        assert project
+        if isinstance(error.base, str):
+            project.branches.remove(error.base)
+        else:
+            project.tracking.pop(error.base, None)
+        self.choices()
+        self.choice.set_active(-1)
+        self.preview()
+        self.choice.grab_focus()
+
+    def recover(self, error: Exception) -> None:
+        if not self.project:
+            if not self.picking:
+                self.show_picker()
+        elif isinstance(error, MissingBase):
+            self.missing_base(error)
+        elif isinstance(error, WorktreeCreated):
+            # A retry opens the checkout we already made. A later explicit
+            # choice of New worktree must get its own name and destination.
+            path = str(error.tree.path)
+            self.saved[path] = error.tree
+            self.task_id = uid()
+            if not self.project.worktrees:
+                self.mode.insert(1, "existing", "Existing worktree")
+            self.project.worktrees.append(path)
+            self.mode.set_active_id("existing")
+            self.choice.set_active_id(path)
+            self.choice.grab_focus()
+
     def launch(
         self,
         path: Path,
@@ -479,17 +525,25 @@ class Create(Overlay):
         try:
             argv = local_command(self.ui, entries[0]) if entries else [DEFAULT_TERMINAL]
         except (OSError, ValueError) as error:
-            self.dismiss_error("Could not launch application", str(error))
+            self.recover(error)
+            self.notify_error("Could not launch application", str(error))
             return
 
+        tree = self.saved.get(choice) if mode == "existing" and isinstance(choice, str) else None
+
         def prepare() -> Task:
-            cwd = (
-                directory(path)
-                if mode == "current"
-                else Project.inspect(path).checkout(mode, choice, task_id)
-            )
+            nonlocal tree
+            if mode == "new" and choice:
+                tree = Project.inspect(path).create_worktree(choice, task_id)
+                cwd = tree.path
+            elif tree:
+                cwd = tree.cwd()
+            elif mode == "current":
+                cwd = directory(path)
+            else:
+                cwd = Project.inspect(path).checkout(mode, choice, task_id)
             root = str(cwd if mode == "current" else path)
-            return Task(task_id, title, root, str(cwd), argv)
+            return Task(tree.task_id if tree else task_id, title, root, str(cwd), argv)
 
         def register(task: Task) -> None:
             if not task.title:
@@ -497,12 +551,9 @@ class Create(Overlay):
             try:
                 catalogue.add(task, register=True)
             except OSError as error:
-                if mode != "new":
+                if mode != "new" or not tree:
                     raise
-                # The checkout is real even though the workspace was rolled back.
-                raise ValueError(
-                    f"Worktree saved. Choose Existing worktree to reopen {short_path(task.cwd)}.\n{error}"
-                ) from error
+                raise WorktreeCreated(tree, f"Use Existing worktree to reopen it. {error}") from error
 
         def start(task: Task) -> None:
             Layout(self.ui, task, entries).start()
@@ -512,6 +563,6 @@ class Create(Overlay):
             prepare,
             register,
             start,
-            dismiss_on_error=True,
+            recover=self.recover,
             finish_detached=mode == "new",
         )

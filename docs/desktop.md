@@ -38,7 +38,7 @@ A local base works offline. A remote base fetches the latest commit when you cre
 
 Press **Enter** in the name field to create the workspace. Use **Tab** to move between fields and **↑ ↓** to change a selection. **Ctrl+Enter** launches from any field. Click the folder in the title bar or press **Esc** to return to your search. **×** closes the dialog.
 
-While Create runs, the form locks and keeps the checkout preview visible. The dialog closes when the operation finishes. If creation fails, a notification explains what happened. If Git created the worktree before the workspace could be saved, choose **Existing worktree** in the same project to open it.
+While Create runs, the form locks and keeps the checkout preview visible. The dialog closes once the workspace is saved. If creation fails, a notification explains the problem and the form stays open. A network or sign-in failure keeps the selected branch for another attempt. A deleted branch requires a new choice. If Git already created a checkout, the form selects it under **Existing worktree**. Check any setup errors before continuing. Retrying opens that checkout without running the checkout hook again.
 
 The controller can [capture, type and click in background windows](controllers.md#background-control) directly. To change controllers, close the owning terminal or run `atowmctl unlock` there, then run `atowmctl lock` in another terminal in the workspace.
 

@@ -14,9 +14,13 @@ from atowm_common.projects import check_directory
 from atowm.environment import HOME, INHERITED, UNTRANSLATED
 
 
+class NotRepository(ValueError):
+    """Git established that this is a plain directory."""
+
+
 def git(path: Path, *args: str, timeout: int | None = 10) -> str:
-    # Both linked_head and remote checkout recognize specific Git diagnostics.
-    env = UNTRANSLATED if "--git-common-dir" in args or args[0] == "fetch" else INHERITED
+    # Discovery and remote checkout recognize specific Git diagnostics.
+    env = UNTRANSLATED if args[0] in ("rev-parse", "fetch") or "--show-current" in args else INHERITED
     try:
         result = subprocess.run(
             ["git", "-C", str(path), *args],
@@ -30,7 +34,10 @@ def git(path: Path, *args: str, timeout: int | None = 10) -> str:
     if args[0] == "config" and result.returncode == 1 and not result.stderr:
         return ""  # No matching configuration keys.
     if result.returncode:
-        raise ValueError(result.stderr.decode(errors="replace").strip() or "Git command failed")
+        reason = result.stderr.decode(errors="replace").strip() or "Git command failed"
+        if reason.startswith("fatal: not a git repository ("):
+            raise NotRepository(reason)
+        raise ValueError(reason)
     return os.fsdecode(result.stdout)
 
 
@@ -121,10 +128,8 @@ class RemoteBranch:
             )
         except (OSError, ValueError) as error:
             if f"fatal: couldn't find remote ref {source}" in str(error).splitlines():
-                detail = "Branch removed. Choose another base."
-            else:
-                detail = remote_error(error)
-            raise ValueError(f"{detail} ({self.name})") from error
+                raise MissingBase(self) from error
+            raise ValueError(f"{remote_error(error)} ({self.name})") from error
         for line in result.splitlines():
             # The first character is a space for a fast-forward.
             fields = line[1:].split()
@@ -141,6 +146,22 @@ type WorktreeBase = str | RemoteBranch
 
 def base_name(base: WorktreeBase) -> str:
     return base.name if isinstance(base, RemoteBranch) else base.removeprefix("refs/heads/")
+
+
+class MissingBase(ValueError):
+    """Only a confirmed deletion should invalidate a user's selection."""
+
+    def __init__(self, base: WorktreeBase) -> None:
+        self.base = base
+        super().__init__(f"Branch removed. Choose another base instead of {base_name(base)}.")
+
+
+class WorktreeCreated(ValueError):
+    """A later step failed after Git registered the requested worktree."""
+
+    def __init__(self, tree: Worktree, detail: str) -> None:
+        self.tree = tree
+        super().__init__(f"Worktree saved at {short_path(str(tree.path))}. {detail}")
 
 
 @dataclass(frozen=True)
@@ -275,7 +296,7 @@ class Project:
         path = directory(path)
         try:
             root = Path(git(path, "rev-parse", "--show-toplevel").rstrip("\n"))
-        except ValueError:
+        except NotRepository:
             return cls(path, [], [])
         worktrees = []
         for record in git(root, "worktree", "list", "--porcelain", "-z").split("\0\0"):
@@ -362,15 +383,32 @@ class Project:
             git(self.path, "check-ref-format", f"refs/heads/{base.branch}")
             commit = base.fetch(self.path, self.tracking.get(base))
         elif base in self.branches:
-            commit = git(self.path, "show-ref", "--hash", "--verify", base).strip()
+            try:
+                commit = git(self.path, "show-ref", "--hash", "--verify", base).strip()
+            except ValueError as error:
+                if not git(self.path, "for-each-ref", "--count=1", base):
+                    raise MissingBase(base) from error
+                raise
+        elif base.startswith("refs/heads/"):
+            raise MissingBase(base)
         else:
             raise ValueError("That branch is unavailable. Refresh the project and try again.")
         subdir = self._subdir(commit) if preserve_subdir else Path()
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         # Never interrupt a checkout that may already have created its branch.
         args = ("worktree", "add", "--quiet", "--no-track", "-b", branch, str(target), commit)
-        git(self.path, *args, timeout=None)
-        return Worktree(task_id, target, self.root, subdir)
+        tree = Worktree(task_id, target, self.root, subdir)
+        try:
+            git(self.path, *args, timeout=None)
+        except ValueError as error:
+            # A post-checkout hook can fail after Git has finished the checkout.
+            # Never offer a retry in an unrelated or incomplete directory.
+            try:
+                tree.cwd()
+            except (OSError, ValueError):
+                raise error from None
+            raise WorktreeCreated(tree, f"Check the checkout setup. {error}") from error
+        return tree
 
     def checkout(self, mode: str, choice: WorktreeBase | None, task_id: str) -> Path:
         if mode == "current":
@@ -411,10 +449,6 @@ def linked_head(cwd: str) -> Path | None:
         local, common = git(
             Path(cwd), "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"
         ).splitlines()
-    except ValueError as error:
-        # Plain directories are common. Other failures (unmounted checkouts,
-        # ownership checks, corrupt metadata) cannot establish absence.
-        if str(error).startswith("fatal: not a git repository ("):
-            return None
-        raise
+    except NotRepository:
+        return None
     return Path(local) / "HEAD" if local != common else None
