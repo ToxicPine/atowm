@@ -274,9 +274,6 @@ class Overlay:
     def notify_error(self, title: str, detail: str) -> None:
         self.error_id = self.ui.notifications.error(title, detail, self.error_id, dialog=self.window)
 
-    def dismiss_error(self, title: str, detail: str) -> None:
-        self.dismiss(after=lambda: self.notify_error(title, detail))
-
     def freeze(self) -> None:
         self.busy = True
         # Inherited sensitivity preserves each field's own disabled state and content.
@@ -289,7 +286,7 @@ class Overlay:
         commit: Callable[[T], None],
         after: Callable[[T], None],
         *,
-        dismiss_on_error: bool = False,
+        recover: Callable[[Exception], None] | None = None,
         finish_detached: bool = False,
     ) -> None:
         """Run one blocking operation off-thread, then commit and dismiss on GTK."""
@@ -315,14 +312,13 @@ class Overlay:
             if finish_detached and not self.window.get_realized():
                 self.error_id = self.ui.notifications.error(error_title, detail, self.error_id)
                 return
-            if dismiss_on_error:
-                finish(lambda: self.notify_error(error_title, detail))
-                return
             self.body.set_sensitive(True)
             if isinstance(focus, Gtk.Entry):
                 focus.grab_focus_without_selecting()
             elif focus:
                 focus.grab_focus()
+            if recover:
+                recover(error)
             title = "Cannot open project" if isinstance(error, DirectoryError) else error_title
             self.notify_error(title, detail)
 

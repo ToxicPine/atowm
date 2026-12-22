@@ -25,6 +25,13 @@ class Projects(unittest.TestCase):
             ):
                 linked_head("/checkout")
 
+    def test_notification_does_not_expose_git_credentials(self) -> None:
+        detail = "fatal: Authentication failed for 'https://user:secret@host/repo'"
+        with patch.object(projects, "git", side_effect=ValueError(detail)):
+            with self.assertRaisesRegex(ValueError, "Check Git credentials") as error:
+                RemoteBranch("origin", "main").fetch(Path.cwd())
+        self.assertNotIn("secret", str(error.exception))
+
     def test_search(self) -> None:
         paths = ["/dev/data/API", "/dev/data", "/dev/Keyboard", "/dev/keybindings"]
         self.assertEqual(matches(paths, ""), paths)
@@ -227,10 +234,3 @@ class WorktreeBases(unittest.TestCase):
         (tree.path / "lib").symlink_to(folder)
         with self.assertRaisesRegex(ValueError, "outside the checkout"):
             tree.cwd()
-
-    def test_notification_does_not_expose_git_credentials(self) -> None:
-        detail = "fatal: Authentication failed for 'https://user:secret@host/repo'"
-        with patch.object(projects, "git", side_effect=ValueError(detail)):
-            with self.assertRaisesRegex(ValueError, "Check Git credentials") as error:
-                RemoteBranch("origin", "main").fetch(self.repo)
-        self.assertNotIn("secret", str(error.exception))
