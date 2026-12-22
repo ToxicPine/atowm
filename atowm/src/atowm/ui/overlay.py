@@ -274,9 +274,6 @@ class Overlay:
     def notify_error(self, title: str, detail: str) -> None:
         self.error_id = self.ui.notifications.error(title, detail, self.error_id, dialog=self.window)
 
-    def dismiss_error(self, title: str, detail: str) -> None:
-        self.dismiss(after=lambda: self.notify_error(title, detail))
-
     def freeze(self) -> None:
         self.busy = True
         # Inherited sensitivity preserves each field's own disabled state and content.
@@ -289,7 +286,8 @@ class Overlay:
         commit: Callable[[T], None],
         after: Callable[[T], None],
         *,
-        dismiss_on_error: bool = False,
+        recover: Callable[[Exception], None] | None = None,
+        finish_detached: bool = False,
     ) -> None:
         """Run one blocking operation off-thread, then commit and dismiss on GTK."""
         if self.busy or self.closing:
@@ -297,22 +295,36 @@ class Overlay:
         focus = self.window.get_focus()
         self.freeze()
 
+        def finish(callback: Callable[[], None]) -> None:
+            if not finish_detached:
+                self.dismiss(after=callback)
+            elif not self.window.get_realized():
+                callback()
+            else:
+                # Output loss can also interrupt the dismissal animation.
+                # Wait for the shell to release the form in either close path.
+                self.window.connect("destroy", lambda *_: GLib.idle_add(callback))
+                self.dismiss()
+
         def failed(error: Exception) -> None:
             self.busy = False
             detail = str(error) or "The operation could not be completed."
-            if dismiss_on_error:
-                self.dismiss_error(error_title, detail)
+            if finish_detached and not self.window.get_realized():
+                self.error_id = self.ui.notifications.error(error_title, detail, self.error_id)
                 return
             self.body.set_sensitive(True)
             if isinstance(focus, Gtk.Entry):
                 focus.grab_focus_without_selecting()
             elif focus:
                 focus.grab_focus()
+            if recover:
+                recover(error)
             title = "Cannot open project" if isinstance(error, DirectoryError) else error_title
             self.notify_error(title, detail)
 
         def complete(result: Future[T]) -> None:
-            if not self.window.get_realized():  # Output disconnected during a lookup.
+            # A worktree may already exist on disk when its output disconnects.
+            if not self.window.get_realized() and not finish_detached:
                 return
             try:
                 value = result.result()
@@ -323,7 +335,7 @@ class Overlay:
             if self.error_id:
                 self.ui.notifications.remove(self.error_id)
             self.busy = False
-            self.dismiss(after=lambda: after(value))
+            finish(lambda: after(value))
 
         try:
             future = self.ui.pool.submit(prepare)

@@ -3899,7 +3899,7 @@ def exercise_keyboard() -> None:
         release.wait(5)
         raise ValueError("Git rejected the checkout")
 
-    with patch.object(Project, "checkout", side_effect=rejected) as checkout:
+    with patch.object(Project, "create_worktree", side_effect=rejected) as checkout:
         try:
             form.submit.clicked()
             pump(lambda: checkout.called, "Checkout did not start")
@@ -3917,8 +3917,27 @@ def exercise_keyboard() -> None:
             release.set()
         check_error(form, "Could not create workspace")
     assert shell.notifications.feed.history[form.error_id].body == "Git rejected the checkout"
-    assert shell.form is None and not form.window.get_mapped()
+    assert shell.form is form and not form.busy and form.submit.is_sensitive()
     assert not target.exists() and not any(t.id == form.task_id for t in shell.catalogue.tasks)
+    # A post-checkout hook can report failure after the worktree is registered.
+    hook = repo / ".git/hooks/post-checkout"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    try:
+        form.create()
+        pump(lambda: form.mode.get_active_id() == "existing", "Saved checkout was lost")
+        assert form.choice.get_active_id() == str(target)
+        assert "Worktree saved" in shell.notifications.feed.history[form.error_id].body
+        with patch.object(shell.catalogue, "save", side_effect=OSError("Retry failed")):
+            form.create()
+            pump(lambda: not form.busy, "Checkout retry did not finish")
+        assert "Retry failed" in shell.notifications.feed.history[form.error_id].body
+        assert set(Project.inspect(repo).worktrees) == {str(target), str(linked)}
+    finally:
+        hook.unlink()
+    form.dismiss()
+    pump(lambda: shell.form is None, "Could not leave the workspace form")
 
     def new_checkout() -> Create:
         dialog = Create(shell)
@@ -3932,6 +3951,9 @@ def exercise_keyboard() -> None:
     created = Path(saving.detail.get_text())
     with patch.object(shell.catalogue, "save", side_effect=OSError("Disk full")):
         saving.create()
+        # Mirror a disconnected output before GTK receives the checkout result.
+        saving.window.destroy()
+        saving.on_close()
         check_error(saving, "Could not create workspace")
     assert shell.form is None and not any(t.id == saving.task_id for t in shell.catalogue.tasks)
     reason = shell.notifications.feed.history[saving.error_id].body
@@ -4006,15 +4028,20 @@ def exercise_keyboard() -> None:
             assert not invalid.selector.hint.get_layout().is_ellipsized()
         pump(lambda: invalid.selector.hint.get_label() == hint, "Stale modifier hint")
     keys("-M", "ctrl", "-k", "Return", "-m", "ctrl")
-    check_error(invalid, "Could not create workspace")
-    assert invalid.error_id == first_error and shell.form is None
+    pump(lambda: not invalid.busy, "Quick launch did not finish")
+    check_error(invalid, "Cannot open project")
+    assert invalid.error_id == first_error and shell.form is invalid
+    invalid.dismiss()
+    pump(lambda: shell.form is None, "Could not close the project picker")
     # Enter can arrive before the first inspection callback reaches GTK.
     early = Create(shell)
     early.choose(str(repo / "missing"))
     early.create()
     assert early.busy and not early.title.is_sensitive()
-    check_error(early, "Could not create workspace")
-    assert shell.form is None
+    check_error(early, "Cannot open project")
+    assert early.picking and early.selector.entry.is_sensitive()
+    early.dismiss()
+    pump(lambda: shell.form is None, "Could not close the project picker")
     keys("-M", "logo", "-k", "n", "-m", "logo", "-s", "250", "-k", "Return")
     pump(lambda: shell.form is None and shell.current and not shell.current.project, "Home failed")
     scratch = shell.current
