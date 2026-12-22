@@ -10,6 +10,11 @@ in {
       default = 1800;
       description = "Seconds of screen history to retain, rounded up to whole segments.";
     };
+    maxSizeMiB = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 4096;
+      description = "Rolling MKV budget in MiB. The newest clip is always kept.";
+    };
     fps = lib.mkOption {
       type = lib.types.ints.positive;
       default = 1;
@@ -38,7 +43,8 @@ in {
       serviceConfig = {
         ExecStart = utils.escapeSystemdExecArgs ([
           (lib.getExe package) "record"
-          "--retention" cfg.retention "--fps" cfg.fps "--quality" cfg.quality
+          "--retention" cfg.retention "--max-size-mib" cfg.maxSizeMiB
+          "--fps" cfg.fps "--quality" cfg.quality
         ] ++ lib.optionals (cfg.output != null) [ "--output" cfg.output ]
           ++ lib.optional cfg.systemAudio "--system-audio");
         KillMode = "mixed"; # Let the recorder finish its open clip before stopping its children.

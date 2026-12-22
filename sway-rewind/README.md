@@ -143,6 +143,7 @@ scrolling text. Each clip starts fresh and needs no earlier recording.
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--retention` | `1800` | Seconds of history, rounded up to whole clips |
+| `--max-size-mib` | `4096` | Budget for completed MKVs in MiB, keeping at least the newest unexpired clip |
 | `--fps` | `1` | Maximum target sampling rate, a positive integer |
 | `--quality` | `23` | 0 keeps every captured pixel. 1–51 progressively reduce motion detail. |
 | `--output` | All | Restrict to windows assigned to one Sway output and previews on that output |
@@ -160,8 +161,10 @@ The row predictor and Zstd are lossless. Only the optional motion reduction
 changes pixels. A window can be up to 65,535 pixels on either axis and 256 MiB
 in RGB24. Clips last up to about 30 seconds. The recorder holds
 compressed packets in memory until it knows all the tracks, cutting earlier
-for short retention, large packets or rapid resizing. A normal stop or a
-capture failure saves completed samples. A crash can lose the open clip.
+for short retention, 32 MiB of updates or rapid resizing. Initial images
+do not count toward the update limit, so even a large static desktop can
+use a full clip. A normal stop or capture failure saves completed samples.
+A crash can lose the open clip.
 
 `--system-audio` uses a single `pw-record` monitor stream across clips.
 WirePlumber follows default sink changes. Silence fills gaps when no sink is
@@ -179,15 +182,19 @@ An unidentified preview is omitted even if its position matches the output.
 The feed excludes queued and suppressed previews, inbox counts, network names
 and addresses. Status and audio are session-wide even with `--output`.
 
-Recording does not add a screen capture lamp or pause automatically on lock.
-A preview can be selected by the shell behind a lock screen. Stop the recorder
-before a private session.
+**Recording continues while locked.** App windows behind the lock screen,
+preview text and optional playback can still be recorded. The lock surface
+itself, including its password prompt, is outside window capture. Recording
+does not add a screen capture lamp. Stop the recorder before a private session.
 
 History lives in `/var/tmp/sway-rewind-<uid>` with mode `0700`. If set,
 `TMPDIR` replaces `/var/tmp`. Use the same temporary directory for both
-commands. The recorder removes expired clips after each publication, deferring
-pruning while a snapshot is copied. History can survive stopping and rebooting.
-Save snapshots outside temporary storage to keep them.
+commands. After each publication the recorder removes expired clips, then
+drops the oldest MKVs until the budget fits. A single oversized newest clip
+is kept. Pruning waits while a snapshot is copied. The budget excludes
+snapshots, the open clip and old MP4s. High motion can shorten history.
+History can survive stopping and rebooting. Save snapshots outside temporary
+storage to keep them.
 
 ## Optional NixOS service
 
@@ -201,6 +208,7 @@ modules = [
     services.sway-rewind = {
       enable = true;
       retention = 600;
+      maxSizeMiB = 2048;
       fps = 2;
       quality = 18;
       output = "eDP-1"; # Omit for all outputs.

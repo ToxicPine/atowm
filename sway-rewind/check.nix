@@ -10,6 +10,7 @@ let
   settings = {
     enable = true;
     retention = 3;
+    maxSizeMiB = 128;
     fps = 2;
     quality = 18;
     output = "HEADLESS-2";

@@ -35,20 +35,32 @@ BUFFER = Path(os.environ.get("TMPDIR") or "/var/tmp") / f"sway-rewind-{os.getuid
 FLUSH = BUFFER / "flush"
 RATE = 48000
 STAMP = "%Y%m%dT%H%M%S.%fZ"
+UPDATE_LIMIT = 32 << 20
 SAMPLE_BYTES = 4  # Stereo signed 16-bit PCM.
 Image = tuple[int, int, bytes]
 
 
-def prune(retention: int) -> None:
+def prune(retention: int, budget: int) -> None:
     with (BUFFER / "readers").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return
         cutoff = time.time() - retention
-        # Let old-format history expire normally after an upgrade.
+        clips = []
         for path in BUFFER.iterdir():
-            if path.suffix in (".mkv", ".mp4") and path.stat().st_mtime <= cutoff:
+            if path.suffix not in (".mkv", ".mp4"):
+                continue
+            info = path.stat()
+            if info.st_mtime <= cutoff:
+                path.unlink()
+            elif path.suffix == ".mkv":
+                clips.append((info.st_mtime_ns, path, info.st_size))
+        # Keep a contiguous recent history. Never discard the only fresh clip
+        # just because a single image exceeded the configured budget.
+        for index, (_, path, size) in enumerate(sorted(clips, reverse=True)):
+            budget -= size
+            if index and budget < 0:
                 path.unlink()
 
 
@@ -233,7 +245,7 @@ class Clip:
         self.tracks: dict[str, Track] = {}
         self.events: list[tuple[int, dict]] = []
         self.layout: dict = {}
-        self.pixels = self.size = 0
+        self.retired_pixels = self.delta_bytes = 0
         self.audio = None
         self.samples = 0
         if args.system_audio:
@@ -270,12 +282,19 @@ class Clip:
 
     def video(self, packets: Generator[Packet]) -> None:
         for packet in packets:
-            self.size += len(packet.data)
+            # A static desktop must never force another keyframe just because
+            # its first image is large. Bound updates and churn independently.
+            if packet.reference is not None:
+                self.delta_bytes += len(packet.data)
             self.mux.packets.append(packet)
+
+    def full(self) -> bool:
+        return self.delta_bytes >= UPDATE_LIMIT or self.retired_pixels >= 24_000_000
 
     def sample(self, pts: int, outputs: dict, windows: dict, images: dict[str, Image], shell: dict) -> None:
         for key, track in list(self.tracks.items()):
             if key not in images or images[key][:2] != (track.width, track.height):
+                self.retired_pixels += track.width * track.height
                 self.video(track.finish(pts))
                 del self.tracks[key]
         for key, window in windows.items():
@@ -285,7 +304,6 @@ class Clip:
             image = images[key]
             if key not in self.tracks:
                 self.tracks[key] = Track(self.mux, window, image, self.quality)
-                self.pixels += image[0] * image[1]
             track = self.tracks[key]
             window["stream"] = track.index
             self.video(track.sample(pts, image[2]))
@@ -329,7 +347,7 @@ def record(args: argparse.Namespace) -> None:
         sway.use(path)
         partial = BUFFER / "current.mkv.part"
         partial.unlink(missing_ok=True)
-        prune(args.retention)
+        prune(args.retention, args.max_size_mib << 20)
         events = event_path(runtime, os.getenv("WAYLAND_DISPLAY", "wayland-0"))
         with playback(args.system_audio) as audio, closing(Reader(events)) as shell:
             capture_loop(args, audio, partial, shell)
@@ -379,11 +397,7 @@ def capture_loop(args: argparse.Namespace, audio: int | None, partial: Path, she
                 clip.sample(pts, outputs, windows, images, state)
                 deadline = max(deadline + 1 / args.fps, time.monotonic())
                 duration = deadline - start
-                # Bound both encoded packet memory and encoder contexts during
-                # rapid window churn or a continuous resize.
-                cut = duration >= seconds or clip.size >= 32 << 20 or (
-                    clip.pixels >= 24_000_000 and len(clip.mux.tracks) > len(windows) + int(args.system_audio)
-                )
+                cut = duration >= seconds or clip.full()
                 if audio is not None:
                     try:
                         collect(audio, pcm, deadline, duration, final=cut)
@@ -414,7 +428,7 @@ def capture_loop(args: argparse.Namespace, audio: int | None, partial: Path, she
                 clip.sound(memoryview(pcm)[clip.samples * SAMPLE_BYTES:])
             clip.finish(max(1, round(duration * 1000)))
         partial.rename(BUFFER / (stamp.strftime(STAMP) + ".mkv"))
-        prune(args.retention)
+        prune(args.retention, args.max_size_mib << 20)
         FLUSH.unlink(missing_ok=True)
         if failure and not stopping:
             raise failure
@@ -457,6 +471,8 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("record", help="record visible Sway windows and events")
     run.add_argument("--retention", type=int, default=1800, help="seconds to keep (default 1800)")
+    run.add_argument("--max-size-mib", type=int, default=4096,
+                     help="rolling MKV budget in MiB, always keeping the newest clip (default 4096)")
     run.add_argument("--fps", type=int, default=1, help="frames per second (default 1)")
     run.add_argument("--quality", type=int, default=23, help=(
         "0 keeps every pixel, 1–51 compress motion at reduced detail "
@@ -492,6 +508,8 @@ def main() -> None:
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise SystemExit(f"Unsafe buffer directory: {BUFFER}")
         if args.command == "record":
+            if args.max_size_mib < 1:
+                run.error("max-size-mib must be positive")
             if args.retention < 1 or args.fps < 1 or not 0 <= args.quality <= 51:
                 run.error("retention and fps must be positive and quality must be 0–51")
             record(args)

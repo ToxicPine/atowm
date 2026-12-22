@@ -24,7 +24,10 @@ config = runtime / "config"
 config.write_text("xwayland disable\nswaybg_command -\noutput HEADLESS-2 mode 321x241\n")
 saved = Path("saved video")
 record = shlex.split(os.environ["command"])
-assert record[1:] == ["record", "--retention", "3", "--fps", "2", "--quality", "18", "--output", "HEADLESS-2"]
+assert record[1:] == [
+    "record", "--retention", "3", "--max-size-mib", "128",
+    "--fps", "2", "--quality", "18", "--output", "HEADLESS-2",
+]
 
 
 def stop(process: subprocess.Popen[bytes]) -> None:

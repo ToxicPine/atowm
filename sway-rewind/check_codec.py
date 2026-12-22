@@ -2,12 +2,15 @@
 
 import argparse
 import json
+import os
 import struct
 import subprocess
 import sys
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import av
 from compression import zstd
@@ -110,10 +113,12 @@ def sparse(clip: Path) -> None:
 
     rgb = random.Random(42).randbytes(W * H * 3)
     changed = b"abc" + rgb[3:-3] + b"xyz"
-    with clip.open("wb") as file:
+    # Only updates count toward early rotation, even with a huge keyframe.
+    with clip.open("wb") as file, patch.object(rewind, "UPDATE_LIMIT", 1):
         writer = rewind.Clip(file, datetime.now(UTC), argparse.Namespace(quality=0, system_audio=False))
         for i, pixels in enumerate((rgb, rgb, changed, changed)):
             writer.sample(i * 750, {}, {"x": {"id": 1, "app": "test"}}, {"x": (W, H, pixels)}, {})
+            assert writer.full() == (i >= 2)
         writer.finish(3000)
     assert list(read_frames(clip, 0)) == [(0, 1500, W, H, rgb), (1500, 3000, W, H, changed)]
     with av.open(str(clip)) as file:
@@ -121,7 +126,21 @@ def sparse(clip: Path) -> None:
         assert delta.size < 3 * W * 3 < first.size
 
 
+def retention(folder: Path) -> None:
+    with patch.object(rewind, "BUFFER", folder):
+        now = time.time()
+        for i in range(4):
+            path = folder / f"{i}.mkv"
+            path.write_bytes(b"test")
+            os.utime(path, (now - i, now - i))
+        rewind.prune(60, 8)
+        assert sorted(p.name for p in folder.glob("*.mkv")) == ["0.mkv", "1.mkv"]
+        rewind.prune(60, 1)
+        assert [p.name for p in folder.glob("*.mkv")] == ["0.mkv"]
+
+
 with TemporaryDirectory() as folder:
+    retention(Path(folder))
     sparse(Path(folder) / "sparse.mkv")
     for quality in (23, 0):
         check(Path(folder) / f"{quality}.mkv", quality)
