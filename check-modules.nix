@@ -44,7 +44,7 @@ let
         { remoteCommand = [ "htop" ]; below = 2; }
       ];
     };
-    sidebar.maxDockedRows = 5;
+    sidebar = { maxDockedRows = 5; showToggleButton = false; showShortcutHints = false; };
     clipboard = { enable = true; images = false; limit = 12; minutes = 5; maxBytes = 2048; };
     topBar.clock.enable = false;
     topBar.battery.enable = false;
@@ -125,8 +125,12 @@ assert custom.programs.atowm.defaultWorkspacePreset == { local = "Dev"; remote =
 assert custom.programs.atowm.workspacePresets.Dev.local == [ { localCommand = [ "kitty" ]; } ];
 assert builtins.elem { remoteApp = "browser.desktop"; rightOf = 1; size = 40; }
   custom.programs.atowm.workspacePresets.Dev.remote;
-assert wm.programs.atowm.sidebar.maxDockedRows == 3;
-assert custom.programs.atowm.sidebar.maxDockedRows == 5;
+assert wm.programs.atowm.sidebar == {
+  maxDockedRows = 3; showToggleButton = true; showShortcutHints = true;
+};
+assert custom.programs.atowm.sidebar == {
+  maxDockedRows = 5; showToggleButton = false; showShortcutHints = false;
+};
 assert wm.programs.atowm.wallpaper == {
   image = "${wm.programs.atowm.package}/share/atowm/mesh.png";
   mode = null;

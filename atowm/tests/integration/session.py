@@ -785,6 +785,7 @@ def exercise_topbar() -> None:
     assert bar.clock is not None and time.strptime(bar.clock.get_text(), "%H:%M")
     rect = sway.query("get_workspaces")[0]["rect"]
     assert rect["x"] == rail.WIDTH + 5 and rect["y"] == height + 5
+    assert shell.rail.handle is not None and shell.rail.edge is not None
     assert shell.rail.handle.get_accessible().get_name() == "Collapse sidebar"
     shell.rail.handle.clicked()
     pump(lambda: bar.window.get_allocated_width() == 1440, "Edge did not release space")
@@ -1452,6 +1453,39 @@ def check_section_join(section: rail.Section, *, stacked: bool) -> None:
         return rows[7][0] == rows[0][10] == cyan and rows[7][10] != cyan
 
     pump(painted, f"Incorrect join above {section.name} ({stacked=})")
+
+
+def exercise_sidebar_options() -> None:
+    for button, hints in ((False, True), (True, False), (False, False)):
+        options = rail.Options(showToggleButton=button, showShortcutHints=hints)
+        window = Gtk.Window(decorated=False)
+        Layer.init_for_window(window)
+        for edge in (Layer.Edge.LEFT, Layer.Edge.BOTTOM):
+            Layer.set_anchor(window, edge, True)
+        sidebar = rail.Rail(window, Catalogue(), lambda: sidebar.collapse(sidebar.expanded), options)
+        window.add(sidebar)
+        sidebar.show_all()
+        try:
+            sidebar.collapse(True)
+            assert not sidebar.expanded and window.get_visible() == button
+            assert (sidebar.edge is not None) == (sidebar.handle is not None) == button
+            sidebar.collapse(False)
+            assert sidebar.expanded
+            last = next(w for w in reversed(sidebar.body.get_children()) if w.get_visible())
+            if hints:
+                assert isinstance(last, Gtk.Box)
+                (legend,) = last.get_children()
+                assert legend.get_margin_start() == legend.get_margin_end()
+                padding = legend.get_style_context().get_padding(legend.get_state_flags())
+                assert padding.left == padding.right
+            elif sidebar.handle is not None:
+                assert last == sidebar.handle
+                sidebar.handle.clicked()
+                assert not sidebar.expanded
+            else:
+                assert last == sidebar.sections["Active"]
+        finally:
+            window.destroy()
 
 
 def exercise_sections() -> None:
@@ -4906,6 +4940,7 @@ def exercise_notifications() -> None:
 
 
 load_theme()
+exercise_sidebar_options()
 catalogue = Catalogue()
 catalogue.tasks.append(Task(uid(), "Saved", str(Path.home()), str(Path.home()), ["kitty"]))
 catalogue.save()
@@ -4920,7 +4955,7 @@ with (
         presets={"Terminal": {"local": [{"localCommand": ["kitty", "bash", "--norc"]}]}},
         default_presets={"local": "Terminal"},
         status_items=["waterfall", "waterfall"],
-        max_docked_rows=2,
+        sidebar_options=rail.Options(maxDockedRows=2),
         clipboard=ClipboardPolicy(enable=True),
     )
     assert "ATOWM_LOGIN_ANIMATION" not in os.environ

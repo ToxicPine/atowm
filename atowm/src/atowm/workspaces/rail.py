@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 import cairo
@@ -21,7 +21,21 @@ if TYPE_CHECKING:
     from atowm.session.shell import Shell
 
 WIDTH = 244
-DEFAULT_DOCKED_ROWS = 3
+
+
+@dataclass(frozen=True, kw_only=True)
+class Options:
+    maxDockedRows: int = 3
+    showToggleButton: bool = True
+    showShortcutHints: bool = True
+
+    def __post_init__(self) -> None:
+        if type(self.maxDockedRows) is not int or self.maxDockedRows < 1:
+            raise ValueError("sidebar.maxDockedRows must be a positive integer")
+        if not isinstance(self.showToggleButton, bool):
+            raise ValueError("sidebar.showToggleButton must be a boolean")
+        if not isinstance(self.showShortcutHints, bool):
+            raise ValueError("sidebar.showShortcutHints must be a boolean")
 
 
 class Monitors:
@@ -133,16 +147,17 @@ def footer_trim(*docked: Gtk.Widget) -> Gtk.DrawingArea:
     return trim
 
 
-def footer(toggle: Gtk.Button) -> Gtk.Overlay:
-    area = Gtk.Overlay()
+def footer(toggle: Gtk.Button | None) -> Gtk.Widget:
     base = box(style="grain")
     base.set_margin_end(chrome.RIM)
     legend = TextLines("legend")
+    notched = toggle is not None
+    set_class(legend, "notched", notched)
     legend.set_margin_start(6)
-    legend.set_margin_end(4)
+    legend.set_margin_end(4 if notched else 6)
     legend.set_margin_top(6)
     legend.set_margin_bottom(6)
-    legend.connect("draw", chrome.hints)
+    legend.connect("draw", chrome.hints, notched)
     for shortcut, title in LEGEND:
         row = box(spacing=7)
         row.add(label(title))
@@ -152,6 +167,9 @@ def footer(toggle: Gtk.Button) -> Gtk.Overlay:
         row.add(label(shortcut, "shortcut"))
         legend.add(row)
     base.pack_start(legend, True, True, 0)
+    if toggle is None:
+        return base
+    area = Gtk.Overlay()
     area.add(base)
     toggle.set_halign(Gtk.Align.END)
     toggle.set_valign(Gtk.Align.CENTER)
@@ -163,27 +181,40 @@ class Rail(Gtk.Stack):
     """Only the expanded rail reserves space. The closed tab is its own small surface."""
 
     def __init__(
-        self, window: Gtk.Window, catalogue: Catalogue, toggle: Callable[[], None], max_docked_rows: int
+        self, window: Gtk.Window, catalogue: Catalogue, toggle: Callable[[], None], options: Options
     ) -> None:
         super().__init__()
         self.window = window
         self.set_homogeneous(False)
         self.body = RailBody()
-        self.sections = {name: Section(name, catalogue, max_docked_rows) for name in SECTIONS}
+        self.sections = {name: Section(name, catalogue, options.maxDockedRows) for name in SECTIONS}
         for name, group in self.sections.items():
             self.body.add_section(group, group.header, expand=name == "Active")
-        self.handle = grip(toggle, collapsed=False)
-        self.body.add(footer_trim(self.sections["Working"], self.sections["Snoozed"]))
-        self.body.add(footer(self.handle))
+        self.handle = grip(toggle, collapsed=False) if options.showToggleButton else None
+        if options.showShortcutHints:
+            self.body.add(footer_trim(self.sections["Working"], self.sections["Snoozed"]))
+            self.body.add(footer(self.handle))
+        elif self.handle is not None:
+            self.handle.set_halign(Gtk.Align.END)
+            self.handle.set_margin_top(10)
+            self.handle.set_margin_bottom(10)
+            self.body.add(self.handle)
         self.add_named(self.body, "open")
-        self.edge = grip(toggle, collapsed=True)
-        self.add_named(self.edge, "collapsed")
+        self.edge = grip(toggle, collapsed=True) if options.showToggleButton else None
+        if self.edge is not None:
+            self.add_named(self.edge, "collapsed")
+
+    @property
+    def expanded(self) -> bool:
+        return self.window.get_visible() and self.get_visible_child() == self.body
 
     def collapse(self, collapsed: bool) -> None:
         Layer.set_exclusive_zone(self.window, -1 if collapsed else WIDTH)
         Layer.set_anchor(self.window, Layer.Edge.TOP, not collapsed)
         Layer.set_margin(self.window, Layer.Edge.BOTTOM, 10 if collapsed else 0)
-        self.set_visible_child_name("collapsed" if collapsed else "open")
+        if self.edge is not None:
+            self.set_visible_child_name("collapsed" if collapsed else "open")
+        self.window.set_visible(not collapsed or self.edge is not None)
 
 
 def task_actions(ui: Shell, task: Task) -> ActionMenu:

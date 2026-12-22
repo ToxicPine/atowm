@@ -172,12 +172,16 @@ def footer_trim(widget: Gtk.Widget, cr: cairo.Context) -> None:
     bevel(cr, "glassLight", (0, 4), (width, 4), width=2)
 
 
-def hints(widget: Gtk.Widget, cr: cairo.Context) -> None:
+def hints(widget: Gtk.Widget, cr: cairo.Context, notched: bool) -> None:
     w, h = widget.get_allocated_width(), widget.get_allocated_height()
     edge = ramp(h, (0, "accentBright"), (0.18, "glassEdge"), (0.85, "glassEdge"), (1, "accent"))
-    # Keep the notch parallel to the tab even if font metrics change.
-    inset = (h - GRIP_HEIGHT) / 2 + GRIP_SHOULDER - 1
-    notch = w - 16.5 + GRIP_INSET
+    right, corner = (w - 2.5, 6) if notched else (w - 1.5, 7)
+    notch = ()
+    if notched:
+        # Keep the notch parallel to the tab even if font metrics change.
+        inset = (h - GRIP_HEIGHT) / 2 + GRIP_SHOULDER - 1
+        x = w - 16.5 + GRIP_INSET
+        notch = ((x, inset), (x, h - inset))
     plate(
         cr,
         "glass",
@@ -185,16 +189,15 @@ def hints(widget: Gtk.Widget, cr: cairo.Context) -> None:
         (1.5, 7),
         (7, 1.5),
         (w - 7, 1.5),
-        (w - 2.5, 6),
-        (notch, inset),
-        (notch, h - inset),
-        (w - 2.5, h - 6),
+        (right, corner),
+        *notch,
+        (right, h - corner),
         (w - 7, h - 1.5),
         (7, h - 1.5),
         (1.5, h - 7),
         outline=True,
     )
-    line(cr, "glassLight", (1.5, 7), (7, 1.5), (w - 7, 1.5), (w - 2.5, 6))
+    line(cr, "glassLight", (1.5, 7), (7, 1.5), (w - 7, 1.5), (right, corner))
 
 
 def grip(widget: Gtk.Widget, cr: cairo.Context, collapsed: bool) -> None:

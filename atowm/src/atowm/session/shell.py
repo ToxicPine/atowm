@@ -71,7 +71,7 @@ class Shell:
         clipboard: ClipboardPolicy = ClipboardPolicy(),
         status_items: list[str] | None = None,
         bar_options: BarOptions = BarOptions(),
-        max_docked_rows: int = rail.DEFAULT_DOCKED_ROWS,
+        sidebar_options: rail.Options = rail.Options(),
         presets: dict[str, Preset] | None = None,
         default_presets: dict[str, str | None] | None = None,
     ) -> None:
@@ -103,12 +103,11 @@ class Shell:
         win.set_name("sidebar")
         win.set_visual(win.get_screen().get_rgba_visual())
         outputs.place(win, outputs.leftmost(win.get_display()))
-        self.rail = rail.Rail(win, self.catalogue, self.toggle, max_docked_rows)
+        self.rail = rail.Rail(win, self.catalogue, self.toggle, sidebar_options)
         self.sections = self.rail.sections
         win.add(self.rail)
         self.rail.show_all()
         self.rail.collapse(self.catalogue.appearance.get("collapsed", True))
-        win.show()
         self.system = SystemState(
             self.device_error,
             battery=bar_options.battery_enabled,
@@ -129,6 +128,8 @@ class Shell:
         if os.environ.pop("ATOWM_LOGIN_ANIMATION", "") == "1" and enabled(self.catalogue):
             # Reserve the final geometry immediately, then reveal the chrome.
             for surface in (win, *(bar.window for bar in self.bars.views.values())):
+                if not surface.get_visible():
+                    continue
                 surface.set_opacity(0)
                 Transition(surface, surface.set_opacity).play(1, 280)
         self.focused_monitor: Gdk.Monitor | None = None
@@ -198,7 +199,7 @@ class Shell:
         self.desktops.refresh()
 
     def toggle(self) -> None:
-        collapsed = self.rail.get_visible_child() == self.rail.body
+        collapsed = self.rail.expanded
         try:
             self.catalogue.set_collapsed(collapsed)
         except OSError as error:
@@ -210,8 +211,7 @@ class Shell:
     def fit_bars(self) -> None:
         # GTK can request more than Sway's usable width, so use the logical
         # output rectangle and subtract only the expanded rail's reservation.
-        expanded = self.rail.get_visible_child() == self.rail.body
-        sidebar = Layer.get_monitor(self.window) if expanded else None
+        sidebar = Layer.get_monitor(self.window) if self.rail.expanded else None
         for monitor, bar in self.bars.views.items():
             bar.refit(monitor.get_geometry().width - (rail.WIDTH if monitor == sidebar else 0))
 
@@ -813,9 +813,7 @@ class Shell:
 def run(config: Path | None) -> None:
     settings = json.loads(config.read_text()) if config else {}
     policy = Policy(**settings.get("notifications", {}))
-    max_docked_rows = settings.get("sidebar", {}).get("maxDockedRows", rail.DEFAULT_DOCKED_ROWS)
-    if type(max_docked_rows) is not int or max_docked_rows < 1:
-        raise ValueError("sidebar.maxDockedRows must be a positive integer")
+    sidebar_options = rail.Options(**settings.get("sidebar", {}))
     load_theme()
     base = Path(os.environ["XDG_RUNTIME_DIR"])
     with (
@@ -829,7 +827,7 @@ def run(config: Path | None) -> None:
             clipboard=ClipboardPolicy(**settings.get("clipboard", {})),
             status_items=settings.get("statusItems"),
             bar_options=BarOptions.from_settings(settings.get("topBar", {})),
-            max_docked_rows=max_docked_rows,
+            sidebar_options=sidebar_options,
             presets=settings.get("workspacePresets"),
             default_presets=settings.get("defaultWorkspacePreset"),
         )

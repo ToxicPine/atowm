@@ -102,10 +102,22 @@ in {
         description = "Wallpaper overrides by Sway output name or identifier. Omitted fields inherit the session settings.";
       };
     };
-    sidebar.maxDockedRows = lib.mkOption {
-      type = lib.types.ints.positive;
-      default = 3;
-      description = "Maximum rows before scrolling in each expanded bottom section (Working and Snoozed).";
+    sidebar = {
+      maxDockedRows = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 3;
+        description = "Maximum rows before scrolling in each expanded bottom section (Working and Snoozed).";
+      };
+      showToggleButton = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Show the sidebar toggle button in both expanded and collapsed states. Super+B always works.";
+      };
+      showShortcutHints = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Show the keyboard shortcut hints at the bottom of the expanded sidebar.";
+      };
     };
     topBar = {
       clock = {
