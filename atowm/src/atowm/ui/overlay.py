@@ -23,6 +23,7 @@ from atowm.ui.widgets import (
     box,
     button,
     label,
+    navigation_key,
     optical_label,
     position_text,
     search_entry,
@@ -71,6 +72,8 @@ class Overlay:
         self.search: Gtk.Entry | None = None
         self.error_id = 0
         self.busy = self.closing = False
+        self.held: set[int] = set()
+        self.repeated = False
         win = self.window = Gtk.Window(title=title, modal=True, decorated=False)
         win.set_visual(win.get_screen().get_rgba_visual())
         win.set_name("overlay")
@@ -82,7 +85,10 @@ class Overlay:
         Layer.set_exclusive_zone(win, -1)
         for edge in (Layer.Edge.LEFT, Layer.Edge.RIGHT, Layer.Edge.TOP, Layer.Edge.BOTTOM):
             Layer.set_anchor(win, edge, True)
-        win.connect("key-press-event", lambda w, e: self.busy or self.closing or self.key(w, e))
+        win.connect("key-press-event", self.press)
+        win.connect("key-release-event", self.release)
+        # The release goes elsewhere if another surface takes the keyboard.
+        win.connect("focus-out-event", lambda *_: self.held.clear())
         win.connect("delete-event", lambda *_: self.dismiss() or True)
         win.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
         win.connect("button-press-event", self.outside)
@@ -180,7 +186,7 @@ class Overlay:
         return page
 
     def confirmation_key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
-        key = event.keyval
+        key = navigation_key(event.keyval)
         if key == Gdk.KEY_Escape:
             self.cancel.clicked()
             return True
@@ -211,6 +217,25 @@ class Overlay:
             target.grab_focus_without_selecting()
         else:
             target.grab_focus()
+
+    def press(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
+        """Let one press choose, go back or delete once, even if the key is held down."""
+        # The keycode survives a modifier released before its key.
+        self.repeated = event.hardware_keycode in self.held
+        self.held.add(event.hardware_keycode)
+        if self.busy or self.closing:
+            return True
+        if self.repeated:
+            if event.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_Escape):
+                return True
+            if event.keyval in (Gdk.KEY_space, Gdk.KEY_KP_Space, Gdk.KEY_Delete):
+                # Text fields keep native repeat, without reaching list actions.
+                return not isinstance(win.get_focus(), Gtk.Entry)
+        return self.key(win, event)
+
+    def release(self, _: Gtk.Window, event: Gdk.EventKey) -> bool:
+        self.held.discard(event.hardware_keycode)
+        return False
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
         key = event.keyval
@@ -355,6 +380,7 @@ class VerticalScroll(Gtk.ScrolledWindow):
         self.set_overlay_scrolling(False)
 
     def scroll_key(self, key: int, step: int) -> bool:
+        key = navigation_key(key)
         adjustment = self.get_vadjustment()
         page = adjustment.get_page_size()
         if key in (Gdk.KEY_Home, Gdk.KEY_End):
@@ -493,9 +519,9 @@ class SearchOverlay(Overlay):
     def search_hints(self) -> Rows:
         focus = self.window.get_focus()
         if focus == self.close:
-            return (("Tab", "Search"), ("Enter", "Close"))
+            return (("Enter", "Close"), ("Tab", "Search"))
         if isinstance(focus, Gtk.Button):
-            return (("Tab", "Move"), ("Enter", "Activate"))
+            return (("Enter", "Activate"), ("Tab", "Move"))
         return self.bindings if self.position.get_text() else (("Tab", "Move"),)
 
     def update_hints(self) -> None:

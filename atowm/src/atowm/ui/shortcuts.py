@@ -196,7 +196,7 @@ class Help(Overlay):
             columns.pack_start(column, True, True, 0)
         self.scroll.add(columns)
         self.body.add(self.scroll)
-        footer = box(spacing=8, style="actions")
+        footer = box(spacing=12, style="actions")
         hint = KeyHints(clip=True)
 
         def update_hint(scroll: Gtk.Adjustment) -> None:

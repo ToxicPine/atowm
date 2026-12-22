@@ -199,7 +199,7 @@ class ChoicePicker(Overlay):
         if not self.choices:
             self.hints.set_hints()
         elif focus == self.close:
-            self.hints.set_hints(("Tab", "List"), ("Enter", "Close"))
+            self.hints.set_hints(("Enter", "Close"), ("Tab", "List"))
         else:
             self.hints.set_hints(("↑↓", "Select"), ("Enter", self.verb), ("Tab", "Move"))
 

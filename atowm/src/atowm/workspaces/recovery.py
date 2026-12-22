@@ -316,7 +316,7 @@ class Recovery(Picker[RemoteSession]):
         if focus == self.close:
             return super().search_hints()
         if isinstance(focus, Gtk.Button):
-            return (("Space", "Collapse" if self.expanded else "Expand"), ("Tab", "Move"))
+            return (("Enter", "Collapse" if self.expanded else "Expand"), ("Tab", "Move"))
         if self.matches:
             return (("↑↓", "Select"), ("Enter", self.action), ("Tab", "Move"))
         if self.more.get_visible():

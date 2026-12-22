@@ -1,8 +1,10 @@
 # Desktop
 
-In dialogs, **Tab** and **Shift+Tab** cycle forward and backward through available controls, including the title bar’s **×**. Press **Enter** or **Space** to activate a focused button. **Esc** goes back one page or closes the dialog. In a search dialog, typing from a button continues your query at the cursor.
+In dialogs, **Tab** and **Shift+Tab** cycle forward and backward through available controls, including the title bar’s **×**. Press **Enter** or **Space** to activate a focused button. **Esc** goes back one page or closes the dialog. Holding down an action key won’t activate a second button or skip the next page.
 
-Use **↑ ↓** to move one row or **Page Up / Page Down** to move one screenful. **Home** and **End** jump to the first and last rows. In a search field containing text, they move the cursor. On a slider, they set the minimum and maximum. Scroll to browse without changing the selection.
+In a search dialog, typing from a button continues your query at the cursor. In Clipboard and Notifications, holding **Delete** while editing stops at the end of the query. Press it again to remove the selected item.
+
+Use **↑ ↓** to move one row or **Page Up / Page Down** to move one screenful. **Home** and **End** jump to the first and last rows. In a search field containing text, they move the cursor. On a slider, they set the minimum and maximum. The keypad works the same way with Num Lock off. Scroll to browse without changing the selection.
 
 Hold **Shift**, **Ctrl**, **Ctrl+Shift** or **Alt** to see shortcuts that use those keys in the current dialog. Release them to restore the ordinary hints.
 

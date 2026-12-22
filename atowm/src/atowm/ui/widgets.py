@@ -274,15 +274,33 @@ def position_text(index: int, count: int) -> str:
     return f"{index + 1}/{count}" if count else ""
 
 
+# Without Num Lock, the keypad navigates like the dedicated keys.
+_KEYPAD = {
+    Gdk.KEY_KP_Up: Gdk.KEY_Up,
+    Gdk.KEY_KP_Down: Gdk.KEY_Down,
+    Gdk.KEY_KP_Left: Gdk.KEY_Left,
+    Gdk.KEY_KP_Right: Gdk.KEY_Right,
+    Gdk.KEY_KP_Page_Up: Gdk.KEY_Page_Up,
+    Gdk.KEY_KP_Page_Down: Gdk.KEY_Page_Down,
+    Gdk.KEY_KP_Home: Gdk.KEY_Home,
+    Gdk.KEY_KP_End: Gdk.KEY_End,
+}
+
+
+def navigation_key(key: int) -> int:
+    return _KEYPAD.get(key, key)
+
+
 def selection_index(
     key: int, index: int, count: int, page: int, focus: Gtk.Widget | None = None
 ) -> int | None:
     """Arrows wrap. Page and endpoint keys stop at the ends of the list."""
-    if key in (Gdk.KEY_Home, Gdk.KEY_End, Gdk.KEY_KP_Home, Gdk.KEY_KP_End):
+    key = navigation_key(key)
+    if key in (Gdk.KEY_Home, Gdk.KEY_End):
         # Preserve text editing and the native minimum/maximum on sliders.
         if isinstance(focus, Gtk.Scale) or (isinstance(focus, Gtk.Entry) and focus.get_text()):
             return None
-        return 0 if key in (Gdk.KEY_Home, Gdk.KEY_KP_Home) else max(0, count - 1)
+        return 0 if key == Gdk.KEY_Home else max(0, count - 1)
     if key in (Gdk.KEY_Down, Gdk.KEY_Up):
         step = 1 if key == Gdk.KEY_Down else -1
         return (index + step) % count if count else 0

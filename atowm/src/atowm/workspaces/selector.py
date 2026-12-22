@@ -40,6 +40,8 @@ class Selector:
         self.ssh = ssh
         self.choose = choose
         self.index = 0
+        self.opens = True
+        self.preset = False
         self.options: list[str | None] = []
         self.body = box(True, 12, "fields")
         search = box(spacing=8)
@@ -117,16 +119,26 @@ class Selector:
         self.on_select(self.options[self.index])
 
     def update_actions(self, *, opens: bool, preset: bool) -> None:
+        self.opens, self.preset = opens, preset
         caption = "Open" if opens else "Continue"
-        self.hint.set_hints(
-            ("↑↓", "Select"),
-            ("Tab", "Move"),
-            ("Esc", "Close"),
-            ctrl=(("Ctrl+Enter", "Open"),) if not opens else (),
-            shift=(("Shift+Enter", "Empty"),) if preset else (),
-        )
         if self.go.get_label() != caption:
             self.go.set_label(caption)
+
+    def update_hints(self, focus: Gtk.Widget | None) -> None:
+        action = ("↑↓", "Select")
+        if focus is self.browse_button:
+            action = ("Enter", "Browse")
+        elif focus is self.go:
+            action = ("Enter", self.go.get_label())
+        elif isinstance(focus, Gtk.Button):
+            action = ("Enter", "Close")
+        self.hint.set_hints(
+            action,
+            ("Tab", "Move"),
+            ("Esc", "Close"),
+            ctrl=(("Ctrl+Enter", "Open"),) if not self.opens else (),
+            shift=(("Shift+Enter", "Empty"),) if self.preset else (),
+        )
 
     def selected_path(self) -> str | None:
         path = self.options[self.index]

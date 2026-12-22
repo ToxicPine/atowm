@@ -18,6 +18,7 @@ from atowm.ui.widgets import (
     box,
     clipped_label,
     label,
+    navigation_key,
     selection_index,
     watch_modifiers,
 )
@@ -86,7 +87,7 @@ class SessionMenu(Overlay):
     def update_hints(self, focus: Gtk.Widget | None) -> None:
         alt = ((f"Alt+1–{len(self.actions)}", "Select"),) if len(self.actions) > 1 else ()
         if focus is self.close:
-            self.hints.set_hints(("Tab", "Actions"), ("Enter", "Close"), alt=alt)
+            self.hints.set_hints(("Enter", "Close"), ("Tab", "Actions"), alt=alt)
         elif self.rows.get_selected_row() is None:
             self.hints.set_hints(("↑↓", "Select"), ("Tab", "Move"), alt=alt)
         elif len(self.actions) == 1:
@@ -163,7 +164,7 @@ class SessionMenu(Overlay):
             self.dismiss(after=lambda: self.session.request(action))
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
-        key = event.keyval
+        key = navigation_key(event.keyval)
         if self.pending:
             return self.confirmation_key(win, event)
         digit = chr(Gdk.keyval_to_unicode(key))

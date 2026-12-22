@@ -24,6 +24,7 @@ from atowm.ui.widgets import (
     button,
     field_group,
     label,
+    navigation_key,
     optical_label,
     picker,
     set_class,
@@ -133,18 +134,18 @@ class Create(Overlay):
         summary.add(self.status)
         summary.add(self.detail)
         details.add(summary)
-        actions = box(spacing=10, style="actions")
-        hint = KeyHints(clip=True)
-        hint.set_hints(
-            ("Tab", "Move"), ("↑↓", "Select"), ("Esc", "Back"), ctrl=(("Ctrl+Enter", "Create"),)
-        )
-        actions.pack_start(hint, True, True, 0)
+        actions = box(spacing=8, style="actions")
+        self.hint = KeyHints(clip=True)
+        actions.pack_start(self.hint, True, True, 0)
         self.submit = button("Create", self.create, "Ctrl+Enter from any field", "primary")
         actions.add(self.submit)
         details.add(actions)
         self.mode.connect("changed", self.choices)
         self.choice.connect("changed", self.preview)
         self.initial_app.connect("changed", self.preview)
+        for combo in (self.mode, self.choice, self.initial_app):
+            # The popup receives the release of the key that opened it.
+            combo.connect("notify::popup-shown", lambda *_: self.held.clear())
         self.pick_order: list[Gtk.Widget] = [
             self.selector.entry,
             self.selector.browse_button,
@@ -194,7 +195,7 @@ class Create(Overlay):
             self.browser.show_all()
         self.selector.position.hide()
         self.heading.set_text("BROWSE FOLDERS")
-        self.close.set_tooltip_text("Close workspace dialog")
+        self.close.set_tooltip_text("Close")
         self.pages.set_visible_child_full("browse", Gtk.StackTransitionType.SLIDE_LEFT)
         self.browser.chooser.grab_focus()
 
@@ -208,6 +209,7 @@ class Create(Overlay):
         preset = self.remote_default if remote else self.local_default
         self.workspace_heading(preset)
         self.selector.update_actions(opens=path is None or remote, preset=bool(preset))
+        self.selector.update_hints(self.window.get_focus())
 
     def show_picker(self, *_: object) -> None:
         if self.busy or self.closing:
@@ -248,7 +250,7 @@ class Create(Overlay):
         self.selector.position.hide()
         self.back.set_sensitive(True)
         self.back.set_tooltip_text(f"Change project  ·  Esc\n{path}")
-        self.close.set_tooltip_text("Close workspace dialog")
+        self.close.set_tooltip_text("Close")
         self.project = None
         self.submit.set_sensitive(False)
         self.git.set_sensitive(False)
@@ -263,6 +265,20 @@ class Create(Overlay):
         for control in self.pick_order + self.detail_order:
             current = focus is not None and (focus is control or focus.is_ancestor(control))
             set_class(control, "current-field", current)
+        self.update_hints(focus)
+
+    def update_hints(self, focus: Gtk.Widget | None) -> None:
+        if self.picking:
+            self.selector.update_hints(focus)
+            return
+        hints = [("Enter", "Create"), ("Tab", "Move"), ("Esc", "Back")]
+        if focus is self.back:
+            hints[0] = ("Enter", "Back")
+        elif focus is self.close:
+            hints[0] = ("Enter", "Close")
+        elif focus and focus.get_ancestor(Gtk.ComboBox):
+            hints.insert(0, ("↑↓", "Select"))
+        self.hint.set_hints(*hints, ctrl=(("Ctrl+Enter", "Create"),))
 
     def tab_order(self) -> list[Gtk.Widget]:
         if self.picking:
@@ -275,6 +291,8 @@ class Create(Overlay):
             if key == Gdk.KEY_Escape:
                 self.show_picker()
                 return True
+            # Native buttons consume the release of the key that activates them.
+            self.held.clear()
             return False  # Let GTK navigate folders and handle location entry.
         focus = win.get_focus()
         combos = [self.mode, self.choice, self.initial_app]
@@ -306,12 +324,13 @@ class Create(Overlay):
             else:
                 self.create()
             return True
-        if focus and key in (Gdk.KEY_Up, Gdk.KEY_Down):
+        direction = navigation_key(key)
+        if focus and direction in (Gdk.KEY_Up, Gdk.KEY_Down):
             for combo in combos:
                 if focus is combo or focus.is_ancestor(combo):
                     model = combo.get_model()
                     if model and len(model):
-                        step = 1 if key == Gdk.KEY_Down else -1
+                        step = 1 if direction == Gdk.KEY_Down else -1
                         combo.set_active((combo.get_active() + step) % len(model))
                     return True
         return super().key(win, event)

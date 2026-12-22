@@ -13,7 +13,7 @@ from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, Gtk, Layer
 from atowm.ui.motion import RESIZE, enabled
 from atowm.ui.overlay import Overlay
-from atowm.ui.widgets import SHORTCUTS, KeyHints, TextLines, box, label, set_class
+from atowm.ui.widgets import SHORTCUTS, KeyHints, TextLines, box, label, navigation_key, set_class
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -91,9 +91,6 @@ def tile_row_sizes(count: int) -> tuple[int, ...]:
 class Controls(Overlay):
     def __init__(self, ui: Shell, monitor: Gdk.Monitor | None) -> None:
         super().__init__(ui, "System controls", "atowm-controls", ui.clear_prompt, monitor)
-        self.held_keys: set[int] = set()
-        self.window.connect("key-release-event", self.release_key)
-        self.window.connect("focus-out-event", lambda *_: self.held_keys.clear())
         self.stack = Gtk.Stack()
         if enabled(ui.catalogue):
             self.stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
@@ -130,7 +127,7 @@ class Controls(Overlay):
             self.volume.scale,
             self.audio.picker,
         )
-        footer = box(spacing=18, style="actions")
+        footer = box(spacing=12, style="actions")
         self.hint = KeyHints(clip=True)
         self.escape = KeyHints()
         footer.pack_start(self.hint, True, True, 0)
@@ -198,35 +195,22 @@ class Controls(Overlay):
     def tab_order(self) -> Iterable[Gtk.Widget | None]:
         return self.page.focus_order() if self.page else self.focus_order
 
-    def release_key(self, _: Gtk.Window, event: Gdk.EventKey) -> bool:
-        self.held_keys.discard(event.keyval)
-        return False
-
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
         if event.state & SHORTCUTS and event.keyval != Gdk.KEY_Escape:
             return super().key(win, event)
         focus = win.get_focus()
+        key = navigation_key(event.keyval)
         if self.page:
-            if event.keyval == Gdk.KEY_Escape:
+            if key == Gdk.KEY_Escape:
                 self.show_page(None)
                 return True
-            if self.page.navigate(event.keyval, focus):
+            if self.page.navigate(key, focus):
                 return True
-        if isinstance(focus, Gtk.Button) and event.keyval in (
-            Gdk.KEY_space,
-            Gdk.KEY_KP_Space,
-            Gdk.KEY_Return,
-            Gdk.KEY_KP_Enter,
-        ):
-            if event.keyval not in self.held_keys:
-                self.held_keys.add(event.keyval)
-                focus.clicked()
-            return True
-        if isinstance(focus, Gtk.Scale) and event.keyval in (Gdk.KEY_Left, Gdk.KEY_Right):
+        if isinstance(focus, Gtk.Scale) and key in (Gdk.KEY_Left, Gdk.KEY_Right):
             # Step by a native tick on coarse backlights, even after rounding to percent.
             step = focus.get_adjustment().get_step_increment()
             tick = round(focus.get_value() / step)
-            direction = 1 if event.keyval == Gdk.KEY_Right else -1
+            direction = 1 if key == Gdk.KEY_Right else -1
             focus.set_value(round((tick + direction) * step))
             return True
         return super().key(win, event)

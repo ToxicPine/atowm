@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from atowm_common.gtk import BODY_LINE, wrap_body
 
+from atowm.keybindings import Rows
 from atowm.notifications.feed import Notice
 from atowm.notifications.widgets import NoticeHeader, one_line
 from atowm.ui import glyphs
@@ -218,8 +219,8 @@ class Inbox(SearchOverlay):
             return
         previous = self.by_id.get(self.selected)
         size = len(self.ids)
-        self.set_position(index, size)
         self.selected = self.ids[index] if size else 0
+        self.set_position(index, size)
         if refresh:
             self.populate()
         else:
@@ -342,6 +343,16 @@ class Inbox(SearchOverlay):
 
         self.dismiss(after=activate)
 
+    def has_default(self) -> bool:
+        item = self.center.feed.history.get(self.selected)
+        return item is not None and "default" in dict(self.center.actions(item))
+
+    def search_hints(self) -> Rows:
+        if self.window.get_focus() == self.entry and self.has_default():
+            select, *actions = self.bindings
+            return (select, ("Enter", "Activate"), *actions)
+        return super().search_hints()
+
     def tab_order(self) -> tuple[Gtk.Widget, ...]:
         if not self.selected:
             return (self.entry,)
@@ -374,9 +385,7 @@ class Inbox(SearchOverlay):
             self.remove(self.selected)
             return True
         if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and not isinstance(win.get_focus(), Gtk.Button):
-            if (item := self.center.feed.history.get(self.selected)) and "default" in dict(
-                self.center.actions(item)
-            ):
+            if self.has_default():
                 self.invoke(self.selected, "default")
             return True
         return super().key(win, event)

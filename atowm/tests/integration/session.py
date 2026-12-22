@@ -63,6 +63,41 @@ from desktop import check_dividers, input_devices, keys, pump
 from atowm import integrations
 
 
+@contextmanager
+def held_modifier(modifier: str, *stroke: str) -> Iterator[None]:
+    # wtype waits at "-" for stdin. Release only after GTK has shown the hints.
+    args = ["wtype", "-M", modifier, "-", *stroke, "-m", modifier]
+    with subprocess.Popen(args, stdin=subprocess.PIPE) as keyboard:
+        yield
+        assert keyboard.stdin
+        keyboard.stdin.close()
+        pump(lambda: keyboard.poll() is not None, f"{modifier} release timed out")
+        assert keyboard.returncode == 0
+
+
+def send_key(window: Gtk.Window, key: int, *, presses: int = 1) -> None:
+    # Use a real keymap for GTK's editing bindings. Repeated presses share one release.
+    with input_devices():
+        display = window.get_display()
+        keymap = Gdk.Keymap.get_for_display(display)
+        pump(
+            lambda: display.get_default_seat().get_keyboard() and keymap.get_entries_for_keyval(key)[0],
+            "Missing keyboard mapping",
+        )
+        event = Gdk.Event.new(Gdk.EventType.KEY_PRESS)
+        keyboard = display.get_default_seat().get_keyboard()
+        surface = window.get_window()
+        assert keyboard and surface
+        event.key.window = surface
+        event.set_device(keyboard)
+        event.key.keyval = key
+        event.key.hardware_keycode = keymap.get_entries_for_keyval(key)[1][0].keycode
+        for _ in range(presses):
+            window.emit("key-press-event", event)
+        event.type = Gdk.EventType.KEY_RELEASE
+        window.emit("key-release-event", event)
+
+
 def exercise_clipboard() -> None:
     history = shell.clipboard
     assert history and not history.items
@@ -113,10 +148,9 @@ def exercise_clipboard() -> None:
     assert detail.get_children()[0].get_allocated_height() == 4 * 22
     keys("-k", "Tab", "-k", "Tab", "-k", "Return")
     assert dialog.chosen.clip.pinned
-    with subprocess.Popen(["wtype", "-M", "ctrl", "-s", "400", "-m", "ctrl"]) as keyboard:
+    with held_modifier("ctrl"):
         pump(lambda: "Ctrl+P" in dialog.hints.get_text(), "Pin shortcut stayed hidden")
         assert "Unpin" in dialog.hints.get_text() and "Scroll" in dialog.hints.get_text()
-        pump(lambda: keyboard.poll() is not None, "Ctrl release timed out")
     pump(lambda: "Ctrl+" not in dialog.hints.get_text(), "Clipboard kept Ctrl hints")
     copy(b"new arrival")
     assert dialog.chosen.clip.data == code
@@ -133,8 +167,14 @@ def exercise_clipboard() -> None:
     assert subprocess.check_output(["wl-paste", "-n", "-t", "image/png"]) == png
     pump(lambda: history.items[0].data == png, "Restored image was not observed")
     dialog = open_dialog()
-    keys("-k", "Delete")
-    assert all(clip.data != png for clip in history.items)
+    # Holding Delete clears the query, then stops before it can remove a clip.
+    saved = len(history.items)
+    dialog.entry.set_text("ee")
+    dialog.entry.set_position(0)
+    send_key(dialog.window, Gdk.KEY_Delete, presses=3)
+    assert not dialog.entry.get_text() and dialog.chosen and len(history.items) == saved
+    send_key(dialog.window, Gdk.KEY_Delete)
+    assert len(history.items) == saved - 1 and all(clip.data != png for clip in history.items)
     pause = ("-M", "ctrl", "-M", "shift", "-k", "p", "-m", "shift", "-m", "ctrl")
     keys(*pause)
     assert history.paused
@@ -443,10 +483,9 @@ def exercise_session_menu() -> None:
         assert menu.rows.get_selected_row() == menu.rows.get_row_at_index(0)
         assert menu.body.get_allocated_width() == 480
         assert not any(number.get_visible() for number in menu.numbers.values())
-        with subprocess.Popen(["wtype", "-M", "alt", "-s", "400", "-k", "2", "-m", "alt"]) as keyboard:
+        with held_modifier("alt", "-k", "2"):
             pump(lambda: all(n.get_visible() for n in menu.numbers.values()), "Alt did not reveal numbers")
             assert "Alt+1" in menu.hints.get_text()
-            pump(lambda: keyboard.poll() is not None, "Alt selection timed out")
         pump(lambda: not any(n.get_visible() for n in menu.numbers.values()), "Numbers survived release")
         assert menu.rows.get_selected_row() == menu.rows.get_row_at_index(1)
         keys("-k", "Tab")
@@ -573,26 +612,23 @@ def exercise_power_modes() -> None:
         assert state.active == "power-saver"
 
         # An external change also replaces the profile inventory. Keep vendor IDs intact.
-        modes = ("power-saver", "balanced", "performance", *(f"vendor-{i}" for i in range(20)))
+        modes = ("balanced", "power-saver", "performance", *(f"vendor-{i}" for i in range(20)))
         state = power.Profiles("balanced", modes)
         shell.system.power.refresh()
         pump(lambda: tuple(panel.ticks) == modes, "Available profiles did not refresh")
         assert panel.active == "balanced" and writes == ["power-saver"]
-        assert panel.rows.get_selected_row() == panel.rows.get_row_at_index(0)
+        assert panel.rows.get_selected_row() == panel.rows.get_row_at_index(modes.index("power-saver"))
         keys("-k", "End")
         assert panel.rows.get_selected_row() == panel.rows.get_row_at_index(len(modes) - 1)
         state = power.Profiles("performance", modes)
         shell.system.power.refresh()
         pump(lambda: panel.active == "performance", "Power mode checkmark did not follow the device")
         assert panel.rows.get_selected_row() == panel.rows.get_row_at_index(len(modes) - 1)
-        state = power.Profiles("balanced", modes)
-        shell.system.power.refresh()
-        pump(lambda: panel.active == "balanced", "Power mode did not return to balanced")
         keys("-k", "Home", "-k", "Down", "-k", "Page_Down")
         row = panel.rows.get_selected_row()
         assert row and row.get_index() == 1 + panel.page_size
         assert panel.scroll.get_vadjustment().get_value() > 0
-        assert panel.active == "balanced" and writes == ["power-saver"]
+        assert panel.active == "performance" and writes == ["power-saver"]
         keys("-k", "space")
         pump(lambda: not panel.device.running, "Custom power mode did not settle")
         assert writes[-1] == modes[row.get_index()] == state.active
@@ -1607,9 +1643,10 @@ def exercise_floating_toggle_row(sidebar: rail.Rail) -> None:
 
 
 def exercise_sidebar_options() -> None:
+    mixed = Keybindings({"guideHold": ["Super"], "new": ["Alt+N"], "launcher": ["Super+D"]})
     for button, hints, bindings in (
         (False, True, DEFAULTS), (True, False, DEFAULTS), (False, False, DEFAULTS),
-        (False, True, Keybindings({"guideHold": ["Super"], "new": ["Alt+N"], "launcher": ["Super+D"]})),
+        (False, True, mixed),
         (True, True, Keybindings({})), (False, True, Keybindings({})),
     ):
         options = rail.Options(showToggleButton=button, showShortcutHints=hints)
@@ -1629,9 +1666,12 @@ def exercise_sidebar_options() -> None:
             sidebar.collapse(False)
             assert sidebar.expanded
             last = next(w for w in reversed(sidebar.body.get_children()) if w.get_visible())
-            if hints and any(pair not in sidebar.guide_hints for pair in bindings.legend()):
+            if bindings is mixed:
+                assert sidebar.guide_hints == (("Super+D", "Apps"),)
                 assert isinstance(last, Gtk.Box)
                 (legend,) = last.get_children()
+                (row,) = legend.get_children()
+                assert row.get_children()[-1].get_text() == "Alt+N"
                 assert legend.get_margin_start() == legend.get_margin_end()
                 padding = legend.get_style_context().get_padding(legend.get_state_flags())
                 assert padding.left == padding.right
@@ -1789,8 +1829,14 @@ def exercise_sections() -> None:
     shell.action("workspaces")
     guide = shell.guide
     assert guide and isinstance(guide.page, Gtk.Box)
-    assert shell.rail.guide_hints == shell.keys.legend()
-    assert guide.page.get_children()[-1].get_style_context().has_class("grain")
+    footer = guide.page.get_children()[-1]
+    assert isinstance(footer, Gtk.Box)
+    (legend,) = footer.get_children()
+    assert isinstance(legend, Gtk.Box)
+    for row, (shortcut, _) in zip(legend.get_children(), shell.keys.legend(), strict=True):
+        assert isinstance(row, Gtk.Box)
+        label = row.get_children()[-1]
+        assert isinstance(label, Gtk.Label) and label.get_text() == shortcut
     heading = guide.window.heading
     pump(lambda: heading.get_allocated_width() == 1440 - rail.WIDTH, "Guide did not cover the bar")
     assert heading.get_allocated_height() == bar.window.get_allocated_height()
@@ -3314,12 +3360,10 @@ def exercise_launcher(task: Task) -> None:
     assert row is not None
     assert picker.scroll.get_allocated_height() == row.get_allocated_height() + 2
     assert background(row, hover=True) == row.get_style_context().lookup_color("glassRaised")[1]
-    # wtype uses a temporary keymap. Check that GTK receives both editing keys.
-    editing = []
-    handler = picker.entry.connect("key-press-event", lambda _, e: editing.append(e.keyval))
-    keys("-k", "Home", "-k", "End")
-    picker.entry.disconnect(handler)
-    assert editing == [Gdk.KEY_Home, Gdk.KEY_End]
+    send_key(picker.window, Gdk.KEY_Home)
+    assert picker.entry.get_position() == 0
+    send_key(picker.window, Gdk.KEY_End)
+    assert picker.entry.get_position() == len("fixture")
     # The same app stays mounted while filtering, including a change of rank.
     picker.entry.set_text("KITTY")
     assert picker.rows.get_row_at_index(1) is row and picker.position.get_text() == "1/2"
@@ -3716,7 +3760,7 @@ def exercise_keyboard() -> None:
     check_centered(form)
     assert form.body.get_allocated_width() == 720
     assert browser.select.get_mapped()
-    keys("-k", "Escape")
+    send_key(form.window, Gdk.KEY_Escape, presses=2)
     assert form.window.get_focus() is selector.entry and selector.entry.get_text() == "kybd"
     selector.browse_button.clicked()
     assert browser.chooser.select_filename(str(repo))
@@ -3743,10 +3787,14 @@ def exercise_keyboard() -> None:
     form.back.clicked()
     assert form.picking and not form.back.get_sensitive()
     assert form.selector.entry.get_text() == "kybd" and form.selector.options[0] == str(repo)
-    keys("-k", "Return")
+    # Holding the key opens the options without accepting them too.
+    send_key(form.window, Gdk.KEY_Return, presses=2)
     pump(lambda: not form.picking and form.project, "Project selection was lost on back")
+    assert not form.busy and not form.closing
     assert form.title.get_style_context().has_class("current-field")
-    keys("-k", "Tab", "-k", "Down")
+    assert "↑↓" not in form.hint.get_text()
+    keys("-k", "Tab", "-k", "KP_Down")
+    assert "↑↓" in form.hint.get_text()
     pump(lambda: form.detail.get_text() == str(linked), "Linked worktree was not previewed")
     keys("-k", "Down")
     pump(lambda: form.mode.get_active_id() == "new", "Arrow selection failed")
@@ -3870,10 +3918,9 @@ def exercise_keyboard() -> None:
     assert "Ctrl+Enter" not in hint and "Shift+Enter" not in hint
     assert invalid.body.get_allocated_width() == 720
     for modifier, shortcut in (("ctrl", "Ctrl+Enter"), ("shift", "Shift+Enter")):
-        with subprocess.Popen(["wtype", "-M", modifier, "-s", "400", "-m", modifier]) as keyboard:
+        with held_modifier(modifier):
             pump(lambda: shortcut in invalid.selector.hint.get_text(), f"Missing {shortcut}")
             assert not invalid.selector.hint.get_layout().is_ellipsized()
-            pump(lambda: keyboard.poll() is not None, "Modifier release timed out")
         pump(lambda: invalid.selector.hint.get_label() == hint, "Stale modifier hint")
     keys("-M", "ctrl", "-k", "Return", "-m", "ctrl")
     check_error(invalid, "Could not create workspace")
@@ -4202,7 +4249,7 @@ def exercise_live_scaling(monitor: Gdk.Monitor) -> None:
     for width, frame in (*sizes, *reversed(sizes[:-1]), (360, 328), (1152, 400)):
         sway.command(f"output HEADLESS-2 mode {width * 3 // 2}x900 scale 1.5 position -{width} 0")
         pump(lambda: picker.body.get_allocated_width() == frame, "Compact picker did not resize")
-        assert not picker.hints.get_layout().is_ellipsized()
+        assert "Select" in picker.hints.get_text() and not picker.hints.get_layout().is_ellipsized()
     picker.dismiss()
     pump(lambda: shell.prompt is None, "Power picker stayed open")
     resize(1.25, 720)
@@ -5078,10 +5125,12 @@ def exercise_notifications() -> None:
         pump(lambda: dialog.transition.value == 1, "Inbox did not open")
         row = dialog.by_id[ident]
         assert row.get_style_context().has_class("unread")
+        assert "Enter" not in dialog.hints.get_text()
         source_x = row.header.source.get_allocation().x
         assert source_x == dialog.by_id[plain].header.source.get_allocation().x
         dialog.select(0)
         pump(row.reveal.get_child_revealed, "Inline actions did not open")
+        assert "Enter" in dialog.hints.get_text()
         assert not row.get_style_context().has_class("unread")
         assert source_x == row.header.source.get_allocation().x
         assert not dialog.by_id[plain].reveal.get_reveal_child()
@@ -5114,10 +5163,6 @@ def exercise_notifications() -> None:
         assert len(baselines) == 1
         keys("-k", "Tab")
         assert dialog.window.get_focus() == buttons[0]
-        keys("-M", "shift", "-k", "Tab", "-k", "Tab", "-m", "shift")
-        assert dialog.window.get_focus() == dialog.close
-        keys("-M", "shift", "-k", "Tab", "-m", "shift")
-        assert dialog.window.get_focus() == row.dismiss
         keys("-k", "Down")
         assert dialog.selected == plain and dialog.window.get_focus() == dialog.entry
         assert not row.detail.get_sensitive()

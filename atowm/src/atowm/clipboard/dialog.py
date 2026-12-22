@@ -17,7 +17,17 @@ from atowm.ui.bindings import Gdk, Gtk
 from atowm.ui.motion import RESIZE, enabled
 from atowm.ui.overlay import VerticalScroll
 from atowm.ui.picker import Picker
-from atowm.ui.widgets import CTRL, SHIFT, SHORTCUTS, TextLines, box, button, label, set_class
+from atowm.ui.widgets import (
+    CTRL,
+    SHIFT,
+    SHORTCUTS,
+    TextLines,
+    box,
+    button,
+    label,
+    navigation_key,
+    set_class,
+)
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -313,7 +323,7 @@ class ClipboardDialog(Picker[Clip]):
         self.back()
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
-        key = event.keyval
+        key = navigation_key(event.keyval)
         if self.review.get_visible():
             return self.confirmation_key(win, event)
         modifiers = event.state & (SHORTCUTS | SHIFT)
@@ -322,9 +332,16 @@ class ClipboardDialog(Picker[Clip]):
                 return True
             # A single-line clip or image has no pane. Never let a preview
             # shortcut fall through to the picker's row navigation.
-            if key in (Gdk.KEY_Up, Gdk.KEY_Down, Gdk.KEY_Page_Up, Gdk.KEY_Page_Down):
+            if key in (
+                Gdk.KEY_Up,
+                Gdk.KEY_Down,
+                Gdk.KEY_Page_Up,
+                Gdk.KEY_Page_Down,
+            ):
                 return True
             if key in (Gdk.KEY_p, Gdk.KEY_P):
+                if self.repeated:
+                    return True
                 if modifiers & SHIFT:
                     self.history.pause()
                     self.caption_state()
