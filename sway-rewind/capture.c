@@ -34,7 +34,9 @@ struct window {
     struct wl_buffer *buffer;
     unsigned char *data;
     int w, h, format, new_w, new_h, new_format;
+    int logical_w, logical_h;
     bool ready, stopped, resize, delivered, requested;
+    int64_t resume_at;  // Hold the last delivered image until the replacement is ready.
 };
 static struct window *windows;
 
@@ -53,6 +55,7 @@ static void deactivate(struct window *win) {
     if (win->session) ext_image_copy_capture_session_v1_destroy(win->session);
     win->session = NULL;
     win->resize = win->stopped = false;
+    win->resume_at = 0;
     win->new_format = -1;
 }
 
@@ -123,7 +126,30 @@ static void format(void *data, Session *session, uint32_t fmt) {
 }
 static void device(void *data, Session *session, struct wl_array *bytes) {}
 static void modifiers(void *data, Session *session, uint32_t fmt, struct wl_array *bytes) {}
-static void constraints(void *data, Session *session) { ((struct window *)data)->resize = true; }
+static int64_t milliseconds(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+enum { RESIZE_QUIET_MS = 350 };
+
+static void hold(struct window *win) {
+    // Python keeps the last RGB image. Drop the session: wlroots can keep
+    // reporting the first size of a drag until another copy is attempted.
+    // A new session gets the settled constraints without a stale allocation.
+    deactivate(win);
+    win->resume_at = milliseconds() + RESIZE_QUIET_MS;
+}
+
+static void constraints(void *data, Session *session) {
+    struct window *win = data;
+    if (win->buffer && (win->delivered || win->resume_at)) {
+        hold(win);
+        return;
+    }
+    win->resize = true;
+}
 static void stopped(void *data, Session *session) { ((struct window *)data)->stopped = true; }
 static const struct ext_image_copy_capture_session_v1_listener sessions = {
     .buffer_size = size, .shm_format = format, .dmabuf_device = device,
@@ -161,7 +187,10 @@ static int allocate(struct window *win) {
     // Leave unsupported windows without a stream until their next constraints
     // change. Enforce the decoder's RGB limit before allocating the SHM pool.
     if (win->format < 0 || win->w <= 0 || win->h <= 0 || win->w > 65535 || win->h > 65535 ||
-            win->w > (256 << 20) / 3 / win->h) return 0;
+            win->w > (256 << 20) / 3 / win->h) {
+        win->resume_at = 0;
+        return 0;
+    }
     int bytes = win->w * win->h * 4;
     int fd = memfd_create("sway-rewind", MFD_CLOEXEC);
     if (fd < 0) return -1;
@@ -191,6 +220,7 @@ static PyObject *pixels(struct window *win) {
     }
     win->ready = false;
     win->delivered = true;
+    win->resume_at = 0;
     return Py_BuildValue("iiN", win->w, win->h, rgb);
 }
 
@@ -200,12 +230,6 @@ static int store(PyObject *result, struct window *win, bool valid) {
     int status = PyDict_SetItemString(result, win->id, frame);
     Py_DECREF(frame);
     return status;
-}
-
-static int64_t milliseconds(void) {
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
 }
 
 // One shared presentation budget, even when unrelated events wake poll or
@@ -233,7 +257,7 @@ static int collect(void) {
 }
 
 static PyObject *grab(PyObject *self, PyObject *ids) {
-    PyObject *result = NULL;
+    PyObject *result = NULL, *held = NULL;
     if (!PyDict_Check(ids)) return PyErr_Format(PyExc_TypeError, "Expected visible toplevel identifiers");
     if (!display) {
         display = wl_display_connect(NULL);
@@ -246,11 +270,20 @@ static PyObject *grab(PyObject *self, PyObject *ids) {
     if (wl_display_roundtrip(display) < 0) goto error;
     bool started = false;
     for (struct window *win = windows; win; win = win->next) {
-        if (win->stopped || !win->id || !PyDict_GetItemString(ids, win->id)) {
+        PyObject *size = win->id ? PyDict_GetItemString(ids, win->id) : NULL;
+        if (win->stopped || !size) {
             deactivate(win);
             continue;
         }
-        if (win->session) continue;
+        // Follow Sway geometry even while the capture session is suspended.
+        // A new window has no image to hold, so capture it immediately.
+        int w, h;
+        if (!PyArg_ParseTuple(size, "ii", &w, &h)) goto error;
+        if ((win->delivered || win->resume_at) && (win->logical_w != w || win->logical_h != h))
+            hold(win);
+        win->logical_w = w;
+        win->logical_h = h;
+        if (win->session || (win->resume_at && milliseconds() < win->resume_at)) continue;
         struct ext_image_capture_source_v1 *src =
             ext_foreign_toplevel_image_capture_source_manager_v1_create_source(sources, win->handle);
         win->session = ext_image_copy_capture_manager_v1_create_session(manager, src, 0);
@@ -261,6 +294,8 @@ static PyObject *grab(PyObject *self, PyObject *ids) {
     if (started && wl_display_roundtrip(display) < 0) goto error;
     result = PyDict_New();
     if (!result) return NULL;
+    held = PySet_New(NULL);
+    if (!held) goto error;
     for (struct window *win = windows; win; win = win->next) {
         win->requested = false;
         if (!win->session || win->stopped) continue;
@@ -281,14 +316,21 @@ static PyObject *grab(PyObject *self, PyObject *ids) {
     if (collect()) goto error;
     for (struct window *win = windows; win; win = win->next) {
         if (!win->id || !PyDict_GetItemString(ids, win->id)) continue;
-        // A pending copy on a resized or stopped session has no valid
-        // previous pixels. An ordinary undamaged window keeps its last image.
+        if (!win->stopped && win->resume_at && !win->ready) {
+            PyObject *id = PyUnicode_FromString(win->id);
+            if (!id) goto error;
+            int status = PySet_Add(held, id);
+            Py_DECREF(id);
+            if (status < 0) goto error;
+            continue;
+        }
         bool valid = !win->resize && !win->stopped;
         if (valid && win->delivered && !win->ready) continue;
         if (store(result, win, valid && win->ready)) goto error;
     }
-    return result;
+    return Py_BuildValue("NN", result, held);
 error:
+    Py_XDECREF(held);
     Py_XDECREF(result);
     if (!PyErr_Occurred()) PyErr_SetFromErrno(PyExc_OSError);
     return NULL;

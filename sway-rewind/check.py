@@ -52,7 +52,6 @@ def streams(path: Path) -> list[dict[str, Any]]:
 
 def burst_check(stack: ExitStack) -> None:
     """The first damage after an idle request can be older than this sample."""
-    rewind.sway.use(os.environ["SWAYSOCK"])
     script = r"""
         printf '\033[?25l'
         for color in '192;16;16' '24;192;40'; do
@@ -67,20 +66,20 @@ def burst_check(stack: ExitStack) -> None:
         assert process.poll() is None
         _, windows = rewind.desktop(None)
         ids = {k: w for k, w in windows.items() if w["title"] == "burst"}
-        if ids and any(rewind.capture.grab(ids).values()):
+        if ids and any(rewind.grab(ids)[0].values()):
             break
         time.sleep(0.05)
     time.sleep(0.15)
     # Leave an idle capture pending. The first paint satisfies that request.
-    while rewind.capture.grab(ids):
+    while rewind.grab(ids)[0]:
         time.sleep(0.05)
     for color in ("192;16;16", "24;192;40"):
         Path(color).touch()
         time.sleep(0.20)
-    ((width, height, pixels),) = rewind.capture.grab(ids).values()
+    ((width, height, pixels),) = rewind.grab(ids)[0].values()
     assert pixels.count(bytes((24, 192, 40))) > width * height // 2, "Captured stale first paint"
     stop(process)
-    rewind.capture.grab({})
+    rewind.grab({})
 
 
 def audio_check(stack: ExitStack) -> None:
@@ -228,6 +227,8 @@ with ExitStack() as stack:
     os.environ["WAYLAND_DISPLAY"] = "wayland-1"
     os.environ["SWAYSOCK"] = str(next(runtime.glob("sway-ipc.*.sock")))
 
+    rewind.sway.use(os.environ["SWAYSOCK"])
+
     def swaycmd(command: str) -> None:
         subprocess.run(["swaymsg", command], check=True, stdout=subprocess.DEVNULL)
 
@@ -340,18 +341,26 @@ with ExitStack() as stack:
         assert result.returncode == 1 and not result.stdout and b"2 Sway sockets" in result.stderr
     extra.unlink()
     recorder = subprocess.Popen(
-        ["sway-rewind", "record", "--fps", "2", "--output", "HEADLESS-2"],
+        ["sway-rewind", "record", "--fps", "5", "--output", "HEADLESS-2"],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=service_env,
     )
     stack.callback(stop, recorder)
     time.sleep(0.7)
     second = terminal("rewind-second")
     swaycmd("floating enable; resize set width 300 px height 240 px")
-    time.sleep(0.65)
+    time.sleep(1.0)
+    # A sample can catch the new terminal while it is still tiled. Start
+    # assertions at the settled floating size immediately before the move.
+    _, windows = rewind.desktop("HEADLESS-2")
+    before = next(w["rect"] for w in windows.values() if w["title"] == "rewind-second")
     swaycmd("move position 33 54")
     time.sleep(0.65)
-    swaycmd("resize set width 400 px height 300 px")
-    time.sleep(0.65)
+    # Keep changing size across multiple samples. Only the layout should
+    # change until a new native image is available at the settled size.
+    for width in range(320, 401, 10):
+        swaycmd(f"resize set width {width} px height 300 px")
+        time.sleep(0.10)
+    time.sleep(1.0)
     stop(second)
     time.sleep(0.6)
     stop(recorder)
@@ -359,10 +368,21 @@ with ExitStack() as stack:
     latest = max(buffer.glob("*.mkv"))
     layouts = [e for e in events(latest) if "windows" in e]
     positions = [w for e in layouts for w in e["windows"] if w["title"] == "rewind-second"]
-    moved = next(w for w in positions if w["rect"]["x"] != positions[0]["rect"]["x"])
+    start = max(i for i, w in enumerate(positions) if w["rect"] == before)
+    positions = positions[start:]
+    moved = next(w for w in positions if w["rect"]["x"] != before["x"])
+    held = [w for w in positions if w.get("held")]
+    assert len({w["rect"]["width"] for w in held}) >= 2
+    assert all(w["stream"] == moved["stream"] for w in held)
     assert positions[0]["stream"] == moved["stream"] != positions[-1]["stream"]
+    assert not positions[-1].get("held")
+    assert None not in {w["stream"] for w in positions}
+    assert len({w["stream"] for w in positions}) == 2
+    tracks = streams(latest)
+    final = tracks[positions[-1]["stream"]]
+    assert (final["width"], final["height"]) == tuple(positions[-1]["rect"][k] for k in ("width", "height"))
     assert len(layouts[-1]["windows"]) == 1
-    for video in streams(latest):
+    for video in tracks:
         if video["codec_type"] == "video":
             at = str(round(float(video["start_time"]) * 1000))
             ppm = subprocess.check_output(["sway-rewind", "window", latest, str(video["index"]), at])

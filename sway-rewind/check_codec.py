@@ -106,6 +106,27 @@ def check(clip: Path, quality: int, *, movie_first: bool = False) -> None:
     assert json.loads(data.splitlines()[2])["windows"] == [{**window, "stream": 0}]
 
 
+def resize(clip: Path) -> None:
+    # Start a new clip in the middle of a drag. The old image must stand
+    # alone, and motion in the next sample must not degrade the first refresh.
+    before = (2, 1, b"abcdef")
+    movie = [(21, 11, 338, 225)]
+    after, _ = frame(2, movie)
+    moving, _ = frame(3, movie)
+    window = {"id": 42, "app": "editor"}
+    with clip.open("wb") as file:
+        writer = rewind.Clip(file, datetime.now(UTC), argparse.Namespace(quality=23, system_audio=False))
+        for pts in (0, 200):
+            writer.sample(pts, {}, {"x": {**window, "held": True}}, {"x": before}, {})
+        writer.sample(400, {}, {"x": window.copy()}, {"x": (W, H, after)}, {}, previously_held={"x"})
+        writer.sample(600, {}, {"x": window.copy()}, {"x": (W, H, moving)}, {})
+        writer.finish(800)
+    assert list(read_frames(clip, 0)) == [(0, 400, *before)]
+    first, second = read_frames(clip, 1)
+    assert first == (400, 600, W, H, after)
+    assert second[-1] != moving, "Motion reduction did not resume after the refresh"
+
+
 def sparse(clip: Path) -> None:
     # Two tiny updates far apart over a detailed image should cost only the
     # affected rows. A blank or repetitive test image hides this regression.
@@ -142,6 +163,7 @@ def retention(folder: Path) -> None:
 with TemporaryDirectory() as folder:
     retention(Path(folder))
     sparse(Path(folder) / "sparse.mkv")
+    resize(Path(folder) / "resize.mkv")
     for quality in (23, 0):
         check(Path(folder) / f"{quality}.mkv", quality)
     check(Path(folder) / "movie.mkv", 23, movie_first=True)

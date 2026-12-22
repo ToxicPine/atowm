@@ -13,7 +13,7 @@ import struct
 import subprocess
 import sys
 import time
-from collections.abc import Generator
+from collections.abc import Generator, Set
 from contextlib import closing, contextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from fractions import Fraction
@@ -144,6 +144,11 @@ def desktop(output: str | None) -> tuple[dict, dict[str, dict]]:
     return outputs, windows
 
 
+def grab(windows: dict[str, dict]) -> tuple[dict[str, Image | None], set[str]]:
+    """Return changed images and the windows still showing pre-resize pixels."""
+    return capture.grab({key: (w["rect"]["width"], w["rect"]["height"]) for key, w in windows.items()})
+
+
 def filter_previews(event: dict, output: str) -> None:
     """Filter both snapshots and page changes before storing any preview text."""
 
@@ -212,20 +217,22 @@ class Track:
         self.last = packet
         yield packet
 
-    def sample(self, pts: int, raw: bytes) -> Generator[Packet]:
+    def sample(self, pts: int, raw: bytes, *, exact: bool) -> Generator[Packet]:
         previous = self.previous
         if previous is None:
             self.first = pts
             self.previous = raw
+            if exact:
+                yield from self.encode(pts, raw, None)
             return
         same = raw == previous
         if not same:
             self.previous = raw
         # One-sample lookahead avoids a huge full-quality first video frame.
         if self.last is None:
-            yield from self.encode(self.first, previous, None if same else raw)
+            yield from self.encode(self.first, previous, None if same or exact else raw)
         if not same:
-            yield from self.encode(pts, raw, previous)
+            yield from self.encode(pts, raw, None if exact else previous)
         elif self.decoded is not previous:
             yield from self.encode(pts, previous, None)
 
@@ -291,7 +298,10 @@ class Clip:
     def full(self) -> bool:
         return self.delta_bytes >= UPDATE_LIMIT or self.retired_pixels >= 24_000_000
 
-    def sample(self, pts: int, outputs: dict, windows: dict, images: dict[str, Image], shell: dict) -> None:
+    def sample(
+        self, pts: int, outputs: dict, windows: dict, images: dict[str, Image], shell: dict,
+        *, previously_held: Set[str] = frozenset(),
+    ) -> None:
         for key, track in list(self.tracks.items()):
             if key not in images or images[key][:2] != (track.width, track.height):
                 self.retired_pixels += track.width * track.height
@@ -306,7 +316,11 @@ class Clip:
                 self.tracks[key] = Track(self.mux, window, image, self.quality)
             track = self.tracks[key]
             window["stream"] = track.index
-            self.video(track.sample(pts, image[2]))
+            # A held image can also be the first sample of a new clip. Keep
+            # it independently readable and refresh exactly after the drag.
+            held = window.get("held", False)
+            if not held or track.previous is None:
+                self.video(track.sample(pts, image[2], exact=held or key in previously_held))
         layout = {"outputs": outputs, "windows": list(windows.values())}
         if not self.events:
             self.events.append((0, {"event": "checkpoint", "shell": shell.copy(), **layout}))
@@ -366,6 +380,7 @@ def capture_loop(args: argparse.Namespace, audio: int | None, partial: Path, she
     seconds = min(30, args.retention)
     deadline = time.monotonic()
     images: dict[str, Image] = {}
+    held: set[str] = set()
     while not stopping:
         start = deadline
         # The previous mux may have taken time. Audio and sample deadlines
@@ -383,18 +398,21 @@ def capture_loop(args: argparse.Namespace, audio: int | None, partial: Path, she
                     break
                 try:
                     outputs, windows = desktop(args.output)
-                    changed = capture.grab(windows)
+                    changed, holding = grab(windows)
                 except (ValueError, OSError, subprocess.TimeoutExpired) as error:
                     if not clip.events:
                         raise
                     failure = error
                     break
+                for key in holding:
+                    windows[key]["held"] = True
                 images = {
                     key: image for key in windows
                     if (image := changed.get(key, images.get(key))) is not None
                 }
                 pts = round(elapsed * 1000) if clip.events else 0
-                clip.sample(pts, outputs, windows, images, state)
+                clip.sample(pts, outputs, windows, images, state, previously_held=held)
+                held = holding
                 deadline = max(deadline + 1 / args.fps, time.monotonic())
                 duration = deadline - start
                 cut = duration >= seconds or clip.full()

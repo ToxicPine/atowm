@@ -98,9 +98,15 @@ Each window has a stable Sway ID for its lifetime, app ID, title, output,
 focus, floating state, rectangle and stream index. A null stream means no
 pixels were available. Hold the last video sample until the next one or until
 the layout removes or remaps the window. Moving a window only changes its
-coordinates. A change in captured pixel size starts a new track, so every
-track has a fixed native resolution. Logical and pixel sizes can differ on
-scaled outputs. Stream indices are local to one file.
+coordinates. Stream indices are local to one file.
+
+During a resize, the rectangle follows the window and `"held": true` marks
+the last image at its previous size. A clip that starts mid-drag includes
+that image. Once the recorder observes at least 350 ms without a size change,
+it requests a full-resolution image on the next sample. At the default 1 fps
+this can take about two seconds from the last change. The first replacement
+is lossless even when video is playing. A different pixel size starts a new
+track. Logical and pixel sizes can differ on scaled outputs.
 
 The recorder uses persistent Wayland image-copy sessions. An idle window
 can leave a capture pending indefinitely without blocking the other windows.
