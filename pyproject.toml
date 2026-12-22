@@ -1,14 +1,19 @@
 [tool.uv.workspace]
-members = ["atowm", "codex", "common", "remote", "viewer", "tools", "kitty-theme", "nushell-theme"]
+members = [
+  "atowm", "coding-harness/codex", "coding-harness/common", "common", "remote", "viewer",
+  "tools", "kitty-theme", "nushell-theme",
+]
 
 [tool.uv.sources]
+atowm-harness = { workspace = true }
 atowm-common = { workspace = true }
 atowm-tools = { workspace = true }
 atowm-viewer = { workspace = true }
 
 [tool.ty.environment]
 extra-paths = [
-  "codex/src", "atowm/typings", "atowm/src", "common/src", "remote/src", "viewer/src", "viewer/typings",
+  "coding-harness/codex/src", "coding-harness/common/src",
+  "atowm/typings", "atowm/src", "common/src", "remote/src", "viewer/src", "viewer/typings",
   "tools/src", "kitty-theme", "nushell-theme",
 ]
 python-version = "3.13"

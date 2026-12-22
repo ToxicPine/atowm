@@ -41,7 +41,7 @@ class Sharing(unittest.IsolatedAsyncioTestCase):
             # Keep each reporter in a separate process, with a shorter fallback
             # poll for lock handoffs that produce no new activity event.
             "-c",
-            "from atowm_codex import activity, opencode\nactivity.RECHECK = 0.1\nopencode.main()",
+            "from atowm_harness import activity\nfrom atowm_codex import opencode\nactivity.RECHECK = 0.1\nopencode.main()",
             "--report",
             env=os.environ | self.grants[name],
             stdin=asyncio.subprocess.PIPE,

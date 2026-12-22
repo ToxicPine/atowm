@@ -18,7 +18,7 @@ from atowm_common.protocol import RUN_ACTIONS, valid_text
 from atowm_viewer import Target
 from atowm_viewer.terminal import Closed, Login, hangup, interact
 
-from .activity import Activity, Reporter
+from atowm_harness.activity import Activity, Reporter
 
 # The plugin renews active snapshots every five seconds. Allow several missed
 # heartbeats before assuming SSH returned to a shell without the old process.

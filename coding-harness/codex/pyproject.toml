@@ -3,7 +3,7 @@ name = "atowm-codex"
 version = "0.1.0"
 description = "Local Codex TUI for local and SSH workspaces"
 requires-python = ">=3.13"
-dependencies = ["atowm-tools", "atowm-viewer", "websockets==16.0"]
+dependencies = ["atowm-harness", "atowm-viewer", "websockets==16.0"]
 
 [project.scripts]
 atowm-codex = "atowm_codex.client:main"

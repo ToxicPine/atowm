@@ -59,7 +59,7 @@
         zmx = pkgs.zmx or inputs.nixpkgs-unstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.zmx;
       };
       codexFor = pkgs: inputs.nixpkgs-unstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.codex;
-      clientFor = pkgs: codex: pkgs.callPackage ./codex/package.nix {
+      clientFor = pkgs: codex: pkgs.callPackage ./coding-harness/codex/package.nix {
         inherit codex;
         pythonSet = workspaceFor pkgs;
       };
@@ -79,7 +79,7 @@
         wm.imports = [
           (import ./atowm/module.nix { inherit packageFor; })
           self.nixosModules.kitty
-          (import ./codex/module.nix { inherit clientFor codexFor; })
+          (import ./coding-harness/module.nix { inherit clientFor codexFor; })
           ./skydive/module.nix
         ];
         kitty = import ./kitty-theme/module.nix { themeFor = kittyThemeFor; };
@@ -156,7 +156,7 @@
         '';
       } // lib.optionalAttrs pkgs.stdenv.isLinux {
         inherit (packages) default remote viewer;
-        codex = pkgs.callPackage ./codex/check.nix { client = packages.codex; };
+        codex = pkgs.callPackage ./coding-harness/codex/check.nix { client = packages.codex; };
         types = pkgs.callPackage ./check-python.nix { inherit (packages.default) devEnv; };
         sway-focus = pkgs.callPackage ./atowm/sway/upstream/check.nix {
           sway = pkgs.callPackage ./atowm/sway/upstream { };

@@ -6,7 +6,7 @@ runCommand "atowm-codex-check" {
   desktop-file-validate ${client}/share/applications/atowm-codex.desktop
   atowm-codex --version
   atowm-opencode --report </dev/null
-  ${nodejs}/bin/node ${./tests/opencode.mjs} ${../docs/examples/atowm.js}
-  PYTHONPATH=${../atowm/src} python -m unittest discover -s ${./tests} -v
+  ${nodejs}/bin/node ${../opencode/check-legacy.mjs} ${../opencode/atowm.js}
+  PYTHONPATH=${../../atowm/src} python -m unittest discover -s ${./tests} -v
   touch "''${out}"
 ''

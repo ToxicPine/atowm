@@ -7,6 +7,7 @@ members = [
     "atowm",
     "atowm-codex",
     "atowm-common",
+    "atowm-harness",
     "atowm-kitty-theme",
     "atowm-nushell-theme",
     "atowm-remote",
@@ -59,16 +60,16 @@ dev = [{ name = "pygobject-stubs", specifier = "==2.20.0" }]
 [[package]]
 name = "atowm-codex"
 version = "0.1.0"
-source = { editable = "codex" }
+source = { editable = "coding-harness/codex" }
 dependencies = [
-    { name = "atowm-tools" },
+    { name = "atowm-harness" },
     { name = "atowm-viewer" },
     { name = "websockets" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "atowm-tools", editable = "tools" },
+    { name = "atowm-harness", editable = "coding-harness/common" },
     { name = "atowm-viewer", editable = "viewer" },
     { name = "websockets", specifier = "==16.0" },
 ]
@@ -86,6 +87,21 @@ desktop = [
 [package.metadata]
 requires-dist = [{ name = "pygobject", marker = "sys_platform == 'linux' and extra == 'desktop'", specifier = "==3.56.3" }]
 provides-extras = ["desktop"]
+
+[[package]]
+name = "atowm-harness"
+version = "0.1.0"
+source = { editable = "coding-harness/common" }
+dependencies = [
+    { name = "atowm-tools" },
+    { name = "atowm-viewer" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "atowm-tools", editable = "tools" },
+    { name = "atowm-viewer", editable = "viewer" },
+]
 
 [[package]]
 name = "atowm-kitty-theme"

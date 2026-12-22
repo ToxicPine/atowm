@@ -97,8 +97,8 @@ guide. The plugin puts the conversation title in the sidebar, starts the timer
 and alerts you if OpenCode needs approval. Press `Super+R` to
 [resume the conversation](docs/controllers.md#resume-a-session) later.
 
-The optional [Codex integration](codex/README.md) runs locally or connects
-to an SSH project. [Codex and OpenCode windows](codex/README.md#multiple-windows)
+The optional [Codex integration](coding-harness/README.md) runs locally or connects
+to an SSH project. [Codex and OpenCode windows](coding-harness/README.md#multiple-windows)
 can report progress together through one controller. Any window can request
 attention, and the timer runs until the last busy window finishes.
 

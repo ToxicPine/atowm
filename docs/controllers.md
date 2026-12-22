@@ -131,9 +131,9 @@ Before `finish`, unlocking or losing the controller cancels coordination. A fres
 
 ## OpenCode example
 
-Copy the [OpenCode 1.19 plugin](examples/atowm.js) to `~/.config/opencode/plugins/atowm.js` on the machine running OpenCode. It follows one top-level conversation per process. A busy turn starts the timer and permission requests appear in the notification inbox. The check mark means the turn ended without a session error. Check the conversation for the actual test results.
+Copy the [OpenCode 1.19 plugin](../coding-harness/opencode/atowm.js) to `~/.config/opencode/plugins/atowm.js` on the machine running OpenCode. It follows one top-level conversation per process. A busy turn starts the timer and permission requests appear in the notification inbox. The check mark means the turn ended without a session error. Check the conversation for the actual test results.
 
-For [multiple agent windows](../codex/README.md#multiple-windows), put `atowm-opencode` on the desktop machine’s `PATH`. The Codex integration includes it. You can also build it separately with `nix build .#codex.opencode` and use `result/bin`. One agent holds the controller lock and reports progress for all participating windows.
+For [multiple agent windows](../coding-harness/README.md#multiple-windows), put `atowm-opencode` on the desktop machine’s `PATH`. The Codex integration includes it. You can also build it separately with `nix build .#codex.opencode` and use `result/bin`. One agent holds the controller lock and reports progress for all participating windows.
 
 - **Local project.** Run `opencode` as usual. The plugin starts the helper automatically. If the helper crashes, the plugin restarts it and sends the latest state for that window, even if the turn finished during the restart.
 - **SSH project.** Run `atowm-opencode` in a **local** terminal in the SSH workspace. The launcher runs OpenCode on the host and keeps the helper on the desktop. With zmx, the plugin retries its latest state after a connection loss, even if the turn ended offline.
