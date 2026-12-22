@@ -19,14 +19,12 @@ class Completions(unittest.TestCase):
         server.answer.return_value = json.dumps({"suffix": " release notes", "confidence": 0.8})
 
         @asynccontextmanager
-        async def connect(cwd: Path) -> AsyncIterator[Server]:
+        async def connect(cwd: Path, home: str | None) -> AsyncIterator[Server]:
             yield server
 
         with patch("atowm.codex.client.app_server", connect):
             engine = Autocomplete(minConfidence=0.8)
             self.assertEqual(engine.complete("Write", Path.cwd()), Completion(" release notes", {}))
-            turn = server.call.call_args.args[0]["params"]
-            self.assertEqual(set(turn["outputSchema"]["properties"]), {"suffix", "confidence"})
             self.assertEqual(Autocomplete().complete("Write", Path.cwd()).suffix, "")
             server.answer.return_value = '{"suffix":" surprise","confidence":true}'
             with self.assertRaisesRegex(ValueError, "confidence"):

@@ -31,8 +31,11 @@ class Autocomplete:
     debounceMs: int = 420
     minConfidence: float = 0.85
     timeoutSeconds: int = 25
+    codexHome: str | None = None
 
     def __post_init__(self) -> None:
+        if self.codexHome is not None and not Path(self.codexHome).is_absolute():
+            raise ValueError("autocomplete.codexHome must be absolute")
         if not self.model.strip() or not self.reasoningEffort.strip():
             raise ValueError("Autocomplete model and reasoning effort must be nonempty")
         if not 0 <= self.minConfidence <= 1:
@@ -71,7 +74,12 @@ class Autocomplete:
                     sandbox="read-only",
                     approvalPolicy="never",
                     environments=[],
-                    config={"features.shell_tool": False, "web_search": "disabled"},
+                    config={
+                        "features.shell_tool": False,
+                        "web_search": "disabled",
+                        "features.hooks": False,
+                        "notify": [],
+                    },
                 )
             )
             session = thread["thread"]["id"]
@@ -86,7 +94,7 @@ class Autocomplete:
             )
             return await server.answer(session, started["turn"]["id"])
 
-        data = json.loads(run(cwd, predict, timeout=self.timeoutSeconds))
+        data = json.loads(run(cwd, predict, home=self.codexHome, timeout=self.timeoutSeconds))
         check(data, dict(fields, suffix=str, confidence=(int, float)), "Autocomplete result")
         suffix = data.pop("suffix")
         confidence = data.pop("confidence")

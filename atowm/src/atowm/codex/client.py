@@ -12,17 +12,23 @@ from atowm.codex import requests
 from atowm.environment import INHERITED
 
 
-@asynccontextmanager
-async def app_server(cwd: Path) -> AsyncIterator["Server"]:
+def codex_environment(home: str | None) -> dict[str, str]:
     # Keep the workspace's controller grant in the parent. Codex tools and
     # subprocesses should never inherit it.
     env = {k: v for k, v in INHERITED.items() if not k.startswith("ATOWM_")}
+    if home is not None:
+        env["CODEX_HOME"] = home
+    return env
+
+
+@asynccontextmanager
+async def app_server(cwd: Path, home: str | None = None) -> AsyncIterator["Server"]:
     proc = await asyncio.create_subprocess_exec(
         "codex",
         "app-server",
         "--stdio",
         cwd=cwd,
-        env=env,
+        env=codex_environment(home),
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
@@ -87,11 +93,13 @@ class Server:
                 return answer
 
 
-def run[T](cwd: Path, operation: Callable[[Server], Awaitable[T]], *, timeout: int = 25) -> T:
+def run[T](
+    cwd: Path, operation: Callable[[Server], Awaitable[T]], *, home: str | None = None, timeout: int = 25
+) -> T:
     """Initialize a private server for a blocking call outside the GTK thread."""
 
     async def request() -> T:
-        async with asyncio.timeout(timeout), app_server(cwd) as server:
+        async with asyncio.timeout(timeout), app_server(cwd, home) as server:
             await server.call(
                 requests.initialize(
                     clientInfo=dict(name="atowm", version="1"),
