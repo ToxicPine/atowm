@@ -18,7 +18,7 @@ The flake exports the default package, `overlays.default` and `lib.mkPackage pkg
 
 ## Keyboard shortcuts
 
-[The Nix catalogue](keybindings.nix) resolves [user overrides](../docs/keybindings.md) into Sway commands and labels for the session. Add actions there and reference their names in [keyboard help](src/atowm/ui/shortcuts.py). Native commands run in Sway. Shell actions use the existing `nop atowm-…` binding events and focus queue. The package ships the common Sway settings separately so installed and nested sessions can each include exactly one keymap.
+[The Nix catalogue](keybindings.nix) resolves [user overrides](../docs/keybindings.md) into Sway commands and labels for the session. Define window manager actions there and host window controls in [Nested’s catalogue](../nested/keybindings.nix). Both use the same conflict checks and [keyboard help](src/atowm/ui/shortcuts.py). Native commands run in Sway. Shell actions use the existing `nop atowm-…` binding events and focus queue. The package ships the common Sway settings separately so installed and nested sessions can each include exactly one keymap.
 
 ## Dialogs
 

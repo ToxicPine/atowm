@@ -19,9 +19,9 @@ Rebuild and launch **atowm Nested** from GNOME, KDE Plasma or another Wayland de
 
 Focus the window and press **Super+Return** for a terminal, **Super+N** for a project or **Super+/** for help. Close the window or press **Super+Shift+E** to exit.
 
-Press **Super+Shift+F** to make the whole nested desktop fullscreen. Press it again to return to the window. **Super+F** still toggles fullscreen for the focused app inside Nested.
+Press **Super+Shift+F** to make the whole nested desktop fullscreen. Press it again to return to the window. **Super+F** still toggles fullscreen for the focused app inside Nested. Keyboard help lists the host window controls under **Nested window**.
 
-The [keybinding configuration](../docs/keybindings.md#holds-and-nested-sessions) also applies to the nested package. If the host reserves a Super shortcut, add **Alt**. For example, **Super+Alt+N** opens the project picker on GNOME. If the host captures a bare **Super** hold, use **Super+Alt+G** to show workspace numbers.
+The [keybinding configuration](../docs/keybindings.md#nested-sessions) also applies to the nested package. If the host reserves a Super shortcut, add **Alt**. For example, **Super+Alt+N** opens the project picker on GNOME. If the host captures a bare **Super** hold, use **Super+Alt+G** to show workspace numbers.
 
 Switch keyboard layouts on the host. Nested Sway and its apps follow the host’s Wayland keymap and active layout, including changes made while the window is open. If the host supplies only raw keycodes, the session uses the default XKB layout.
 
