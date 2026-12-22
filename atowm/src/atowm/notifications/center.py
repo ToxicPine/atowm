@@ -22,19 +22,13 @@ class Notifications:
         self.feed = Feed(policy, self.bus.closed)
         self.previews = Previews(ui.catalogue, self.feed, self.open, lambda: ui.focused_monitor)
 
-    def update_count(self) -> None:
-        self.ui.bars.unread(
-            sum(not item.read and not item.transient for item in self.feed.history.values())
-        )
-
     def changed(self) -> None:
-        self.update_count()
         if isinstance(self.ui.prompt, Inbox):
             self.ui.prompt.refresh()
         self.previews.render()
 
     def push(self, item: Notice, replace: int = 0) -> int:
-        preview = not self.ui.system.quiet
+        preview = not self.feed.quiet.current
         ident = self.feed.push(item, replace, preview)
         if item.transient and not preview and not isinstance(self.ui.prompt, Inbox):
             self.feed.remove(ident, 1)
@@ -63,8 +57,7 @@ class Notifications:
     def acknowledge(self, task: Task) -> None:
         for item in self.feed.history.values():
             if item.task == task.id:
-                item.read = True
-                self.feed.hide(item.id)
+                self.feed.mark_read(item)
                 self.changed()
                 break
 
@@ -77,7 +70,6 @@ class Notifications:
         for item in list(self.feed.history.values()):
             if item.transient and item.id not in self.feed.queue:
                 self.feed.remove(item.id, 1)
-        self.update_count()
 
     def withdraw(self, ident: int) -> bool:
         item = self.feed.history.get(ident)

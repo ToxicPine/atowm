@@ -4421,7 +4421,9 @@ def exercise_displays() -> None:
     sway.command("output HEADLESS-1 position 0 0")
     bars = shell.bars
     primary = bars.views[first]
-    bars.unread(2)
+    feed = shell.notifications.feed
+    before = feed.unread.current
+    notice = feed.push(Notice("Build", "Complete", "", internal=True), preview=False)
     sway.command("create_output")
     pump(lambda: display.get_n_monitors() == 2, "No second monitor")
     second = display.get_monitor(1)
@@ -4429,11 +4431,11 @@ def exercise_displays() -> None:
     pump(lambda: second in bars.views, "No status bar on the new output")
     secondary = bars.views[second]
     for bar in (primary, secondary):
-        assert bar.bell.unread and "2 unread" in (bar.inbox.get_tooltip_text() or "")
-    shell.notifications.update_count()
+        assert bar.bell.unread and f"{before + 1} unread" in (bar.inbox.get_tooltip_text() or "")
+    feed.remove(notice)
     for bar in (primary, secondary):
-        assert bar.bell.unread == bool(bars.count)
-        assert f"{bars.count} unread" in (bar.inbox.get_tooltip_text() or "")
+        assert bar.bell.unread == bool(before)
+        assert f"{before} unread" in (bar.inbox.get_tooltip_text() or "")
     shell.system.capture.publish(Ready(frozenset([Source.MIC])))
     assert primary.lamps[Source.MIC].active and secondary.lamps[Source.MIC].active
     shell.system.capture.publish(Failed("PipeWire unavailable"))
@@ -4472,9 +4474,11 @@ def exercise_displays() -> None:
     assert notice.id not in feed.history and notice.id not in feed.queue
     assert primary.network.name.get_text() == secondary.network.name.get_text() == "Offline"
     assert primary.network.name.get_tooltip_text() == "Offline"
-    with patch.object(shell.system, "quiet", True):
-        link.publish(Failed("Service unavailable"))
-        assert feed.serial == before + 2 and feed.serial not in feed.history
+    feed.quiet.publish(True)
+    assert primary.bell.quiet and secondary.bell.quiet
+    link.publish(Failed("Service unavailable"))
+    assert feed.serial == before + 2 and feed.serial not in feed.history
+    feed.quiet.publish(False)
     link.publish(original_link)
     # The headless PipeWire reconnect loop must not clear simulated capture
     # while these checks pump GTK for device changes and Waterfall events.
@@ -5105,7 +5109,7 @@ def exercise_notifications() -> None:
             center.remove(ident)
     first = send("One", "-t", "350")
     pump(lambda: not stack.window.get_visible(), "Timer did not hide preview")
-    assert first in feed.history and shell.bars.count == 1
+    assert first in feed.history and feed.unread.current == 1
     a = send("Two")
     b = send("Three", body="First line\nSecond line\nThird line")
     c = send("Four")

@@ -31,7 +31,6 @@ class SystemState:
         # Slow DDC and service timeouts cannot occupy the shell's action pool.
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="status")
         self.stopped = False
-        self.quiet = False
         self.battery = BatteryMonitor() if battery else None
         self.capture = State[frozenset[Source]]()
         self.controls = {

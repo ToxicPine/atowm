@@ -13,6 +13,7 @@ from atowm_common.colors import rgb
 from atowm import integrations
 from atowm.keybindings import DEFAULTS, Keybindings
 from atowm.model import Catalogue
+from atowm.notifications.feed import Feed
 from atowm.reading import Failed, Reading, Unavailable
 from atowm.session import outputs
 from atowm.session.ssh import Connection as SSHConnection
@@ -246,13 +247,19 @@ class TopBar:
         self.controls.set_tooltip_text(self.keys.hint("controls", "System controls") + issue)
         self.controls.get_accessible().set_description(issue.strip())
 
-    def unread(self, count: int, quiet: bool) -> None:
-        self.bell.update(bool(count), quiet)
-        tip = self.keys.hint("inbox", f"Notifications  ·  {count} unread")
-        if quiet:
-            tip += "  ·  Do Not Disturb"
-        self.inbox.set_tooltip_text(tip)
-        self.inbox.get_accessible().set_name(tip)
+    def bind_notifications(self, feed: Feed) -> None:
+        def update(_: object) -> None:
+            count, quiet = feed.unread.current, feed.quiet.current
+            self.bell.update(bool(count), quiet)
+            tip = self.keys.hint("inbox", f"Notifications  ·  {count} unread")
+            if quiet:
+                tip += "  ·  Do Not Disturb"
+            self.inbox.set_tooltip_text(tip)
+            self.inbox.get_accessible().set_name(tip)
+
+        for source in (feed.unread, feed.quiet):
+            detach = source.subscribe(update)
+            self.window.connect("destroy", lambda _, detach=detach: detach())
 
     def set_time(self, now: time.struct_time) -> None:
         if self.clock is None:
@@ -278,6 +285,7 @@ class TopBars:
         self,
         catalogue: Catalogue,
         system: SystemState,
+        notifications: Feed,
         action: Callable[[str, Gdk.Monitor], None],
         status_items: Iterable[str],
         *,
@@ -291,7 +299,7 @@ class TopBars:
         self.action = action
         self.views: dict[Gdk.Monitor, TopBar] = {}
         self.servers: dict[Gdk.Monitor, SSHConnection] = {}
-        self.count = 0
+        self.notifications = notifications
         self.timer = 0
         self.items = integrations.load(status_items, self.items_changed, keys)
         # Each lamp combines PipeWire, direct recorders and optional integrations.
@@ -314,7 +322,7 @@ class TopBars:
             )
             bar.inbox.connect("clicked", lambda _, target: self.action("inbox", target), monitor)
             bar.controls.connect("clicked", lambda _, target: self.action("controls", target), monitor)
-            bar.unread(self.count, self.system.quiet)
+            bar.bind_notifications(self.notifications)
             if bar.battery is not None and self.system.battery is not None:
                 bar.battery.connect("clicked", lambda _, target: self.action("power", target), monitor)
                 detach_battery = self.system.battery.subscribe(bar.set_battery)
@@ -335,11 +343,6 @@ class TopBars:
         self.servers = servers
         for monitor, bar in self.views.items():
             bar.server.display(self.servers.get(monitor))
-
-    def unread(self, count: int) -> None:
-        self.count = count
-        for bar in self.views.values():
-            bar.unread(count, self.system.quiet)
 
     def render_indicators(self, bar: TopBar) -> None:
         capture, recorder = self.system.capture.current, self.system.recorder.current
