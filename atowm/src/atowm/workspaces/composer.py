@@ -28,7 +28,8 @@ from atowm.ui.widgets import (
     selection_index,
     set_class,
 )
-from atowm.workspaces.action import COMMANDS, TOKEN, Plan, bridge, infer, prepare
+from atowm.workspaces.action import COMMANDS, TOKEN, Plan, infer, prepare
+from atowm.workspaces.action_server import bridge
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -61,7 +62,9 @@ class TakeAction(Overlay):
         self.editor.set_pixels_inside_wrap(2)
         self.editor.set_pixels_below_lines(2)
         self.buffer = self.editor.get_buffer()
-        self.token = self.buffer.create_tag("token", foreground=COLORS["info"])
+        self.token = self.buffer.create_tag(
+            "token", foreground=COLORS["textStrong"], weight=Pango.Weight.BOLD
+        )
         self.editor.connect_after("draw", self.draw_hint)
         self.buffer.connect("changed", self.changed)
         self.buffer.connect("notify::cursor-position", self.suggest)
@@ -81,7 +84,7 @@ class TakeAction(Overlay):
         self.body.add(fields)
 
         summary = TextLines("summary")
-        self.status = clipped_label("Codex", "status", 1)
+        self.status = clipped_label("Folder", "status", 1)
         self.path = clipped_label(short_path(str(self.current)), "destination", 1)
         self.path.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         summary.add(self.status)
@@ -135,8 +138,8 @@ class TakeAction(Overlay):
         self.start.set_sensitive(bool(text.strip()))
         self.dismissed = False
         self.buffer.remove_tag(self.token, *self.buffer.get_bounds())
-        for match in re.finditer(r"(?<!\S)(?:\$[\w.-]+|/[a-z]+)(?=\s|$)", text):
-            if match[0].startswith("$") or match[0] in COMMANDS:
+        for match in re.finditer(r"(?<!\S)(?:\$[\w.-]*|/[a-z]*)(?=\s|$)", text):
+            if match[0].startswith("$") or any(word.startswith(match[0]) for word in COMMANDS):
                 self.buffer.apply_tag(
                     self.token,
                     self.buffer.get_iter_at_offset(match.start()),
@@ -147,12 +150,12 @@ class TakeAction(Overlay):
             TOKEN.fullmatch(text.strip()) and (self.matches or text.strip() in ("/", "$"))
         ):
             self.path.set_text(short_path(str(self.current)))
-            self.status.set_text("Codex")
+            self.status.set_text("Folder")
         else:
             # Keep the last verified location visible while the draft changes,
             # including when a skill picker opens midway through a request.
-            if not self.path.get_text() or self.status.get_text() == "Codex":
-                self.status.set_text("Codex  ·  Checking location…")
+            if not self.path.get_text() or self.status.get_text() == "Folder":
+                self.status.set_text("Checking location…")
             self.timer = GLib.timeout_add(420, self.analyze)
 
     def analyze(self) -> None:
@@ -178,7 +181,7 @@ class TakeAction(Overlay):
                 self.status.set_text(str(error))
                 self.path.set_text("")
                 return
-            self.status.set_text(f"Codex  ·  {self.plan.detail}")
+            self.status.set_text(self.plan.detail)
             self.path.set_text(short_path(str(self.plan.folder)))
             self.suggest()
 
@@ -290,7 +293,7 @@ class TakeAction(Overlay):
     def notify_error(self, title: str, detail: str) -> None:
         self.start.set_label("Start")
         if not self.plan:
-            self.status.set_text("Codex")
+            self.status.set_text("Folder")
         super().notify_error(title, detail)
 
     def submit(self, *_: object) -> None:
