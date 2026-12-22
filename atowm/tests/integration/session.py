@@ -5225,13 +5225,14 @@ def exercise_notifications() -> None:
         assert pos and 9 <= pos[0] <= dismiss_at[0] - button.get_allocated_width()
         assert row.dismiss.translate_coordinates(row, 0, 0) == dismiss_at
 
+    # Keep the Sway checks at the edges, without wtype's fixed delays for each action.
     for button in reversed(buttons):
-        keys(*back)
+        send_key(dialog.window, Gdk.KEY_ISO_Left_Tab)
         check_action_focus(button)
     keys(*back)
     assert dialog.window.get_focus() == dialog.entry
     for button in buttons:
-        keys("-k", "Tab")
+        send_key(dialog.window, Gdk.KEY_Tab)
         check_action_focus(button)
     with patch.object(center, "invoke") as invoke:
         keys("-k", "Return")
