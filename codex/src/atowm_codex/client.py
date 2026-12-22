@@ -101,7 +101,7 @@ async def relay(ui: Connection, stream: socket.socket, emit: Callable[[Message],
                     task.cancel()
     finally:
         if hooks.turn:
-            hooks.event("Interrupted")
+            hooks.event("Interrupt")
 
 
 async def remote(host: Target, path: str, emit: Callable[[Message], object]) -> int:
@@ -133,7 +133,7 @@ def local_argv() -> list[str]:
         argv.extend(
             [
                 "-c",
-                f'hooks.{event}=[{{hooks=[{{type="command",command="atowm-codex-hook",timeout=4}}]}}]',
+                f'hooks.{event}=[{{hooks=[{{type="command",command="atowm-codex-hook",timeout=3}}]}}]',
             ]
         )
     return argv

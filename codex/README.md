@@ -16,7 +16,7 @@ Run `atowm-codex login` for local authentication. Without an SSH destination
 or workspace grant the wrapper executes the packaged CLI with your arguments.
 Inside a local workspace it adds per-launch command hooks and uses
 `--no-daemon` so another session cannot inherit the event channel. Review
-and trust the four `atowm-codex-hook` entries in Codex's `/hooks` menu if
+and trust the five `atowm-codex-hook` entries in Codex's `/hooks` menu if
 prompted. Existing Codex configuration and hooks stay in place.
 
 ## SSH host
@@ -61,7 +61,8 @@ Inspect startup failures with `journalctl --user -u atowm-codex`.
 
 The controlling window reports the first prompt as the title (up to 72
 characters), starts the timer on submission and requests attention for
-approvals. A stop hook or successful remote turn reports completion.
+approvals. Interrupting a turn clears attention and stops the timer.
+A stop hook or successful remote turn reports completion.
 The remote observer also follows explicit thread renames, failures and
 interruptions. It tracks turns started by this client in saved, top-level
 conversations. Temporary title generation and subagents cannot replace

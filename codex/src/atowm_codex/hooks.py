@@ -11,7 +11,7 @@ from uuid import UUID
 from atowm_common import DEFAULT_TERMINAL
 from atowm_tools.ipc import request
 
-EVENTS = ("UserPromptSubmit", "PermissionRequest", "PostToolUse", "Stop")
+EVENTS = ("UserPromptSubmit", "PermissionRequest", "PostToolUse", "Stop", "Interrupt")
 APPROVALS = {
     "item/commandExecution/requestApproval",
     "item/fileChange/requestApproval",
@@ -92,13 +92,13 @@ class Reports:
             if kind == "PermissionRequest":
                 self.waiting = True
                 self.send("attention", value="Codex needs your input.")
-            elif kind in ("PostToolUse", "Stop", "Failed", "Interrupted"):
+            elif kind in ("PostToolUse", "Stop", "Failed", "Interrupt"):
                 if self.waiting:
                     self.send("ack")
                     self.waiting = False
                 if kind != "PostToolUse":
                     self.turn = ""
-                    self.send({"Stop": "complete", "Failed": "failed", "Interrupted": "stopped"}[kind])
+                    self.send({"Stop": "complete", "Failed": "failed", "Interrupt": "stopped"}[kind])
 
     def close(self) -> None:
         if self.waiting:
@@ -154,7 +154,7 @@ class AppServerHooks:
                         self.event("Rename", name)
                     case "turn/completed", {"turn": {"id": turn, "status": status}} if turn == self.turn:
                         self.event(
-                            {"completed": "Stop", "interrupted": "Interrupted"}.get(status, "Failed")
+                            {"completed": "Stop", "interrupted": "Interrupt"}.get(status, "Failed")
                         )
                         self.turn = ""
                         self.waiting.clear()

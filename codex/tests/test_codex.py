@@ -108,6 +108,11 @@ class Hooks(unittest.TestCase):
                 send.assert_any_call(
                     "remember", cwd=folder, command=["kitty", "--", "atowm-codex", "resume", session]
                 )
+                for kind in ("PermissionRequest", "Interrupt"):
+                    report.handle(dict(session_id=session, turn_id="t", hook_event_name=kind))
+                self.assertEqual(
+                    [c.args[0] for c in send.call_args_list[-3:]], ["attention", "ack", "stopped"]
+                )
             receiver.setblocking(False)
             with self.assertRaises(BlockingIOError):
                 receiver.recv(1)
@@ -168,7 +173,7 @@ class SharedServer(unittest.IsolatedAsyncioTestCase):
                     result = await rpc(client, 2, "hooks/list", cwds=[root])
                     commands = [h.get("command") for h in result["data"][0]["hooks"]]
                     self.assertIn("echo existing", commands, result)
-                    self.assertEqual(commands.count("atowm-codex-hook"), 4, result)
+                    self.assertEqual(commands.count("atowm-codex-hook"), 5, result)
                     self.assertEqual(config.read_text(), saved)
 
     async def test_simultaneous_directories_and_stale_socket(self) -> None:
