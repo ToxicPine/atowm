@@ -2,7 +2,8 @@
 
 The other computer only needs SSH. It can run any operating system. The
 local app launcher and workspace shortcuts work without installing atowm
-there. The optional Linux package adds remote app discovery and VNC windows.
+there. The optional package for Linux and macOS adds remote app discovery and
+VNC windows.
 
 Press **Super+N**, type `ssh://dev/home/sam/project` and press **Enter**.
 The workspace starts empty unless you set a [remote layout](controllers.md#workspace-presets).
@@ -130,7 +131,7 @@ pending zmx closes can reuse it.
 A green icon means SSH authenticated. An SSH-only host can show green
 while the launcher offers just your local SSH-capable apps.
 
-## Optional Linux support for remote apps
+## Optional support for remote apps
 
 - On the remote Linux machine, install the [remote package](../remote) from
   the same revision. From the repository root, run `nix profile add .#remote`.
@@ -145,6 +146,28 @@ while the launcher offers just your local SSH-capable apps.
   administrator about [user lingering](https://man7.org/linux/man-pages/man1/loginctl.1.html).
   The remote user manager must stay alive to keep apps running across a long
   disconnect. atowm leaves that policy alone.
+
+### On a Mac
+
+Run `nix profile add .#remote` on an Apple silicon Mac with **Remote Login**
+turned on in System Settings. atowm recognizes macOS by itself. The launcher
+lists the Mac's applications, and each opens in a window of its own here.
+
+- **Someone has to be logged in on the Mac's screen**, as the same user. macOS
+  shows no windows to SSH alone. The screen can be locked afterwards.
+- **Allow two permissions on the Mac**, Accessibility and Screen Recording, for
+  **Wawona App Bridge** under Privacy & Security. The first launch asks for them,
+  and the launcher reports what's missing. macOS asks for the second again about
+  once a month, and for both after an update of the package.
+- **An app that is already open there starts a second copy**, so the windows on
+  the Mac's own screen stay put. The copy quits with its last window. A few apps
+  refuse to run twice.
+- **Alt is ⌘ and Super is ⌥**, as on a [Mac running atowm](macos.md#keys).
+- **The app's menus appear in a second row of the top bar** while it's focused.
+  They go blank during an outage and return with the connection.
+
+Both computers share clipboard text like any other remote app. If the display
+on the Mac fails, the app and its unsaved work stay open on the Mac's screen.
 
 ## Choose where the app runs
 
@@ -439,7 +462,8 @@ in the background until the picture returns or the host confirms the app ended.
 ## What runs on the server
 
 SSH starts `atowm-remote` on demand. For a new app it asks systemd to start
-a private headless Sway display with a separate session bus. The helper
+a private headless Sway display with a separate session bus. On a Mac, launchd
+starts the display in the login session instead. The helper
 records the launch result, then hands the same SSH connection to VNC.
 If the display takes more than ten seconds to appear, or an older helper
 only acknowledges the launch, the viewer attaches separately. Only the
