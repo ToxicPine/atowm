@@ -1,6 +1,7 @@
 """Cairo glyphs in logical pixels. GTK owns foreground, state and opacity."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import lru_cache, partial
 from math import cos, pi, sin, tau
@@ -14,6 +15,8 @@ from atowm.ui.bindings import Gdk, Gtk
 
 # Leave room around 16px symbols for badges and glows. Buttons own their hit targets.
 STATUS_GRID = 24
+# The space between a status icon and a mark on top of it.
+MARK_GAP = 1.1
 
 
 class IconSize(NamedTuple):
@@ -254,17 +257,36 @@ def _muted_mic(cr: cairo.Context) -> None:
     cross(cr, 2)
 
 
+@contextmanager
+def marked(cr: cairo.Context) -> Iterator[None]:
+    """Draw an icon and its status marks. Each mark cuts a gap in the icon, not in the bar."""
+    cr.push_group()
+    yield
+    cr.pop_group_to_source()
+    cr.paint()
+
+
+def draw_status_dot(cr: cairo.Context) -> None:
+    """Mark something new at the top right of a status icon."""
+    cr.set_source_rgb(*rgb("primaryHighlight"))
+    cr.set_operator(cairo.Operator.DEST_OUT)
+    cr.arc(5, -5, 3.1 + MARK_GAP, 0, tau)
+    cr.fill()
+    cr.set_operator(cairo.Operator.OVER)
+    cr.arc(5, -5, 3.1, 0, tau)
+    cr.fill()
+
+
 def draw_status_slash(cr: cairo.Context) -> None:
-    """Use the glyph's current color, with a narrow gap at each crossing."""
+    """Use the glyph's current color."""
     cr.save()
     cr.set_line_cap(cairo.LineCap.ROUND)
     cr.move_to(-8, -8)
     cr.line_to(8, 8)
-    cr.save()
-    cr.set_line_width(4)
-    cr.set_source_rgb(*rgb("canvas"))
+    cr.set_operator(cairo.Operator.DEST_OUT)
+    cr.set_line_width(1.8 + 2 * MARK_GAP)
     cr.stroke_preserve()
-    cr.restore()
+    cr.set_operator(cairo.Operator.OVER)
     cr.set_line_width(1.8)
     cr.stroke()
     cr.restore()
