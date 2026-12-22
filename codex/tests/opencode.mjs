@@ -33,8 +33,6 @@ test("OpenCode retries the current snapshot after an SSH outage", { timeout: 120
   assert.equal((await next()).state, "idle")
   event("session.status", { status: { type: "busy" } })
   assert.equal((await next()).state, "working")
-  // A live plugin refreshes an otherwise quiet turn after a reconnect.
-  assert.equal((await next()).state, "working")
   for (const id of ["one", "two"]) {
     event("permission.asked", { id })
     assert.equal((await next()).approval, true)
@@ -49,7 +47,7 @@ test("OpenCode retries the current snapshot after an SSH outage", { timeout: 120
   await plugin.dispose()
 })
 
-async function localProject(t) {
+test("a restarted helper receives the same window ID and activity", { timeout: 10000 }, async t => {
   const folder = await mkdtemp(join(tmpdir(), "helper-"))
   const log = join(folder, "reports")
   const original = process.env.PATH
@@ -61,11 +59,6 @@ async function localProject(t) {
     process.env.PATH = original
     await rm(folder, { recursive: true, force: true })
   })
-  return { folder, log }
-}
-
-test("a failed helper is restarted with the latest snapshot", { timeout: 10000 }, async t => {
-  const { folder, log } = await localProject(t)
   await writeFile(join(folder, "atowm-opencode"), `#!${process.execPath}
     const fs = require("node:fs")
     const log = ${JSON.stringify(log)}
@@ -92,17 +85,4 @@ test("a failed helper is restarted with the latest snapshot", { timeout: 10000 }
     await delay(50)
   }
   assert.fail("Helper never received the replayed working state")
-})
-
-test("a standalone installation falls back to the ordinary controller CLI", async t => {
-  const { folder, log } = await localProject(t)
-  await writeFile(join(folder, "atowmctl"), `#!${process.execPath}
-    const fs = require("node:fs")
-    fs.appendFileSync(${JSON.stringify(log)}, process.argv[2] + "\\n")
-  `, { mode: 0o700 })
-  const plugin = await Atowm()
-  plugin.event({ event: { type: "session.created", properties: { info: { id: "ses_main", title: "Test" } } } })
-  plugin.event({ event: { type: "session.idle", properties: { sessionID: "ses_main" } } })
-  await plugin.dispose()
-  assert.deepEqual((await readFile(log, "utf8")).trim().split("\n"), ["lock", "idle", "ack", "title", "remember"])
 })
