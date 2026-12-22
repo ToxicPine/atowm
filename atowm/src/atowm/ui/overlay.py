@@ -7,6 +7,7 @@ from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
 import cairo
+from atowm_common.gtk import wrap_body
 from atowm_common.projects import DirectoryError
 
 from atowm.keybindings import Rows
@@ -18,7 +19,10 @@ from atowm.ui.motion import ENTER, EXIT, FEEDBACK, RESIZE, Transition, ease_in, 
 from atowm.ui.widgets import (
     SHORTCUTS,
     KeyHints,
+    TextLines,
     box,
+    button,
+    label,
     optical_label,
     position_text,
     search_entry,
@@ -140,13 +144,51 @@ class Overlay:
         focus.grab_focus()
         self.transition.play(1, ENTER if enabled(self.ui.catalogue) else 0)
 
-    def confirmation_focus(self, cancel: Gtk.Button, confirm: Gtk.Button) -> None:
+    def confirmation(
+        self,
+        question: str,
+        details: Iterable[str],
+        action: str,
+        accept: Callable[[Gtk.Button], object],
+        back: Callable[[Gtk.Button], object] | None = None,
+    ) -> Gtk.Box:
+        page = box(True)
+        lines = TextLines("fields")
+        self.question = label(question, "taskTitle")
+        wrap_body(self.question)
+        lines.add(self.question)
+        for detail in details:
+            line = label(detail, "path")
+            wrap_body(line)
+            lines.add(line)
+        page.add(lines)
+        buttons = box(spacing=8, style="actions")
+        escape = "Back" if back else "Cancel"
+        buttons.pack_start(KeyHints(("Tab", "Move"), ("Esc", escape), clip=True), True, True, 0)
+        self.cancel = button("Cancel", back or self.dismiss, style="secondary")
+        self.confirm = button(action, accept, style="primary")
+        buttons.add(self.cancel)
+        buttons.add(self.confirm)
+        page.add(buttons)
+
         # Keep the safe default visible even when the dialog opens from a click.
         def changed(_: Gtk.Window, focus: Gtk.Widget | None) -> None:
-            for control in (cancel, confirm):
+            for control in (self.cancel, self.confirm):
                 set_class(control, "current-field", focus is control)
 
         self.window.connect("set-focus", changed)
+        return page
+
+    def confirmation_key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
+        key = event.keyval
+        if key == Gdk.KEY_Escape:
+            self.cancel.clicked()
+            return True
+        if not event.state & SHORTCUTS and key in (Gdk.KEY_Left, Gdk.KEY_Right):
+            (self.cancel if key == Gdk.KEY_Left else self.confirm).grab_focus()
+            return True
+        # Bypass list shortcuts while a confirmation owns the dialog.
+        return Overlay.key(self, win, event)
 
     def tab_order(self) -> Iterable[Gtk.Widget | None]:
         return self.focus_order
@@ -194,7 +236,12 @@ class Overlay:
             if focus.is_sensitive():
                 focus.clicked()
             return True
-        if self.search and focus != self.search and chr(Gdk.keyval_to_unicode(key)).isprintable():
+        if (
+            self.search
+            and self.search.get_mapped()
+            and focus != self.search
+            and chr(Gdk.keyval_to_unicode(key)).isprintable()
+        ):
             # Let GTK deliver the original character at the existing insertion point.
             self.search.grab_focus_without_selecting()
         return False
@@ -433,12 +480,11 @@ class SearchOverlay(Overlay):
         self.body.add(self.fields)
         self.details = box(spacing=12)
         self.body.add(self.details)
-        footer = box(spacing=12, style="actions")
+        footer = self.footer = box(spacing=12, style="actions")
         self.bindings = hints
         self.hints = KeyHints(*hints, clip=True)
         footer.pack_start(self.hints, True, True, 0)
-        self.escape = KeyHints(("Esc", "Close"))
-        footer.add(self.escape)
+        footer.add(KeyHints(("Esc", "Close")))
         self.position = optical_label("", "position")
         self.header.add(self.position)
         self.body.add(footer)

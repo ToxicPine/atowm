@@ -8,7 +8,6 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from atowm_common.gtk import wrap_body
 from atowm_common.projects import check_directory
 
 from atowm.model import Launch, Task, remote_project
@@ -16,7 +15,7 @@ from atowm.projects import short_path
 from atowm.ui.bindings import Gdk, Gtk, Pango
 from atowm.ui.overlay import Overlay
 from atowm.ui.picker import Picker
-from atowm.ui.widgets import KeyHints, TextLines, box, button, label
+from atowm.ui.widgets import TextLines, button, label
 from atowm.workspaces.activity import WorkspaceRow
 
 if TYPE_CHECKING:
@@ -171,32 +170,19 @@ class ConfirmClose(Overlay):
     def __init__(self, ui: Shell, task: Task) -> None:
         super().__init__(ui, "Close workspace", "atowm-close", ui.clear_prompt)
         self.task = task
-        body = TextLines("fields")
-        body.add(label("Close every window here? Unsaved work may be lost."))
+        details = ["Unsaved work may be lost."]
         if task.remote:
-            body.add(label("This also closes remote windows in this workspace.", "path"))
+            details.append("This also closes remote windows in this workspace.")
         if ui.keys.first("history") and any(e.origin == task.id for e in ui.catalogue.history):
-            body.add(label("You can reopen this workspace from History.", "path"))
-        for line in body.get_children():
-            if isinstance(line, Gtk.Label):
-                wrap_body(line)
-        self.body.add(body)
-        footer = box(spacing=8, style="actions")
-        footer.pack_start(KeyHints(("Tab", "Move"), ("Esc", "Cancel"), clip=True), True, True, 0)
-        self.cancel = button("Cancel", self.dismiss, style="secondary")
-        footer.add(self.cancel)
-        self.confirm = button("Close workspace", self.accept, style="primary")
-        footer.add(self.confirm)
-        self.body.add(footer)
+            details.append("You can reopen this workspace from History.")
+        self.body.add(
+            self.confirmation("Close every window here?", details, "Close workspace", self.accept)
+        )
         self.focus_order = (self.cancel, self.confirm)
-        self.confirmation_focus(self.cancel, self.confirm)
         self.show(self.cancel)
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
-        if event.keyval in (Gdk.KEY_Left, Gdk.KEY_Right):
-            (self.cancel if event.keyval == Gdk.KEY_Left else self.confirm).grab_focus()
-            return True
-        return super().key(win, event)
+        return self.confirmation_key(win, event)
 
     def accept(self, *_: object) -> None:
         def close() -> None:

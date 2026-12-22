@@ -15,9 +15,7 @@ from atowm.ui.widgets import (
     SHIFT,
     SHORTCUTS,
     KeyHints,
-    TextLines,
     box,
-    button,
     clipped_label,
     label,
     selection_index,
@@ -65,21 +63,8 @@ class SessionMenu(Overlay):
         footer.add(KeyHints(("Esc", "Close")))
         self.menu.add(footer)
 
-        self.review = box(True)
+        self.review = self.confirmation("", ("Unsaved work may be lost.",), "", self.accept, self.back)
         self.stack.add(self.review)
-        lines = TextLines("fields")
-        self.question = label("", "taskTitle")
-        lines.add(self.question)
-        lines.add(label("Unsaved work may be lost.", "path"))
-        self.review.add(lines)
-        buttons = box(spacing=8, style="actions")
-        buttons.pack_start(KeyHints(("Tab", "Move"), ("Esc", "Back"), clip=True), True, True, 0)
-        self.cancel = button("Cancel", self.back, style="secondary")
-        self.confirm = button("", self.accept, style="primary")
-        buttons.add(self.cancel)
-        buttons.add(self.confirm)
-        self.review.add(buttons)
-        self.confirmation_focus(self.cancel, self.confirm)
         self.window.connect("set-focus", lambda _, focus: self.update_hints(focus))
         self.rows.connect("row-selected", lambda *_: self.update_hints(self.window.get_focus()))
 
@@ -179,17 +164,11 @@ class SessionMenu(Overlay):
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
         key = event.keyval
+        if self.pending:
+            return self.confirmation_key(win, event)
         digit = chr(Gdk.keyval_to_unicode(key))
         modifiers = event.state & (SHORTCUTS | SHIFT)
-        if modifiers and not (modifiers == ALT and not self.pending and "0" <= digit <= "9"):
-            return super().key(win, event)
-        if self.pending:
-            if key == Gdk.KEY_Escape:
-                self.back()
-                return True
-            if key in (Gdk.KEY_Left, Gdk.KEY_Right):
-                (self.cancel if key == Gdk.KEY_Left else self.confirm).grab_focus()
-                return True
+        if modifiers and not (modifiers == ALT and "0" <= digit <= "9"):
             return super().key(win, event)
         # Keep bare digits and the keypad working for practiced users.
         if "0" <= digit <= "9":

@@ -142,10 +142,20 @@ def exercise_clipboard() -> None:
     keys(*pause)
     copy(b"after pause")
     assert all(clip.data != b"not retained" for clip in history.items)
-    keys("-M", "ctrl", "-M", "shift", "-k", "Delete", "-m", "shift", "-m", "ctrl")
-    assert dialog.confirm and history.items
+    clear = ("-M", "ctrl", "-M", "shift", "-k", "Delete", "-m", "shift", "-m", "ctrl")
+    keys("after", "-k", "Tab", *clear)
+    assert dialog.review.get_mapped() and dialog.window.get_focus() == dialog.cancel
+    assert dialog.body.get_allocated_width() == 480
+    copy(b"while reviewing")
     keys("-k", "Return")
+    assert history.items and dialog.entry.get_text() == "after" and dialog.chosen
+    assert dialog.window.get_focus() == dialog.chosen.restore
+    keys(*clear, "-k", "Right", "-k", "Escape")
+    assert history.items and not dialog.review.get_visible()
+    keys(*clear, "-k", "Tab", "-k", "Return")
     assert not history.items and not dialog.matches and not dialog.chosen
+    assert dialog.window.get_focus() == dialog.entry and dialog.body.get_allocated_width() == 720
+    assert subprocess.check_output(["wl-paste", "-n"]) == b"while reviewing"
     keys(*shortcut)
     pump(lambda: shell.prompt is None, "Clipboard shortcut did not toggle")
     # Scrolling a preview must leave both the selected clip and search focus intact.

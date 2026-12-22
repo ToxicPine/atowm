@@ -185,7 +185,18 @@ class ClipboardDialog(Picker[Clip]):
         self.bindings = (("↑↓", "Select"), ("Enter", "Restore"), ("Tab", "Actions"))
         self.history = history
         self.chosen: ClipRow | None = None
-        self.confirm = False
+        self.previous_focus: Gtk.Widget | None = None
+        self.review = self.confirmation(
+            "Clear clipboard history?",
+            ("This removes all saved clips, including pins.",),
+            "Clear history",
+            self.clear_history,
+            self.back,
+        )
+        self.body.add(self.review)
+        self.review.show_all()
+        self.review.set_no_show_all(True)
+        self.review.hide()
         # Under list pressure, allocate the whole expanded preview before scrolling.
         viewport = self.rows.get_parent()
         assert isinstance(viewport, Gtk.Viewport)
@@ -201,12 +212,9 @@ class ClipboardDialog(Picker[Clip]):
 
     def caption_state(self) -> None:
         self.heading.set_text("CLIPBOARD PAUSED" if self.history.paused else "CLIPBOARD")
-        self.escape.set_hints(("Esc", "Close"))
         self.update_hints()
 
     def update_hints(self) -> None:
-        if self.confirm:
-            return
         ctrl = []
         if self.chosen:
             ctrl.append(("Ctrl+P", "Unpin" if self.chosen.clip.pinned else "Pin"))
@@ -225,7 +233,7 @@ class ClipboardDialog(Picker[Clip]):
         return ClipRow(item)
 
     def filter(self, *_: object, preserve: bool = False) -> None:
-        if self.closing or self.busy:
+        if self.closing or self.busy or self.review.get_visible():
             return
         words = self.entry.get_text().casefold().split()
         items = self.history.items
@@ -277,15 +285,37 @@ class ClipboardDialog(Picker[Clip]):
                 "Could not restore clipboard", lambda: restore(clip), lambda _: None, lambda _: None
             )
 
+    def tab_order(self) -> tuple[Gtk.Widget | None, ...]:
+        return (self.cancel, self.confirm) if self.review.get_visible() else self.focus_order
+
+    def show_review(self, reviewing: bool) -> None:
+        self.compact = reviewing
+        self.fit_width()
+        for widget in (self.fields, self.position, self.footer):
+            widget.set_visible(not reviewing)
+        self.review.set_visible(reviewing)
+        self.close.set_tooltip_text("Close" if reviewing else "Close  ·  Esc")
+
+    def back(self, *_: object) -> None:
+        self.show_review(False)
+        self.refit()
+        # New offers may have evicted the focused clip during confirmation.
+        self.filter(preserve=True)
+        focus, self.previous_focus = self.previous_focus, None
+        if focus and focus != self.entry and focus.get_mapped() and focus.is_sensitive():
+            focus.grab_focus()
+        else:
+            self.entry.grab_focus_without_selecting()
+
+    def clear_history(self, *_: object) -> None:
+        self.history.clear()
+        self.previous_focus = None
+        self.back()
+
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
         key = event.keyval
-        if self.confirm:
-            if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
-                self.history.clear()
-                self.filter()
-            self.confirm = False
-            self.caption_state()
-            return True
+        if self.review.get_visible():
+            return self.confirmation_key(win, event)
         modifiers = event.state & (SHORTCUTS | SHIFT)
         if modifiers in (CTRL, CTRL | SHIFT):
             if self.chosen and self.chosen.preview and self.chosen.preview.scroll_key(key, BODY_LINE):
@@ -302,10 +332,9 @@ class ClipboardDialog(Picker[Clip]):
                     self.pin()
                 return True
             if key == Gdk.KEY_Delete and modifiers & SHIFT:
-                self.confirm = True
-                self.heading.set_text("CLEAR ALL CLIPS?")
-                self.hints.set_hints(("Enter", "Clear including pins"), ("Other key", "Cancel"))
-                self.escape.set_hints()
+                self.previous_focus = win.get_focus()
+                self.show_review(True)
+                self.cancel.grab_focus()
                 return True
         if key == Gdk.KEY_Delete and self.chosen and not modifiers:
             if win.get_focus() == self.entry and (

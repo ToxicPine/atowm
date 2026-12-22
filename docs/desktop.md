@@ -304,7 +304,7 @@ Press **Super+Shift+V**. Search for copied text, or for `image`, `link`, `code` 
 | Ctrl+P | Pin or unpin the selected entry |
 | Delete | Remove the selected entry. In search, it first edits selected text or text after the cursor |
 | Ctrl+Shift+P | Pause or resume recording. The title shows when history is paused |
-| Ctrl+Shift+Delete, then Enter | Clear everything, including pins |
+| Ctrl+Shift+Delete | Review clearing all clips, including pins. Cancel starts focused. Press Tab or →, then Enter to clear |
 
 History stays in memory, is shared across workspaces and ends with the session. Copying the same content again moves it to the top and keeps its pin. Pinned entries never expire but count toward both limits, so a new copy is skipped when pins leave no room. Deleting or clearing leaves the current clipboard untouched.
 
