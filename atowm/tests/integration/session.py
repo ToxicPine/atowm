@@ -712,11 +712,8 @@ def check_dividers(bar: TopBar) -> None:
     assert isinstance(divider, Gtk.Separator)
     assert divider.get_visible() == (network.get_visible() and server.get_visible())
     indicators = bar.lamps[Source.SCREEN].get_parent()
-    expected = [*bar.items.values(), bar.inbox, bar.controls, indicators, bar.keyboard]
-    if bar.battery is not None:
-        expected.append(bar.battery)
-    if bar.clock is not None:
-        expected.append(bar.clock)
+    expected = [*bar.items.values(), bar.inbox, bar.controls, indicators]
+    expected.extend(item for item in (bar.keyboard, bar.battery, bar.clock) if item is not None)
     assert right[::2] == expected
     assert len(right) == 2 * len(expected) - 1
     visible = [child for child in right if child.get_visible()]
@@ -805,6 +802,7 @@ def exercise_glyphs() -> None:
 def exercise_keyboard_layouts() -> None:
     ((monitor, bar),) = shell.bars.views.items()
     button = bar.keyboard
+    assert button is not None
     device = shell.system.keyboard
     shortcut = ("-M", "logo", "-M", "ctrl", "-k", "space", "-m", "ctrl", "-m", "logo")
     pump(lambda: isinstance(device.current, Absent), "Expected no layouts on the empty seat")
@@ -888,10 +886,14 @@ def exercise_topbar() -> None:
         {},
         shell.system.controls,
         options=BarOptions.from_settings(
-            {"clock": {"enable": False, "showDate": True}, "battery": {"enable": False}}
+            {
+                "clock": {"enable": False, "showDate": True},
+                "battery": {"enable": False},
+                "keyboard": {"enable": False},
+            }
         ),
     )
-    assert compact.clock is None and compact.battery is None
+    assert compact.clock is None and compact.battery is None and compact.keyboard is None
     compact.network.display(links.Link("Offline"), "", "")
     check_bar_spacing(compact)
     compact.window.destroy()

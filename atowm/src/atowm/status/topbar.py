@@ -32,6 +32,7 @@ from atowm.ui.widgets import box, label, set_class
 
 @dataclass(frozen=True, kw_only=True)
 class BarOptions:
+    keyboard_enabled: bool = True
     clock_enabled: bool = True
     show_clock_date: bool = False
     battery_enabled: bool = True
@@ -42,6 +43,7 @@ class BarOptions:
         clock = settings.get("clock", {})
         battery = settings.get("battery", {})
         return cls(
+            keyboard_enabled=settings.get("keyboard", {}).get("enable", True),
             clock_enabled=clock.get("enable", True),
             show_clock_date=clock.get("showDate", False),
             battery_enabled=battery.get("enable", True),
@@ -198,7 +200,7 @@ class TopBar:
         self.lamps = {source: Lamp(source, catalogue, controls.get(source), keys) for source in Source}
         for lamp in self.lamps.values():
             indicators.add(lamp.button or lamp)
-        self.keyboard = KeyboardButton(keys)
+        self.keyboard = KeyboardButton(keys) if options.keyboard_enabled else None
         self.battery = (
             BatteryIndicator(options.show_battery_percentage, keys.hint("power", "Change power mode"))
             if options.battery_enabled
@@ -317,7 +319,8 @@ class TopBars:
                 bar.battery.connect("clicked", lambda _, target: self.action("power", target), monitor)
                 detach_battery = self.system.battery.subscribe(bar.set_battery)
                 bar.window.connect("destroy", lambda _, detach=detach_battery: detach())
-            bar.keyboard.bind(self.system.keyboard)
+            if bar.keyboard is not None:
+                bar.keyboard.bind(self.system.keyboard)
             detach_link = self.system.link.subscribe(bar.network.update)
             bar.window.connect("destroy", lambda _, detach=detach_link: detach())
             self.render_indicators(bar)
