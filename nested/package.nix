@@ -1,4 +1,5 @@
-{ lib, callPackage, symlinkJoin, atowm, sway, palette, libdecor, runCommand, writeText, writeShellApplication
+{ lib, callPackage, symlinkJoin, atowm, sway, palette, libdecor, runCommand, writeText
+, writeTextFile, runtimeShell, shellcheck-minimal
 , dbus, kitty, makeFontsConf, dejavu_fonts, orbitron, jetbrains-mono, swaybg, keybindings ? {} }:
 let
   # The Cairo plugin shares the host connection. The GTK plugin would open
@@ -52,16 +53,23 @@ let
     seat * pointer_constraint disable
     exec ${atowm}/bin/atowm session --config ${settings}
   '';
-  launcher = writeShellApplication {
+  launcher = writeTextFile {
     name = "atowm-nested";
-    runtimeInputs = [ compositor atowm dbus kitty swaybg ];
-    runtimeEnv = {
-      ATOWM_CONFIG = config;
-      ATOWM_NESTED = "1";
-      ATOWM_DBUS_CONFIG = "${dbus}/share/dbus-1/session.conf";
-      FONTCONFIG_FILE = fonts;
-    };
-    text = builtins.readFile ./run.sh;
+    destination = "/bin/atowm-nested";
+    executable = true;
+    text = ''
+      #!${runtimeShell}
+      set -euo pipefail
+      export PATH="${lib.makeBinPath [ compositor atowm dbus kitty swaybg ]}:''${PATH}"
+      export ATOWM_CONFIG=${config}
+      export ATOWM_NESTED=1
+      export ATOWM_DBUS_CONFIG=${dbus}/share/dbus-1/session.conf
+      export FONTCONFIG_FILE=${fonts}
+    '' + builtins.readFile ./run.sh;
+    checkPhase = ''
+      ${runtimeShell} -n "''${target}"
+      ${shellcheck-minimal}/bin/shellcheck --norc -x --enable=all --severity=style "''${target}"
+    '';
   };
   desktop = callPackage ./packaging { inherit palette; };
 in symlinkJoin {
