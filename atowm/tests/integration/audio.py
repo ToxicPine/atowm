@@ -11,6 +11,7 @@ from pathlib import Path
 from atowm.reading import Absent, Failed, Ready
 from atowm.status.capture import Source
 from atowm.status.state import SystemState
+from atowm.status.system import Level
 from atowm.ui.bindings import GLib
 
 
@@ -58,10 +59,27 @@ def exercise() -> None:
                 wait(lambda: mic.current == Ready(True), "Unmute did not settle")
             wait(lambda: isinstance(mic.current, Absent), "Stale default after removing the last input")
             assert not isinstance(model.capture.current, Failed)
+        with service(
+            "pw-cli",
+            "-m",
+            "create-node",
+            "adapter",
+            "{ factory.name=support.null-audio-sink node.name=test-speaker "
+            "media.class=Audio/Sink audio.position=[ FL FR ] }",
+        ):
+            wait(lambda: len(model.audio.levels) == 1, "Virtual output did not appear")
+            (speaker,) = model.audio.levels.values()
+            wait(lambda: isinstance(speaker.current, Ready), "Output level unavailable")
+            speaker.toggle_mute()
+            speaker.adjust(37)
+            wait(lambda: speaker.current == Ready(Level(37, True)), "Changing volume lost mute")
+            speaker.toggle_mute()
+            wait(lambda: speaker.current == Ready(Level(37)), "Unmute changed the volume")
+        wait(lambda: not model.audio.levels, "Removed output still accepts writes")
         assert not errors, errors
     finally:
         model.stop()
-    print("Live PipeWire microphone hotplug, mute, removal and rediscovery passed")
+    print("Live PipeWire hotplug, microphone, volume and mute passed")
 
 
 with tempfile.TemporaryDirectory() as runtime:

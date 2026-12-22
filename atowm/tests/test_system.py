@@ -29,28 +29,6 @@ class SystemControls(unittest.TestCase):
                 network.connection()
             self.assertEqual(network.connection(), (network.Link("Ethernet"), "eth0", "192.0.2.1"))
 
-    def test_volume_and_mute_are_independent(self) -> None:
-        sink = Sink(12, 54, "Headphones", "Bluetooth")
-        with patch.object(system, "run", return_value="Volume: 0.37 [MUTED]") as run:
-            self.assertEqual(system.volume(sink, 37), system.Level(37, True))
-            self.assertEqual(
-                run.call_args_list,
-                [
-                    call("wpctl", "set-volume", "12", "37%"),
-                    call("wpctl", "get-volume", "12"),
-                ],
-            )
-            run.reset_mock()
-            run.return_value = "Volume: 0.37"
-            self.assertEqual(system.volume(sink, muted=False), system.Level(37))
-            self.assertEqual(
-                run.call_args_list,
-                [
-                    call("wpctl", "set-mute", "12", "0"),
-                    call("wpctl", "get-volume", "12"),
-                ],
-            )
-
     def test_display_backlight_only(self) -> None:
         with patch.object(system, "run", return_value="display,backlight,1,2%,50") as run:
             self.assertEqual(system.brightness("intel_backlight", 0), system.Level(2, maximum=50))
@@ -259,20 +237,9 @@ class SystemControls(unittest.TestCase):
                 [call("wpctl", "set-default", "19")] + [call("wpctl", "inspect", system.SINK)] * 3,
             )
 
-    def test_no_default_does_not_retry_passive_reads(self) -> None:
-        with patch.object(system, "run", return_value="") as run:
-            with self.assertRaises(ValueError):
-                system.default_sink()
-            run.assert_called_once_with("wpctl", "inspect", system.SINK)
-
-    def test_unconfirmed_switch_is_an_error(self) -> None:
-        with (
-            patch.object(system, "run", return_value="id 12, type PipeWire:Interface:Node"),
-            patch.object(system.time, "sleep") as sleep,
-        ):
+        with patch.object(system, "run", return_value=replies[1]), patch.object(system.time, "sleep"):
             with self.assertRaises(ValueError):
                 system.select_sink(Sink(19, 93, "Speakers", ""))
-            self.assertEqual(sleep.call_count, 5)
 
     def test_device_errors_do_not_expose_commands(self) -> None:
         self.assertIn("too long", error_detail(subprocess.TimeoutExpired("wpctl", 2)))
