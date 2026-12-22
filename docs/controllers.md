@@ -16,14 +16,13 @@ For SSH projects, [remote terminals and apps](remote.md#report-progress-from-the
 
 ## Initial application
 
-Local projects open in Kitty by default. With multiple entries in `programs.atowm.controllers`, **Open with** defaults to the first name alphabetically. This example offers [Codex](../codex/README.md) and a terminal.
+Workspaces open in Kitty by default. Set `programs.atowm.controllers` to choose the initial app. **Open with** appears when multiple commands are configured and defaults to the first name alphabetically.
 
 ```nix
 programs.atowm = {
   enable = true;
-  codex.enable = true;
   controllers = {
-    Codex = [ "kitty" "--" "atowm-codex" ];
+    Agent = [ "kitty" "codex" ];
     Terminal = [ "kitty" ];
   };
 };

@@ -2,7 +2,6 @@
 
 Set `programs.atowm.codex.enable = true;` and run `atowm-codex login` if needed.
 Choose **Codex** in the launcher or run `atowm-codex` in the first terminal.
-Optionally, [start Codex when creating a local project](../docs/controllers.md#initial-application).
 
 When Codex [controls the workspace](../docs/controllers.md), it reports progress
 and approval requests and saves the conversation for **Super+R**. The title

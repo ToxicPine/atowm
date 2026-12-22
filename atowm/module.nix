@@ -86,7 +86,7 @@ in {
     controllers = lib.mkOption {
       type = lib.types.attrsOf (lib.types.listOf lib.types.str);
       default = { Terminal = [ "kitty" ]; };
-      example = { Editor = [ "kitty" "--" "nvim" ]; Terminal = [ "kitty" ]; };
+      example = { Agent = [ "kitty" "codex" ]; Terminal = [ "kitty" ]; };
       description = "The selected application acquires the workspace controller lock at launch. The first name alphabetically is selected by default.";
     };
     wallpaper = wallpaperOptions { image = mesh; mode = null; color = null; } // {
