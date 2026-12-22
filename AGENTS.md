@@ -36,14 +36,18 @@
 - Match padding on each edge, margins, gaps between controls and sections,
   row heights, control and glyph sizes, and minimum and maximum widths.
   Align headers, content and footers to the same edges.
+- Match how the closest existing UI adapts as available space and display
+  scale change. Use the same breakpoints and preserve the order in which
+  elements shrink, wrap, move or disappear.
 - Follow the shared type scale, font weights, baselines and line spacing.
   Keep the same line spacing in stacked labels and wrapped text.
 - Match borders, bevels, shadows and transitions across hover, focus, pressed,
   selected and disabled states.
 - Keep keyboard navigation, focus, shortcut hints, dismissal, scrolling and
   pagination consistent across dialogs and lists.
-- Check the running desktop at narrow widths and fractional scales. Verify
-  empty and crowded layouts, long labels, wrapping, line limits and ellipses.
+- Check the running desktop at narrow widths and fractional scales. Resize
+  in both directions through each breakpoint. Verify empty and crowded
+  layouts, long labels, wrapping, line limits and ellipses.
 
 ## CLI (`atowm` and `atowmctl`)
 
