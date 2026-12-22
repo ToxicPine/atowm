@@ -103,6 +103,7 @@ class GuideSurface(Gtk.Window):
                     if sway.workspace(task) == desktop["name"]:
                         self.identify(task, index)
                         break
+            self.shade_frames(desktop, geometry.x, geometry.y)
             self.panes = window_panes(desktop, {"x": geometry.x, "y": geometry.y}, focused)
             for pane in self.panes:
                 self.add_pane(pane)
@@ -148,14 +149,26 @@ class GuideSurface(Gtk.Window):
         cr.set_source_rgba(*rgb("scrim"), 0.62)
         cr.fill()
 
+    def shade_frames(self, desktop: sway.Node, x: int, y: int) -> None:
+        for node in sway.nodes(desktop):
+            if node.get("pid") and node.get("visible"):
+                # Sway includes the borders in rect, but excludes the title bar.
+                title = node["deco_rect"]["height"]
+            elif node["layout"] in ("tabbed", "stacked") and any(
+                child.get("visible") for tile in node["nodes"] for child in sway.nodes(tile)
+            ):
+                # These groups have no internal gaps and share a title strip.
+                title = 0
+            else:
+                continue
+            r = node["rect"]
+            self.shade.union(
+                cairo.RectangleInt(r["x"] - x, r["y"] - y - title, r["width"], r["height"] + title)
+            )
+
     def add_pane(self, pane: Pane) -> None:
-        # Sway lists floating windows back to front. Clear the underlying
-        # shade from the whole frame before adding just the client area.
-        if pane.floating_frame:
-            self.shade.subtract(cairo.RectangleInt(*pane.floating_frame))
-        # The heading and workspace list cover the client without resizing it.
+        # Icons and navigation badges stay anchored to the client area.
         width, height = pane.right - pane.left, pane.bottom - pane.top
-        self.shade.union(cairo.RectangleInt(pane.left, pane.top, width, height))
         size = min(72, width // 2, height // 2)
         if size < 12:
             return
