@@ -10,7 +10,7 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from itertools import batched
@@ -38,27 +38,27 @@ def prune(retention: int) -> None:
 
 
 @contextmanager
-def playback(enabled: bool) -> Iterator[int | None]:
+def playback(enabled: bool) -> Generator[int | None]:
     if not enabled:
         yield None
         return
 
-    # WirePlumber selects the default sink's monitor and follows sink changes.
-    # Ignore saved routing overrides and wait unlinked if there is no sink.
+    # WirePlumber links the stream to the default sink's monitor and follows
+    # sink changes. Without a sink the stream waits unlinked.
     command = [
         "pw-record", "--raw", "--rate", str(RATE), "--channels", "2", "--format", "s16",
         "--latency", "20ms", "--properties",
         "{ stream.capture.sink=true node.dont-move=true node.linger=true node.always-process=true }", "-",
     ]
-    # In particular, PIPEWIRE_NODE can override sink capture with a source serial.
+    # An inherited target could point the stream at a microphone instead.
     env = os.environ.copy()
     env.pop("PIPEWIRE_NODE", None)
     env.pop("PIPEWIRE_PROPS", None)
     with subprocess.Popen(command, stdout=subprocess.PIPE, env=env) as process:
         assert process.stdout is not None
         try:
-            # Give the graph a chance to link before starting the video clock.
-            # A missing sink must never hold up screen recording.
+            # Let the graph link before the video clock starts, but never
+            # hold up screen recording for a missing sink.
             select.select([process.stdout], [], [], 0.1)
             yield process.stdout.fileno()
         finally:
@@ -66,10 +66,10 @@ def playback(enabled: bool) -> Iterator[int | None]:
 
 
 def collect(fd: int, pcm: bytearray, deadline: float, duration: float, *, final: bool = False) -> None:
-    # Keep one continuous stream across clips. Leave any samples past this
-    # frame in the pipe, and fill time without a connected sink with silence.
-    # PipeWire delivers blocks independently of the frame clock. Tolerate
-    # 100 ms of scheduling jitter and wait one block at a segment cut.
+    # One stream spans every clip, so samples past this frame stay in the
+    # pipe for the next one. PipeWire delivers blocks independently of the
+    # frame clock. Tolerate 100 ms of jitter within a clip and wait one more
+    # block at a cut, then fill what is still missing with silence.
     offset = len(pcm)
     if final:
         deadline += 0.025
@@ -77,7 +77,7 @@ def collect(fd: int, pcm: bytearray, deadline: float, duration: float, *, final:
     while len(pcm) < size:
         timeout = max(0, deadline - time.monotonic())
         if not select.select([fd], [], [], timeout)[0]:
-            # A sink may have first appeared partway through the frame.
+            # The silence goes first in case a sink appeared during the frame.
             missing = size - len(pcm)
             if final or missing > RATE * SAMPLE_BYTES // 10:
                 pcm[offset:offset] = bytes(missing)

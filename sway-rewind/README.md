@@ -11,17 +11,15 @@ nix run .#sway-rewind -- record
 ```
 
 In another terminal, save a snapshot to a **new** directory. The command prints
-its absolute path. Give that path to Codex along with the time and the event
-you want to investigate.
+its absolute path.
 
 ```sh
 nix run .#sway-rewind -- snapshot ./recent
 ```
 
-For example, ask “Which command produced the error I saw around 14:05 UTC?
-Inspect the video in ./recent.” Filenames start with the UTC time of the first
-frame. Each H.264 MP4 plays on its own. To extract the first frame of the
-latest clip in Bash, run
+Each H.264 MP4 plays on its own and its filename starts with the UTC time of
+its first frame. To investigate something you saw, give Codex the path, the
+time and the event. To extract the first frame of the latest clip in Bash, run
 
 ```sh
 clips=(./recent/*.mp4)
@@ -42,38 +40,31 @@ ffmpeg -i "${clips[-1]}" -frames:v 1 latest.png
 sway-rewind record --retention 600 --fps 2 --quality 18 --output eDP-1
 ```
 
-Capture uses `grim` once per frame, so low frame rates work best. The recorder
-writes segments of about five seconds or less. A snapshot asks it to finish
-the current segment at the next frame boundary and copies complete files with
-`cp --reflink=auto`. Recording continues during the copy. On filesystems that
-support reflinks, snapshots on the same filesystem share storage until changed.
-Elsewhere the command makes ordinary copies.
+Capture runs `grim` once per frame, so low frame rates work best. Segments
+last about five seconds. A snapshot finishes the current segment at the next
+frame and copies the complete files with `cp --reflink=auto` while recording
+continues. Copies share storage with the buffer where the filesystem supports
+reflinks.
 
 ## System audio
 
-```sh
-sway-rewind record --system-audio
-```
+`--system-audio` needs a running PipeWire session with WirePlumber. One
+`pw-record` stream monitors the default playback device across segments and
+follows changes to it. Without a playback device it records silence. It never
+selects a microphone, and sound routed to other devices is excluded.
 
-This requires a running PipeWire session with WirePlumber. A single `pw-record`
-stream monitors the default playback device across segment cuts and snapshots.
-It follows changes to the default device and records silence when no sink is
-available. It never selects a microphone. Sound routed to other devices is
-excluded. The Sway `--output` setting only selects the screen.
-
-Clips remain H.264 MP4s with an additional stereo AAC track at 48 kHz.
-If PipeWire stops, the recorder exits and the optional service retries.
-Turning audio off affects new clips only. Older clips can still include audio.
+Clips gain a stereo AAC track at 48 kHz. If PipeWire stops, the recorder exits
+and the service restarts it. Clips recorded before audio is turned off keep
+their audio until they expire.
 
 ## Storage and privacy
 
 **Screen history and playback may contain sensitive information.** The private
 buffer lives in `$XDG_CACHE_HOME/sway-rewind` (normally
-`~/.cache/sway-rewind`). Disk use
-depends on screen activity, resolution and recording settings. The recorder
-removes expired segments after each new segment unless a copy is in progress. Stopping
-recording leaves the cache on disk. Snapshots survive rotation and stay until
-you delete them.
+`~/.cache/sway-rewind`). Disk use depends on screen activity, resolution and
+recording settings. Expired segments are removed as new ones finish, except
+during a snapshot copy. Stopping the recorder leaves the buffer on disk.
+Snapshots stay until you delete them.
 
 ## Optional NixOS service
 
@@ -96,7 +87,7 @@ modules = [
 ];
 ```
 
-This installs `sway-rewind` and starts a systemd user service for each user's
+This installs `sway-rewind` and starts a systemd user service with each user's
 `sway-session.target`. Custom Sway configs should include
 `/etc/sway/config.d/nixos.conf` for NixOS session integration. Use
 `systemctl --user stop sway-rewind` to stop recording in the current session.
@@ -105,7 +96,6 @@ This installs `sway-rewind` and starts a systemd user service for each user's
 
 The standalone script needs Python 3.12+, grim, FFmpeg with libx264 and GNU
 coreutils. Audio also needs `pw-record` and the FFmpeg AAC encoder.
-Run `nix build .#checks.aarch64-linux.sway-rewind` (or substitute
-`x86_64-linux`) to test the service command on two headless Sway outputs and
-decode the saved clips after rollover. The check also exercises audio routing
-with synthetic tones in a private PipeWire session.
+`nix build .#checks.aarch64-linux.sway-rewind` (or `x86_64-linux`) runs the
+service command on headless Sway with a private PipeWire session and decodes
+the saved clips after rollover.

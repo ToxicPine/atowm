@@ -9,6 +9,7 @@ import time
 from array import array
 from contextlib import ExitStack
 from pathlib import Path
+from typing import Any
 
 runtime = Path(os.environ["XDG_RUNTIME_DIR"])
 buffer = Path.home() / ".cache/sway-rewind"
@@ -22,6 +23,12 @@ assert record[1:] == ["record", "--retention", "3", "--fps", "2", "--quality", "
 def stop(process: subprocess.Popen[bytes]) -> None:
     process.terminate()
     process.wait(timeout=5)
+
+
+def streams(path: Path) -> list[dict[str, Any]]:
+    return json.loads(subprocess.check_output([
+        "ffprobe", "-v", "error", "-show_streams", "-of", "json", path,
+    ]))["streams"]
 
 
 def audio_check(stack: ExitStack) -> None:
@@ -55,9 +62,7 @@ def audio_check(stack: ExitStack) -> None:
         return sorted(Path(path).glob("*.mp4"))
 
     def samples(path: Path) -> array[int]:
-        video, audio = json.loads(subprocess.check_output([
-            "ffprobe", "-v", "error", "-show_streams", "-of", "json", path,
-        ]))["streams"]
+        video, audio = streams(path)
         assert video["codec_name"] == "h264" and audio["codec_name"] == "aac"
         assert audio["channels"] == 2 and audio["sample_rate"] == "48000"
         assert float(video["start_time"]) == float(audio["start_time"]) == 0
@@ -184,9 +189,7 @@ with ExitStack() as stack:
         time.sleep(0.1)
     assert list(buffer.glob("*.mp4"))
     for path in videos:
-        video, = json.loads(subprocess.check_output([
-            "ffprobe", "-v", "error", "-show_streams", "-of", "json", path,
-        ]))["streams"]
+        video, = streams(path)
         assert video["codec_name"] == "h264" and video["avg_frame_rate"] == "2/1"
         assert (video["width"], video["height"]) == (322, 242)
         assert 1 <= int(video["nb_frames"]) <= 6
