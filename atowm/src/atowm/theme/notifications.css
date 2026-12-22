@@ -89,7 +89,9 @@
 #clipboardRows .inboxRow:not(.chosen):hover { background-color: @surfaceHover; }
 #clipboardRows textview, #clipboardRows textview text { background: transparent; color: @glassText; }
 #clipboardRows .code .subject, #clipboardRows .code .message, #clipboardRows .code textview text {
+  color: @textStrong;
   font-family: "JetBrains Mono", monospace;
   font-size: 12px;
+  font-weight: normal;
 }
 #clipboardRows .noticeHeadline .glyph { color: @accentHighlight; }
