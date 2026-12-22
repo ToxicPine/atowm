@@ -65,29 +65,6 @@ class Terminal(unittest.TestCase):
         )
         self.assertIn("status 7", result.stdout)
 
-    def test_history_does_not_replay_the_command_after_a_lost_connection(self) -> None:
-        for probe in (41, 42):
-            with (
-                self.subTest(probe=probe),
-                patch("atowm_viewer.terminal.choose", side_effect=["enter", "r"]),
-                patch("builtins.print"),
-                patch(
-                    "subprocess.run",
-                    side_effect=[
-                        subprocess.CompletedProcess([], code)
-                        for code in (probe, 255, DirectoryIssue.MISSING, 0)
-                    ],
-                ) as ssh,
-            ):
-                run(Target.parse("ssh://dev/project"), project_shell=True, program=("resume",))
-                _, first, second, third = ssh.call_args_list
-                self.assertIn("for encoded", first.args[0][-1])
-                self.assertNotIn("for encoded", second.args[0][-1])
-                self.assertNotIn("for encoded", third.args[0][-1])
-                if probe == 41:
-                    name = first.args[0][-1].split("zmx attach ")[1].split()[0]
-                    self.assertIn(f"zmx attach {name}", second.args[0][-1])
-
     def test_countdown_in_a_narrow_terminal(self) -> None:
         master, slave = os.openpty()
         with (

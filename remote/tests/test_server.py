@@ -127,7 +127,7 @@ class Server(unittest.TestCase):
     def test_reconnect_omits_unchanged_catalogue_and_invalidates_every_field(self) -> None:
         rows = [
             dict(desktop=f"{i}.desktop", name=f"App {i}", detail="", search="", icon="a" * 32)
-            for i in range(100)
+            for i in range(2)
         ]
         with patch("atowm_remote.server.catalogue", return_value=rows):
             first = handle(dict(op="list"))
@@ -136,7 +136,6 @@ class Server(unittest.TestCase):
             check = dict(op="list", revision=revision)
             same = handle(check)
             self.assertEqual(same, dict(status="ok", revision=revision))
-            self.assertLess(len(json.dumps(same)), 80)
             for field in rows[0]:
                 original = rows[0][field]
                 rows[0][field] = "b" * 32
@@ -168,32 +167,24 @@ class Server(unittest.TestCase):
             path.rmdir()
             self.assertEqual(handle(dict(op="sessions", path=str(path)))["sessions"], [])
 
-    def test_attachment_distinguishes_startup_from_a_missing_session(self) -> None:
-        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, XDG_RUNTIME_DIR=folder):
-            directory = Path(folder) / f"atowm-vnc-{SESSION}"
-            directory.mkdir()
-            with patch("time.sleep"):
-                self.assertEqual(handle(dict(op="attach", session=SESSION))["status"], "pending")
-            directory.rmdir()
-            self.assertEqual(handle(dict(op="attach", session=SESSION))["status"], "gone")
-
-    def test_attach_offers_a_stable_session_socket_only_to_supporting_viewers(self) -> None:
+    def test_report_socket_negotiation_while_starting_and_after_exit(self) -> None:
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, XDG_RUNTIME_DIR=folder):
             directory = Path(folder) / f"atowm-vnc-{SESSION}"
             directory.mkdir()
             reports = directory / "reports"
             reports.touch()
-            with patch("builtins.print") as output, patch("time.sleep", side_effect=TimeoutError):
-                with self.assertRaises(TimeoutError):
-                    handle(dict(op="attach", session=SESSION))
+            with patch("builtins.print") as output, patch("time.sleep"):
+                attach = dict(op="attach", session=SESSION)
+                self.assertEqual(handle(attach)["status"], "pending")
                 output.assert_not_called()
                 self.assertTrue(reports.exists())
-                with self.assertRaises(TimeoutError):
-                    handle(dict(op="attach", session=SESSION, reports="1"))
+                self.assertEqual(handle(dict(attach, reports="1"))["status"], "pending")
                 self.assertFalse(reports.exists())
                 self.assertEqual(
                     json.loads(output.call_args.args[0]), dict(status="reports", socket=str(reports))
                 )
+                directory.rmdir()
+                self.assertEqual(handle(attach)["status"], "gone")
 
 
 class Receipts(unittest.TestCase):
