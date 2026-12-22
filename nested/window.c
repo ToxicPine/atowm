@@ -10,6 +10,7 @@
 #include "fractional-scale-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
 #include "log.h"
+#include "sway/commands.h"
 #include "sway/server.h"
 #include "sway/window.h"
 
@@ -26,6 +27,8 @@ static struct {
 	struct wlr_output *output;
 	struct wl_listener destroy;
 	int width, height;
+	int restore_width, restore_height;
+	enum libdecor_window_state flags;
 	bool resize_pending;
 	uint32_t scale;
 } window = {.width = 1120, .height = 700, .scale = 120};
@@ -90,13 +93,23 @@ static const struct wp_fractional_scale_v1_listener scale_listener = {
 static void configure(struct libdecor_frame *frame,
 		struct libdecor_configuration *config, void *data) {
 	int width, height;
-	bool changed = !window.output;
-	if (libdecor_configuration_get_content_size(config, frame, &width, &height)
-			&& width > 0 && height > 0) {
-		changed |= width != window.width || height != window.height;
-		window.width = width;
-		window.height = height;
+	bool was_fullscreen = window.flags & LIBDECOR_WINDOW_STATE_FULLSCREEN;
+	libdecor_configuration_get_window_state(config, &window.flags);
+	bool fullscreen = window.flags & LIBDECOR_WINDOW_STATE_FULLSCREEN;
+	if (!was_fullscreen && fullscreen) {
+		window.restore_width = window.width;
+		window.restore_height = window.height;
 	}
+	if (!libdecor_configuration_get_content_size(config, frame, &width, &height)
+			|| width <= 0 || height <= 0) {
+		// A 0x0 configure leaves the restored size up to the client.
+		bool restore = was_fullscreen && !fullscreen;
+		width = restore ? window.restore_width : window.width;
+		height = restore ? window.restore_height : window.height;
+	}
+	bool changed = !window.output || width != window.width || height != window.height;
+	window.width = width;
+	window.height = height;
 	struct libdecor_state *state = libdecor_state_new(window.width, window.height);
 	libdecor_frame_commit(frame, state, config);
 	libdecor_state_free(state);
@@ -128,14 +141,29 @@ static void configure(struct libdecor_frame *frame,
 
 	// Coalesce live sizes into Sway's next repaint. The final configure can
 	// repeat the last size, so apply any pending resize on release as well.
-	enum libdecor_window_state flags;
-	if (libdecor_configuration_get_window_state(config, &flags)
-			&& (flags & LIBDECOR_WINDOW_STATE_RESIZING)) {
+	if (window.flags & LIBDECOR_WINDOW_STATE_RESIZING) {
 		window.resize_pending = true;
 		wlr_output_schedule_frame(window.output);
 	} else {
 		resize();
 	}
+}
+
+struct cmd_results *cmd_atowm_nested_fullscreen(int argc, char **argv) {
+	struct cmd_results *error = checkarg(argc, "atowm_nested_fullscreen", EXPECTED_EQUAL_TO, 0);
+	if (error) {
+		return error;
+	}
+	if (!window.output) {
+		return cmd_results_new(CMD_FAILURE, "The host window is unavailable");
+	}
+	// The host can grant, refuse or leave fullscreen independently.
+	if (window.flags & LIBDECOR_WINDOW_STATE_FULLSCREEN) {
+		libdecor_frame_unset_fullscreen(window.frame);
+	} else {
+		libdecor_frame_set_fullscreen(window.frame, NULL);
+	}
+	return cmd_results_new(CMD_SUCCESS, NULL);
 }
 
 static void close_window(struct libdecor_frame *frame, void *data) {
@@ -232,6 +260,11 @@ bool window_open(struct wlr_backend *backend) {
 	wl_signal_add(&window.backend->events.destroy, &window.destroy);
 
 	struct wl_display *display = wlr_wl_backend_get_remote_display(window.backend);
+	// Include libdecor's globals in the roundtrip before requesting fullscreen.
+	window.decor = libdecor_new(display, &decor_events);
+	if (!window.decor) {
+		return false;
+	}
 	struct wl_registry *registry = wl_display_get_registry(display);
 	if (!registry) {
 		return false;
@@ -265,10 +298,6 @@ bool window_open(struct wlr_backend *backend) {
 	} else {
 		wl_surface_add_listener(window.surface, &surface_listener, NULL);
 	}
-	window.decor = libdecor_new(display, &decor_events);
-	if (!window.decor) {
-		return false;
-	}
 	window.frame = libdecor_decorate(window.decor, window.surface, &frame_events, NULL);
 	if (!window.frame) {
 		return false;
@@ -276,6 +305,10 @@ bool window_open(struct wlr_backend *backend) {
 	libdecor_frame_set_title(window.frame, "atowm");
 	libdecor_frame_set_app_id(window.frame, "atowm-nested");
 	libdecor_frame_set_min_content_size(window.frame, 640, 400);
+	if (getenv("ATOWM_NESTED_FULLSCREEN")) {
+		unsetenv("ATOWM_NESTED_FULLSCREEN");
+		libdecor_frame_set_fullscreen(window.frame, NULL);
+	}
 	libdecor_frame_map(window.frame);
 	return wl_display_flush(display) >= 0 || errno == EAGAIN;
 }

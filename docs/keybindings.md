@@ -48,7 +48,7 @@ Nix checks the effective assignments, including generated chords. Reusing
 `"mod4+c"`. Move or disable controls in the same change. For example, swap two
 actions with `{ launcher = "Super+C"; controls = "Super+D"; }`.
 
-## Holds and nested sessions
+## Holding Super
 
 The compositor starts the workspace guide after 300 ms of holding **Super**
 alone. Set `guideHold = null;` to disable that gesture. Releasing **Super**
@@ -59,10 +59,20 @@ reserved as the second key of each immediate guide. For example,
 `panes = "Super+U";` also moves the held pane guide's navigation to
 **Super+U+Arrows** and **Super+U+Enter**.
 
-The nested package adds **Alt** alternatives to Super chords that lack Alt.
-It shares the bare hold and release. Its `session` shortcut exits only the
-nested desktop. The standalone flake uses defaults. To share overrides, pass
-the same attribute set to both packages.
+## Nested sessions
+
+The [Nested package](../nested/README.md) adds **Alt** alternatives to Super
+chords that lack Alt. The bare hold and release work as usual. Keyboard
+layouts follow the host, so the `keyboard` action is disabled.
+
+Keyboard help groups the [host window shortcuts](../nested/keybindings.nix)
+under **Nested window**. Use `nestedFullscreen` (**Super+Shift+F**) for the
+whole desktop and `fullscreen` (**Super+F**) for the focused app. In Nested,
+`session` (**Super+Shift+E**) exits the window.
+
+Pass shared overrides to both packages and set `nestedFullscreen` only on
+the Nested package. Nix checks for conflicts across both sets of shortcuts,
+including generated Alt alternatives.
 
 ```nix
 let
@@ -71,7 +81,7 @@ in {
   programs.atowm.keybindings = keys;
   environment.systemPackages = [
     (inputs.atowm.packages.${pkgs.stdenv.hostPlatform.system}.nested.override {
-      keybindings = keys;
+      keybindings = keys // { nestedFullscreen = "Super+F11"; };
     })
   ];
 }

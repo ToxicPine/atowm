@@ -360,6 +360,15 @@
 +		/* The host owns the resize grab. Skip the full-window shadow until release. */
  		return DECORATION_TYPE_MAXIMIZED;
  	else if (window_state & LIBDECOR_WINDOW_STATE_TILED_LEFT ||
+@@ -1868,6 +1782,6 @@
+ 		enum decoration_type type = window_state_to_decoration_type(window_state);
+ 
+-		if (((struct libdecor_frame_cairo *)frame)->title_bar.is_showing &&
+-		    (type != DECORATION_TYPE_NONE))
++		/* Size for the incoming state, even when leaving fullscreen. */
++		if (type != DECORATION_TYPE_NONE)
+ 			*top = TITLE_HEIGHT;
+ 		else
 @@ -2044,5 +1958,4 @@
  		return false;
  
