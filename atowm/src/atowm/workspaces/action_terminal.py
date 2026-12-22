@@ -85,8 +85,10 @@ async def run(pending: Pending) -> int:
     reminder = loop.call_later(
         8, events.put_nowait, dict(op="attention", value="Check the terminal for a startup prompt.")
     )
+    working: ServerConnection | None = None
 
     async def connected(ui: ServerConnection) -> None:
+        nonlocal working
         attachment = Attachment(pending)
         async with app_server(cwd) as server:
 
@@ -98,6 +100,7 @@ async def run(pending: Pending) -> int:
                         await server.send(start)
 
             async def receive() -> None:
+                nonlocal working
                 async for line in server.reader:
                     message = json.loads(line)
                     attachment.incoming(message)
@@ -114,8 +117,10 @@ async def run(pending: Pending) -> int:
                         continue
                     match message.get("method"):
                         case "turn/started":
+                            working = ui
                             events.put_nowait(dict(op="working"))
-                        case "turn/completed":
+                        case "turn/completed" if working is ui:
+                            working = None
                             status = params["turn"]["status"]
                             outcome = {"completed": "complete", "interrupted": "stopped"}.get(
                                 status, "failed"
@@ -135,6 +140,13 @@ async def run(pending: Pending) -> int:
                         task.cancel()
             except* (ConnectionClosed, OSError):
                 pass
+            finally:
+                # Disconnect tears down this connection's private server. A
+                # replacement TUI may already have started a different turn.
+                if working is ui:
+                    working = None
+                    events.put_nowait(dict(op="ack"))
+                    events.put_nowait(dict(op="stopped"))
 
     reporter = asyncio.create_task(report(events))
     try:
