@@ -720,7 +720,7 @@ class Shell:
             if not placement:
                 self.pending.pop(process.pid, None)
                 if self.starting.pop(process.pid, None) and self.available(task):
-                    self.notifications.error("First application exited before opening a window", task.title)
+                    self.notifications.error("Application exited before opening a window", task.title)
                 if job := self.closing.get(task.id):
                     job.changed()
             self.control.ended(task, variables["ATOWM_TOKEN"])
