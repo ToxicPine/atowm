@@ -46,26 +46,22 @@ class Control:
         self.departed = {k: v for k, v in self.departed.items() if v[1] is not task}
 
     def unlock(self, task: Task) -> None:
-        self.ui.cancel_placements(task)
+        self.ui.cancel_placements(task, self.owners[task.id])
         self.lock_path(task).unlink(missing_ok=True)
         del self.owners[task.id]
         if task.working:
             self.ui.change(task, "stopped")
 
-    def grant(self, task: Task, *, controller: bool = False) -> dict[str, str]:
+    def grant(self, task: Task) -> dict[str, str]:
         token = secrets.token_urlsafe(32)
-        if controller:
-            self.lock(task, token)
         self.grants[token] = task
         return dict(ATOWM_SOCKET=self.path, ATOWM_TOKEN=token, ATOWM_TASK=task.id, ATOWM_CWD=task.cwd)
 
-    def ended(self, task: Task, token: str, *, launched: bool = True) -> None:
+    def ended(self, task: Task, token: str) -> None:
         self.grants.pop(token, None)
         if self.owners.get(task.id) != token:
             return
         self.unlock(task)
-        if not launched:
-            return
         # Allow a terminal's HUP/EXIT trap to finish after its process is reaped.
         now = time.monotonic()
         self.departed = {k: v for k, v in self.departed.items() if v[0] > now}

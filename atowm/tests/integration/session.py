@@ -1342,6 +1342,12 @@ def exercise_subscription() -> None:
     print("Sway reconnect, immediate privacy keys and workspace shortcut ordering passed")
 
 
+def claim_control(task: Task) -> None:
+    assert task.id not in shell.control.owners
+    keys("atowmctl lock", "-k", "Return")
+    pump(lambda: task.id in shell.control.owners, "Terminal could not claim control")
+
+
 def exercise_home() -> None:
     home, saved = shell.catalogue.tasks
     assert shell.current is home and home.cwd == str(Path.home()) and not home.project
@@ -1351,8 +1357,8 @@ def exercise_home() -> None:
     assert home in Catalogue().tasks
     keys("-M", "logo", "-k", "Return", "-m", "logo")
     pump(lambda: sway.windows(sway.subtree(home)), "First Home terminal did not open")
+    claim_control(home)
     token = shell.control.owners[home.id]
-    assert shell.control.grants[token] is home
     with patch.object(shell.notifications, "error") as report:
         shell.close_workspace(saved)
         shell.action("close-workspace")
@@ -1368,7 +1374,11 @@ def exercise_home() -> None:
             raise AssertionError("Controller could close the last workspace")
         assert report.call_count == 2 and not shell.closing
     assert shell.control.owners[home.id] == token and sway.windows(sway.subtree(home))
-    shell.control.prepare({"op": "unlock", "token": token})
+    owned, preset = Mock(task=home, token=token), Mock(task=home, token=None)
+    with patch.object(shell, "placements", {owned, preset}):
+        shell.control.prepare({"op": "unlock", "token": token})
+    owned.cancel.assert_called_once()
+    preset.cancel.assert_not_called()
     keys("-M", "logo", "-k", "Return", "-m", "logo")
     pump(lambda: len(sway.windows(sway.subtree(home))) == 2, "Second terminal missing")
     assert home.id not in shell.control.owners, "Extra terminal took over an unlocked workspace"
@@ -1420,7 +1430,7 @@ def exercise_home() -> None:
     shell.catalogue.tasks.append(saved)
     shell.catalogue.save()
     shell.sidebar()
-    print("Empty Home, first controller, concurrent close and last workspace guard passed")
+    print("Empty Home, explicit control, concurrent close and last workspace guard passed")
 
 
 def check_section_join(section: rail.Section, *, stacked: bool) -> None:
@@ -2221,7 +2231,8 @@ def exercise() -> None:
     shell.catalogue.projects.append(os.environ["HOME"])
     shell.home()
     task = shell.current
-    pump(lambda: sway.windows(sway.subtree(task)), "Missing background controller")
+    pump(lambda: sway.windows(sway.subtree(task)), "Missing background terminal")
+    claim_control(task)
     project = Path.home() / "native"
     project.mkdir()
     shell.catalogue.projects.append(str(project))
@@ -2247,6 +2258,7 @@ def exercise() -> None:
     assert native()[0]["app_id"] == "kitty"
     pump(lambda: (project / "native-cwd").exists(), "Terminal started outside project")
     assert (project / "native-cwd").read_text().strip() == other.cwd == str(project)
+    claim_control(other)
     shell.open(other)
     shortcut("backslash")
     pump(lambda: len(native()) == 2, "Missing native split")
@@ -2410,12 +2422,13 @@ def exercise() -> None:
     pump(lambda: shell.current and shell.current.title == "Resume test", "History did not resume")
     resumed = shell.current
     assert resumed and resumed.id != other.id and resumed.command == ["kitty", "bash", "--norc"]
-    pump(lambda: len(sway.windows(sway.subtree(resumed))) == 1, "Controller missing")
+    pump(lambda: len(sway.windows(sway.subtree(resumed))) == 1, "Resumed terminal missing")
+    assert resumed.id not in shell.control.owners
     keys("pwd > resume-cwd", "-k", "Return")
     proof = project / "sub" / "resume-cwd"
     pump(proof.exists, "Resumed shell did not start")
     assert proof.read_text().strip() == str(project / "sub")
-    print("Workspace close, terminal history and fresh controller launch passed")
+    print("Workspace close, terminal history and fresh terminal launch passed")
 
 
 def check_error(dialog: Overlay, title: str) -> None:
@@ -3199,7 +3212,7 @@ def exercise_presets() -> None:
         pump(lambda: shell.current.id == form.task_id, "Preset did not open the selected checkout")
         task = shell.current
         assert task.cwd == str(Path.home() / "review") and task.command == terminal
-        assert task.id in shell.control.owners
+        assert task.id not in shell.control.owners
         pump(lambda: len(sway.windows(sway.subtree(task))) == 4, "Preset did not place four windows")
         root = sway.subtree(task)
         assert any(n["layout"] == "tabbed" and len(n["nodes"]) == 2 for n in sway.nodes(root))
@@ -3235,8 +3248,7 @@ def exercise_presets() -> None:
             pump(lambda: len(sway.windows(sway.subtree(task))) == 3, "SSH layout did not finish")
             assert shell.prompt is None
             first, viewer, command = launches.call_args_list
-            assert first.args[1] == terminal and first.kwargs["controller"]
-            assert not viewer.kwargs["controller"] and not command.kwargs["controller"]
+            assert first.args[1] == terminal and task.id not in shell.control.owners
             session = viewer.kwargs["viewer"]
             assert session.target == Target.parse(uri) and session.session in shell.viewers
             assert viewer.args[1] == [
@@ -3576,7 +3588,7 @@ def exercise_keyboard() -> None:
     assert proof.read_text().strip() == str(Path.home())
     assert len(shell.sections["Active"].onscreen.get_children()) == 1
     assert scratch in Catalogue().tasks
-    keys("atowmctl title Scratch", "-k", "Return")
+    keys("atowmctl lock && atowmctl title Scratch", "-k", "Return")
     pump(lambda: scratch.title == "Scratch", "Home terminal could not report a title")
     keys("-M", "logo", "-M", "shift", "-k", "n", "-m", "shift", "-m", "logo")
     pump(
@@ -3586,6 +3598,7 @@ def exercise_keyboard() -> None:
     quick = shell.current
     assert quick and not shell.form
     pump(lambda: sway.windows(sway.subtree(quick)), "Quick Home terminal missing")
+    claim_control(quick)
     exercise_launcher(quick)
     pump(lambda: len(sway.windows(sway.subtree(quick))) == 2, "App launcher failed")
     first, second = sway.windows(sway.subtree(quick))
@@ -4119,7 +4132,7 @@ def exercise_displays() -> None:
     sway.command("focus output HEADLESS-2")
     pump(lambda: shell.output(shell.current) == "HEADLESS-2", "Second output lost its workspace")
     shell.open(home)
-    assert shell.empty(home)
+    assert not sway.windows(sway.subtree(home))
     keys("-M", "logo", "-k", "Return", "-m", "logo")
     pump(lambda: sway.windows(sway.subtree(home)), "Explicit Home terminal did not open")
     keys("-M", "logo", "-k", "space", "-m", "logo", "-s", "250", "cold")
@@ -4129,9 +4142,10 @@ def exercise_displays() -> None:
     assert picker.matches == [task]
     keys("-k", "Return")
     pump(lambda: shell.current is task, "Switcher did not select the empty workspace")
-    assert shell.empty(task) and task.id not in shell.control.owners
+    assert not sway.windows(sway.subtree(task)) and task.id not in shell.control.owners
     keys("-M", "logo", "-k", "Return", "-m", "logo")
     pump(lambda: sway.windows(sway.subtree(task)), "Explicit project terminal did not open")
+    claim_control(task)
     assert task.section == "Active" and shell.window.get_allocated_width() == chrome.GRIP_WIDTH
     assert sway.subtree(task)["rect"]["x"] == -1280 + 5
     keys("-M", "logo", "-k", "space", "-m", "logo", "-s", "250", original.title, "-k", "Return")

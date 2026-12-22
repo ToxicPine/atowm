@@ -21,6 +21,7 @@ from atowm.session import sway
 class Placement:
     def __init__(self, task: Task, req: Request) -> None:
         self.task = task
+        self.token = req.get("token")
         self.result: Future[dict[str, int]] = Future()
         mode = "tab" if req["op"] == "tab" else req["axis"]
         if mode not in ("tab", "horizontal", "vertical"):

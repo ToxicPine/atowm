@@ -38,12 +38,12 @@ Press `Super+B` to open the sidebar. A timer shows how long a task has been
 running. A green check means it’s done, and an amber mark means it needs your
 input.
 
-By default, the first terminal in a workspace is its
-[controller](docs/controllers.md). Programs you start there can update the
-workspace even after you switch away. Try these commands one at a time and watch
-the sidebar.
+Run `atowmctl lock` in the terminal you want to
+[control the workspace](docs/controllers.md). Programs you start there can
+update the sidebar even after you switch away. Try these commands one at a time.
 
 ```sh
+atowmctl lock
 atowmctl title -- "Audio settings"
 atowmctl working
 atowmctl attention -- "Choose an input device"
@@ -80,7 +80,7 @@ window. Windows and layouts last only for the session.
 The controller can also
 [open, arrange and interact with windows](docs/controllers.md#background-control)
 in its workspace. From the project terminal, run
-`atowm split horizontal -- kitty` to open a second terminal on the right.
+`atowmctl lock && atowm split horizontal -- kitty` to open a second terminal on the right.
 
 Back in the first terminal, `atowm windows` lists both windows. A program can
 use the second window’s ID to type a command, press Enter and capture the result

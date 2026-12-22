@@ -14,6 +14,7 @@ export const Atowm = async () => {
       .catch(() => {}) // Closing the workspace can revoke its grant.
   }
 
+  send("atowmctl", "lock")
   return {
     event({ event: { type, properties: p } }) {
       if (type === "session.created" || type === "session.updated") {

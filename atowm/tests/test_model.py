@@ -60,7 +60,8 @@ class History(unittest.TestCase):
             c.tasks.append(task)
             task.update("working")
             ctl = Control(Path(d) / "sock", shell, lambda f: f())
-            token = ctl.grant(task, controller=True)["ATOWM_TOKEN"]
+            token = ctl.grant(task)["ATOWM_TOKEN"]
+            ctl.prepare(dict(op="lock", token=token))
             ctl.prepare({"token": token, "op": "remember", "title": "First"})
             ctl.forget(task)
             c.close(task)
@@ -343,9 +344,11 @@ class Tasks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             control = Control(Path(root) / "sock", shell, lambda f: f())
             task = Task("t", "One", "/", "/", [])
-            first = control.grant(task, controller=True)["ATOWM_TOKEN"]
+            first = control.grant(task)["ATOWM_TOKEN"]
             second = control.grant(task)["ATOWM_TOKEN"]
             path = control.lock_path(task)
+            self.assertFalse(path.exists())
+            control.prepare({"token": first, "op": "lock"})
             self.assertTrue(path.is_file())
             self.assertEqual(path.read_bytes(), b"")
             control.prepare({"token": first, "op": "lock"})
@@ -387,7 +390,8 @@ class Tasks(unittest.TestCase):
             control.ended(task, second)
             self.assertEqual(task.outcome, "stopped")
             self.assertFalse(path.exists())
-            successor = control.grant(task, controller=True)["ATOWM_TOKEN"]
+            successor = control.grant(task)["ATOWM_TOKEN"]
+            control.prepare({"token": successor, "op": "lock"})
             with self.assertRaisesRegex(ValueError, "expired"):
                 control.prepare({"token": second, "op": "remember"})
             control.prepare({"token": successor, "op": "complete"})

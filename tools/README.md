@@ -1,8 +1,9 @@
 # atowmctl
 
-The first terminal in a workspace holds the controller lock. To take over, close that terminal or run `atowmctl unlock` there, then run `atowmctl lock` in another terminal in the same workspace.
+Run `atowmctl lock` to claim control for your terminal. Close it or run `atowmctl unlock` to let another terminal take over.
 
 ```sh
+atowmctl lock || exit 1
 atowmctl title -- "Review sidebar"
 atowmctl working
 if make test; then
