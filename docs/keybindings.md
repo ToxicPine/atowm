@@ -28,7 +28,7 @@ control visibility independently. Keep a sidebar shortcut if you hide the toggle
 
 | Area | Action names |
 | --- | --- |
-| Launch | `new`, `home`, `terminal`, `launcher`, `horizontal`, `vertical`, `tab` |
+| Launch | `new`, `home`, `terminal`, `launcher`, `takeAction`, `horizontal`, `vertical`, `tab` |
 | Workspaces | `switch`, `back`, `previousWorkspace`, `nextWorkspace`, `closeWorkspace`, `history`, `recover` |
 | Numbered guides | `guideHold`, `workspaces`, `panes`, `tabs`, `workspace1` through `workspace9`, `nextPage` |
 | Focus | `previousTab`, `nextTab`, `focusParent`, `focusChild`, `focusLeft`, `focusDown`, `focusUp`, `focusRight` |

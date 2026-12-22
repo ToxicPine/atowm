@@ -40,6 +40,27 @@ While Create runs, the form locks and keeps the checkout preview visible. The di
 
 The controller can [capture, type and click in background windows](controllers.md#background-control) directly. To change controllers, close the owning terminal or run `atowmctl unlock` there, then run `atowmctl lock` in another terminal in the workspace.
 
+## Take Action
+
+Press **Super+Shift+A** in a local workspace and describe a task for Codex. For example, type “In atowm, fix the flaky sidebar test in a new worktree from main.” Use **Shift+Enter** for another line. **Enter** or **Start** opens a new workspace and leaves you where you are.
+
+After a short pause, Take Action sends the draft and current path to GPT-6-Luna through your local Codex app-server. This happens **before you press Enter**. The folder and checkout below the editor update as you type. **Tab** accepts a confident inline suggestion. Enter sends only the text you accepted or typed.
+
+Type `$` to find enabled Codex skills or start with `/` for commands. Use **↑ ↓** and **Tab** to insert a match. **Esc** hides the list, then closes the dialog.
+
+| Command | Effect |
+| --- | --- |
+| `/here` | Keep the current folder and checkout |
+| `/worktree` | Create a fresh worktree from the requested branch or the current branch |
+| `/review` | Ask Codex to review uncommitted changes without editing |
+| `/plan` | Ask Codex for a plan without changing files |
+
+Without a location, Take Action uses the current workspace folder. It checks project names against saved projects and nearby directories. If the name is ambiguous or the folder is missing, enter a full path. The preview never creates a checkout.
+
+The sidebar shows the new workspace. Codex stages the request, attaches its terminal UI, then starts work. If Codex asks you to trust a checkout or sign in, open that workspace to answer. Restoring the session from History resumes the conversation without submitting the request again.
+
+The workstation enables the [Codex launcher](../coding-harness/README.md) by default. On other NixOS installations set `programs.atowm.codex.enable = true;` and sign in to Codex.
+
 ## Launch applications
 
 Press **Super+D** to browse installed applications on the focused monitor. Search by name, keyword, description or executable. Use **↑ ↓** to select and **Enter** to launch, or click a result. **Esc** or a second **Super+D** closes the launcher. To [recover a remote window](remote.md#recover-a-running-app) after a viewer crash, press **Super+Shift+R** or choose **⋯ → Recover remote windows…** in the remote workspace’s sidebar menu.
@@ -246,6 +267,7 @@ The guide dims each window from border to border, including its title bar. App i
 | Shortcut | Action |
 | --- | --- |
 | Super+Return / Super+D | Open a terminal or the app launcher |
+| Super+Shift+A | Take Action with Codex |
 | Super+R / Super+Shift+R | Open workspace history or recover remote windows |
 | `Super+\` / Super+− / Super+T | Add a terminal beside, below or in a tab |
 | Super+← / → or Super+[ / ] | Previous or next tab |

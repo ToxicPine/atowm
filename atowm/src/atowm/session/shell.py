@@ -49,6 +49,7 @@ from atowm.ui.overlay import Overlay
 from atowm.ui.shortcuts import Help
 from atowm.workspaces import rail
 from atowm.workspaces.activity import Activity
+from atowm.workspaces.composer import TakeAction
 from atowm.workspaces.create import Create
 from atowm.workspaces.guide import Guide
 from atowm.workspaces.history import ConfirmClose, History
@@ -66,6 +67,7 @@ SPLITS = {"horizontal": "split h", "vertical": "split v"}
 # Each shortcut opens its dialog, or closes it when it is already in front.
 DIALOGS: dict[str, type[Overlay]] = {
     "apps": Launcher,
+    "take-action": TakeAction,
     "clipboard": ClipboardDialog,
     "controls": Controls,
     "history": History,
@@ -493,6 +495,10 @@ class Shell:
 
     def open_dialog(self, action: str, monitor: Gdk.Monitor | None) -> None:
         match action:
+            case "take-action":
+                if self.current.remote:
+                    raise ValueError("Open a local workspace to use Take Action.")
+                self.prompt = TakeAction(self)
             case "apps":
                 self.prompt = Launcher(self)
             case "clipboard":
