@@ -193,7 +193,7 @@ Press **Super+/** for keyboard shortcuts, including enabled integrations. Use **
 
 Hold **Super** for 300 ms to reveal numbered workspaces, even with the sidebar hidden. Press **↑/↓** to browse. You can start moving immediately with **Super+↑/↓**. Release **Super** to switch, or press **Esc** while holding it to cancel. A hold without movement leaves the current workspace alone.
 
-While the guide is open, windows dim and stop taking input. Each shows its app icon in the center. The top bar shows the highlighted workspace’s status, name, project and linked worktree branch on the left. Its number replaces the clock and indicators on the right.
+The guide dims each window from border to border, including its title bar. App icons stay centered over the window contents. Windows stop taking input until the guide closes. The top bar shows the highlighted workspace’s status, name, project and linked worktree branch on the left. Its number replaces the clock and indicators on the right.
 
 **Super+G**, **Super+P** and **Super+Backtick** open the workspace, pane and tab guides immediately. Keep **Super** down to browse. **1–9** selects a target and **0** moves to the next page. Outside the guide, **Super+1–9** goes straight to a workspace on the first page.
 

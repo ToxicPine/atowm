@@ -1724,20 +1724,28 @@ def check_guide_shade(window: GuideSurface) -> None:
         assert not any(pixels[y * stride + rail.WIDTH : (y + 1) * stride])
         return
 
-    # The list covers the shade without cutting it off at the sidebar edge.
     left, right = window.panes
-    y = max(left.top, right.top) + 10
+    node = next(n for n in sway.windows(sway.query("get_tree")) if n["id"] == right.window)
+    frame, client = node["rect"], node["window_rect"]
+    # Keep the icon centered on the client even as the shade reaches the frame.
+    assert right.left == frame["x"] + client["x"] and right.top == frame["y"] + client["y"]
+    x, y = right.left + 10, right.top + 10
+    top = frame["y"] - node["deco_rect"]["height"]
     row = pixels[y * stride : (y + 1) * stride]
-    assert window.shade.contains_point(left.left, y)
-    assert not window.shade.contains_point(left.left - 1, y)
-    assert 0 < row[max(rail.WIDTH, left.left) + 10] == row[right.left] < 255
-    assert not pixels[(right.top - 1) * stride + right.left]
-    if right.floating_frame:
-        assert left.left < right.left < left.right and not row[right.left - 1]
+    shade = row[x]
+    assert 0 < shade == row[max(rail.WIDTH, left.left) + 10] < 255
+    assert pixels[top * stride + x] == pixels[(right.top - 1) * stride + x] == shade
+    assert row[right.left - 1] == shade
+    if node["type"] == "floating_con":
+        assert left.left < right.left < left.right
         assert window.get_allocated_width() == 1440 < (right.left + right.right) // 2
     else:
         assert left.left < rail.WIDTH and row[left.left] == 255
-        assert left.right < right.left and not any(row[left.right : right.left])
+        assert window.shade.contains_point(left.left - 1, y)
+        assert not window.shade.contains_point(left.left - 2, y)
+        assert not pixels[(top - 1) * stride + x]
+        assert pixels[right.bottom * stride + x] == row[left.right] == row[right.right] == shade
+        assert not any(row[left.right + 1 : right.left - 1])
 
 
 def hold(key: str, *sequence: str) -> None:
