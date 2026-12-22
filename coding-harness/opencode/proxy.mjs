@@ -4,7 +4,6 @@ import { createInterface } from "node:readline"
 import { connect } from "node:net"
 
 const basic = password => "Basic " + Buffer.from("opencode:" + password).toString("base64")
-const socketPath = process.cwd() + "/service"
 let endpoint
 const server = createServer((req, res) => {
   if (req.headers.authorization !== basic(endpoint.token)) {
@@ -18,15 +17,25 @@ const server = createServer((req, res) => {
   if (url.searchParams.get("location[directory]") === process.cwd()) {
     url.searchParams.set("location[directory]", endpoint.directory)
   }
+  const current = endpoint
+  if (current.failed) return res.writeHead(502).end()
+  function disconnected() {
+    if (current !== endpoint || current.failed) return
+    current.failed = true
+    console.log(current.socketPath)
+  }
   const upstream = request({
-    socketPath, agent: false, method: req.method, path: url.pathname + url.search,
+    socketPath: current.socketPath, agent: false, method: req.method, path: url.pathname + url.search,
     headers: { ...req.headers, authorization: basic(endpoint.password),
       "x-opencode-directory": encodeURIComponent(endpoint.directory) },
   }, response => {
+    if (response.statusCode === 401) disconnected()
     res.writeHead(response.statusCode, response.headers)
     response.on("error", () => res.destroy()).pipe(res)
   })
   upstream.on("error", () => {
+    if (res.destroyed) return
+    disconnected()
     if (res.headersSent) res.destroy()
     else res.writeHead(502).end()
   })
@@ -42,7 +51,7 @@ server.on("upgrade", (req, client, head) => {
       !url.searchParams.get("ticket")) {
     return client.destroy()
   }
-  const upstream = connect(socketPath)
+  const upstream = connect(endpoint.socketPath)
   upstream.on("error", () => client.destroy())
   client.on("error", () => upstream.destroy())
   upstream.write(`GET ${url.pathname}${url.search} HTTP/1.1\r\n`)

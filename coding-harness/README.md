@@ -36,8 +36,9 @@ Press **Super+N**, enter `ssh://dev/home/sam/project` and launch the agent
 from the desktop to share activity across windows.
 
 - **OpenCode** runs its terminal UI locally. Install and sign in to OpenCode 2
-  on the host and allow SSH forwarding. Active turns continue through SSH
-  drops. The UI reconnects automatically without resending prompts.
+  on the host. Enable SSH forwarding and use a key or unlocked agent.
+  The UI reconnects without resending prompts. Active turns survive SSH
+  drops while the host keeps the OpenCode service running.
 - **Claude Code and Antigravity** run on the host. Install the
   same package on both machines and sign in on the host. Check the remote
   `PATH` with `ssh dev atowm-claude --version`, for example. After 20 seconds
