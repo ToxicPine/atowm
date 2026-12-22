@@ -16,7 +16,8 @@ from atowm.environment import INHERITED
 def codex_executable() -> str:
     # Packaged sessions provide the pinned CLI under a dedicated name. Keep
     # a portable command in History and support running from a source checkout.
-    return "atowm-action-codex" if shutil.which("atowm-action-codex") else "codex"
+    packaged = "atowm-action-codex"
+    return packaged if shutil.which(packaged, path=INHERITED.get("PATH", "")) else "codex"
 
 
 def codex_environment(home: str | None) -> dict[str, str]:
