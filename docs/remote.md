@@ -294,8 +294,7 @@ atowm remember -- on-remote --cwd /srv/weather -- vim forecast.py
 ```
 
 `remember --cwd` sets the local directory and `on-remote --cwd` the remote
-one. Only the workspace supplies the SSH host, user and port. Older SSH history
-entries without an execution location are ignored. Save them again with `remember`.
+one. Only the workspace supplies the SSH host, user and port.
 
 A hook on the host can use the forwarded socket without installing the tools.
 

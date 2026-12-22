@@ -191,7 +191,7 @@ class Launch:
     command: list[str]
     saved: float = field(default_factory=time.time)
     branch: str = ""
-    remote_command: bool = False
+    local_command: bool = False
 
     @classmethod
     def from_task(
@@ -202,9 +202,9 @@ class Launch:
         command: list[str] | None = None,
         *,
         branch: str = "",
-        remote_command: bool = False,
+        local_command: bool = False,
     ) -> Launch:
-        remote = task.remote if remote_command else None
+        remote = None if local_command else task.remote
         return cls(
             task.id,
             title.strip()[:160] or task.title,
@@ -212,7 +212,7 @@ class Launch:
             cwd or (remote.path if remote else task.cwd),
             list(command or ([] if remote else task.command)),
             branch=branch,
-            remote_command=remote_command,
+            local_command=local_command,
         )
 
     @cached_property
@@ -240,9 +240,9 @@ class Launch:
         return cls(**raw)
 
     def recreate(self) -> Task:
-        if self.remote_command or self.project.startswith("ssh://"):
+        if self.project.startswith("ssh://"):
             target = Target.parse(self.project)
-            if self.remote_command:
+            if self.local_command is not True:
                 cwd = self.cwd if self.cwd != target.path else ""
                 if cwd and (not cwd.startswith("/") or not cwd.isprintable()):
                     raise ValueError("Invalid remote directory")
@@ -272,20 +272,14 @@ class Catalogue:
                             entry["command"][0] = DEFAULT_TERMINAL
         self.appearance: dict[str, bool] = data.get("appearance", {})
         self.projects: list[str] = data.get("projects", [])
-        # Never reinterpret an unmarked SSH command as a desktop launch.
-        self.history = [
-            Launch.restored(entry)
-            for entry in data.get("history", [])
-            if not entry["project"].startswith("ssh://") or isinstance(entry.get("remote_command"), bool)
-        ]
+        self.history = [Launch.restored(entry) for entry in data.get("history", [])]
         self._history_snapshot: list[tuple[Launch, list[str]]] = []
         self._history_json = "[]"
         self.tasks: list[Task] = []
         for raw in data.get("tasks", []):
             task = Task.restored(raw)
             if task.status == "settled":  # Migrate old catalogues without launching anything.
-                if not task.project.startswith("ssh://"):
-                    self.history.append(Launch.from_task(task))
+                self.history.append(Launch.from_task(task))
             else:
                 self.tasks.append(task)
 

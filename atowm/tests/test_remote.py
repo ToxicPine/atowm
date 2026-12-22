@@ -50,14 +50,6 @@ class Remote(unittest.TestCase):
             ui.catalogue.remember.assert_not_called()
             with self.assertRaises(ValueError):
                 Launch("a", "Bad", "ssh://-invalid", folder, ["false"]).recreate()
-            saved = Catalogue(Path(folder))
-            local = Launch("one", "Local", "", folder, ["kitty"])
-            old = Launch("old", "Lab", "ssh://lab/work", "/work", ["remote-only"])
-            history = [entry.persisted() for entry in (old, local)]
-            for raw in history:
-                del raw["remote_command"]
-            saved.file.write_text(json.dumps({"history": history}))
-            self.assertEqual(Catalogue(Path(folder)).history, [local])
 
     def test_only_local_controllers_can_save_an_ssh_frontend(self) -> None:
         with tempfile.TemporaryDirectory() as root:
@@ -121,7 +113,7 @@ class Remote(unittest.TestCase):
                         command=argv,
                         project="ssh://another",
                         remote=False,
-                        remote_command=False,
+                        local_command=True,
                     ),
                 )
                 entry = ui.catalogue.remember.call_args.args[0]

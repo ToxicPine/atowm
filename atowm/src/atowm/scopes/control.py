@@ -90,7 +90,7 @@ class Control:
             raise ValueError("Invalid remote directory or executable")
         branch = "" if task.remote else self.ui.activity.worktrees.branch(cwd)
         self.ui.catalogue.remember(
-            Launch.from_task(task, cwd, title, argv, branch=branch, remote_command=remote)
+            Launch.from_task(task, cwd, title, argv, branch=branch, local_command=not remote)
         )
         self.ui.history_changed()
 

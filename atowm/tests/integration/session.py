@@ -2672,9 +2672,7 @@ def exercise_remote() -> None:
         assert not server.get_visible() and not shell.ssh.links
 
         argv = ["remote-only", "--resume", "two words"]
-        saved = Launch.from_task(
-            task, "/remote only/sub", "Saved SSH session", argv, remote_command=True
-        )
+        saved = Launch.from_task(task, "/remote only/sub", "Saved SSH session", argv)
         shell.catalogue.remember(saved)
         shell.action("history")
         history = shell.prompt
