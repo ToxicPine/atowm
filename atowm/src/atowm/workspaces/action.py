@@ -12,6 +12,7 @@ from atowm_common import DEFAULT_TERMINAL
 from atowm_common.projects import DirectoryError, DirectoryIssue
 
 from atowm.autocomplete import Autocomplete
+from atowm.codex.client import Server, SignedOut, run
 from atowm.environment import HOME
 from atowm.model import Task, uid
 from atowm.projects import (
@@ -151,6 +152,8 @@ def infer(
             fields=dict(folder=str, ambiguous=bool, fresh=bool, base=str),
             context=dict(current=str(current)),
         )
+    except SignedOut:
+        raise
     except (OSError, ValueError) as error:
         raise ValueError(f"{error} Start with /here to use the current folder.") from error
     data = result.fields
@@ -209,6 +212,8 @@ class Preparation:
             raise ValueError("The destination changed. Check the location and try again.")
         if plan.base:
             if tree is None:
+                # A stale preview must not trigger a fetch or create a checkout after logout.
+                run(folder, Server.require_access, home=self.options.codexHome)
                 try:
                     tree = Project.inspect(folder).create_worktree(
                         plan.base, uid(), preserve_subdir=True
@@ -233,7 +238,7 @@ class Preparation:
             cwd = tree.cwd() if tree else folder
             thread, skills = stage(cwd, plan.prompt, self.options, picked)
             session = str(UUID(thread))
-        except DirectoryError:
+        except (DirectoryError, SignedOut):
             raise
         except (OSError, ValueError) as error:
             if tree:

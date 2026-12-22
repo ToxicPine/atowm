@@ -13,6 +13,24 @@ from atowm.codex import requests
 from atowm.environment import INHERITED
 
 
+class SignedOut(ValueError):
+    def __init__(self, *, rejected: bool = False) -> None:
+        super().__init__("Sign in to Codex and try again.")
+        self.rejected = rejected
+
+
+def unauthorized(error: dict[str, Any]) -> bool:
+    info = error.get("codexErrorInfo")
+    if info == "unauthorized" or error.get("code") == 401:
+        return True
+    if isinstance(info, dict) and any(
+        isinstance(detail, dict) and detail.get("httpStatusCode") == 401 for detail in info.values()
+    ):
+        return True
+    # Some JSON-RPC failures only carry the upstream status in the message.
+    return "401 Unauthorized" in error.get("message", "")
+
+
 def codex_executable() -> str:
     # Packaged sessions provide the pinned CLI under a dedicated name. Keep
     # a portable command in History and support running from a source checkout.
@@ -80,8 +98,19 @@ class Server:
         while (reply := await self.receive()).get("id") != ident:
             pass
         if "error" in reply:
+            if unauthorized(reply["error"]):
+                raise SignedOut(rejected=True)
             raise ValueError(reply["error"]["message"])
         return reply["result"]
+
+    async def require_access(self) -> None:
+        account = await self.call(requests.account_read(refreshToken=False))
+        if account.get("requiresOpenaiAuth") is False:
+            return
+        if account.get("requiresOpenaiAuth") is not True:
+            raise ValueError("Could not check Codex sign-in.")
+        if not account.get("account"):
+            raise SignedOut()
 
     async def answer(self, session: str, turn: str) -> str:
         answer = ""
@@ -97,6 +126,8 @@ class Server:
             if message.get("method") == "turn/completed" and params["turn"]["id"] == turn:
                 if params["turn"]["status"] != "completed" or not answer:
                     error = params["turn"].get("error") or {}
+                    if unauthorized(error):
+                        raise SignedOut(rejected=True)
                     raise ValueError(error.get("message") or "Codex could not resolve the request")
                 return answer
 

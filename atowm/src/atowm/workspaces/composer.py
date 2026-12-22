@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import shlex
 from concurrent.futures import Future
 from html import escape
 from pathlib import Path
@@ -11,7 +12,10 @@ from typing import TYPE_CHECKING
 import cairo
 from atowm_common.projects import DirectoryError
 
+from atowm.codex.access import SignIn
+from atowm.codex.client import SignedOut
 from atowm.projects import short_path
+from atowm.reading import Failed, Reading, Ready
 from atowm.theme import COLORS
 from atowm.ui.bindings import Gdk, GLib, Gtk, Pango
 from atowm.ui.debounce import Debounced
@@ -50,6 +54,8 @@ if TYPE_CHECKING:
 class TakeAction(Overlay):
     def __init__(self, ui: Shell) -> None:
         super().__init__(ui, "Take Action", "atowm-action", ui.clear_prompt)
+        assert ui.codex_access is not None
+        self.access = ui.codex_access
         self.current = Path(ui.current.cwd)
         self.folder = self.current
         branch = ui.activity.worktrees.branch(ui.current.cwd)
@@ -123,8 +129,29 @@ class TakeAction(Overlay):
             "notify::has-focus", lambda *_: set_class(pane, "current-field", self.editor.has_focus())
         )
         self.show(self.editor)
+        detach = self.access.subscribe(self.access_changed)
+        self.window.connect("destroy", lambda *_: detach())
         future = ui.pool.submit(current_location, self.current)
         future.add_done_callback(lambda result: GLib.idle_add(self.home_ready, result))
+
+    @property
+    def available(self) -> bool:
+        return isinstance(self.access.current, Ready)
+
+    def access_changed(self, reading: Reading[bool]) -> None:
+        if self.busy or self.closing:
+            return
+        if isinstance(reading, Ready):
+            if self.error_id:
+                self.ui.notifications.remove(self.error_id)
+                self.error_id = 0
+        else:
+            self.preview.invalidate()
+            self.skill_request = None
+            self.skills.clear()
+            if self.requested:
+                super().notify_error("Could not start Codex", reading.message)
+        self.changed()
 
     def home_ready(self, result: Future[tuple[Path, str]]) -> None:
         if self.closing or self.busy or not self.window.get_realized():
@@ -158,6 +185,20 @@ class TakeAction(Overlay):
         Gtk.render_layout(view.get_style_context(), cr, x + 1, y, layout)
 
     def show_location(self) -> None:
+        reading = self.access.current
+        if isinstance(reading, SignIn):
+            self.status.set_text(reading.message)
+            prefix = f"CODEX_HOME={shlex.quote(reading.home)} " if reading.home else ""
+            self.path.set_text(f"Run {prefix}codex login in a terminal.")
+            return
+        if isinstance(reading, Failed):
+            self.status.set_text(reading.message)
+            self.path.set_text(reading.detail)
+            return
+        if not isinstance(reading, Ready):
+            self.status.set_text("Checking Codex sign-in…")
+            self.path.set_text(short_path(str(self.current)))
+            return
         tree = self.preparation.saved(self.plan) if self.plan else None
         folder = tree.path / tree.subdir if tree else self.folder
         previous, _ = self.destination
@@ -174,12 +215,14 @@ class TakeAction(Overlay):
         self.plan = None
         self.requested = False
         self.start.set_label("Start")
-        self.start.set_sensitive(bool(text.strip()))
+        self.start.set_sensitive(self.available and bool(text.strip()))
         self.dismissed = False
         self.highlight(text)
         self.suggest()
-        if not text.strip() or (
-            TOKEN.fullmatch(text.strip()) and (self.matches or text.strip() in ("/", "$"))
+        if (
+            not self.available
+            or not text.strip()
+            or (TOKEN.fullmatch(text.strip()) and (self.matches or text.strip() in ("/", "$")))
         ):
             self.preview.cancel()
             self.folder, self.detail = self.home or (self.current, "Current folder")
@@ -232,6 +275,9 @@ class TakeAction(Overlay):
     def preview_ready(self, result: Future[Plan]) -> None:
         if self.closing or self.busy or not self.window.get_realized():
             return
+        if isinstance(error := result.exception(), SignedOut):
+            self.access.signed_out(error, self.ui.autocomplete.codexHome)
+            return
         requested, self.requested = self.requested, False
         self.start.set_label("Start")
         self.start.set_sensitive(True)
@@ -267,7 +313,11 @@ class TakeAction(Overlay):
         if self.dismissed:
             self.update_hints()
             return
-        if not self.buffer.get_has_selection() and (match := TOKEN.search(text[:cursor])):
+        if (
+            self.available
+            and not self.buffer.get_has_selection()
+            and (match := TOKEN.search(text[:cursor]))
+        ):
             token = match[0]
             if token.startswith("$"):
                 if self.skill_request is None:
@@ -311,6 +361,9 @@ class TakeAction(Overlay):
             return
         try:
             self.skills = result.result()
+        except SignedOut as error:
+            self.access.signed_out(error, self.ui.take_action.codexHome)
+            return
         except (OSError, ValueError) as error:
             self.skill_request = None
             super().notify_error("Could not load Codex skills", str(error))
@@ -334,6 +387,8 @@ class TakeAction(Overlay):
     def update_hints(self) -> None:
         if self.window.get_focus() != self.editor:
             self.hints.set_hints(("Enter", "Activate"), ("Tab", "Move"))
+        elif not self.available:
+            self.hints.set_hints(("Shift+Enter", "New line"), ("Esc", "Close"))
         elif self.matches:
             self.hints.set_hints(("↑↓", "Select"), ("Enter/Tab", "Insert"), ("Esc", "Back"))
         else:
@@ -395,7 +450,9 @@ class TakeAction(Overlay):
 
     def notify_error(self, title: str, detail: str) -> None:
         # A completed checkout is independent of later changes to its base.
-        if self.plan and self.preparation.saved(self.plan):
+        if not self.available:
+            self.changed()
+        elif self.plan and self.preparation.saved(self.plan):
             self.start.set_label("Retry")
             self.show_location()
         else:
@@ -407,7 +464,7 @@ class TakeAction(Overlay):
 
     def submit(self, *_: object) -> None:
         text = self.text()
-        if self.requested or not text.strip():
+        if not self.available or self.requested or not text.strip():
             return
         plan = self.plan
         if not plan:
@@ -450,10 +507,15 @@ class TakeAction(Overlay):
             self.ui.sidebar()
             self.ui.spawn(result.task, result.argv)
 
+        def recover(error: Exception) -> None:
+            if isinstance(error, SignedOut):
+                self.access.signed_out(error, self.ui.take_action.codexHome)
+
         self.run_action(
             "Could not start Codex",
             resolve,
             register,
             launch,
+            recover=recover,
             finish_detached=True,
         )

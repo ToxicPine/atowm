@@ -13,6 +13,14 @@ def initialize(**params: Unpack[InitializeParams]) -> dict[str, object]:
     return {"method": "initialize", "params": params}
 
 
+class GetAccountParams(TypedDict):
+    refreshToken: NotRequired[bool]
+
+
+def account_read(**params: Unpack[GetAccountParams]) -> dict[str, object]:
+    return {"method": "account/read", "params": params}
+
+
 class SkillsListParams(TypedDict):
     cwds: NotRequired[Sequence[str]]
 

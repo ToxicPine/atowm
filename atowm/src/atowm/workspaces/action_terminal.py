@@ -13,7 +13,7 @@ from uuid import UUID
 
 from atowm_tools.ipc import request
 
-from atowm.codex.client import app_server, codex_environment
+from atowm.codex.client import SignedOut, app_server, codex_environment, unauthorized
 from atowm.workspaces.action_server import ActionOptions
 
 # The TUI displays its initial prompt. Keep the private draft out of argv
@@ -117,11 +117,21 @@ async def run(pending: Pending, options: ActionOptions) -> int:
 
             async def receive() -> None:
                 nonlocal working, session
+                needs_login = False
                 async for line in server.reader:
                     message = json.loads(line)
+                    # The TUI can stop at its login screen before sending turn/start.
+                    match message.get("result"):
+                        case {"requiresOpenaiAuth": True, "account": None} if (
+                            not pending.sent and not needs_login
+                        ):
+                            reminder.cancel()
+                            needs_login = True
+                            events.put_nowait(dict(op="attention", value=str(SignedOut())))
                     if attachment.switched(message) and attachment.session != session:
                         assert attachment.session
                         session = attachment.session
+                        needs_login = False
                         if working is ui:
                             working = None
                             events.put_nowait(dict(op="stopped"))
@@ -136,16 +146,23 @@ async def run(pending: Pending, options: ActionOptions) -> int:
                     ):
                         attachment.start_id = None
                         reminder.cancel()
+                        needs_login = False
                         events.put_nowait(dict(op="ack"))
                         if "error" in message:
                             events.put_nowait(dict(op="failed"))
-                            events.put_nowait(dict(op="attention", value=message["error"]["message"]))
+                            error = message["error"]
+                            needs_login = unauthorized(error)
+                            detail = str(SignedOut()) if needs_login else error["message"]
+                            events.put_nowait(dict(op="attention", value=detail))
                     await ui.send(line.decode())
                     params = message.get("params", {})
                     if params.get("threadId") != session:
                         continue
                     match message.get("method"):
                         case "turn/started":
+                            if needs_login:
+                                needs_login = False
+                                events.put_nowait(dict(op="ack"))
                             working = ui
                             events.put_nowait(dict(op="working"))
                         case "turn/completed" if working is ui:
@@ -155,7 +172,10 @@ async def run(pending: Pending, options: ActionOptions) -> int:
                                 status, "failed"
                             )
                             events.put_nowait(dict(op=outcome))
-                        case "thread/status/changed":
+                            if outcome == "failed" and unauthorized(params["turn"].get("error") or {}):
+                                needs_login = True
+                                events.put_nowait(dict(op="attention", value=str(SignedOut())))
+                        case "thread/status/changed" if not needs_login:
                             if params["status"].get("activeFlags"):
                                 events.put_nowait(dict(op="attention", value="Codex needs your input."))
                             else:

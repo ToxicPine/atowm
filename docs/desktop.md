@@ -55,7 +55,9 @@ Set `programs.atowm.takeAction.enable = true;` in NixOS, rebuild and restart the
 
 Press **Super+Shift+A** in a local workspace and describe a task for Codex. Try “In atowm, fix the flaky sidebar test in a new worktree from main.” Use **Shift+Enter** for another line.
 
-After a short pause, Take Action sends the draft and current path to the autocomplete model through a private Codex app-server. This happens **before you press Enter**. The footer shows the folder and checkout that Enter will use. **Tab** accepts a suggested continuation. Unaccepted text stays out of the request.
+While Codex sign-in is being checked or unavailable, you can edit the draft. Suggestions pause and **Start** and **Enter** stay disabled, including for `/here`. If you’re signed out, follow the login command in the footer. If sign-in expires during submission, a notification tells you to sign in again. Take Action never resubmits the task automatically.
+
+Once Codex is available, Take Action sends the draft and current path to the autocomplete model through a private Codex app-server after a short pause. This happens **before you press Enter**, including when you sign back in with a draft open. The footer shows the folder and checkout that Enter will use. **Tab** accepts a suggested continuation. Unaccepted text stays out of the request.
 
 Type `$` for skills enabled in the folder shown below the editor, or start with `/` for commands. While the list is open, use **↑ ↓** to select a match and **Enter** or **Tab** to insert it. **Esc** hides the list, then closes the dialog. If the destination changes and a selected skill is missing or points to a different file, Take Action asks you to choose again.
 
@@ -78,7 +80,7 @@ The new workspace appears in the sidebar while you stay where you are. Codex sta
 
 ### Codex and autocomplete settings
 
-Take Action uses a pinned Codex CLI under a separate command name, so enabling it leaves your terminal’s `codex` command alone. Sign in with Codex before use. The optional launcher and its daemon have their own switch, `programs.atowm.codex.enable`.
+Take Action uses a pinned Codex CLI under a separate command name, so enabling it leaves your terminal’s `codex` command alone. The optional launcher and its daemon have their own switch, `programs.atowm.codex.enable`.
 
 These NixOS defaults control suggestions and location inference. Choose a model available to your account and a reasoning effort it supports. Increase `debounceMs` to send fewer drafts. The confidence threshold filters only the suggested continuation.
 
@@ -92,7 +94,7 @@ programs.atowm.autocomplete = {
 };
 ```
 
-Previews and tasks inherit your usual Codex home by default. **Configured MCP servers can start and their tools can run during previews.** For a separate preview configuration, set `programs.atowm.autocomplete.codexHome` to an absolute directory with its own credentials and no unwanted integrations. Check project and system settings as well.
+Previews and tasks inherit your usual Codex home by default. If you configure different homes, both must be ready. Providers that don’t require OpenAI authentication can run without a Codex login. **Configured MCP servers can start and their tools can run during previews.** For a separate preview configuration, set `programs.atowm.autocomplete.codexHome` to an absolute directory with its own credentials and no unwanted integrations. Check project and system settings as well.
 
 Set `programs.atowm.takeAction.codexHome` separately for skill discovery, staging, the terminal and History. Set `programs.atowm.takeAction.profile` to pass a named CLI profile to the terminal and History. Staging uses the app-server’s permissions for that folder. Check `/permissions` in the terminal if the resumed session is read-only.
 

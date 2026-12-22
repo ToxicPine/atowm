@@ -66,6 +66,7 @@ class Autocomplete:
         )
 
         async def predict(server: Server) -> str:
+            await server.require_access()
             thread = await server.call(
                 requests.thread_start(
                     ephemeral=True,

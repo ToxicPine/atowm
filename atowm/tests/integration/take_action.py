@@ -8,8 +8,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from atowm.autocomplete import Autocomplete
-from atowm.codex.client import Server
+from atowm.codex.client import Server, SignedOut
 from atowm.environment import Environment
+from atowm.reading import Absent, Ready
 from atowm.session import sway
 from atowm.session.shell import Shell
 from atowm.settings import Settings
@@ -115,9 +116,7 @@ wire_api = "responses"
 trust_level = "trusted"
 """)
 (codex / "work.config.toml").write_text('model = "gpt-6-luna"\n')
-(preview / "config.toml").write_text(
-    f'notify = ["touch", "{home}/preview-notified"]\n' + (codex / "config.toml").read_text()
-)
+preview_config = f'notify = ["touch", "{home}/preview-notified"]\n' + (codex / "config.toml").read_text()
 action = ActionOptions(enable=True, codexHome=str(codex), profile="work")
 # An explicit cwd on thread/start can silently trust a repository in workspace-write mode.
 call = Server.call
@@ -156,6 +155,26 @@ try:
     keys("-M", "logo", "-M", "shift", "-k", "a", "-m", "shift", "-m", "logo")
     assert isinstance(shell.prompt, TakeAction)
     dialog = shell.prompt
+    # Only the action home has a provider. The empty preview home requires login.
+    pump(lambda: isinstance(dialog.access.current, Absent), "Missing sign-in prompt", timeout=20)
+    assert f"CODEX_HOME={preview}" in dialog.path.get_text()
+    with (
+        patch.object(Autocomplete, "complete") as complete,
+        patch.object(dialog.preparation, "prepare") as prepare,
+    ):
+        dialog.buffer.set_text(prompt)
+        keys("-k", "Return")
+        assert not dialog.start.get_sensitive() and not dialog.preview.latest
+        dialog.buffer.set_text("/here " + prompt)
+        keys("-k", "Return")
+        assert not dialog.start.get_sensitive() and not dialog.error_id
+        complete.assert_not_called()
+        prepare.assert_not_called()
+    # The session monitor observes login without reopening the dialog.
+    (preview / "config.toml").write_text(preview_config)
+    pump(lambda: dialog.start.get_sensitive(), "Sign-in did not restore Start", timeout=20)
+    assert dialog.text() == "/here " + prompt and not previews
+    dialog.buffer.set_text("")
     keys("-k", "slash", "-k", "Return")
     assert dialog.text() == "/worktree ", dialog.text()
     keys("$check-b")
@@ -172,6 +191,23 @@ try:
     assert "New worktree from main" in dialog.status.get_text()
     assert not runs and not (home / ".atowm/worktrees").exists()
     assert not (home / "preview-notified").exists()
+    # Logout after the preview, before a file event can reach GTK.
+    draft = dialog.text()
+    config = codex / "config.toml"
+    provider = config.read_text()
+    config.unlink()
+    dialog.submit()
+    pump(lambda: dialog.error_id and not dialog.busy, "Missing sign-out notification", timeout=20)
+    notice = shell.notifications.feed.history[dialog.error_id]
+    assert "Sign in to Codex" in notice.body and "401" not in notice.body
+    assert f"CODEX_HOME={codex}" in dialog.path.get_text()
+    assert dialog.text() == draft and not dialog.start.get_sensitive() and not dialog.suffix
+    assert not runs and not (home / ".atowm/worktrees").exists()
+    config.write_text(provider)
+    pump(lambda: isinstance(dialog.access.current, Ready), "Task sign-in not restored", timeout=20)
+    pump(lambda: dialog.suffix, "Draft not restored", timeout=20)
+    assert not dialog.error_id
+    assert not runs and not (home / ".atowm/worktrees").exists()
     keys(" repo")
     pump(lambda: dialog.suffix, "Missing completion", timeout=20)
     assert dialog.path.get_text() == "~/src/example"
@@ -227,6 +263,15 @@ try:
     here = shell.prompt
     assert isinstance(here, TakeAction)
     pump(lambda: here.home is not None, "Current checkout was not resolved")
+    with patch.object(Autocomplete, "complete", side_effect=SignedOut()):
+        here.buffer.set_text("Check the build")
+        here.submit()
+        pump(lambda: here.error_id, "Missing sign-out during pending preview")
+        assert "Sign in to Codex" in shell.notifications.feed.history[here.error_id].body
+        assert not here.start.get_sensitive() and here.text() == "Check the build"
+    here.buffer.set_text("")
+    (preview / "config.toml").write_text(preview_config)
+    pump(lambda: here.available, "Could not resume after sign-in", timeout=20)
     here.buffer.set_text("/here Check the build")
     with patch.object(shell, "spawn") as spawn:
         here.submit()

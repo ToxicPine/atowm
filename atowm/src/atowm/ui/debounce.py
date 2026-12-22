@@ -27,6 +27,11 @@ class Debounced[T]:
             self.timer = 0
         self.latest = None
 
+    def invalidate(self) -> None:
+        """Discard in-flight results even if the same draft is scheduled again."""
+        self.cancel()
+        self.draft = None
+
     def schedule(self, text: str) -> None:
         self.cancel()
         self.latest = text
@@ -48,7 +53,7 @@ class Debounced[T]:
 
     def ready(self, result: Future[T]) -> None:
         self.running = None
-        if self.latest == self.draft:
+        if self.latest is not None and self.latest == self.draft:
             self.cancel()
             self.deliver(result)
         elif not self.timer and self.latest is not None:

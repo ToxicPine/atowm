@@ -18,6 +18,7 @@ from atowm_viewer.client import RemoteApp, RemoteSession
 from atowm import integrations
 from atowm.clipboard.dialog import ClipboardDialog
 from atowm.clipboard.watch import Clipboard
+from atowm.codex.access import Access
 from atowm.environment import Environment
 from atowm.model import SECTIONS, Catalogue, Task, terminal_command
 from atowm.notifications.center import Notifications
@@ -107,6 +108,11 @@ class Shell:
         self.form: Create | None = None
         self.help: Help | None = None
         self.pool = ThreadPoolExecutor(max_workers=8)
+        self.codex_access = (
+            Access(self.pool, self.take_action.codexHome, self.autocomplete.codexHome)
+            if self.take_action.enable
+            else None
+        )
         self.control = Control(runtime / "control", self, GLib.idle_add)
         self.control.start()
         win = self.window = Gtk.Window(title="atowm", decorated=False)
@@ -871,6 +877,8 @@ class Shell:
                 overlay.window.destroy()
         self.window.destroy()
         self.system.stop()
+        if self.codex_access:
+            self.codex_access.stop()
         if self.clipboard:
             self.clipboard.stop()
         self.notifications.stop()
