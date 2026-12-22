@@ -313,6 +313,7 @@ class BranchPicker:
 
                 if removed(saved):
                     self.form.base = None
+                    self.form.preview()
                 self.filter(keep=current, first=not self.options)
                 if current and removed(current):
                     raise MissingBase(current)

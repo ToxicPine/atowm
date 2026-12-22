@@ -4028,9 +4028,13 @@ def exercise_keyboard() -> None:
     pump(lambda: not picker.request, "Remote branch refresh stalled")
     assert picker.entry.get_text() == "series/" and picker.options[picker.index] == selected
     assert picker.index == picker.page_size + 1
+    keys("-k", "Return", "-k", "Return")
+    picker.entry.set_text("series/")
+    picker.select(picker.options.index(selected))
     subprocess.run(["git", "-C", str(server), "branch", "-D", selected.branch], check=True)
     keys("-k", "F5")
     check_error(remote, "Base branch removed")
+    assert remote.base is None and remote.status.get_text() == "Choose a base branch"
     assert picker.entry.get_text() == "series/" and not remote.submit.is_sensitive()
     keys("-k", "Return")
     assert remote.editing and picker.rows.get_selected_row() is None
@@ -4053,7 +4057,7 @@ def exercise_keyboard() -> None:
     keys("-M", "ctrl", "-k", "Return", "-m", "ctrl")
     pump(lambda: remote.base is None, "Deleted branch was still eligible for creation")
     assert remote.window.get_focus() is remote.base_button and not remote.editing
-    assert "Branch removed" in shell.notifications.feed.history[remote.error_id].body
+    assert "origin/new/topic was removed" in shell.notifications.feed.history[remote.error_id].body
     assert not remote.submit.is_sensitive() and not destination.exists()
     remote.dismiss()
     pump(lambda: shell.form is None, "Could not leave the workspace form")
