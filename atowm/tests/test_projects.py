@@ -176,7 +176,7 @@ class WorktreeBases(unittest.TestCase):
         project = Project.inspect(self.repo)
         self.git(self.remote, "switch", "-qc", "draft")
         self.git(self.remote, "branch", "-D", "main")
-        with self.assertRaisesRegex(ValueError, "Branch removed"):
+        with self.assertRaises(projects.MissingBase):
             project.checkout("new", RemoteBranch("origin", "main"), "deleted")
         self.assertFalse(projects.worktree_path("deleted").exists())
         with self.assertRaisesRegex(ValueError, "unavailable"):
