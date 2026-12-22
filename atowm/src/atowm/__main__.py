@@ -113,8 +113,11 @@ def main() -> None:
                 p.add_argument("steps", type=int, nargs="?", default=1, help="wheel steps (1–100)")
     args = parser.parse_args()
     if args.op == "session":
+        from atowm_common.diagnostics import log_json
+
         from atowm.environment import Environment
 
+        log_json()
         # Report a broken environment before loading GTK, which would fail on it too.
         environment = Environment.read()
         from atowm.session.shell import run
