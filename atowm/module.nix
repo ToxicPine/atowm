@@ -107,6 +107,11 @@ in {
       default = 3;
       description = "Maximum rows before scrolling in each expanded bottom section (Working and Snoozed).";
     };
+    polkitAgent.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Start a graphical polkit authentication agent with Sway. Disable this if another agent handles authentication.";
+    };
     topBar = {
       clock = {
         enable = lib.mkOption {
@@ -187,6 +192,19 @@ in {
     # Keep Sway's other utilities and respect explicit package selections.
     programs.sway.extraPackages = lib.mkDefault
       (lib.remove pkgs.foot options.programs.sway.extraPackages.default);
+    systemd.user.services.atowm-polkit-agent = lib.mkIf cfg.polkitAgent.enable {
+      description = "Graphical polkit authentication agent for Sway";
+      wantedBy = [ "sway-session.target" ];
+      partOf = [ "sway-session.target" ];
+      serviceConfig = {
+        # GTK can lose the display before Sway's shutdown hook stops the target.
+        ExecCondition = "${pkgs.coreutils}/bin/test -S \${SWAYSOCK}";
+        ExecStart = "${pkgs.polkit_gnome}/libexec/polkit-gnome-authentication-agent-1";
+        Restart = "on-failure";
+        RestartSec = 1;
+        Slice = "session.slice";
+      };
+    };
     # Run just the camera monitors separately. Stopping this user service
     # withdraws their PipeWire nodes without restarting audio or desktop capture.
     services.pipewire.wireplumber.extraConfig = lib.mkIf userCameras {

@@ -221,7 +221,9 @@ On the installed desktop, press **Super+Shift+E**. When several actions are avai
 
 **Suspend** puts the computer to sleep immediately. **Log out**, **Restart** and **Power off** ask for confirmation. Press **Esc** to go back or close the menu. Logging out ends only this Sway session.
 
-Only available actions appear. If an action says **Authentication required**, a running polkit authentication agent is needed to approve it.
+Only available actions appear. If **Restart** or **Power off** says **Authentication required**, the menu closes after confirmation and polkit prompts for credentials. Cancelling the prompt leaves the session running.
+
+The atowm NixOS module starts a graphical polkit agent with Sway for all desktop applications. If you already run an agent, set `programs.atowm.polkitAgent.enable = false;` to disable the bundled one.
 
 In the [nested desktop](../nested/README.md), **Super+Shift+E** still exits the nested window.
 
