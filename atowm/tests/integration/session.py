@@ -2981,7 +2981,12 @@ def exercise_presets() -> None:
         assert shell.current is previous and form.initial_app.get_active_id() == "Coding"
         form.choose(str(Path.home() / "keyboard"))
         pump(lambda: form.project, "Project inspection failed")
-        assert not form.heading.get_layout().is_ellipsized(), "Short preset name was clipped"
+        assert not form.heading.get_layout().is_ellipsized()
+        assert form.initial_app.get_accessible().get_name() == "Preset"
+        form.initial_app.set_active_id("Terminal")
+        assert form.status.get_text() == "Open Terminal"
+        form.initial_app.set_active_id("Coding")
+        assert form.status.get_text() == "Open Coding"
         form.mode.set_active_id("existing")
         form.choice.set_active_id(str(Path.home() / "review"))
         form.create()
@@ -3105,11 +3110,15 @@ def exercise_keyboard() -> None:
     try:
         sway.command("output HEADLESS-1 mode 640x480")
         pump(lambda: monitor.get_geometry().height == 480, "Output did not shrink")
-        with patch.dict(shell.presets, Editor={"local": [{"localCommand": ["kitty"]}]}):
-            small = Create(shell)
+        long_name = "Editor with a long name " * 8
+        editor = {"local": [{"localCommand": ["kitty"]}]}
+        with patch.dict(shell.presets, {"Editor": editor, long_name: editor}):
+            small = Create(shell, long_name)
+            pump(small.heading.get_mapped, "Preset picker did not open")
+            assert small.body.get_allocated_width() == 528
             small.choose(str(repo))
             pump(small.reveal.get_child_revealed, "Small workspace form did not open")
-            assert small.initial_app.get_mapped()
+            assert small.initial_app.get_mapped() and small.body.get_allocated_width() == 528
             assert small.window.get_allocated_height() == 480
             assert small.body.get_allocated_height() <= 460
             check_centered(small)

@@ -16,7 +16,7 @@ For SSH projects, [remote terminals and apps](remote.md#report-progress-from-the
 
 ## Workspace presets
 
-Set `programs.atowm.defaultWorkspacePreset` to a preset name for **Super+N**. A shortcut bound to `nop atowm-new NAME` selects another preset for that launch. The usual creator opens in both cases. For local projects, **Open with** lists the available local layouts.
+Set `programs.atowm.defaultWorkspacePreset` to a preset name for **Super+N**. A shortcut bound to `nop atowm-new NAME` opens the same creator with that preset preselected. For local projects, change **Preset** before pressing **Create** to use a different layout.
 
 Home (including **Super+Shift+N**) and local projects use `local`. SSH projects use `remote`. With no preset or an omitted list, local workspaces open Kitty and SSH workspaces open the launcher.
 

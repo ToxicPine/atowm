@@ -41,13 +41,9 @@ class Create(Overlay):
         self.back.connect("clicked", self.show_picker)
         super().__init__(ui, "Workspace", "atowm-create", 528, ui.clear_form, title_button=self.back)
         ui.form = self
-        self.preset = preset or ui.default_preset
-        self.caption_text = f"WORKSPACE  ·  {self.preset}" if self.preset else "WORKSPACE"
-        self.heading.set_text(self.caption_text)
-        if self.preset:
-            self.heading.set_ellipsize(Pango.EllipsizeMode.END)
-            self.heading.set_max_width_chars(24)
-            self.heading.set_hexpand(True)
+        self.requested = preset or ui.default_preset
+        self.heading.set_max_width_chars(24)
+        self.workspace_heading(self.requested)
         self.picking = True
         self.inspection: Future[Project] | None = None
         self.task_id = uid()
@@ -104,21 +100,21 @@ class Create(Overlay):
             self.git.pack_start(field_group(caption, combo), True, True, 0)
         self.git.set_homogeneous(True)
 
-        self.local = ui.local_presets(self.preset)
+        self.local = ui.local_presets(self.requested)
         fallback = "Kitty (default)" if "Terminal" in self.local else "Terminal"
         self.initial_app = picker((name, name or fallback) for name in self.local)
-        self.initial_app.set_active_id(self.preset if self.preset in self.local else "")
-        for combo, limit in ((self.choice, 20), (self.initial_app, 40)):
+        self.initial_app.set_active_id(self.requested if self.requested in self.local else "")
+        for combo in (self.choice, self.initial_app):
             for cell in combo.get_cells():
                 cell.set_property("single-paragraph-mode", True)
                 cell.set_property("ellipsize", Pango.EllipsizeMode.MIDDLE)
-                cell.set_property("max-width-chars", limit)
+                cell.set_property("max-width-chars", 20)
         if len(self.local) > 1:
-            self.initial_app.get_accessible().set_name("Open with")
-            body.add(field_group("Open with", self.initial_app))
+            self.initial_app.get_accessible().set_name("Preset")
+            body.add(field_group("Preset", self.initial_app))
 
         summary = TextLines("summary")
-        self.status = label("", "status", 54)
+        self.status = label("", "status", 44)
         self.detail = label("", "destination", 58)
         self.detail.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         summary.add(self.status)
@@ -160,6 +156,11 @@ class Create(Overlay):
         self.pages.set_visible_child_full("browse", Gtk.StackTransitionType.SLIDE_LEFT)
         self.browser.chooser.grab_focus()
 
+    def workspace_heading(self, preset: str = "") -> None:
+        self.heading.set_ellipsize(Pango.EllipsizeMode.END if preset else Pango.EllipsizeMode.NONE)
+        self.heading.set_hexpand(bool(preset))
+        self.heading.set_text(f"WORKSPACE  ·  {preset}" if preset else "WORKSPACE")
+
     def show_picker(self, *_: object) -> None:
         if self.busy or self.closing:
             return
@@ -167,7 +168,7 @@ class Create(Overlay):
         self.project = None
         self.picking = True
         self.folder.set_reveal_child(False)
-        self.heading.set_text(self.caption_text)
+        self.workspace_heading(self.requested)
         self.selector.position.show()
         self.back.set_sensitive(False)
         self.back.set_tooltip_text(None)
@@ -180,12 +181,12 @@ class Create(Overlay):
         if self.busy or self.closing or not self.picking:
             return
         if path is None:
-            self.dismiss(after=lambda: self.ui.home(self.preset))
+            self.dismiss(after=lambda: self.ui.home(self.requested))
             return
         if path.startswith("ssh://"):
             self.create_remote(path)
             return
-        self.heading.set_text(self.caption_text)
+        self.workspace_heading()
         self.picking = False
         self.path_label.set_text(short_path(path))
         self.folder.set_reveal_child(True)
@@ -334,6 +335,10 @@ class Create(Overlay):
                 self.choice.append(val, text)
         self.choice.set_active(0)
 
+    @property
+    def preset_name(self) -> str:
+        return self.initial_app.get_active_text() or "Terminal"
+
     def preview(self, *_: object) -> None:
         if not self.project or self.busy:
             return
@@ -342,10 +347,8 @@ class Create(Overlay):
             return
         self.choice.set_tooltip_text(choice)
         target = self.project.path
-        name = self.initial_app.get_active_text() or "Terminal"
+        name = self.preset_name
         self.initial_app.set_tooltip_text(name)
-        if self.preset:
-            self.heading.set_text(f"WORKSPACE  ·  {name}")
         self.title.set_placeholder_text(self.ui.catalogue.default_title(str(target), name))
         message = f"Open {name}"
         if mode == "existing":
@@ -395,7 +398,7 @@ class Create(Overlay):
             return Task.for_remote(self.task_id, uri)
 
         def open_launcher(task: Task) -> None:
-            if entries := self.ui.presets.get(self.preset, {}).get("remote"):
+            if entries := self.ui.presets.get(self.requested, {}).get("remote"):
                 Layout(self.ui, task, entries).start()
                 return
             self.ui.open(task)
@@ -413,8 +416,8 @@ class Create(Overlay):
         title: str = "",
     ) -> None:
         catalogue, task_id = self.ui.catalogue, self.task_id
-        name = self.initial_app.get_active_id() or ""
-        entries = self.local[name]
+        name = self.preset_name
+        entries = self.local[self.initial_app.get_active_id() or ""]
         try:
             argv = local_command(self.ui, entries[0])
         except (OSError, ValueError) as error:
@@ -428,7 +431,7 @@ class Create(Overlay):
 
         def register(task: Task) -> None:
             if not task.title:
-                task.title = catalogue.default_title(task.project, name or "Terminal")
+                task.title = catalogue.default_title(task.project, name)
             try:
                 catalogue.add(task, register=True)
             except OSError as error:
