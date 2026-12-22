@@ -58,11 +58,22 @@
         # The pinned 26.05 package set doesn't include zmx yet.
         zmx = pkgs.zmx or inputs.nixpkgs-unstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.zmx;
       };
-      codexFor = pkgs: inputs.nixpkgs-unstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.codex;
-      clientFor = pkgs: codex: pkgs.callPackage ./codex/package.nix {
-        inherit codex;
-        pythonSet = workspaceFor pkgs;
-      };
+      agentNames = [ "codex" "opencode" "claude-code" "antigravity" ];
+      cliFor = pkgs: name: let
+        unstable = import inputs.nixpkgs-unstable {
+          inherit (pkgs.stdenv.hostPlatform) system;
+          config.allowUnfreePackages = [ "antigravity-cli" "claude-code" ];
+        };
+      in unstable.${if name == "antigravity" then "antigravity-cli" else name};
+      agentFor = pkgs: name: cli:
+        if name == "codex" then pkgs.callPackage ./coding-harness/codex/package.nix {
+          codex = cli;
+          pythonSet = workspaceFor pkgs;
+        } else pkgs.callPackage ./coding-harness/common/package.nix {
+          inherit cli;
+          plugin = import (./coding-harness + "/${name}/package.nix");
+          pythonSet = workspaceFor pkgs;
+        };
       viewerFor = build ./viewer/package.nix;
       toolsFor = build ./tools/package.nix;
       kittyThemeFor = build ./kitty-theme/package.nix;
@@ -79,7 +90,7 @@
         wm.imports = [
           (import ./atowm/module.nix { inherit packageFor; })
           self.nixosModules.kitty
-          (import ./codex/module.nix { inherit clientFor codexFor; })
+          (import ./coding-harness/module.nix { inherit agentNames cliFor agentFor; })
           ./skydive/module.nix
         ];
         kitty = import ./kitty-theme/module.nix { themeFor = kittyThemeFor; };
@@ -109,9 +120,10 @@
           name = "atowm-theme";
           paths = with self.packages.${system}; [ gtk4-theme kitty-theme nushell-theme ];
         };
-      } // lib.optionalAttrs pkgs.stdenv.isLinux {
+      } // lib.optionalAttrs (pkgs.stdenv.isLinux || system == "aarch64-darwin")
+        (lib.genAttrs agentNames (name: agentFor pkgs name (cliFor pkgs name)))
+      // lib.optionalAttrs pkgs.stdenv.isLinux {
         default = packageFor pkgs;
-        codex = clientFor pkgs (codexFor pkgs);
         remote = remoteFor pkgs;
         viewer = viewerFor pkgs;
         sway = pkgs.callPackage ./atowm/sway { };
@@ -154,9 +166,14 @@
           python -I -m unittest discover -s ${self}/common/tests -v
           touch "$out"
         '';
+      } // lib.optionalAttrs (packages ? opencode) {
+        plugins = pkgs.callPackage ./coding-harness/check.nix {
+          inherit (packages) opencode claude-code antigravity;
+        };
       } // lib.optionalAttrs pkgs.stdenv.isLinux {
         inherit (packages) default remote viewer;
-        codex = pkgs.callPackage ./codex/check.nix { client = packages.codex; };
+        # The Codex daemon reads managed preferences outside the Darwin build sandbox.
+        codex = pkgs.callPackage ./coding-harness/codex/check.nix { client = packages.codex; };
         types = pkgs.callPackage ./check-python.nix { inherit (packages.default) devEnv; };
         sway-focus = pkgs.callPackage ./atowm/sway/upstream/check.nix {
           sway = pkgs.callPackage ./atowm/sway/upstream { };
