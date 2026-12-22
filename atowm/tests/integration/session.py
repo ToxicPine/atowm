@@ -861,6 +861,25 @@ def exercise_keyboard_layouts() -> None:
             d.get("xkb_active_layout_index") == 0 and len(d.get("xkb_layout_names", [])) == 3
             for d in sway.query("get_inputs")
         )
+
+        # A rejection during dismissal must surface ahead of a full stack.
+        center = shell.notifications
+        stack = center.previews
+        older = [center.push(Notice("Test", "Earlier", "")) for _ in range(center.feed.capacity)]
+        keys(*shortcut)
+        with patch.object(sway, "command", side_effect=ValueError("Layout rejected")):
+            keys("-k", "Down", "-k", "Return")
+            pump(lambda: shell.prompt is None and not device.writing, "Failed switch did not close")
+        pump(
+            lambda: stack.window.get_mapped()
+            and any(card.item.body == "Layout rejected" for card in stack.cards.values()),
+            "Layout failure hidden behind earlier notifications",
+            timeout=2,
+        )
+        error = next(card.item for card in stack.cards.values() if card.item.body == "Layout rejected")
+        assert error.title == "Could not change keyboard layout" and button.get_label() == "US"
+        for ident in [*older, error.id]:
+            center.remove(ident)
     pump(lambda: not button.get_visible(), "Stale layout after unplug")
     check_dividers(bar)
     print("Keyboard hotplug, shared menu and picker, external changes and cancellation passed")

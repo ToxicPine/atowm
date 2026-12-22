@@ -126,7 +126,7 @@ With per-user PipeWire, the NixOS module runs camera discovery separately for al
 
 ## Keyboard input
 
-Click the layout code in the top bar to choose a keyboard layout. **Super+Ctrl+Space** opens the picker on the focused monitor. The checkmark shows the active layout. Use **↑ ↓** to browse, **Enter** or **Space** to switch, and **Esc** to cancel.
+Click the layout code in the top bar to choose a keyboard layout. **Super+Ctrl+Space** opens the picker on the focused monitor. The checkmark shows the active layout. Use **↑ ↓** to browse, **Enter** or **Space** to switch, and **Esc** to cancel. The picker closes immediately. If Sway rejects the change or fails to confirm it, a notification explains what went wrong.
 
 By default, the button appears when Sway has multiple layouts. Set `programs.atowm.topBar.keyboard.enable = false;` to hide it and keep **Super+Ctrl+Space** available.
 

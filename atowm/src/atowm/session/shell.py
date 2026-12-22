@@ -172,7 +172,11 @@ class Shell:
             self.network_notice = 0
 
     def device_error(self, title: str, detail: str) -> None:
-        if isinstance(self.prompt, (Controls, PowerMode)) and not self.prompt.closing:
+        if self.prompt and self.prompt.closing:
+            # The outgoing dialog still pauses the stack. Prioritize the error
+            # once it uncovers the desktop, even if older notices fill the stack.
+            self.prompt.window.connect("destroy", lambda _: self.notifications.error(title, detail))
+        elif isinstance(self.prompt, (Controls, PowerMode)):
             self.prompt.notify_error(title, detail)
         else:
             self.notifications.error(title, detail)
