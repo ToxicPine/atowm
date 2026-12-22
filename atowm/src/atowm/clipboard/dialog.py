@@ -6,6 +6,7 @@ import re
 import time
 from typing import TYPE_CHECKING
 
+import cairo
 from atowm_common.gtk import BODY_LINE, wrap_body
 
 from atowm.clipboard.history import TITLE_LIMIT, Clip
@@ -50,18 +51,18 @@ class ClipRow(Gtk.Box):
         set_class(self, "code", clip.kind == "Code")
 
     def build_detail(self, dialog: ClipboardDialog) -> None:
-        detail = box(True, 10)
+        self.detail = detail = box(True, 10)
         self.reveal.add(detail)
         if self.clip.thumbnail:
-            image = Gtk.Image.new_from_pixbuf(self.clip.thumbnail)
-            image.set_halign(Gtk.Align.START)
+            self.image = image = Gtk.DrawingArea()
+            image.connect("draw", self.draw_thumbnail)
             image.get_style_context().add_class("noticeBody")
             detail.add(image)
         else:
-            self.title.connect("size-allocate", self.preview_text)
+            self.title.connect("size-allocate", self.preview_text, dialog)
             detail.connect("unmap", self.release_preview)
         set_class(self, "hasBody", bool(detail.get_children()))
-        strip = box(style="noticeActions")
+        self.strip = strip = box(style="noticeActions")
         actions = box(spacing=1, style="noticeChoices")
         self.restore = button("Restore", lambda _: dialog.accept(), style="defaultAction")
         self.toggle = button("", lambda _: dialog.pin(), "Pin or unpin  ·  Ctrl+P")
@@ -89,7 +90,33 @@ class ClipRow(Gtk.Box):
             adjustment.set_value(self.offset)
             self.offset = 0
 
-    def preview_text(self, title: Gtk.Label, *_: object) -> None:
+    def draw_thumbnail(self, area: Gtk.DrawingArea, cr: cairo.Context) -> None:
+        # A wide image must not impose its natural width on the overlay.
+        thumbnail = self.clip.thumbnail
+        assert thumbnail
+        ratio = min(
+            area.get_allocated_width() / thumbnail.get_width(),
+            area.get_allocated_height() / thumbnail.get_height(),
+            1,
+        )
+        cr.scale(ratio, ratio)
+        Gdk.cairo_set_source_pixbuf(cr, thumbnail, 0, 0)
+        cr.paint()
+
+    def fit_preview(self, limit: int) -> None:
+        # Keep the headline and actions visible even on short logical outputs.
+        headline = self.get_preferred_height()[1] - self.reveal.get_preferred_height()[1]
+        fixed = headline + self.strip.get_preferred_height()[1] + self.detail.get_spacing()
+        space = max(BODY_LINE, limit - fixed)
+        if thumbnail := self.clip.thumbnail:
+            self.image.set_size_request(-1, min(space, thumbnail.get_height()))
+        elif pane := self.preview:
+            height = min(4, space // BODY_LINE) * BODY_LINE
+            pane.set_min_content_height(-1)
+            pane.set_max_content_height(height)
+            pane.set_min_content_height(min(height, self.minimum))
+
+    def preview_text(self, title: Gtk.Label, _: Gdk.Rectangle, dialog: ClipboardDialog) -> None:
         # Only lay out the selected text, once the headline has its actual width.
         if self.preview or not self.reveal.get_reveal_child():
             return
@@ -102,8 +129,9 @@ class ClipRow(Gtk.Box):
             return
         self.preview = pane = VerticalScroll()
         pane.set_can_focus(False)
+        # Wrap at the current width even if TextView was wider before a scale change.
+        pane.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.AUTOMATIC)
         pane.set_propagate_natural_height(True)
-        pane.set_max_content_height(4 * BODY_LINE)
         pane.get_style_context().add_class("noticeBody")
         if len(text) > 1024:
             # TextView lays out paragraphs incrementally. Bound wrapping work
@@ -115,7 +143,7 @@ class ClipRow(Gtk.Box):
             view.set_pixels_below_lines(3)
             view.get_style_context().add_class("message")
             view.get_buffer().set_text(re.sub(r"(.{512})(?=.)", r"\1\n", text))
-            pane.set_min_content_height(4 * BODY_LINE)
+            self.minimum = 4 * BODY_LINE
             pane.add(view)
             if self.offset:
                 pane.get_vadjustment().connect("changed", self.restore_offset)
@@ -124,13 +152,12 @@ class ClipRow(Gtk.Box):
             wrap_body(body)
             body.set_max_width_chars(55)
             body.set_valign(Gtk.Align.START)
-            pane.set_min_content_height(min(4, 1 + text.count("\n")) * BODY_LINE)
+            self.minimum = min(4, 1 + text.count("\n")) * BODY_LINE
             pane.add(body)
-        detail = self.reveal.get_child()
-        assert isinstance(detail, Gtk.Box)
-        detail.add(pane)
-        detail.reorder_child(pane, 0)
+        self.detail.add(pane)
+        self.detail.reorder_child(pane, 0)
         set_class(self, "hasBody", True)
+        self.fit_preview(dialog.limit)
         pane.show_all()
 
     def update_pin(self) -> None:
@@ -159,6 +186,9 @@ class ClipboardDialog(Picker[Clip]):
         viewport = self.rows.get_parent()
         assert isinstance(viewport, Gtk.Viewport)
         viewport.set_vscroll_policy(Gtk.ScrollablePolicy.NATURAL)
+        self.hints.allow_clipping()
+        self.rows.expanding = True
+        self.scroll.connect("notify::max-content-height", self.resize_preview)
         self.rows.set_name("clipboardRows")
         self.rows.set_activate_on_single_click(False)
         self.heading.set_tooltip_text("Ctrl+Shift+P  Pause or resume\nCtrl+Shift+Delete  Clear history")
@@ -184,8 +214,10 @@ class ClipboardDialog(Picker[Clip]):
             index = matches.index(self.chosen.clip)
         self.rows.prune({id(item) for item in items})
         self.replace(matches, "No matching clips" if items else "Clipboard history is empty", index)
-        # The selected row expands after allocation, like the notification inbox.
-        self.scroll.set_max_content_height(self.limit)
+
+    def resize_preview(self, *_: object) -> None:
+        if self.chosen:
+            self.chosen.fit_preview(self.limit)
 
     def selected(self, rows: Gtk.ListBox, row: Gtk.ListBoxRow | None, /) -> None:
         super().selected(rows, row)
@@ -198,6 +230,7 @@ class ClipboardDialog(Picker[Clip]):
             if self.chosen.reveal.get_child() is None:
                 self.chosen.build_detail(self)
             self.chosen.choose(True, animate)
+            self.resize_preview()
             self.focus_order = (self.entry, self.chosen.restore, self.chosen.toggle, self.chosen.delete)
         else:
             self.focus_order = (self.entry, self.close)

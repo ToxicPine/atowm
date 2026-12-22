@@ -191,6 +191,56 @@ def exercise_clipboard() -> None:
     keys("-k", "Return")
     pump(lambda: shell.prompt is None, "Long text restore did not close history")
     assert subprocess.check_output(["wl-paste", "-n"]) == long_line
+    pump(lambda: history.items[0].data == long_line, "Missing restored long line")
+    copy(png, "image/png")
+    for i in range(4):
+        copy(f"Recent {i}".encode())
+
+    # A 720p display at 1.75× has 411 logical pixels. Refitting a full
+    # list must leave room for the selected preview and its action strip.
+    monitor = shell.window.get_display().get_monitor(0)
+    assert monitor
+    original = monitor.get_geometry()
+    try:
+        sway.command("output HEADLESS-1 mode 1280x720 scale 1.75")
+        pump(lambda: monitor.get_geometry().height == 411, "Output did not shrink")
+        dialog = open_dialog()
+        dialog.rows.fit(dialog.limit)
+        assert dialog.scroll.get_max_content_height() == dialog.limit
+
+        def visible() -> bool:
+            row = dialog.rows.get_selected_row()
+            if not row or not dialog.chosen or not dialog.chosen.reveal.get_child_revealed():
+                return False
+            rect = row.get_allocation()
+            page = dialog.scroll.get_vadjustment()
+            start = rect.y - page.get_value()
+            return start >= 0 and start + rect.height <= page.get_page_size()
+
+        dialog.select(4)
+        pump(visible, "Image preview clipped the clipboard actions")
+        check_centered(dialog)
+        assert dialog.chosen and dialog.chosen.clip.data == png
+        assert 1 < dialog.chosen.image.get_allocated_height() < 112
+        scroll("Down")
+        assert dialog.index == 4
+        keys("-k", "Down")
+        pump(visible, "Long text clipped the clipboard actions")
+        assert dialog.chosen.clip.data == long_line and dialog.chosen.preview
+        # Simulate the narrower frame requested on an 800×600 display at 1.5×.
+        dialog.body.set_size_request(501, -1)
+        pump(lambda: dialog.body.get_allocated_width() == 501, "Clipboard kept its old width")
+        across = dialog.chosen.preview.get_hadjustment()
+        assert across.get_upper() == across.get_page_size()
+        view = dialog.chosen.preview.get_vadjustment()
+        scroll("End")
+        assert view.get_value() > 0 and view.get_value() + view.get_page_size() == view.get_upper()
+        assert dialog.index == 5 and visible()
+        keys("-k", "Escape")
+        pump(lambda: shell.prompt is None, "Small clipboard did not close")
+    finally:
+        sway.command(f"output HEADLESS-1 mode {original.width}x{original.height} scale 1")
+        pump(lambda: monitor.get_geometry().height == original.height, "Output did not recover")
     history.clear()
     print("Clipboard text, image, scrolling, filtering, pinning, restore, pause and clear passed")
 
