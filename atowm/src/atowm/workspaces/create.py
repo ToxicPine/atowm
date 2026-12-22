@@ -293,7 +293,7 @@ class Create(Overlay):
             return True
         if modifiers & SHORTCUTS:
             return super().key(win, event)
-        if self.picking and self.selector.move(key):
+        if self.picking and self.selector.move(key, focus):
             return True
         if self.picking and enter and modifiers == SHIFT:
             self.choose(self.selector.selected_path(), empty=True)

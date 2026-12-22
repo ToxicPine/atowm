@@ -136,6 +136,7 @@ class Controls(Overlay):
         footer.pack_start(self.hint, True, True, 0)
         footer.pack_end(self.escape, False, False, 0)
         self.body.add(footer)
+        self.window.connect("set-focus", self.update_hints)
         self.show_page(None)
 
         if target is not None and (bar := ui.bars.views.get(target)):
@@ -165,17 +166,34 @@ class Controls(Overlay):
         self.escape.set_hints(("Esc", "Back" if page else "Close"))
         self.close.set_tooltip_text("Close" if page else "Close  ·  Esc")
         if page:
-            if page.audio:
-                self.hint.set_hints(("↑↓", "Device"), ("Enter", "Select"), ("Tab", "Move"))
-            else:
-                self.hint.set_note("Selection lasts until the panel closes.")
             self.stack.set_visible_child(page.page)
             page.focus_selected()
         else:
-            self.hint.set_hints(("Tab", "Move"), ("Space", "Toggle"), ("←→", "Adjust"))
             self.stack.set_visible_child(self.home)
             if previous:
                 (previous.picker if previous.picker.get_visible() else self.quiet).grab_focus()
+
+    def update_hints(self, _: Gtk.Window, focus: Gtk.Widget | None) -> None:
+        page = self.page
+        hints = []
+        if focus == self.close:
+            hints.append(("Enter", "Close"))
+        elif page and focus == page.back:
+            hints.append(("Enter", "Back"))
+        elif isinstance(focus, Gtk.Scale):
+            hints.append(("←→", "Adjust"))
+        elif focus in (self.light.picker, self.audio.picker):
+            hints.append(("Enter", "Devices"))
+        elif page and any(focus == row.choose for row in page.rows.values()):
+            hints.append(("Enter", "Select"))
+        elif isinstance(focus, Gtk.Button):
+            hints.append(("Space", "Toggle"))
+        if page and focus and focus.is_ancestor(page.listing):
+            hints.append(("↑↓", "Device"))
+        hints.append(("Tab", "Move"))
+        if page == self.light:
+            hints.append(("", "Selection lasts until the panel closes."))
+        self.hint.set_hints(*hints)
 
     def tab_order(self) -> Iterable[Gtk.Widget | None]:
         return self.page.focus_order() if self.page else self.focus_order

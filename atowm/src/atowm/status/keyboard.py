@@ -164,33 +164,26 @@ class KeyboardPicker(ChoicePicker):
         super().__init__(ui, "Keyboard input", "atowm-keyboard", "Switch")
         self.device = ui.system.keyboard
         self.ticks: list[glyphs.Icon] = []
-        self.names: tuple[str, ...] = ()
         self.show(self.rows)
         unsubscribe = self.device.subscribe(self.display)
         self.window.connect("destroy", lambda _: unsubscribe())
 
     def display(self, reading: Reading[Layouts]) -> None:
         if isinstance(reading, Unavailable):
-            self.names = ()
             self.ticks.clear()
-            self.message.set_text(reading.message)
-            self.message.set_tooltip_text(reading.message)
-            self.rows.replace((), lambda widget: widget)
+            self.unavailable(reading.message)
         else:
             state = reading.value
-            if state.names != self.names:
-                self.names = state.names
-                self.ticks = [glyphs.Icon(glyphs.CHECK, 18) for _ in self.names]
+            if state.names != self.choices:
+                self.ticks = [glyphs.Icon(glyphs.CHECK, 18) for _ in state.names]
                 rows = [layout_row(state, i, tick, 26) for i, tick in enumerate(self.ticks)]
-                self.rows.replace(rows, lambda widget: widget)
-                self.rows.select(state.active or 0)
+                self.replace_choices(state.names, rows, state.active or 0)
             for index, tick in enumerate(self.ticks):
                 active = state.active == index
                 tick.set_opacity(1 if active else 0)
                 row = self.rows.get_row_at_index(index)
                 if row:
                     row.get_accessible().set_description("Active layout" if active else "")
-        self.refit()
 
     def choose(self, index: int) -> None:
         self.device.select(index)

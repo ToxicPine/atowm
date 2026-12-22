@@ -274,8 +274,15 @@ def position_text(index: int, count: int) -> str:
     return f"{index + 1}/{count}" if count else ""
 
 
-def selection_index(key: int, index: int, count: int, page: int) -> int | None:
-    """Arrow keys wrap. Page keys stop at the ends of the list."""
+def selection_index(
+    key: int, index: int, count: int, page: int, focus: Gtk.Widget | None = None
+) -> int | None:
+    """Arrows wrap. Page and endpoint keys stop at the ends of the list."""
+    if key in (Gdk.KEY_Home, Gdk.KEY_End, Gdk.KEY_KP_Home, Gdk.KEY_KP_End):
+        # Preserve text editing and the native minimum/maximum on sliders.
+        if isinstance(focus, Gtk.Scale) or (isinstance(focus, Gtk.Entry) and focus.get_text()):
+            return None
+        return 0 if key in (Gdk.KEY_Home, Gdk.KEY_KP_Home) else max(0, count - 1)
     if key in (Gdk.KEY_Down, Gdk.KEY_Up):
         step = 1 if key == Gdk.KEY_Down else -1
         return (index + step) % count if count else 0

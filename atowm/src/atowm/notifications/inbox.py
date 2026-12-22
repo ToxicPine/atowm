@@ -226,7 +226,10 @@ class Inbox(SearchOverlay):
             self.offset = None
             self.extend_to(index + 1)
         # An app can replace a focused row while reusing its notification ID.
-        if self.by_id.get(self.selected) is not previous and self.window.get_focus() != self.entry:
+        if self.by_id.get(self.selected) is not previous and self.window.get_focus() not in (
+            self.entry,
+            self.close,
+        ):
             self.entry.grab_focus_without_selecting()
         resize = refresh or self.scroll.resize_motion.tick is not None
         if size:
@@ -356,11 +359,13 @@ class Inbox(SearchOverlay):
         if event.state & SHORTCUTS:
             return super().key(win, event)
         key = event.keyval
-        if (index := selection_index(key, self.index, len(self.ids), self.page_size)) is not None:
+        if (
+            index := selection_index(key, self.index, len(self.ids), self.page_size, win.get_focus())
+        ) is not None:
             self.select(index)
             self.entry.grab_focus_without_selecting()
             return True
-        if key == Gdk.KEY_Delete and self.selected:
+        if key == Gdk.KEY_Delete and self.selected and not event.state & Gdk.ModifierType.SHIFT_MASK:
             if win.get_focus() == self.entry and (
                 self.entry.get_selection_bounds()
                 or self.entry.get_position() < len(self.entry.get_text())

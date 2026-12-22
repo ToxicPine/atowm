@@ -152,7 +152,7 @@ class ChoicePicker(Overlay):
         self.scroll = Results(ui.catalogue)
         self.rows = PickerRows(self.scroll)
         self.rows.set_can_focus(True)
-        self.focus_order = (self.rows,)
+        self.choices: tuple[str, ...] = ()
         self.rows.set_activate_on_single_click(True)
         self.rows.connect("row-activated", lambda _, row: self.choose(row.get_index()))
         self.message = label("Checking…", "emptyState", 30)
@@ -171,13 +171,37 @@ class ChoicePicker(Overlay):
         self.body.add(footer)
         self.window.connect("set-focus", lambda _, focus: self.update_hints(focus))
 
-    def update_hints(self, focus: Gtk.Widget | None) -> None:
-        if focus == self.close:
-            self.hints.set_hints(("Tab", "List"), ("Enter", "Close"))
-        elif self.rows.entries:
-            self.hints.set_hints(("↑↓", "Select"), ("Enter", self.verb), ("Tab", "Move"))
+    def replace_choices(
+        self, names: tuple[str, ...], rows: Sequence[Gtk.Widget], active: int = 0
+    ) -> None:
+        # The checkmark follows the device. The cursor follows the user's choice,
+        # including across a reorder, as long as the name remains unambiguous.
+        index = active
+        if selected := self.rows.get_selected_row():
+            current = self.choices[selected.get_index()]
+            if self.choices.count(current) == names.count(current) == 1:
+                index = names.index(current)
+        self.choices = names
+        self.rows.replace(rows, lambda widget: widget)
+        self.focus_order = (self.rows,) if names else ()
+        if names:
+            self.rows.select(index)
         else:
-            self.hints.set_hints(("Tab", "Move"))
+            self.close.grab_focus()
+        self.refit()
+
+    def unavailable(self, message: str) -> None:
+        self.message.set_text(message)
+        self.message.set_tooltip_text(message)
+        self.replace_choices((), ())
+
+    def update_hints(self, focus: Gtk.Widget | None) -> None:
+        if not self.choices:
+            self.hints.set_hints()
+        elif focus == self.close:
+            self.hints.set_hints(("Tab", "List"), ("Enter", "Close"))
+        else:
+            self.hints.set_hints(("↑↓", "Select"), ("Enter", self.verb), ("Tab", "Move"))
 
     def choose(self, index: int) -> None:
         raise NotImplementedError
@@ -289,7 +313,9 @@ class Picker[T](SearchOverlay):
             return super().key(win, event)
         key = event.keyval
         focus = win.get_focus()
-        if (index := selection_index(key, self.index, len(self.matches), self.page_size)) is not None:
+        if (
+            index := selection_index(key, self.index, len(self.matches), self.page_size, focus)
+        ) is not None:
             self.select(index)
             if focus != self.entry:
                 self.entry.grab_focus_without_selecting()

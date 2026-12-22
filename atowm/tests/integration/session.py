@@ -578,7 +578,17 @@ def exercise_power_modes() -> None:
         shell.system.power.refresh()
         pump(lambda: tuple(panel.ticks) == modes, "Available profiles did not refresh")
         assert panel.active == "balanced" and writes == ["power-saver"]
-        keys("-k", "Page_Down")
+        assert panel.rows.get_selected_row() == panel.rows.get_row_at_index(0)
+        keys("-k", "End")
+        assert panel.rows.get_selected_row() == panel.rows.get_row_at_index(len(modes) - 1)
+        state = power.Profiles("performance", modes)
+        shell.system.power.refresh()
+        pump(lambda: panel.active == "performance", "Power mode checkmark did not follow the device")
+        assert panel.rows.get_selected_row() == panel.rows.get_row_at_index(len(modes) - 1)
+        state = power.Profiles("balanced", modes)
+        shell.system.power.refresh()
+        pump(lambda: panel.active == "balanced", "Power mode did not return to balanced")
+        keys("-k", "Home", "-k", "Down", "-k", "Page_Down")
         row = panel.rows.get_selected_row()
         assert row and row.get_index() == 1 + panel.page_size
         assert panel.scroll.get_vadjustment().get_value() > 0
@@ -606,8 +616,12 @@ def exercise_power_modes() -> None:
             shell.system.power.refresh()
             pump(lambda: not reopened.ticks, "Stale profiles after timeout")
             assert "too long" in reopened.message.get_text()
+            keys("-k", "Tab")
+            assert reopened.window.get_focus() == reopened.close and not reopened.hints.get_text()
         shell.system.power.refresh()
         pump(lambda: reopened.active == state.active, "Power picker did not recover in place")
+        keys("-k", "Tab")
+        assert reopened.window.get_focus() == reopened.rows
         keys("-k", "Tab", "-k", "Return")
         pump(lambda: shell.prompt is None, "Could not close power modes with Tab and Enter")
     print("Power mode discovery, keyboard navigation, optimistic changes and rollback passed")
@@ -1248,6 +1262,7 @@ def exercise_targets() -> None:
         assert audio.rows[sinks[0]].widget.get_style_context().has_class("chosen")
         keys("-M", "shift", "-k", "Tab", "-m", "shift")
         assert panel.window.get_focus() == audio.back
+        assert "Back" in panel.hint.get_text() and "Select" not in panel.hint.get_text()
         keys("-k", "Down")
         assert panel.window.get_focus() == audio.rows[sinks[0]].choose
         scale = audio.rows[sinks[0]].slider.scale
@@ -1315,6 +1330,7 @@ def exercise_targets() -> None:
         pump(lambda: panel.brightness.scale.get_value() == 41, "Rejected brightness did not roll back")
         shell.notifications.remove(panel.error_id)
         light_group.picker.clicked()
+        assert "Select" in panel.hint.get_text().split() and "Device" in panel.hint.get_text()
         assert not light_group.rows[projector].choose.is_sensitive()
         assert light_group.rows[projector].reason.get_visible()
         row_before_error = light_group.rows[screen]
@@ -1331,6 +1347,7 @@ def exercise_targets() -> None:
         # A single keypress must cross an actual tick on a 16-step panel.
         keys("-k", "Up", "-k", "Tab", "-k", "Right")
         assert panel.window.get_focus() == light_group.rows[laptop].slider.scale
+        assert "Adjust" in panel.hint.get_text() and "Select" not in panel.hint.get_text().split()
         pump(lambda: not light_group.rows[laptop].device.running, "Coarse brightness did not settle")
         assert light_group.rows[laptop].slider.scale.get_value() == 81
         keys("-k", "Left")
@@ -3225,6 +3242,12 @@ def exercise_launcher(task: Task) -> None:
     assert row is not None
     assert picker.scroll.get_allocated_height() == row.get_allocated_height() + 2
     assert background(row, hover=True) == row.get_style_context().lookup_color("glassRaised")[1]
+    # wtype uses a temporary keymap. Check that GTK receives both editing keys.
+    editing = []
+    handler = picker.entry.connect("key-press-event", lambda _, e: editing.append(e.keyval))
+    keys("-k", "Home", "-k", "End")
+    picker.entry.disconnect(handler)
+    assert editing == [Gdk.KEY_Home, Gdk.KEY_End]
     # The same app stays mounted while filtering, including a change of rank.
     picker.entry.set_text("KITTY")
     assert picker.rows.get_row_at_index(1) is row and picker.position.get_text() == "1/2"

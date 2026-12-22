@@ -2,7 +2,9 @@
 
 In dialogs, **Tab** and **Shift+Tab** cycle forward and backward through available controls, including the title bar’s **×**. Press **Enter** or **Space** to activate a focused button. **Esc** goes back one page or closes the dialog. In a search dialog, typing from a button continues your query at the cursor.
 
-Use **↑ ↓** to move one row or **Page Up / Page Down** to move one screenful. Scroll to browse without changing the selection. Hold **Shift**, **Ctrl**, **Ctrl+Shift** or **Alt** to see shortcuts that use those keys in the current dialog. Release them to restore the ordinary hints.
+Use **↑ ↓** to move one row or **Page Up / Page Down** to move one screenful. **Home** and **End** jump to the first and last rows. In a search field containing text, they move the cursor. On a slider, they set the minimum and maximum. Scroll to browse without changing the selection.
+
+Hold **Shift**, **Ctrl**, **Ctrl+Shift** or **Alt** to see shortcuts that use those keys in the current dialog. Release them to restore the ordinary hints.
 
 The shortcuts in this guide are defaults. [Change or disable them in NixOS](keybindings.md).
 
@@ -118,7 +120,7 @@ programs.atowm.topBar = {
 };
 ```
 
-Click the battery or press **Super+Shift+B** to see the modes the system offers. Click a mode or press **Enter** or **Space** to apply it. A failed change restores the previous checkmark and shows a temporary notification. If the service is unavailable, the picker shows a message and stays open so it can recover when the service returns.
+Click the battery or press **Super+Shift+B** to see the modes the system offers. The checkmark follows the active mode. If another app changes it, the highlight stays on the mode you were browsing as long as it’s still available. Click a mode or press **Enter** or **Space** to apply it. A failed change restores the previous checkmark and shows a temporary notification. If the service is unavailable, the picker shows a message and stays open so it can recover when the service returns.
 
 The module enables `services.power-profiles-daemon` by default unless another power manager is configured.
 

@@ -137,8 +137,8 @@ class Selector:
     def accept(self) -> None:
         self.choose(self.selected_path())
 
-    def move(self, key: int) -> bool:
-        index = selection_index(key, self.index, len(self.options), self.page_size)
+    def move(self, key: int, focus: Gtk.Widget | None) -> bool:
+        index = selection_index(key, self.index, len(self.options), self.page_size, focus)
         if index is None:
             return False
         self.rows.select(index)

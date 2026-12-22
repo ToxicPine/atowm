@@ -389,7 +389,7 @@ class Levels:
         current = self.index(focus)
         if focus in (self.back, self.panel.close) and key == Gdk.KEY_Down:
             current = -1
-        index = selection_index(key, current, len(self.rows), ROWS_PER_PAGE)
+        index = selection_index(key, current, len(self.rows), ROWS_PER_PAGE, focus)
         if index is None or not self.rows or self.failed:
             return False
         self.move(index, focus)
