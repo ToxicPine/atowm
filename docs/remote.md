@@ -305,13 +305,10 @@ printf '%s\n' '{"op":"remember","cwd":"/srv/weather","command":["vim","forecast.
 Saving uses the same connection and failure rules as setting the title.
 If the reply was lost, check **Super+R** before trying again.
 
-Resume checks the project, saved folder and executable on the host, or
-only the local directory and program for an entry saved on the desktop.
-A confirmed failure leaves History open with the same selection and an
-error notification. If the check cannot reach the host, Kitty can still
-authenticate or retry. Running a saved remote command requires a POSIX
-shell on the host. If the program starts and fails, Kitty keeps the output
-and exit status visible until you press **Enter**.
+History saves host requests as local `on-remote` commands. Resume checks the
+local directory and executable. Kitty handles SSH authentication, retries and
+remote directory errors. Remote commands require a POSIX shell. If a program
+fails, Kitty keeps its output and exit status visible until you press **Enter**.
 
 Once SSH may have started the command, reconnecting never submits it again.
 With zmx, Kitty can reattach to the running program. Without a surviving

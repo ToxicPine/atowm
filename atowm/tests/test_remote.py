@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from atowm.model import Catalogue, Launch, Task, terminal_command
+from atowm.model import Catalogue, Launch, Task
 from atowm.scopes.control import Control
 from atowm_viewer import Target
 from atowm_viewer.reports import reports
@@ -63,7 +63,7 @@ class Remote(unittest.TestCase):
             self.assertEqual((resumed.command, resumed.remote, resumed.cwd), (argv, task.remote, root))
             control.prepare(dict(op="remember", token=token, command=argv, remote=True))
             resumed = Catalogue(Path(root)).history[0].recreate()
-            self.assertEqual(resumed.command, terminal_command(task.project, command=argv))
+            self.assertEqual(resumed.command, ["on-remote", "--", *argv])
             control.prepare(dict(op="remember", token=token))
             self.assertEqual(Catalogue(Path(root)).history[0].recreate().command, task.command)
 
@@ -113,29 +113,11 @@ class Remote(unittest.TestCase):
                         command=argv,
                         project="ssh://another",
                         remote=False,
-                        local_command=True,
                     ),
                 )
-                entry = ui.catalogue.remember.call_args.args[0]
-                self.assertEqual(
-                    (entry.project, entry.cwd, entry.command), ("ssh://lab", "/srv/sub", argv)
-                )
-                resumed = entry.recreate()
-                self.assertEqual(resumed.cwd, str(Path.home()))
-                self.assertEqual(
-                    resumed.command,
-                    [
-                        "kitty",
-                        "-o",
-                        "close_on_child_death=yes",
-                        "atowm-ssh",
-                        "--cwd",
-                        "/srv/sub",
-                        "ssh://lab",
-                        "--",
-                        *argv,
-                    ],
-                )
+                resumed = ui.catalogue.remember.call_args.args[0].recreate()
+                self.assertEqual((resumed.project, resumed.cwd), ("ssh://lab", str(Path.home())))
+                self.assertEqual(resumed.command, ["on-remote", "--cwd", "/srv/sub", "--", *argv])
                 for op in ("close", "tab", "capture", "windows", "key", "status"):
                     self.assertIn("error", send(op))
                 ui.close_workspace.assert_not_called()

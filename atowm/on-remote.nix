@@ -12,7 +12,6 @@ writeTextFile {
       shift 2
     fi
     if [[ ''${1-} == -- ]]; then shift; fi
-    : "''${1:?Usage: on-remote [--cwd directory] -- command [arguments...]}"
     exec ${kitty}/bin/kitty -o close_on_child_death=yes ${viewer}/bin/atowm-ssh @workspace -- "$@"
   '';
   checkPhase = ''
