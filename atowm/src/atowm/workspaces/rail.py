@@ -117,6 +117,22 @@ def grip(toggle: Callable[[], None], *, collapsed: bool) -> Gtk.Button:
     return button
 
 
+def footer_trim(*docked: Gtk.Widget) -> Gtk.DrawingArea:
+    trim = Gtk.DrawingArea()
+    trim.set_size_request(-1, 6)
+    trim.set_margin_end(chrome.RIM)
+    trim.set_no_show_all(True)
+    trim.connect("draw", chrome.footer_trim)
+
+    def update(*_: object) -> None:
+        trim.set_visible(not any(section.get_visible() for section in docked))
+
+    for section in docked:
+        section.connect("notify::visible", update)
+    update()
+    return trim
+
+
 def footer(toggle: Gtk.Button) -> Gtk.Overlay:
     area = Gtk.Overlay()
     base = box(style="grain")
@@ -157,6 +173,7 @@ class Rail(Gtk.Stack):
         for name, group in self.sections.items():
             self.body.add_section(group, group.header, expand=name == "Active")
         self.handle = grip(toggle, collapsed=False)
+        self.body.add(footer_trim(self.sections["Working"], self.sections["Snoozed"]))
         self.body.add(footer(self.handle))
         self.add_named(self.body, "open")
         self.edge = grip(toggle, collapsed=True)
