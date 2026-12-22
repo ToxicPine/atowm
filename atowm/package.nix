@@ -29,6 +29,7 @@ in stdenvNoCC.mkDerivation {
       atowm = [ ];
       atowm-remote = [ ];
       atowm-codex = [ ];
+      atowm-harness = [ "opencode" ];
       pygobject-stubs = [ ];
     };
   };

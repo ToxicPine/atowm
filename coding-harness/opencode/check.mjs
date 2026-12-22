@@ -1,9 +1,28 @@
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import { once } from "node:events"
+import { mkdtempDisposableSync, writeFileSync } from "node:fs"
 import { createServer } from "node:net"
+import { dirname } from "node:path"
 import { test } from "node:test"
 
 const { default: plugin } = await import(process.argv[2])
+
+test("OpenCode keeps plugins from both the custom file and inline JSONC", () => {
+  using dir = mkdtempDisposableSync(process.cwd() + "/config-")
+  const file = dir.path + "/custom.json"
+  writeFileSync(file, '{"plugins":["./from-file"]}')
+  const config = execFileSync("atowm-opencode", ["debug", "config"], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      OPENCODE_CONFIG: file,
+      OPENCODE_CONFIG_CONTENT: '{ /* local */ "plugins": ["./inline",], }',
+    },
+  })
+  const plugins = JSON.parse(config).flatMap(entry => entry.info?.plugins ?? [])
+  assert.deepEqual(plugins, ["./from-file", "./inline", dirname(process.argv[2])])
+})
 
 test("OpenCode 2 tracks a resumed session through parallel approvals and interruption", { timeout: 5000 }, async t => {
   const reports = []

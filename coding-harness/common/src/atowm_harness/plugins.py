@@ -108,9 +108,17 @@ def configure(agent: Agent, plugin: str, env: dict[str, str]) -> list[str]:
     if not env.get("OPENCODE_CONFIG"):
         env["OPENCODE_CONFIG"] = plugin + "/opencode.json"
     else:
-        config = json.loads(env.get("OPENCODE_CONFIG_CONTENT") or "{}")
-        config.setdefault("plugins", []).append(plugin)
-        env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config)
+        import json5
+
+        # OpenCode accepts comments and trailing commas in inline settings.
+        try:
+            config = json5.loads(env.get("OPENCODE_CONFIG_CONTENT") or "{}")
+        except ValueError:
+            # Leave raw substitutions and diagnostics to OpenCode.
+            return ["--standalone"]
+        if isinstance(config, dict) and isinstance(config.setdefault("plugins", []), list):
+            config["plugins"].append(plugin)
+            env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config)
     return ["--standalone"]
 
 

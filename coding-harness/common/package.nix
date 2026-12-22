@@ -1,6 +1,6 @@
 { lib, runCommand, makeWrapper, openssh, pythonSet, writeText, plugin, cli }:
 let
-  env = pythonSet.mkVirtualEnv "atowm-harness-env" { atowm-harness = [ ]; };
+  env = pythonSet.mkVirtualEnv "atowm-harness-env" { atowm-harness = spec.extras or [ ]; };
   hook = script: { type = "command"; command = "${env}/bin/python -I ${script}"; timeout = 2; };
   manifest = writeText "plugin.json" (builtins.toJSON {
     name = "atowm";
