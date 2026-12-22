@@ -81,8 +81,6 @@ The `--` separator ends option parsing. Use it before free-form text in `title`,
 
 Use `atowmctl ack` to clear an attention request. If the reporting controller exits while working, atowm marks the run stopped. The full `atowm` CLI accepts the same reports and prints the resulting sidebar section.
 
-The controller can use `atowm close` to close its workspace without a confirmation prompt, even while another workspace has focus. The last workspace stays open.
-
 ## Read workspace status
 
 `atowm status` prints one JSON line for the controller’s workspace without acknowledging attention. Only `working` includes `started_at` (Unix seconds). The optional `attention` message can also appear with `idle`, `complete`, `stopped` or `failed`.
@@ -90,6 +88,46 @@ The controller can use `atowm close` to close its workspace without a confirmati
 ```json
 {"title":"Review index rebuild","pinned":false,"snoozed":false,"state":{"kind":"working","started_at":1700000000},"attention":"Approve changes?"}
 ```
+
+## Close a workspace
+
+Use `atowm close` to ask every window, including your own, to close without a workspace confirmation. It returns once the request is accepted. If an application needs more time or refuses to close, the workspace stays open. The last workspace always stays open.
+
+### Close the controller last
+
+Use the full CLI on the desktop, including for SSH workspaces. Start the controller in its own window, for example `kitty -o close_on_child_death=yes -- my-controller`, or replace the shell in a dedicated terminal with `exec my-controller`. Atowm identifies the window from the process it launched. A forked placement, a reused application instance or several windows belonging to the controller process can make that ambiguous. In that case the request fails.
+
+From the lock owner, run these commands to ask the other windows to close and see what remains.
+
+```sh
+atowm close begin
+atowm close status
+```
+
+```json
+{"state":"closing","ready":false,"remaining":[{"id":42,"app":"editor","title":"notes.txt","close_requested":true},{"id":57,"app":"editor","title":"Save changes?","close_requested":false}],"pending":[{"pid":1234,"app":"firefox"}]}
+```
+
+- `begin` sends one normal close request to each other window in the initial snapshot. If a request is rejected, repeat `begin` to retry only the original windows still awaiting a request. New windows and requests with a lost reply are left alone. Controller launches and layout edits pause. Existing launches can still finish.
+- `remaining` excludes the controller. `close_requested` records whether atowm sent a close to that window during this shutdown. A new dialog or a late launch starts with `false`. Inspect it with the [background controls](#background-control). Use `atowm wm 42 kill` for an explicit normal close request. Use `atowm attention` if someone needs to make a decision.
+- `pending` lists launches awaiting a window or placement. Each entry gives the launcher PID and executable name. Neither a pending launch nor an open window can be skipped by waiting.
+- `atowm close status --wait 5` returns early when the reported state changes or is ready. It reads the tree again on timeout. The wait accepts 1–20 seconds. In-window changes such as an updated button may require another capture.
+
+When `ready` is true, save any [resume command](#resume-a-session), run `atowm close finish` and exit the controller on success. If the controlling program is your interactive shell, use `atowm close finish && exit` there. Exiting a subprocess leaves its parent shell running.
+
+`finish` rechecks the workspace and fails if anything remains. On success the state becomes `armed`. Atowm waits for the original launch to exit, then removes the workspace only if it is empty. A late window keeps it open. A background service without windows can keep running.
+
+An exit hook can safely release the lock after `finish`. Unlocking alone leaves the workspace reserved indefinitely if the terminal stays open.
+
+### Cancel or force a close
+
+`atowm close cancel` returns to `open` and keeps the controller lock. A new `begin` can ask surviving windows to close again. Cancellation cannot restore closed windows or retract a request already delivered, including a [remote close queued for reconnect](remote.md#close-and-recover).
+
+Before `finish`, unlocking or losing the controller cancels coordination. A fresh lock claim or opening an app or terminal through the desktop cancels even an armed close.
+
+**Force can discard unsaved work.** Use `atowm close finish --force` to cancel pending placements, ask unmapped local launches to terminate and disconnect remaining eligible Wayland clients. This can close several windows on the same connection. Sway refuses to disconnect clients with windows outside the workspace. Resolve remote viewers separately.
+
+`atowm close --force` skips the polite pass. If it fails partway, `begin` can still request normal closes for the original windows that haven’t been asked. Both forms require the controller to exit after success. Check `atowm close status` before retrying. Some windows may already have closed, and repeating force can target newly arrived windows even after arming.
 
 ## OpenCode example
 

@@ -2030,6 +2030,74 @@ class Native:
         pump(lambda: ident not in self.windows(), "Placed client did not exit")
 
 
+def exercise_cooperative_close() -> None:
+    home = shell.current
+    task = shell.catalogue.add_home()
+    shell.open(task)
+    # The controller releases its own lock in the exit trap, before Kitty exits.
+    controller = """
+        atowmctl lock || exit 1
+        trap 'atowmctl unlock && touch close-unlocked' EXIT
+        read -r && atowm close finish
+    """
+    shell.spawn(task, ["kitty", "-o", "confirm_os_window_close=-1", "bash", "-c", controller])
+    pump(lambda: task.id in shell.control.owners and sway.windows(sway.subtree(task)), "No controller")
+    token = shell.control.owners[task.id]
+    client = Native(task)
+    run = client.run
+    owner, = client.windows()
+    log = Path(task.cwd) / "close-probe"
+    shell.spawn(task, ["placement-probe", str(log), "save"])
+    pump(lambda: len(client.windows()) == 2, "Missing editor")
+    editor, = client.windows().keys() - {owner}
+    pending = shell.spawn(task, ["sleep", "60"])
+    shell.open(home)
+
+    run("close", "begin")
+    pump(lambda: len(client.windows()) == 3, "Save dialog did not appear")
+    dialog, = client.windows().keys() - {owner, editor}
+    status = json.loads(run("close", "status"))
+    assert not status["ready"] and status["pending"] == [{"pid": pending, "app": "sleep"}]
+    peers = {w["id"]: w for w in status["remaining"]}
+    assert set(peers) == {editor, dialog} and peers[editor]["close_requested"]
+    assert peers[dialog]["title"] == "Save changes?" and not peers[dialog]["close_requested"]
+    assert b"remain" in run("close", "finish", reject=True)
+    assert b"closing" in run("tab", "--anchor", str(owner), "kitty", reject=True)
+    run("key", str(dialog), "Return")
+    pump(lambda: "keyboard key" in log.read_text(), "Could not answer the background dialog")
+
+    # Cancel clears Sway's marker. A fresh request can reach the same editor,
+    # but force cannot disconnect it while its dialog is on another workspace.
+    run("close", "cancel")
+    assert not client.windows()[editor]["atowm_close_id"]
+    sway.command(f"[con_id={dialog}] move container to workspace {sway.workspace(home)}")
+    assert b"outside" in run("close", "--force", reject=True)
+    run("close", "begin")
+    pump(lambda: len(client.windows()) == 3, "Second close did not ask the editor again")
+    assert log.read_text().count("close requested") == 2
+    sway.command(f"[con_id={dialog}] move container to workspace {sway.workspace(task)}")
+    run("close", "finish", "--force")
+    assert pending not in shell.pending and client.windows().keys() == {owner}
+    assert json.loads(run("close", "status"))["state"] == "armed"
+
+    # An armed close survives unlock until a new claim. An unarmed one ends immediately.
+    shell.control.unlock(task)
+    assert task.id in shell.closing
+    shell.control.lock(task, token)
+    assert task.id not in shell.closing
+    shell.control.prepare({"op": "close", "action": "begin", "token": token})
+    shell.control.unlock(task)
+    assert task.id not in shell.closing
+    shell.control.lock(task, token)
+
+    run("close", "begin")
+    run("key", str(owner), "Return")
+    pump(lambda: task not in shell.catalogue.tasks, "Owner exit did not remove the workspace")
+    assert (Path(task.cwd) / "close-unlocked").exists()
+    assert shell.current is home and task not in Catalogue().tasks
+    print("Cooperative close, save dialog, pending launch and scoped force passed")
+
+
 def exercise_layout(client: Native, anchor: int, tab: int, pane: int, foreign: int) -> None:
     run, group = client.run, client.group
     a, b, c = map(str, (anchor, tab, pane))
@@ -5094,6 +5162,8 @@ try:
     exercise_subscription()
     with input_devices():
         exercise_home()
+    with input_devices():
+        exercise_cooperative_close()
     exercise_sections()
     exercise()
     exercise_help()

@@ -122,3 +122,18 @@ class Controller(unittest.TestCase):
                 with self.subTest(prefix=prefix, command=command):
                     self.assertEqual(self.invoke("atowm", *prefix, "--", *command), "")
                     self.assertEqual(self.shell.window_request.call_args.args[1]["command"], command)
+
+    def test_close_dispatch_and_status_output(self) -> None:
+        usage = self.invoke("atowm", "close", "begin", "--force", code=2)
+        self.assertIn("--force", json.loads(usage)["error"])
+        denied = self.invoke("atowm", "close", "finish", "--force", code=1)
+        self.assertIn("lock required", json.loads(denied)["error"])
+        self.shell.window_request.assert_not_called()
+
+        self.invoke("atowmctl", "lock")
+        self.assertEqual(self.invoke("atowm", "close"), "")
+        self.shell.close_workspace.assert_called_once_with(self.task)
+        self.shell.window_request.return_value = {"state": "closing", "ready": False}
+        line = self.invoke("atowm", "close", "status", "--wait", "5")
+        self.assertEqual(line, '{"state":"closing","ready":false}\n')
+        self.assertEqual(self.shell.window_request.call_args.args[1]["wait"], 5)

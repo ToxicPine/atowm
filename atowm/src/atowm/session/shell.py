@@ -30,6 +30,7 @@ from atowm.scopes.control import Control
 from atowm.scopes.protocol import EDITS, GESTURES, Request
 from atowm.session import outputs, sway
 from atowm.session.closing import Closing
+from atowm.session.cooperative import Cooperative, coordinate
 from atowm.session.desktops import Desktops
 from atowm.session.launcher import Launcher, LocalApps
 from atowm.session.menu import SessionMenu
@@ -87,7 +88,8 @@ class Shell:
         self.pending: dict[int, tuple[Task, int | None, subprocess.Popen[bytes]]] = {}
         self.viewers: dict[str, tuple[RemoteSession, subprocess.Popen[bytes]]] = {}
         self.placements: set[Placement] = set()
-        self.closing: dict[str, Closing] = {}
+        self.closing: dict[str, Closing | Cooperative] = {}
+        self.hosts: dict[str, subprocess.Popen[bytes]] = {}
         self.prompt: Overlay | None = None
         self.guide: Guide | None = None
         self.recent: list[Task] = []  # Most recently focused first, once per open workspace.
@@ -285,7 +287,7 @@ class Shell:
             self.mapped(event["container"])
         elif change == "exit":
             Gtk.main_quit()
-        if change in ("close", "move", "empty", "new") or event.get("first"):
+        if change in ("close", "move", "empty", "new", "title") or event.get("first"):
             for job in self.closing.values():
                 job.changed()
 
@@ -551,6 +553,7 @@ class Shell:
                     return select_tab(tree, group[(index + step) % len(group)])
             return
         task = self.current
+        self.cancel_close(task)
         if task.id in self.closing:
             return
         if action in ("horizontal", "vertical"):
@@ -599,12 +602,20 @@ class Shell:
         if self.current is task:
             self.prompt = Recovery(self, task)
 
+    def can_close(self, task: Task) -> bool:
+        return any(t is not task and t.id not in self.closing for t in self.catalogue.tasks)
+
+    def cancel_close(self, task: Task, *, unlocking: bool = False) -> None:
+        job = self.closing.get(task.id)
+        if isinstance(job, Cooperative) and not (unlocking and job.armed):
+            job.release()
+
     def close_workspace(self, task: Task, *, confirm: bool = False) -> bool:
-        if task.id in self.closing or task not in self.catalogue.tasks:
+        if isinstance(self.closing.get(task.id), Closing) or task not in self.catalogue.tasks:
             return True
         # Check both before showing the dialog and on acceptance. Another
         # close may already have reserved the last remaining workspace.
-        if not any(t is not task and t.id not in self.closing for t in self.catalogue.tasks):
+        if not self.can_close(task):
             self.notifications.error("Cannot close the last workspace", self.keys.last_workspace())
             return False
         if confirm:
@@ -612,6 +623,7 @@ class Shell:
             return True
         if self.guide:
             self.guide.close()
+        self.cancel_close(task)
         job = self.closing[task.id] = Closing(self, task)
         job.start()
         return True
@@ -751,6 +763,9 @@ class Shell:
                 raise
             self.notifications.error("Could not launch application", str(e))
             return
+        token = variables["ATOWM_TOKEN"]
+        if not placement or not placement.fork:
+            self.hosts[token] = process
         if viewer:
             self.viewers[viewer.session] = (viewer, process)
         if placement:
@@ -767,7 +782,12 @@ class Shell:
                     self.notifications.error("Application exited before opening a window", task.title)
                 if job := self.closing.get(task.id):
                     job.changed()
-            self.control.ended(task, variables["ATOWM_TOKEN"])
+            # Exit hooks can release the lock before the terminal is reaped.
+            job = self.closing.get(task.id)
+            if isinstance(job, Cooperative) and job.host is process:
+                job.release(exited=True)
+            self.hosts.pop(token, None)
+            self.control.ended(task, token)
 
         def placed() -> None:
             if placement:
@@ -789,11 +809,17 @@ class Shell:
 
     def window_request(self, task: Task, req: Request) -> object:
         op = req["op"]
+        if op == "close":
+            return coordinate(self, task, req)
         if op in ("tree", "windows"):
             return sway.subtree(task)
         if (op in EDITS or op in ("tab", "split")) and task.id in self.closing:
             raise ValueError("Workspace is closing")
         if op in EDITS or op in GESTURES or op in ("wm", "capture"):
+            job = self.closing.get(task.id)
+            if op == "wm" and req["action"] == "kill" and isinstance(job, Cooperative):
+                job.request(req["window"])
+                return None
             return native.operate(task, req)
         if op not in ("tab", "split"):
             raise ValueError("Unknown window operation")
