@@ -40,6 +40,16 @@ A [State](src/atowm/reading.py) immediately replays its last reading to each sub
 
 [PipeWire](src/atowm/status/capture.py) tracks the live input and output nodes. Only a live graph with no inputs establishes that the microphone is absent. Changes to WirePlumber’s default metadata trigger a fresh routing lookup because the stream can omit deleted keys.
 
+The [notification feed](src/atowm/notifications/feed.py) derives unread count from inbox history. Do Not Disturb is a separate preference. The bell observes both. The preview stack publishes only the page selected for display after scrolling and modal suppression. Capture activity combines PipeWire, direct recorders and optional integrations once for every output.
+
+### Local desktop events
+
+One local reader can subscribe through the per-display [event socket](../common/src/atowm_common/events.py) in the user runtime directory. Its mode is `0600`. Any process running as the same user can receive notification preview text. A displayed page describes the cards the shell presents, including text that may be ellipsized. It cannot establish that a person saw them or that the screen was unlocked.
+
+The first packet contains a snapshot. Subsequent packets replace one [topic](src/atowm/session/topics.py) at a time. Topics cover the visible preview page, Do Not Disturb, capture activity, connectivity and signal strength, default output level and optional battery. Inbox contents, unread counts, network names, addresses and device error details stay local to the shell.
+
+The [publisher](src/atowm/session/events.py) subscribes only while connected. It coalesces changes per topic until the next GTK idle callback. A blocked reader is disconnected and can reconnect for a fresh snapshot. The stream is private to this repository and supplies no control commands.
+
 ## Workspace updates
 
 [Desktops](src/atowm/session/desktops.py) reads workspace changes off the GTK thread and queues focus-dependent shortcuts behind outstanding reads. The [shell](src/atowm/session/shell.py) decides which actions require fresh focus. Privacy shortcuts always run immediately. The Sway subscription resynchronizes on its first tick after startup or reconnection. Explicit commands can require immediate read-back before launching a client or closing a workspace. Fetch fresh trees for pane and tab geometry, since layout changes can occur without a matching event.

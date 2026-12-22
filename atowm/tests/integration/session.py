@@ -31,6 +31,7 @@ from atowm.notifications.inbox import Inbox
 from atowm.projects import Project
 from atowm.reading import Absent, Checking, Failed, Ready
 from atowm.session import sway
+from atowm.session.events import DesktopEvents
 from atowm.session.launcher import Launcher
 from atowm.session.menu import SessionMenu
 from atowm.session.panes import Pane, Tab, panes
@@ -60,6 +61,7 @@ from atowm.workspaces.history import ConfirmClose, History
 from atowm.workspaces.recovery import Recovery
 from atowm.workspaces.switcher import Switcher
 from atowm_common import icons
+from atowm_common.events import Reader, event_path
 from atowm_common.projects import DirectoryError, DirectoryIssue
 from atowm_remote.server import catalogue as remote_catalogue
 from atowm_viewer import Target
@@ -5324,6 +5326,77 @@ def exercise_notifications() -> None:
     print("Notification timers, stacking, replacement, inbox and app actions passed")
 
 
+def exercise_desktop_events() -> None:
+    server = shell.desktop_events
+    assert server is not None
+    # An occupied path must not prevent session startup or remove unrelated files.
+    with patch("atowm.session.events.logging.warning"):
+        assert DesktopEvents.start(environment.runtime, {}) is None
+    path = event_path(environment.runtime, environment.applications["WAYLAND_DISPLAY"])
+    reader = Reader(path)
+    reader.connect()
+    center = shell.notifications
+    quiet = center.feed.quiet
+    received = []
+
+    def receive(event: str) -> dict:
+        def ready() -> bool:
+            received.extend(message for _, message in reader.updates())
+            return any(message["event"] == event for message in received)
+
+        pump(ready, f"Missing desktop event {event}")
+        index = next(i for i, message in enumerate(received) if message["event"] == event)
+        return received.pop(index)
+
+    initial = receive("shell")["state"]
+    assert not initial["quiet"] and initial["notifications"] == []
+    assert set(initial["capture"]) == {"screen", "mic", "camera"}
+    other = Reader(path)
+    other.connect()
+    pump(lambda: list(other.updates()), "Second reader was not rejected")
+    assert other.connection is None
+    quiet.publish(True)
+    hidden = center.push(Notice("Chat", "Hidden", "Private"))
+    assert receive("quiet")["value"] is True
+    assert not any(message["event"] == "notifications" for message in received)
+    center.remove(hidden)
+    quiet.publish(False)
+    assert receive("quiet")["value"] is False
+    ids = [center.push(Notice("Build", str(i), "Job  completed")) for i in range(3)]
+    page = receive("notifications")["value"]
+    assert [card["id"] for card in page] == ids[:2] and page[0]["body"] == "Job completed"
+    center.previews.shift(1)
+    assert [card["id"] for card in receive("notifications")["value"]] == ids[1:]
+    modal = Gtk.Window()
+    center.previews.cover(modal)
+    assert receive("notifications")["value"] == []
+    modal.destroy()
+    assert [card["id"] for card in receive("notifications")["value"]] == ids[1:]
+    # A blocked subscriber drops its subscription and gets a fresh page on reconnect.
+    with patch.object(server, "send", side_effect=BlockingIOError):
+        center.remove(ids[-1])
+        pump(lambda: server.client is None, "Reader backpressure stalled the session")
+    reader.close()
+    reader = Reader(path)
+    reader.connect()
+    assert [card["id"] for card in receive("shell")["state"]["notifications"]] == ids[:2]
+    # Serialization runs after notification rendering, outside the state listener.
+    with patch("atowm.session.events.json.dumps", side_effect=ValueError), patch(
+        "atowm.session.events.logging.exception"
+    ):
+        center.remove(ids[0])
+        assert server.client and center.previews.timer
+        pump(lambda: server.client is None, "Encoder failure leaked the subscription")
+    reader.close()
+    center.remove(ids[1])
+    reader = Reader(path)
+    reader.connect()
+    assert receive("shell")["state"]["notifications"] == []
+    reader.close()
+    pump(lambda: server.client is None, "Subscription was not retired")
+    print("Desktop events, visible pages, backpressure and reconnects passed")
+
+
 environment = Environment.read()
 sway.use(environment.compositor)
 load_theme()
@@ -5355,6 +5428,7 @@ try:
     assert shell.current in Catalogue(environment.state).tasks
     surfaces = [shell.window, *(bar.window for bar in shell.bars.views.values())]
     pump(lambda: all(w.get_opacity() == 1 for w in surfaces), "login fade did not complete")
+    exercise_desktop_events()
     exercise_clipboard()
     exercise_session_menu()
     exercise_network()

@@ -11,6 +11,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from atowm_common.events import event_path
 from atowm_viewer import Target
 from atowm_viewer.client import RemoteApp, RemoteSession
 
@@ -30,11 +31,13 @@ from atowm.session import outputs, sway
 from atowm.session.closing import Closing
 from atowm.session.cooperative import Cooperative, coordinate
 from atowm.session.desktops import Desktops
+from atowm.session.events import DesktopEvents
 from atowm.session.launcher import Launcher, LocalApps
 from atowm.session.menu import SessionMenu
 from atowm.session.panes import select_tab, tabs
 from atowm.session.placement import Placement
 from atowm.session.ssh import Connections
+from atowm.session.topics import topics
 from atowm.settings import Settings
 from atowm.status.capture import Source
 from atowm.status.controls import Controls
@@ -135,6 +138,10 @@ class Shell:
             self.items,
             options=settings.bar,
             keys=keys,
+        )
+        display = environment.applications.get("WAYLAND_DISPLAY", "wayland-0")
+        self.desktop_events = DesktopEvents.start(
+            event_path(environment.runtime, display), topics(self.system, self.notifications)
         )
         self.local_apps = LocalApps()
         self.ssh = Connections(self.pool, self.location_changed)
@@ -839,6 +846,8 @@ class Shell:
         return self.spawn(task, req["command"], anchor=sway.prepare_tab(tree) if op == "tab" else None)
 
     def shutdown(self) -> None:
+        if self.desktop_events:
+            self.desktop_events.close()
         for placement in self.placements:
             placement.cancel()
         if self.guide:
