@@ -2,11 +2,11 @@
 
 from collections.abc import Callable
 from dataclasses import asdict
+from functools import partial
 
-from atowm.notifications.center import Notifications
-from atowm.notifications.previews import Page
+from atowm.notifications.feed import Feed, Notice
 from atowm.reading import Absent, Checking, Failed, Reading
-from atowm.session.events import Detach, Topic
+from atowm.session.events import Detach, Notify, Topic
 from atowm.status.network import Connection
 from atowm.status.state import SystemState
 
@@ -30,14 +30,27 @@ def network(connection: Connection) -> dict:
     return {"online": bool(interface), "strength": link.strength}
 
 
-def previews(page: Page) -> list[dict]:
-    return [{**asdict(card), "output": page.output} for card in page.previews]
+def topics(system: SystemState, feed: Feed) -> dict[str, Topic]:
+    def arrivals(notify: Notify) -> Detach:
+        def receive(item: Notice) -> None:
+            # Capture the message before a replacement or expiry. Use the
+            # same text limits as the notification bus for internal notices.
+            notify(
+                partial(
+                    dict,
+                    id=item.id,
+                    source=item.source[:128],
+                    title=item.title[:512],
+                    body=item.body[:16384],
+                    urgent=item.urgent,
+                )
+            )
 
+        return feed.subscribe(receive)
 
-def topics(system: SystemState, notifications: Notifications) -> dict[str, Topic]:
     sources = {
-        "quiet": topic(notifications.feed.quiet.subscribe, bool),
-        "notifications": topic(notifications.previews.displayed.subscribe, previews),
+        "quiet": topic(feed.quiet.subscribe, bool),
+        "notification": arrivals,
         "network": topic(system.link.subscribe, lambda value: reading(value, network)),
         "capture": topic(
             system.capture_activity.subscribe,

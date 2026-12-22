@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
 from functools import cache
 from math import ceil
 
@@ -14,7 +13,6 @@ from atowm_common.colors import rgb
 from atowm.model import Catalogue
 from atowm.notifications.feed import Feed, Notice
 from atowm.notifications.widgets import NoticeHeader, one_line
-from atowm.reading import Observable
 from atowm.session import outputs
 from atowm.theme import BAR_HEIGHT, NOTICE, corner_shade
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
@@ -28,21 +26,6 @@ DEPTH = 24
 SHEET_HEIGHTS = (10, 7, 5)
 # Bound Pango shaping on rapid replacements. The inbox retains the original message.
 PREVIEW_CHARS = 256
-
-
-@dataclass(frozen=True)
-class Preview:
-    id: int
-    source: str
-    title: str
-    body: str
-    urgent: bool
-
-
-@dataclass(frozen=True)
-class Page:
-    output: str | None = None
-    previews: tuple[Preview, ...] = ()
 
 
 @cache
@@ -172,7 +155,6 @@ class Card:
         self.header.update(item)
         title = one_line(item.title)[:PREVIEW_CHARS]
         body = one_line(item.body)[:PREVIEW_CHARS]
-        self.preview = Preview(item.id, one_line(item.source)[:PREVIEW_CHARS], title, body, item.urgent)
         self.text = title or body
         self.detail.set_text(body if title else "")
         self.detail.set_visible(bool(title and body))
@@ -249,7 +231,6 @@ class Previews:
         open_item: Callable[[int], None],
         focused: Callable[[], Gdk.Monitor | None],
     ) -> None:
-        self.displayed = Observable(Page())
         self.focused = focused
         self.catalogue, self.feed, self.open_item = catalogue, feed, open_item
         self.cards: dict[int, Card] = {}
@@ -408,7 +389,6 @@ class Previews:
                 edge.goal = 0
                 edge.animation.play(0, 0, edge.hide)
         self.window.hide()
-        self.displayed.publish(Page())
 
     def render(self, shift: int = 0) -> None:
         feed = self.feed
@@ -439,7 +419,6 @@ class Previews:
                 self.retiring[ident] = self.cards.pop(ident)
                 old.retire(-direction)
         if not current:
-            self.displayed.publish(Page())
             if showing:
                 self.upper.arrange(0, TOP - DEPTH)
                 self.lower.arrange(0, TOP + HEIGHT)
@@ -482,10 +461,6 @@ class Previews:
                 y = boundary - height if edge.above else boundary
                 region.union(cairo.RectangleInt(LEFT + 9, y, WIDTH - 18, height))
         self.window.input_shape_combine_region(region)
-        # The visible page excludes queued, suppressed and retiring cards.
-        target = Layer.get_monitor(self.window)
-        output = outputs.connector(self.window.get_screen(), target)
-        self.displayed.publish(Page(output, tuple(self.cards[i].preview for i in current)))
 
     def tick(self) -> bool:
         if self.settle_timer():

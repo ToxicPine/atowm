@@ -8,7 +8,7 @@ from hashlib import blake2s
 from pathlib import Path
 
 MAX_PACKET = 128 * 1024
-TOPICS = {"notifications", "quiet", "battery", "volume", "capture", "network"}
+STATE_TOPICS = {"quiet", "battery", "volume", "capture", "network"}
 
 
 def event_path(runtime: Path, display: str) -> Path:
@@ -29,15 +29,12 @@ def decode(data: bytes) -> tuple[float, dict]:
     name = packet["event"]
     if name == "shell":
         state = packet["state"]
-        if not isinstance(state, dict) or not TOPICS.issuperset(state):
+        if not isinstance(state, dict) or not STATE_TOPICS.issuperset(state):
             raise ValueError
-    elif name in TOPICS:
-        state = {name: packet["value"]}
-    else:
-        raise ValueError
-    # An output-filtering reader must be able to inspect every card safely.
-    cards = state.get("notifications", [])
-    if not isinstance(cards, list) or not all(isinstance(card, dict) for card in cards):
+    elif name == "notification":
+        if not isinstance(packet.get("value"), dict):
+            raise ValueError
+    elif name not in STATE_TOPICS or "value" not in packet:
         raise ValueError
     return when, packet
 

@@ -5373,54 +5373,65 @@ def exercise_desktop_events() -> None:
         return received.pop(index)
 
     initial = receive("shell")["state"]
-    assert not initial["quiet"] and initial["notifications"] == []
+    assert not initial["quiet"] and "notification" not in initial
     assert set(initial["capture"]) == {"screen", "mic", "camera"}
     other = Reader(path)
     other.connect()
     pump(lambda: list(other.updates()), "Second reader was not rejected")
     assert other.connection is None
+    # Notifications are deliveries, even when Do Not Disturb suppresses a
+    # transient before the next GTK turn. Keep whitespace and the entire body.
     quiet.publish(True)
-    hidden = center.push(Notice("Chat", "Hidden", "Private"))
+    body = "First  line\n" + "long " * 100
+    hidden = center.push(Notice("Chat", "Hidden", body, transient=True))
+    assert hidden not in center.feed.history
     assert receive("quiet")["value"] is True
-    assert not any(message["event"] == "notifications" for message in received)
-    center.remove(hidden)
+    assert receive("notification")["value"] == {
+        "id": hidden, "source": "Chat", "title": "Hidden", "body": body, "urgent": False,
+    }
     quiet.publish(False)
     assert receive("quiet")["value"] is False
-    ids = [center.push(Notice("Build", str(i), "Job  completed")) for i in range(3)]
-    page = receive("notifications")["value"]
-    assert [card["id"] for card in page] == ids[:2] and page[0]["body"] == "Job completed"
-    focused = next(w["output"] for w in sway.query("get_workspaces") if w["focused"])
-    assert all(card["output"] == focused for card in page)
+    # More arrivals than preview slots, followed by identical replacements
+    # before the socket flush. Each delivery must survive in order.
+    ids = [center.push(Notice("Build", str(i), "queued")) for i in range(3)]
+    for _ in range(2):
+        center.push(Notice("Build", "Done", "finished"), ids[-1])
+    arrivals = [receive("notification")["value"] for _ in range(5)]
+    assert [event["id"] for event in arrivals] == [*ids, ids[-1], ids[-1]]
+    assert [event["title"] for event in arrivals] == ["0", "1", "2", "Done", "Done"]
     center.previews.shift(1)
-    assert [card["id"] for card in receive("notifications")["value"]] == ids[1:]
+    center.remove(ids[0])
     modal = Gtk.Window()
     center.previews.cover(modal)
-    assert receive("notifications")["value"] == []
+    extra = center.push(Notice("Chat", "Behind modal", "message"))
     modal.destroy()
-    assert [card["id"] for card in receive("notifications")["value"]] == ids[1:]
-    # A blocked subscriber drops its subscription and gets a fresh page on reconnect.
+    assert receive("notification")["value"]["id"] == extra
+    # A blocked reader disconnects. Reconnecting never replays inbox content.
     with patch.object(server, "send", side_effect=BlockingIOError):
-        center.remove(ids[-1])
+        missed = center.push(Notice("Build", "Offline", "missed"))
         pump(lambda: server.client is None, "Reader backpressure stalled the session")
     reader.close()
     reader = Reader(path)
     reader.connect()
-    assert [card["id"] for card in receive("shell")["state"]["notifications"]] == ids[:2]
-    # Serialization runs after notification rendering, outside the state listener.
+    assert "notification" not in receive("shell")["state"]
+    fresh = center.push(Notice("Build", "Online", "new"))
+    assert receive("notification")["value"]["id"] == fresh
+    # Serialization runs after notification handling, outside the feed listener.
     with patch("atowm.session.events.json.dumps", side_effect=ValueError), patch(
         "atowm.session.events.logging.exception"
     ):
-        center.remove(ids[0])
+        failed = center.push(Notice("Build", "Error", "encoding"))
         assert server.client and center.previews.timer
         pump(lambda: server.client is None, "Encoder failure leaked the subscription")
     reader.close()
-    center.remove(ids[1])
+    for ident in [*ids[1:], extra, missed, fresh, failed]:
+        center.remove(ident)
     reader = Reader(path)
     reader.connect()
-    assert receive("shell")["state"]["notifications"] == []
+    assert "notification" not in receive("shell")["state"]
     reader.close()
     pump(lambda: server.client is None, "Subscription was not retired")
-    print("Desktop events, visible pages, backpressure and reconnects passed")
+    print("Desktop events, ordered notification deliveries, backpressure and reconnects passed")
 
 
 environment = Environment.read()

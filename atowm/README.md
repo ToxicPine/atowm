@@ -40,17 +40,17 @@ A [State](src/atowm/reading.py) immediately replays its last reading to each sub
 
 [PipeWire](src/atowm/status/capture.py) tracks the live input and output nodes. Only a live graph with no inputs establishes that the microphone is absent. Changes to WirePlumber’s default metadata trigger a fresh routing lookup because the stream can omit deleted keys.
 
-The [notification feed](src/atowm/notifications/feed.py) derives unread count from inbox history. Do Not Disturb is a separate preference. The bell observes both. The preview stack publishes only the page selected for display after scrolling and modal suppression. Capture activity combines PipeWire, direct recorders and optional integrations once for every output.
+The [notification feed](src/atowm/notifications/feed.py) derives unread count from inbox history. Do Not Disturb is a separate preference. The bell observes both. Capture activity combines PipeWire, direct recorders and optional integrations once for every output.
 
 ### Local desktop events
 
-One local reader can subscribe through the per-display [event socket](../common/src/atowm_common/events.py) in the user runtime directory. Its mode is `0600`. Any process running as the same user can receive notification preview text. A displayed page describes the cards the shell presents, including text that may be ellipsized. It cannot establish that a person saw them or that the screen was unlocked.
+One local reader can subscribe through the per-display [event socket](../common/src/atowm_common/events.py) in the user runtime directory. Its mode is `0600`. Any process running as the same user can receive notification text.
 
-Each preview carries the Wayland output name, or null if GTK cannot identify it. Positions and hardware models cannot uniquely identify an output.
+The first packet contains the current [session readings](src/atowm/session/topics.py). Subsequent changes replace one reading at a time. These cover Do Not Disturb, capture activity, connectivity and signal strength, confirmed default output level and optional battery. A failed default lookup is distinct from an empty audio graph. Pending volume or routing changes, unread counts, network names, addresses and device error details stay local to the shell.
 
-The first packet contains a snapshot. Subsequent packets replace one [topic](src/atowm/session/topics.py) at a time. Topics cover the visible preview page, Do Not Disturb, capture activity, connectivity and signal strength, confirmed default output level and optional battery. Pending volume or routing changes remain private to the controls until confirmed. A failed default lookup is distinct from an empty audio graph. Inbox contents, unread counts, network names, addresses and device error details stay local to the shell.
+Every new notification or replacement generates a separate `notification` event with its ID, source, title, body and urgency. This includes messages suppressed by Do Not Disturb, queued behind others or received while locked. Replacements reuse the ID. Scrolling, hiding and dismissing cards generate no messages. Connecting does not replay the inbox.
 
-The [publisher](src/atowm/session/events.py) subscribes only while connected. It coalesces changes per topic until the next GTK idle callback. A blocked reader is disconnected and can reconnect for a fresh snapshot. The stream is private to this repository and supplies no control commands.
+The [publisher](src/atowm/session/events.py) subscribes only while connected. It coalesces readings until the next GTK idle callback and preserves notification order. A blocked reader is disconnected and can reconnect for fresh readings. Notifications missed during a disconnect are lost. The stream is private to this repository and supplies no control commands.
 
 ## Workspace updates
 

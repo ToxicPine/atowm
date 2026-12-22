@@ -45,6 +45,7 @@ class Feed:
         self.closed = closed
         self.quiet = Observable(False)
         self.unread = Observable(0)
+        self.listeners: set[Callable[[Notice], None]] = set()
         self.history: dict[int, Notice] = {}
         self.queue: list[int] = []
         self.offset = 0
@@ -52,6 +53,11 @@ class Feed:
         self.serial = 0
         self.paused = False
         self.feedback = 0
+
+    def subscribe(self, receive: Callable[[Notice], None]) -> Callable[[], None]:
+        """Deliver new notices and replacements, without replaying the inbox."""
+        self.listeners.add(receive)
+        return lambda: self.listeners.discard(receive)
 
     def _recount(self) -> None:
         self.unread.publish(sum(not item.read and not item.transient for item in self.history.values()))
@@ -92,6 +98,8 @@ class Feed:
             self.policy.timeout if item.timeout_ms <= 0 else item.timeout_ms / 1000
         )
         self.history[item.id] = item
+        for receive in tuple(self.listeners):
+            receive(item)
         if not preview:
             self.hide(item.id)
         elif item.id not in self.queue:

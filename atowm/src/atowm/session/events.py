@@ -10,7 +10,7 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
-from atowm_common.events import MAX_PACKET
+from atowm_common.events import MAX_PACKET, STATE_TOPICS
 
 from atowm.ui.bindings import GLib
 
@@ -18,6 +18,7 @@ type Detach = Callable[[], None]
 type Encode = Callable[[], object]
 type Notify = Callable[[Encode], None]
 type Topic = Callable[[Notify], Detach]
+type Update = tuple[float, str, Encode]
 
 
 class DesktopEvents:
@@ -34,7 +35,9 @@ class DesktopEvents:
         self.client: socket.socket | None = None
         self.watch = self.idle = 0
         self.detach: list[Detach] = []
-        self.pending: dict[str, tuple[float, Encode]] = {}
+        self.snapshot: dict[str, Update] = {}
+        self.pending: dict[str, Update] = {}
+        self.messages: list[Update] = []
         self.last: dict[str, object] = {}
         self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         try:
@@ -84,13 +87,24 @@ class DesktopEvents:
             )
             for name, subscribe in self.topics.items():
                 self.detach.append(subscribe(partial(self.queue, name)))
+            # State subscriptions replay immediately. Keep later changes and
+            # individual messages separate even before the first idle turn.
+            self.snapshot, self.pending = self.pending, {}
         except Exception:
             logging.exception("Could not start desktop event subscription")
             self.disconnect()
         return True
 
     def queue(self, name: str, encode: Encode) -> None:
-        self.pending[name] = (time.monotonic(), encode)
+        update = (time.monotonic(), name, encode)
+        if name in STATE_TOPICS:
+            self.pending[name] = update
+        elif len(self.messages) < 128:
+            self.messages.append(update)
+        else:
+            # Apply the same bounded backpressure as a full socket.
+            self.disconnect()
+            return
         if not self.idle:
             self.idle = GLib.idle_add(self.flush)
 
@@ -101,18 +115,21 @@ class DesktopEvents:
 
     def flush(self) -> bool:
         self.idle = 0
-        pending, self.pending = self.pending, {}
+        snapshot, self.snapshot = self.snapshot, {}
+        updates, self.messages = self.messages, []
+        updates.extend(self.pending.values())
+        self.pending.clear()
         try:
-            # Subscriptions replay immediately. Merge that burst into one snapshot.
-            if not self.last:
-                self.last = {name: encode() for name, (_, encode) in pending.items()}
-                self.send(time=time.monotonic(), event="shell", state=self.last)
-            else:
-                for name, (when, encode) in sorted(pending.items(), key=lambda item: item[1][0]):
-                    value = encode()
-                    if value != self.last.get(name):
-                        self.send(time=when, event=name, value=value)
-                        self.last[name] = value
+            if snapshot:
+                self.last = {name: encode() for _, name, encode in snapshot.values()}
+                self.send(time=max(t for t, _, _ in snapshot.values()), event="shell", state=self.last)
+            for when, name, encode in sorted(updates, key=lambda item: item[0]):
+                value = encode()
+                if name in STATE_TOPICS:
+                    if value == self.last.get(name):
+                        continue
+                    self.last[name] = value
+                self.send(time=when, event=name, value=value)
         except OSError:
             self.disconnect()
         except Exception:
@@ -136,7 +153,9 @@ class DesktopEvents:
         for detach in self.detach:
             detach()
         self.detach.clear()
+        self.snapshot.clear()
         self.pending.clear()
+        self.messages.clear()
         self.last.clear()
 
     def close(self) -> None:

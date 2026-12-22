@@ -141,7 +141,7 @@ class Shell:
         )
         display = environment.applications.get("WAYLAND_DISPLAY", "wayland-0")
         self.desktop_events = DesktopEvents.start(
-            event_path(environment.runtime, display), topics(self.system, self.notifications)
+            event_path(environment.runtime, display), topics(self.system, self.notifications.feed)
         )
         self.local_apps = LocalApps()
         self.ssh = Connections(self.pool, self.location_changed)
