@@ -1,6 +1,7 @@
 # atowm in a window
 
 Run `nix run .#nested` or `nix run ./nested` from the repository root on a Linux Wayland desktop.
+To start fullscreen, run `nix run .#nested -- --fullscreen` or, after installation, `atowm-nested --fullscreen`.
 
 ## Install on NixOS
 
@@ -18,7 +19,9 @@ Rebuild and launch **atowm Nested** from GNOME, KDE Plasma or another Wayland de
 
 Focus the window and press **Super+Return** for a terminal, **Super+N** for a project or **Super+/** for help. Close the window or press **Super+Shift+E** to exit.
 
-The [keybinding configuration](../docs/keybindings.md#holds-and-nested-sessions) also applies to the nested package. If the host reserves a Super shortcut, add **Alt**. For example, **Super+Alt+N** opens the project picker on GNOME. If the host captures a bare **Super** hold, use **Super+Alt+G** to show workspace numbers.
+Press **Super+Shift+F** to make the whole nested desktop fullscreen. Press it again to return to the window. **Super+F** still toggles fullscreen for the focused app inside Nested. Keyboard help lists the host window controls under **Nested window**.
+
+The [keybinding configuration](../docs/keybindings.md#nested-sessions) also applies to the nested package. If the host reserves a Super shortcut, add **Alt**. For example, **Super+Alt+N** opens the project picker on GNOME. If the host captures a bare **Super** hold, use **Super+Alt+G** to show workspace numbers.
 
 Switch keyboard layouts on the host. Nested Sway and its apps follow the host’s Wayland keymap and active layout, including changes made while the window is open. If the host supplies only raw keycodes, the session uses the default XKB layout.
 
@@ -30,4 +33,4 @@ The session has its own D-Bus and temporary runtime directory. Sway and its apps
 
 The host needs `wp_viewporter` and `wl_compositor` v4 or newer. Scaling follows `wp_fractional_scale_v1` when available. Otherwise, v6 hosts supply an integer scale and v4–5 hosts use 1×.
 
-Run `nix flake check ./nested -L` on Linux to test launcher discovery, window identity, input, resizing, scaling and shutdown on virtual GNOME, KWin and Sway desktops.
+Run `nix flake check ./nested -L` on Linux to test launcher discovery, window identity, input, fullscreen, resizing, scaling and shutdown on virtual GNOME, KWin and Sway desktops.

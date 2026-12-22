@@ -187,3 +187,19 @@
 +				wlr_input_device_is_wl(dev->wlr_device)) {
  			continue;
  		}
+--- a/include/sway/commands.h
++++ b/include/sway/commands.h
+@@ -110,4 +110,5 @@
+ sway_cmd cmd_atowm_input;
++sway_cmd cmd_atowm_nested_fullscreen;
+ sway_cmd cmd_atowm_place;
+ sway_cmd cmd_atowm_reserve;
+ sway_cmd cmd_atowm_resize;
+--- a/sway/commands.c
++++ b/sway/commands.c
+@@ -116,4 +116,5 @@
+ 	{ "atowm_close", cmd_atowm_close },
+ 	{ "atowm_input", cmd_atowm_input },
++	{ "atowm_nested_fullscreen", cmd_atowm_nested_fullscreen },
+ 	{ "atowm_place", cmd_atowm_place },
+ 	{ "atowm_reserve", cmd_atowm_reserve },
