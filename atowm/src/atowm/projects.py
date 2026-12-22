@@ -7,14 +7,18 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from atowm_common.projects import check_directory
+from atowm_common.projects import DirectoryError, DirectoryIssue, check_directory
 
 from atowm.environment import HOME, INHERITED, UNTRANSLATED
 
 
+class NotRepository(ValueError):
+    """Git established that this is a plain directory."""
+
+
 def git(path: Path, *args: str, timeout: int | None = 10) -> str:
-    # linked_head distinguishes a plain directory by Git's diagnostic.
-    env = UNTRANSLATED if "--git-common-dir" in args else INHERITED
+    # Only discovery probes interpret Git's diagnostics.
+    env = UNTRANSLATED if args[:1] == ("rev-parse",) or "--show-current" in args else INHERITED
     try:
         result = subprocess.run(
             ["git", "-C", str(path), *args],
@@ -26,7 +30,10 @@ def git(path: Path, *args: str, timeout: int | None = 10) -> str:
         # A stalled rev-parse must not be mistaken for a non-Git directory.
         raise TimeoutError("Git timed out while checking the project. Try again.") from exc
     if result.returncode:
-        raise ValueError(result.stderr.decode(errors="replace").strip() or "Git command failed")
+        reason = result.stderr.decode(errors="replace").strip() or "Git command failed"
+        if reason.startswith("fatal: not a git repository ("):
+            raise NotRepository(reason)
+        raise ValueError(reason)
     return os.fsdecode(result.stdout)
 
 
@@ -43,7 +50,10 @@ def directory(path: str | Path) -> Path:
     folder = Path(path)
     if folder.parts[:1] == ("~",):
         folder = HOME.joinpath(*folder.parts[1:])
-    folder = folder.expanduser()  # Another user's home, such as ~root.
+    try:
+        folder = folder.expanduser()  # Another user's home, such as ~root.
+    except RuntimeError as error:
+        raise DirectoryError(DirectoryIssue.MISSING, folder) from error
     check_directory(folder)
     return folder.resolve()
 
@@ -64,7 +74,7 @@ class Project:
         path = directory(path)
         try:
             root = Path(git(path, "rev-parse", "--show-toplevel").rstrip("\n"))
-        except ValueError:
+        except NotRepository:
             return cls(path, [], [])
         worktrees = []
         for record in git(root, "worktree", "list", "--porcelain", "-z").split("\0\0"):
@@ -129,10 +139,6 @@ def linked_head(cwd: str) -> Path | None:
         local, common = git(
             Path(cwd), "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"
         ).splitlines()
-    except ValueError as error:
-        # Plain directories are common. Other failures (unmounted checkouts,
-        # ownership checks, corrupt metadata) cannot establish absence.
-        if str(error).startswith("fatal: not a git repository ("):
-            return None
-        raise
+    except NotRepository:
+        return None
     return Path(local) / "HEAD" if local != common else None

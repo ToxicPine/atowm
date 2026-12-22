@@ -14,7 +14,7 @@ from atowm_common.projects import DirectoryError, DirectoryIssue
 from atowm.autocomplete import Autocomplete
 from atowm.environment import HOME
 from atowm.model import Task, uid
-from atowm.projects import Project, directory, git, short_path
+from atowm.projects import NotRepository, Project, directory, git, short_path
 from atowm.workspaces.action_server import ActionOptions, stage
 
 ROUTING = """folder: the directory or project actually requested, preserving explicit paths. Use an empty
@@ -47,12 +47,14 @@ def command_choices(used: set[str]) -> dict[str, str]:
     return {word: hint for word, hint in COMMANDS.items() if word not in excluded}
 
 
-def parse(text: str) -> tuple[set[str], str]:
+def parse(text: str, *, check_paths: bool = True) -> tuple[set[str], str]:
     prompt = text.strip()
     used: set[str] = set()
     while match := PREFIX.match(prompt):
         word = match[1]
         if word not in COMMANDS:
+            if check_paths and word != "/" and Path(word).is_dir():
+                break
             raise DraftError(f"Unknown command {word}.")
         if word not in command_choices(used):
             raise DraftError(f"Remove the duplicate or conflicting command {word}.")
@@ -104,7 +106,7 @@ def current_location(folder: Path) -> tuple[Path, str]:
     path = directory(folder)
     try:
         branch = git(path, "branch", "--show-current").strip()
-    except ValueError:
+    except NotRepository:
         return path, "Folder"
     return path, f"Checkout on {branch or 'detached HEAD'}"
 
@@ -142,13 +144,16 @@ def infer(
     if "/here" in commands:
         path, detail = current_location(current)
         return Plan(path, detail, None, prompt, "")
-    result = autocomplete.complete(
-        text,
-        current,
-        instructions=ROUTING,
-        fields=dict(folder=str, ambiguous=bool, fresh=bool, base=str),
-        context=dict(current=str(current)),
-    )
+    try:
+        result = autocomplete.complete(
+            text,
+            current,
+            instructions=ROUTING,
+            fields=dict(folder=str, ambiguous=bool, fresh=bool, base=str),
+            context=dict(current=str(current)),
+        )
+    except (OSError, ValueError) as error:
+        raise ValueError(f"{error} Start with /here to use the current folder.") from error
     data = result.fields
     if data["ambiguous"]:
         raise DraftError("Include one project name or a full folder path.")

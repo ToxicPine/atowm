@@ -184,7 +184,8 @@ class TakeAction(Overlay):
     def local_prompt(text: str) -> str | None:
         if text.lstrip().startswith("/"):
             try:
-                commands, prompt = parse(text)
+                # Leave any filesystem checks to the preview worker.
+                commands, prompt = parse(text, check_paths=False)
             except DraftError:
                 return None
             if "/here" in commands:
@@ -227,10 +228,7 @@ class TakeAction(Overlay):
             elif isinstance(error, DirectoryError):
                 super().notify_error("Cannot open project", "Choose an accessible folder.")
             elif requested or not self.error_id:
-                super().notify_error(
-                    "Could not check the location",
-                    f"{error} Start with /here to use the current folder.",
-                )
+                super().notify_error("Could not check the location", str(error))
             self.update_hints()
             return
         changed = (self.folder, self.detail) != (plan.folder, plan.detail)

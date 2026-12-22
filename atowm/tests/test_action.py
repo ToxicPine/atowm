@@ -19,13 +19,14 @@ class TakeAction(unittest.TestCase):
         )
         with (
             tempfile.TemporaryDirectory() as tmp,
-            patch("atowm.autocomplete.run", return_value=json.dumps(response)),
+            patch("atowm.autocomplete.run", return_value=json.dumps(response)) as model,
         ):
             current = Path(tmp).resolve()
             previous = current / "project"
             previous.mkdir()
             engine = Autocomplete()
             self.assertEqual(infer("First", current, [], engine).folder, current)
+            model.return_value = json.dumps({**response, "folder": "~atowm-no-such-user-84/code"})
             plan = infer("/plan Second", current, [], engine, previous)
             self.assertEqual(plan.folder, previous)
             self.assertEqual(plan.prompt, "Make a plan without changing files. Second")
@@ -67,6 +68,11 @@ class TakeAction(unittest.TestCase):
             model.side_effect = TimeoutError
             plan = infer("/here Fix it", current, [], engine)
             self.assertEqual((plan.folder, plan.base, plan.prompt), (current, None, "Fix it"))
+            git(current, "init", "-q")
+            (current / ".git/config").write_text("invalid config line\n")
+            with self.assertRaisesRegex(ValueError, "config"):
+                infer("/here Fix it", current, [], engine)
+        self.assertEqual(parse("/tmp check the logs"), (set(), "/tmp check the logs"))
         for draft in ("/worktree /here Fix it", "/review /worktree", "/reveiw", "/"):
             with self.assertRaises(DraftError):
                 parse(draft)
