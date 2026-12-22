@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
 
 from atowm.keybindings import DEFAULTS, Keybindings
 from atowm.session import sway
@@ -62,12 +61,12 @@ PROMPT_KEYS = {
 class Waterfall(StatusItem):
     shortcuts: Shortcuts = SHORTCUTS
 
-    def __init__(self, changed: Callable[[], None], keys: Keybindings = DEFAULTS) -> None:
-        super().__init__(changed, keys)
+    def __init__(self, keys: Keybindings = DEFAULTS) -> None:
+        super().__init__(keys)
         self.actions: Gio.DBusActionGroup | None = None
         self.action: str | None = None
         self.offline = Status("Offline", "Skydive  ·  Run waterfall serve to start the provider")
-        self.status = self.offline
+        self.publish(self.offline)
         self.binding: str | None = None
         self.watch = Gio.bus_watch_name(
             Gio.BusType.SESSION, NAME, Gio.BusNameWatcherFlags.NONE, self.appeared, self.vanished

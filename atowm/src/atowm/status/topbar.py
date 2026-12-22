@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass
 from math import ceil, tau
 
 import cairo
 from atowm_common.colors import rgb
 
-from atowm import integrations
 from atowm.keybindings import DEFAULTS, Keybindings
 from atowm.model import Catalogue
 from atowm.notifications.feed import Feed
@@ -269,15 +268,17 @@ class TopBar:
             self.clock.set_text(stamp)
             self.clock.set_tooltip_text(time.strftime("%A, %d %B %Y · %Z", now))
 
-    def set_capture(
-        self, sources: frozenset[Source] | None, extra: set[Source], recorder_issue: str
-    ) -> None:
-        for source, lamp in self.lamps.items():
-            active = source in extra or (sources is not None and source in sources)
-            issue = "PipeWire unavailable" if sources is None else ""
-            if source == Source.SCREEN and recorder_issue:
-                issue = recorder_issue
-            lamp.update(active, issue)
+    def bind_capture(self, system: SystemState) -> None:
+        def update(_: object) -> None:
+            for source, reading in system.capture_activity.current.items():
+                if isinstance(reading, Unavailable):
+                    self.lamps[source].update(False, reading.message)
+                else:
+                    self.lamps[source].update(reading.value, "")
+
+        for provider in (system.capture_activity, *system.controls.values()):
+            detach = provider.subscribe(update)
+            self.window.connect("destroy", lambda _, detach=detach: detach())
 
 
 class TopBars:
@@ -287,7 +288,7 @@ class TopBars:
         system: SystemState,
         notifications: Feed,
         action: Callable[[str, Gdk.Monitor], None],
-        status_items: Iterable[str],
+        items: dict[str, StatusItem],
         *,
         options: BarOptions,
         keys: Keybindings = DEFAULTS,
@@ -301,10 +302,7 @@ class TopBars:
         self.servers: dict[Gdk.Monitor, SSHConnection] = {}
         self.notifications = notifications
         self.timer = 0
-        self.items = integrations.load(status_items, self.items_changed, keys)
-        # Each lamp combines PipeWire, direct recorders and optional integrations.
-        for source in (system.capture, system.recorder, *system.controls.values()):
-            source.subscribe(lambda _: self.refresh_indicators())
+        self.items = items
 
     def sync(self, monitors: set[Gdk.Monitor]) -> None:
         # Retain surfaces across rearrangements. Sway adjusts their usable width
@@ -331,7 +329,7 @@ class TopBars:
                 bar.keyboard.bind(self.system.keyboard)
             detach_link = self.system.link.subscribe(bar.network.update)
             bar.window.connect("destroy", lambda _, detach=detach_link: detach())
-            self.render_indicators(bar)
+            bar.bind_capture(self.system)
             bar.server.display(self.servers.get(monitor))
             bar.window.show_all()
         # A hotplug can straddle a minute boundary between timer ticks.
@@ -343,27 +341,6 @@ class TopBars:
         self.servers = servers
         for monitor, bar in self.views.items():
             bar.server.display(self.servers.get(monitor))
-
-    def render_indicators(self, bar: TopBar) -> None:
-        capture, recorder = self.system.capture.current, self.system.recorder.current
-        sources = None if isinstance(capture, Unavailable) else capture.value
-        extra = {source for item in self.items.values() for source in item.status.sources}
-        if not isinstance(recorder, Unavailable) and recorder.value:
-            extra.add(Source.SCREEN)
-        bar.set_capture(sources, extra, recorder.message if isinstance(recorder, Unavailable) else "")
-
-    def refresh_indicators(self) -> None:
-        for bar in self.views.values():
-            self.render_indicators(bar)
-
-    def items_changed(self) -> None:
-        if not self.views:
-            # Providers may publish during construction, before the first output.
-            return
-        for bar in self.views.values():
-            for button in bar.items.values():
-                button.refresh()
-        self.refresh_indicators()
 
     def refresh_clocks(self) -> None:
         if self.timer:
@@ -383,7 +360,5 @@ class TopBars:
         self.refresh_clocks()
 
     def stop(self) -> None:
-        for item in self.items.values():
-            item.stop()
         self.servers.clear()
         self.sync(set())

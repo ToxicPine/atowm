@@ -3,10 +3,27 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from atowm.status.capture import Sink, Source, changes, direct_recorder
+from atowm.reading import Checking, Failed, Ready
+from atowm.status.capture import Sink, Source, capture_activity, changes, direct_recorder
 
 
 class Capture(unittest.TestCase):
+    def test_capture_activity_preserves_known_activity_and_partial_failures(self) -> None:
+        screen, mic = Source.SCREEN, Source.MIC
+        failed = Failed("PipeWire unavailable")
+        idle = Ready(frozenset[Source]())
+        for stream, recorder, extra, expected in (
+            (idle, Ready(False), set(), Ready(False)),
+            (idle, Checking(), set(), Checking()),
+            (failed, Checking(), set(), failed),
+            (failed, Ready(True), set(), Ready(True)),
+            (failed, Ready(False), {screen}, Ready(True)),
+            (Ready(frozenset([screen])), failed, set(), Ready(True)),
+        ):
+            self.assertEqual(capture_activity(stream, recorder, extra)[screen], expected)
+        self.assertEqual(capture_activity(idle, failed, set())[mic], Ready(False))
+        self.assertEqual(capture_activity(failed, Ready(True), set())[mic], failed)
+
     def test_live_sources_and_removals(self) -> None:
         def node(ident: int, kind: str, name: str, state: str = "running") -> dict[str, object]:
             return {

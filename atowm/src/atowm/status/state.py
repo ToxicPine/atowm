@@ -8,13 +8,14 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 
 from atowm.environment import Environment
-from atowm.reading import Failed, Ready, State
+from atowm.reading import Failed, Observable, Reading, Ready, State
 from atowm.status import audio, dbus, displays, keyboard, login, network, power, radios
 from atowm.status.battery import BatteryMonitor
 from atowm.status.camera import CameraWatch, camera
-from atowm.status.capture import PipeWire, Snapshot, Source, direct_recorder
+from atowm.status.capture import PipeWire, Snapshot, Source, capture_activity, direct_recorder
 from atowm.status.device import Device, Report
 from atowm.status.indicators import CaptureControl
+from atowm.status.item import StatusItem
 from atowm.status.radios import Radio
 from atowm.status.targets import Targets
 from atowm.ui.bindings import GLib
@@ -25,7 +26,13 @@ HOTPLUG = ((OBJECTS, "InterfacesAdded"), (OBJECTS, "InterfacesRemoved"))
 
 class SystemState:
     def __init__(
-        self, report: Report, environment: Environment, *, battery: bool, resumed: Callable[[], None]
+        self,
+        report: Report,
+        environment: Environment,
+        *,
+        battery: bool,
+        resumed: Callable[[], None],
+        items: tuple[StatusItem, ...] = (),
     ) -> None:
         self.resumed = resumed
         # Slow DDC and service timeouts cannot occupy the shell's action pool.
@@ -40,6 +47,16 @@ class SystemState:
             ),
         }
         self.recorder = Device[bool](self.pool, report, "screen recorder", direct_recorder)
+
+        def activity() -> dict[Source, Reading[bool]]:
+            extra = {source for item in items for source in item.current.sources}
+            return capture_activity(self.capture.current, self.recorder.current, extra)
+
+        self.capture_activity = Observable(activity())
+        self.detach_capture = [
+            provider.subscribe(lambda _: self.capture_activity.publish(activity()))
+            for provider in (self.capture, self.recorder, *items)
+        ]
         self.snapshot: Snapshot | None = None
         self.monitor = PipeWire(lambda state: GLib.idle_add(self.media, state))
         self.audio = Targets(self.pool, report, self.monitor)
@@ -254,6 +271,8 @@ class SystemState:
 
     def stop(self) -> None:
         self.stopped = True
+        for detach in self.detach_capture:
+            detach()
         for watch in self.watches:
             watch.stop()
         for timer in self.timers:
