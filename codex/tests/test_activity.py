@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
+from uuid import uuid4
 
 from atowm.model import Task
 from atowm.scopes.control import Control
@@ -50,16 +51,17 @@ class Sharing(unittest.IsolatedAsyncioTestCase):
     def owner(self) -> str | None:
         return self.broker.owners.get(self.task.id)
 
-    async def start(self, name: str, state: str = "working", attention: str = "") -> None:
-        proc = await asyncio.create_subprocess_exec(
+    async def launch(self, name: str, *args: str, **env: str) -> None:
+        self.windows[name] = await asyncio.create_subprocess_exec(
             sys.executable,
-            "-c",
-            AGENT,
-            env=os.environ | self.grants[name],
+            *args,
+            env=os.environ | self.grants[name] | env,
             stdin=asyncio.subprocess.PIPE,
         )
-        self.windows[name] = proc
         self.addAsyncCleanup(self.close_window, name)
+
+    async def start(self, name: str, state: str = "working", attention: str = "") -> None:
+        await self.launch(name, "-c", AGENT)
         self.send(name, state, attention)
 
     def send(self, name: str, state: str, attention: str = "") -> None:
@@ -169,6 +171,31 @@ class Sharing(unittest.IsolatedAsyncioTestCase):
             await self.expect("working")
             self.send("A", "complete")
             await self.expect("complete")
+
+    async def test_opencode_finishes_while_its_helper_is_down(self) -> None:
+        window = uuid4()
+
+        async def helper(state: str) -> None:
+            await self.launch(
+                "B", "-m", "atowm_codex.opencode", "--report", ATOWM_OPENCODE_WINDOW=str(window)
+            )
+            stream = self.windows["B"].stdin
+            assert stream
+            data = dict(session="ses_main", title="Test", state=state, approval=state == "working")
+            stream.write(json.dumps(data).encode() + b"\n")
+
+        await self.start("A", "complete")
+        await self.expect("complete", owner="A")
+        await helper("working")
+        await self.expect("working", "OpenCode needs your approval.", "A")
+        await self.close_window("B", kill=True)
+        await self.expect("stopped", owner="A")
+        # Simulate a crash between opening a staging file and publishing it.
+        (self.folder / f"{window.hex}.tmp").write_bytes(b"{")
+        await helper("complete")
+        await self.expect("complete", owner="A")
+        self.assertEqual(len(list(self.folder.glob("*.json"))), 2)
+        self.assertEqual(self.task.title, "A")
 
     async def test_leader_crash_and_delayed_terminal_exit(self) -> None:
         await self.start("A")

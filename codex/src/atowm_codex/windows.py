@@ -4,12 +4,12 @@ import asyncio
 import fcntl
 import json
 import os
-import secrets
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
+from uuid import UUID
 
 from atowm_common.protocol import RUN_ACTIONS, valid_text
 
@@ -38,14 +38,14 @@ def try_lock(fd: int, mode: int = fcntl.LOCK_EX) -> bool:
 
 
 @contextmanager
-def join(folder: Path) -> Iterator["Window"]:
+def join(folder: Path, window_id: UUID) -> Iterator["Window"]:
     folder.mkdir(mode=0o700, exist_ok=True)
     pipe = folder / "changes"
     with suppress(FileExistsError):
         os.mkfifo(pipe, 0o600)
     with (folder / "election").open("a") as election:
         fd = os.open(pipe, os.O_RDWR | os.O_NONBLOCK)
-        window = Window(folder, election.fileno(), fd)
+        window = Window(folder, window_id, election.fileno(), fd)
         try:
             yield window
         finally:
@@ -56,11 +56,11 @@ def join(folder: Path) -> Iterator["Window"]:
 class Window:
     """One locked snapshot per TUI. Only activity crosses window boundaries."""
 
-    def __init__(self, folder: Path, election: int, changes: int) -> None:
+    def __init__(self, folder: Path, window_id: UUID, election: int, changes: int) -> None:
         self.folder = folder
         self.election = election
         self.changes = changes
-        self.path = folder / (secrets.token_hex(12) + ".json")
+        self.path = folder / f"{window_id.hex}.json"
         self.stream: BinaryIO | None = None
         self.last: Activity | None = None
 
@@ -92,18 +92,19 @@ class Window:
     def write(self, activity: Activity) -> None:
         if self.last == activity:
             return
-        if activity.state == "working" and (not self.last or self.last.state != "working"):
-            self.clear_departed()
 
         # Replace the previous snapshot only once the new one is complete
         # and locked. Process death releases the lock even after SIGKILL.
         pending = self.path.with_suffix(".tmp")
+        if self.last is None:
+            # A killed helper may have left a partial write behind.
+            pending.unlink(missing_ok=True)
         stream = pending.open("xb")
         try:
             fcntl.flock(stream, fcntl.LOCK_EX)
             stream.write(json.dumps(vars(activity)).encode())
             stream.flush()
-            pending.replace(self.path)
+            self.replace_snapshot(pending, activity)
         except BaseException:
             stream.close()
             pending.unlink(missing_ok=True)
@@ -113,6 +114,18 @@ class Window:
         self.stream = stream
         self.last = activity
         self.notify()
+
+    def replace_snapshot(self, pending: Path, activity: Activity) -> None:
+        # Keep the check and unlink in clear_departed from racing a replacement
+        # at the same path. Helpers never hold this lock while talking to ATOWM.
+        with (self.folder / "updates").open("a") as updates:
+            fcntl.flock(updates, fcntl.LOCK_EX)
+            if activity.state == "working":
+                # Replaying a snapshot after a crash continues the existing turn.
+                new_turn = self.last.state != "working" if self.last else not self.path.exists()
+                if new_turn:
+                    self.clear_departed()
+            pending.replace(self.path)
 
     def leave(self) -> None:
         if self.stream:

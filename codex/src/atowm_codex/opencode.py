@@ -11,6 +11,7 @@ import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
+from uuid import UUID
 
 from atowm_common import DEFAULT_TERMINAL
 from atowm_common.protocol import RUN_ACTIONS, valid_text
@@ -48,7 +49,10 @@ def update(reporter: Reporter, line: bytes, *, remote: bool) -> None:
 
 
 async def local_reports() -> None:
-    async with Reporter() as reporter:
+    # Only the local plugin may identify a replacement. Never accept a window
+    # ID in an activity report from the remote machine.
+    window_id = os.getenv("ATOWM_OPENCODE_WINDOW")
+    async with Reporter(window_id=UUID(window_id) if window_id else None) as reporter:
         while line := await asyncio.to_thread(sys.stdin.buffer.readline):
             with suppress(ValueError, RecursionError):
                 update(reporter, line, remote=False)

@@ -5,6 +5,7 @@ import os
 from contextlib import suppress
 from pathlib import Path
 from types import TracebackType
+from uuid import UUID, uuid4
 
 from atowm_common.protocol import OutcomeUnknown
 from atowm_tools.ipc import request
@@ -90,7 +91,8 @@ class Publisher:
 class Reporter:
     """One per TUI, independent of its app-server or SSH connection."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, window_id: UUID | None = None) -> None:
+        self.window_id = window_id or uuid4()
         self.activity = Activity("idle")
         self.title = ""
         self.command: list[str] = []
@@ -131,7 +133,7 @@ class Reporter:
             grant = Grant(Path(broker), task, folder)
             # Losing the runtime directory during desktop shutdown must not
             # interrupt the TUI or mask its exit status.
-            with suppress(OSError), join(folder) as window:
+            with suppress(OSError), join(folder, self.window_id) as window:
                 await self.share(window, grant)
 
     async def share(self, window: Window, grant: Grant) -> None:

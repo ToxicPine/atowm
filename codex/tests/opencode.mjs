@@ -71,7 +71,8 @@ test("a failed helper is restarted with the latest snapshot", { timeout: 10000 }
     const log = ${JSON.stringify(log)}
     process.stdin.once("data", line => {
       const first = !fs.existsSync(log)
-      fs.appendFileSync(log, line)
+      const window = process.env.ATOWM_OPENCODE_WINDOW
+      fs.appendFileSync(log, JSON.stringify({ window, report: JSON.parse(line) }) + "\\n")
       if (first) process.exit(1)
     })
   `, { mode: 0o700 })
@@ -82,8 +83,10 @@ test("a failed helper is restarted with the latest snapshot", { timeout: 10000 }
   for (let attempt = 0; attempt < 150; attempt++) {
     const lines = (await readFile(log, "utf8").catch(() => "")).trim().split("\n")
     if (lines.length >= 2) {
-      assert.equal(JSON.parse(lines[0]).state, "working")
-      assert.equal(lines[1], lines[0])
+      const first = JSON.parse(lines[0])
+      assert.ok(first.window)
+      assert.equal(first.report.state, "working")
+      assert.deepEqual(JSON.parse(lines[1]), first)
       return
     }
     await delay(50)

@@ -1,5 +1,6 @@
 // OpenCode 1.19, one top-level session per process.
 import { execFile, spawn } from "node:child_process"
+import { randomUUID } from "node:crypto"
 import { createConnection } from "node:net"
 import { once } from "node:events"
 import { promisify } from "node:util"
@@ -28,6 +29,8 @@ export const Atowm = async () => {
 
   const remote = process.env.ATOWM_TOKEN === "remote"
   const forwarded = remote && process.env.ATOWM_OPENCODE === "1"
+  // A helper can restart, and two windows can open the same conversation.
+  const windowId = randomUUID()
   const approvals = new Set()
   let session, title = "", saved, retry, state = "idle"
   let pending = Promise.resolve(), disposed = false, revision = 0
@@ -41,7 +44,10 @@ export const Atowm = async () => {
   }
 
   async function startHelper() {
-    const child = spawn("atowm-opencode", ["--report"], { stdio: ["pipe", "ignore", "ignore"] })
+    const child = spawn("atowm-opencode", ["--report"], {
+      env: { ...process.env, ATOWM_OPENCODE_WINDOW: windowId },
+      stdio: ["pipe", "ignore", "ignore"],
+    })
     child.stdin.on("error", () => {}) // A closed pipe is handled by exit.
     try {
       await once(child, "spawn")

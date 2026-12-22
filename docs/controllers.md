@@ -97,7 +97,7 @@ Copy the [OpenCode 1.19 plugin](examples/atowm.js) to `~/.config/opencode/plugin
 
 For [multiple agent windows](../codex/README.md#multiple-windows), put `atowm-opencode` on the desktop machine’s `PATH`. The Codex integration includes it. You can also build it separately with `nix build .#codex.opencode` and use `result/bin`. One agent holds the controller lock and reports progress for all participating windows.
 
-- **Local project.** Run `opencode` as usual. The plugin starts the helper automatically.
+- **Local project.** Run `opencode` as usual. The plugin starts the helper automatically. If the helper crashes, the plugin restarts it and sends the latest state for that window, even if the turn finished during the restart.
 - **SSH project.** Run `atowm-opencode` in a **local** terminal in the SSH workspace. The launcher runs OpenCode on the host and keeps the helper on the desktop. With zmx, the plugin retries its latest state after a connection loss, even if the turn ended offline.
 
 During an active turn, the remote plugin sends its current state every five seconds. After 20 seconds without a report the desktop clears any approval and shows the turn as stopped. If zmx brings the session back, the next report restores its current state.
