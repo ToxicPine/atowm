@@ -79,6 +79,7 @@ class Create(Overlay):
         self.name_field.set_hexpand(True)
         self.fields.attach(self.name_field, 0, 0, 2, 1)
 
+        self.app_field = None
         self.git = box(spacing=16)
         self.reveal = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN)
         self.reveal.set_transition_duration(self.pages.get_transition_duration())
@@ -100,7 +101,6 @@ class Create(Overlay):
                 cell.set_property("single-paragraph-mode", True)
                 cell.set_property("ellipsize", Pango.EllipsizeMode.MIDDLE)
                 cell.set_property("max-width-chars", limit)
-        self.app_field = None
         if len(ui.controllers) > 1:
             self.initial_app.get_accessible().set_name("Open with")
             self.app_field = field_group("Open with", self.initial_app)
@@ -126,6 +126,13 @@ class Create(Overlay):
             self.selector.browse_button,
             self.selector.go,
         ]
+        self.detail_order: list[Gtk.Widget] = [
+            self.title,
+            self.mode,
+            self.choice,
+            *([self.initial_app] if len(ui.controllers) > 1 else []),
+            self.submit,
+        ]
         self.fit_details()
         self.window.connect("set-focus", self.focus_changed)
         self.outer.show_all()
@@ -137,7 +144,6 @@ class Create(Overlay):
         short = height < 504
         set_class(self.details, "short", short)
         self.fields.set_row_spacing(12 if short else 16)
-        self.detail_order: list[Gtk.Widget] = [self.title, self.mode, self.choice, self.submit]
         if self.app_field is not None:
             # The stacked form needs 450px plus two 10px margins. Move
             # cells in place so a focused combo stays focused.
@@ -147,6 +153,7 @@ class Create(Overlay):
             self.fields.child_set_property(self.app_field, "width", span)
             self.fields.child_set_property(self.app_field, "left-attach", 1 if side_by_side else 0)
             self.fields.child_set_property(self.app_field, "top-attach", 0 if side_by_side else 2)
+            self.detail_order.remove(self.initial_app)
             self.detail_order.insert(1 if side_by_side else 3, self.initial_app)
 
     def refit(self) -> None:
