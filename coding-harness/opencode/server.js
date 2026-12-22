@@ -1,4 +1,4 @@
-// OpenCode 2 runs this subscription in the window's standalone server.
+// Use the standalone server locally and the TUI client for an SSH backend.
 import { createConnection } from "node:net"
 
 const outcomes = {
@@ -47,7 +47,7 @@ export default {
     const path = process.env.ATOWM_AGENT_HOOK
     if (!path) return
     const controller = new AbortController()
-    observe(ctx, path, controller.signal).catch(() => {})
+    observe(ctx.client ?? ctx, path, controller.signal).catch(() => {})
     return () => controller.abort()
   },
 }

@@ -1,12 +1,29 @@
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import { once } from "node:events"
 import { mkdtempDisposableSync, writeFileSync } from "node:fs"
 import { createServer } from "node:net"
 import { dirname } from "node:path"
+import { createInterface } from "node:readline"
 import { test } from "node:test"
 
 const { default: plugin } = await import(process.argv[2])
+
+test("SSH startup selects the remote project and EOF releases the server", { timeout: 15000 }, async t => {
+  using project = mkdtempDisposableSync(process.cwd() + "/project ' & ")
+  const server = spawn("sh", [dirname(process.argv[2]) + "/connect.sh"], { stdio: ["pipe", "pipe", "inherit"] })
+  t.after(() => server.kill())
+  const lines = createInterface({ input: server.stdout })
+  const exited = once(server, "exit")
+  server.stdin.write(`${project.path}\n${project.path}/absent\nprivate\n`)
+  const [ready] = await once(lines, "line")
+  const { url } = JSON.parse(ready)
+  const headers = { Authorization: "Basic " + Buffer.from("opencode:private").toString("base64") }
+  const location = await fetch(url + "/api/location", { headers }).then(response => response.json())
+  assert.equal(location.directory, project.path)
+  server.stdin.end()
+  assert.equal((await exited)[0], 0)
+})
 
 test("OpenCode keeps plugins from both the custom file and inline JSONC", () => {
   using dir = mkdtempDisposableSync(process.cwd() + "/config-")

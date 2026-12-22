@@ -4,9 +4,13 @@
   launcher = "atowm-opencode";
   title = "OpenCode";
   extras = [ "opencode" ];
+  entry = ./ssh.py;
   # Prefer this launcher over the standalone 1.19 helper bundled with Codex.
   meta.priority = 4;
   install = ''
+    mkdir "$plugin/tui"
+    cp ${./connect.sh} "$plugin/connect.sh"
+    ln -s ../server.js "$plugin/tui/tui.js"
     cp ${./server.js} "$plugin/server.js"
     echo '{"plugins":["./"]}' > "$plugin/opencode.json"
   '';

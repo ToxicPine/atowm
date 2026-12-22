@@ -20,7 +20,7 @@ in runCommand launcher {
   mkdir -p "$plugin" "$out/share/applications"
   ${install}
   makeWrapper ${env}/bin/python "$out/bin/${launcher}" \
-    --add-flags "-I -m atowm_harness.plugins ${program} $plugin" \
+    --add-flags "-I ${spec.entry or "-m atowm_harness.plugins"} ${program} $plugin" \
     --prefix PATH : "$out/bin:${lib.makeBinPath [ cli openssh ]}"
   cat > "$out/share/applications/${launcher}.desktop" <<EOF
   [Desktop Entry]

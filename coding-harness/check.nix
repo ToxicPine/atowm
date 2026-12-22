@@ -1,6 +1,6 @@
 { runCommand, desktop-file-utils, nodejs, opencode, claude-code, antigravity }:
 runCommand "atowm-plugin-check" {
-  nativeBuildInputs = [ desktop-file-utils nodejs opencode opencode.env claude-code antigravity ];
+  nativeBuildInputs = [ desktop-file-utils nodejs opencode opencode.cli opencode.env claude-code antigravity ];
 } ''
   export HOME="$TMPDIR" ATOWM_SOCKET="$TMPDIR/broker" ATOWM_TOKEN=local ATOWM_TASK=test
   for pkg in ${opencode} ${claude-code} ${antigravity}; do
