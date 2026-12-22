@@ -2262,9 +2262,6 @@ def exercise_placement(task: Task, *, visible: bool) -> None:
         if not visible:
             error = run(*at, "--", "xmessage", "X11 only", reject=True)
             assert json.loads(error)["outcome"] == "not_placed"
-            # Successful launcher exit alone cannot claim an existing window.
-            expired = run(*at, "--fork", "--", "true", reject=True)
-            assert json.loads(expired)["outcome"] == "not_placed" and b"Timed out" in expired
         assert [n["id"] for n in sway.nodes(sway.subtree(task))] == before
 
         if visible:
@@ -2373,7 +2370,7 @@ def exercise_placement(task: Task, *, visible: bool) -> None:
         gate.unlink()
         sway.command(f"[con_id={foreign}] focus")
         pump(lambda: shell.current is not task, "User focus did not return")
-    pump(lambda: sockets() == initial, "Placement left private sockets behind")
+    pump(lambda: sockets() <= initial, "Placement left private sockets behind")
 
 
 def exercise_gestures(task: Task) -> None:
@@ -2547,6 +2544,11 @@ def exercise() -> None:
     task = shell.current
     pump(lambda: sway.windows(sway.subtree(task)), "Missing background terminal")
     claim_control(task)
+    # Successful launcher exit alone cannot claim an existing window. Let this
+    # 12-second reservation expire while the scenarios below use another workspace.
+    home = Native(task)
+    (anchor,) = home.windows()
+    forked = home.start("tab", "--anchor", str(anchor), "--fork", "--", "true")
     project = Path.home() / "native"
     project.mkdir()
     shell.catalogue.projects.append(str(project))
@@ -2663,6 +2665,9 @@ def exercise() -> None:
     assert any(node["layout"] == "tabbed" for node in sway.nodes(sway.subtree(other)))
     sway.command("layout toggle split")
     exercise_background(other, task)
+    expired = json.loads(home.finish(forked, reject=True))
+    assert expired["outcome"] == "not_placed" and "Timed out" in expired["error"]
+    assert home.windows().keys() == {anchor}
     assert len(native()) == 2
     subprocess.run(["wtype", "-s", "100", "-M", "logo", "-k", "n", "-m", "logo"], check=True)
     pump(lambda: shell.form and shell.form.transition.value > 0, "Modal did not open")

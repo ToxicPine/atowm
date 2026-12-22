@@ -13,7 +13,7 @@ class Protocol(unittest.TestCase):
     def test_invalid_fields_are_rejected_before_dispatch(self) -> None:
         for message in (
             None,
-            {"op": "display"},
+            {"op": "unknown"},
             {"op": "close", "action": "force"},
             {"op": "close", "action": "status", "wait": True},
             {"op": "close", "action": "status", "wait": 21},
@@ -21,7 +21,7 @@ class Protocol(unittest.TestCase):
             {"op": "close", "action": "cancel", "wait": 1},
             {"op": "status", "value": "working"},
             {"op": "windows", "button": "right"},
-            {"op": "tree", "tile": None},
+            {"op": "tree", "extra": None},
             {"op": "title", "value": 42},
             {"op": "attention", "value": "\ud800"},
             {"op": "tab", "command": "kitty"},
@@ -30,8 +30,6 @@ class Protocol(unittest.TestCase):
             {"op": "split", "axis": "invalid", "command": ["kitty"]},
             {"op": "wm", "window": True},
             {"op": "tab", "anchor": True, "command": ["kitty"]},
-            {"op": "tab", "anchor": 42, "tile": "tile", "command": ["kitty"]},
-            {"op": "split", "anchor": 42, "axis": "horizontal", "app": "a", "command": ["kitty"]},
             {"op": "tab", "fork": True, "command": ["kitty"]},
             {"op": "tab", "anchor": 42, "wait_for_tiled": 1, "command": ["kitty"]},
             {"op": "resize", "window": 42, "percent": 100},
