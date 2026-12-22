@@ -42,30 +42,30 @@ The controller can [capture, type and click in background windows](controllers.m
 
 ## Take Action
 
-Press **Super+Shift+A** in a local workspace and describe a task for Codex. For example, type “In atowm, fix the flaky sidebar test in a new worktree from main.” Use **Shift+Enter** for another line. **Enter** or **Start** opens a new workspace and leaves you where you are.
+Press **Super+Shift+A** in a local workspace and describe a task for Codex. Try “In atowm, fix the flaky sidebar test in a new worktree from main.” Use **Shift+Enter** for another line.
 
-After a short pause, Take Action sends the draft and current path to the autocomplete model through your local Codex app-server. This happens **before you press Enter**. The folder and checkout below the editor update as you type. **Tab** accepts a confident inline suggestion. Enter sends only the text you accepted or typed.
+After a short pause, Take Action sends the draft and current path to the autocomplete model through a private Codex app-server. This happens **before you press Enter**. The footer shows the folder and checkout that Enter will use. **Tab** accepts a suggested continuation. Unaccepted text stays out of the request.
 
-Type `$` to find enabled Codex skills or start with `/` for commands. Use **↑ ↓** and **Tab** to insert a match. **Esc** hides the list, then closes the dialog.
+Type `$` for enabled skills or start with `/` for commands. While the list is open, use **↑ ↓** to select a match and **Enter** or **Tab** to insert it. **Esc** hides the list, then closes the dialog.
 
 | Command | Effect |
 | --- | --- |
-| `/here` | Keep the current folder and checkout |
+| `/here` | Use the current folder and checkout without calling the preview model |
 | `/worktree` | Create a fresh worktree from the requested branch or the current branch |
 | `/review` | Ask Codex to review uncommitted changes without editing |
 | `/plan` | Ask Codex for a plan without changing files |
 
-Take Action checks project names against saved projects and nearby directories. If a folder cannot be found, the footer keeps the last verified folder for this draft, or the current workspace folder if there is no previous match. Without a location, it uses the current workspace. For ambiguous names, enter a full path.
+Take Action checks project names against saved projects and nearby directories. If a name doesn’t match, the footer keeps the last verified folder or falls back to the current workspace. For ambiguous names, enter a full path. A new worktree needs a base branch that contains the selected subfolder. You can’t combine `/worktree` with `/here` or `/review`.
 
-**Enter** starts the task in the folder and checkout shown below the editor. If a pending check changes either one, the button changes to **Confirm**. Review the updated details and press **Enter** again to start. The preview never creates a checkout.
+Check the footer, then press **Enter** or click **Start**. If a pending check changes the destination, review the new details and press **Enter** again to confirm. No checkout is created during preview. If staging fails after creating a worktree, retrying the same destination in the open dialog reuses it.
 
-The sidebar shows the new workspace. Codex stages the request, attaches its terminal UI, then starts work. If Codex asks you to trust a checkout or sign in, open that workspace to answer. Restoring the session from History resumes the conversation without submitting the request again.
+The new workspace appears in the sidebar while you stay where you are. Codex stages the request and opens its terminal UI. You may see “Start the staged request.” in the terminal. The model receives your original request once. If Codex asks you to trust a checkout or sign in, open that workspace to answer. History resumes the conversation without resubmitting the request.
 
-Take Action runs its own app-server using the standard `codex` command on your PATH. The workstation includes it. On other installations, install the Codex CLI and sign in. The optional Codex launcher and its daemon are independent.
+### Codex and autocomplete settings
 
-### Autocomplete settings
+Take Action uses the standard `codex` command on your PATH, independently of the optional Codex launcher and its daemon. The workstation includes the CLI. On other installations, install it and sign in.
 
-The following NixOS defaults control inline suggestions and how Take Action interprets a draft. Choose a model available to your Codex account and a reasoning effort it supports. The task itself uses your usual Codex settings.
+These NixOS defaults control suggestions and location inference. Choose a model available to your account and a reasoning effort it supports. Increase `debounceMs` to send fewer drafts. The confidence threshold filters only the suggested continuation.
 
 ```nix
 programs.atowm.autocomplete = {
@@ -77,7 +77,9 @@ programs.atowm.autocomplete = {
 };
 ```
 
-Raise `debounceMs` to send fewer drafts while typing. `minConfidence` ranges from 0 to 1 and only filters the suggested text. The location preview still updates when the model has no confident continuation.
+Previews and tasks inherit your usual Codex home by default. **Configured MCP servers can start and their tools can run during previews.** For a separate preview configuration, set `programs.atowm.autocomplete.codexHome` to an absolute directory with its own credentials and no unwanted integrations. Check project and system settings as well.
+
+Set `programs.atowm.takeAction.codexHome` separately for skill discovery, staging, the terminal and History. Set `programs.atowm.takeAction.profile` to pass a named CLI profile to the terminal and History. Staging uses the app-server’s permissions for that folder. Check `/permissions` in the terminal if the resumed session is read-only.
 
 ## Launch applications
 
