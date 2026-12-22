@@ -12,7 +12,7 @@ from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import Any, TypeIs, get_args
 
-from atowm_common import DEFAULT_TERMINAL as DEFAULT_TERMINAL
+from atowm_common import DEFAULT_TERMINAL
 from atowm_common.protocol import RUN_ACTIONS, InactiveState
 from atowm_viewer import Target
 
@@ -113,9 +113,10 @@ class Task:
 
     @classmethod
     def restored(cls, raw: dict[str, Any]) -> Task:
-        outcome = raw.get("outcome")
-        values = {k: v for k, v in raw.items() if k in _TASK_FIELDS}
-        return cls(**values, run=outcome if is_inactive(outcome) else "idle")
+        outcome = raw.pop("outcome") or "idle"
+        if not is_inactive(outcome):
+            raise ValueError(f"Unknown outcome: {outcome}")
+        return cls(**raw, run=outcome)
 
     @property
     def remote(self) -> Target | None:
@@ -226,49 +227,40 @@ class Launch:
         # Exclude derived search fields. The synchronous encoder only reads argv.
         return {name: getattr(self, name) for name in _LAUNCH_FIELDS}
 
-    @classmethod
-    def restored(cls, raw: dict[str, Any]) -> Launch:
-        if not _LAUNCH_KEYS.issuperset(raw):
-            raw = {k: v for k, v in raw.items() if k in _LAUNCH_KEYS}
-        return cls(**raw)
-
     def recreate(self) -> Task:
         if self.project.startswith("ssh://"):
             Target.parse(self.project)
         return Task(uid(), self.title, self.project, self.cwd, self.command.copy())
 
 
-_TASK_FIELDS = frozenset(f.name for f in fields(Task) if f.name != "run")
 _LAUNCH_FIELDS = tuple(f.name for f in fields(Launch))
-_LAUNCH_KEYS = frozenset(_LAUNCH_FIELDS)
 _encode = json.JSONEncoder(separators=(",", ":")).encode
 
 
 class Catalogue:
     def __init__(self, path: Path) -> None:
         self.path = path
-        self.file = self.path / "tasks.json"
-        data = json.loads(self.file.read_text()) if self.file.exists() else {}
-        # Upgrade the old default and bundled OpenCode hook. Leave custom
-        # controller commands alone, including terminal-specific options.
-        for group in ("tasks", "history"):
-            for entry in data.get(group, []):
-                match entry.get("command"):
-                    case ["foot"] | ["foot", "opencode", "--session", _]:
-                        if not remote_project(entry["project"]):
-                            entry["command"][0] = DEFAULT_TERMINAL
-        self.appearance: dict[str, bool] = data.get("appearance", {})
-        self.projects: list[str] = data.get("projects", [])
-        self.history = [Launch.restored(entry) for entry in data.get("history", [])]
+        self.file = path / "tasks.json"
+        self.projects: list[str] = []
+        self.history: list[Launch] = []
+        self.appearance: dict[str, bool] = {}
+        self.tasks: list[Task] = []
         self._history_snapshot: list[tuple[Launch, list[str]]] = []
         self._history_json = "[]"
-        self.tasks: list[Task] = []
-        for raw in data.get("tasks", []):
-            task = Task.restored(raw)
-            if task.status == "settled":  # Migrate old catalogues without launching anything.
-                self.history.append(Launch.from_task(task))
-            else:
-                self.tasks.append(task)
+        if self.file.exists():
+            self._restore()
+
+    def _restore(self) -> None:
+        """Refuse a file this version did not write. Saving over it would lose workspaces."""
+        try:
+            data = json.loads(self.file.read_text())
+            self.projects = data["projects"]
+            self.history = [Launch(**entry) for entry in data["history"]]
+            self.appearance = data["appearance"]
+            self.tasks = [Task.restored(entry) for entry in data["tasks"]]
+        except (KeyError, TypeError, ValueError) as error:
+            detail = f"missing {error}" if isinstance(error, KeyError) else error
+            raise ValueError(f"Cannot read workspaces from {self.file}: {detail}") from error
 
     def default_title(self, project: str, app: str) -> str:
         """Keep unnamed workspaces distinguishable under the same project label."""

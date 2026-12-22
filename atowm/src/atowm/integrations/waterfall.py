@@ -142,7 +142,7 @@ class Waterfall(StatusItem):
                 self.action = action
                 detail = hint
             elif phase == "signed-out" and actions.get_action_enabled("settings"):
-                # Return to a pending device code or an older provider.
+                # Return to a pending device code.
                 self.action = "settings"
                 detail = "Open Waterfall sign-in"
         if attached:

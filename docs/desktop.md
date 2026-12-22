@@ -283,7 +283,7 @@ If a window remains open, finish saving and try again. Branches and worktrees st
 
 Only the controller or its [resume hook](controllers.md#resume-a-session) can save an entry with `atowm remember` or `atowmctl remember`. Closing a workspace leaves history unchanged. Other windows and layouts last only for the session.
 
-Projects, tasks and history live in `$XDG_STATE_HOME/atowm/tasks.json`. The default state directory is `~/.local/state`.
+Projects, tasks and history live in `$XDG_STATE_HOME/atowm/tasks.json`. The default state directory is `~/.local/state`. If atowm cannot read the file, it leaves it untouched and `atowm session` exits with an error that names it. Move the file away to start with an empty list.
 
 ## Clipboard history
 
