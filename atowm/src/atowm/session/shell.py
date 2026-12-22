@@ -14,6 +14,7 @@ from pathlib import Path
 from atowm_viewer import Target
 from atowm_viewer.client import RemoteApp, RemoteSession
 
+from atowm import integrations
 from atowm.clipboard.dialog import ClipboardDialog
 from atowm.clipboard.watch import Clipboard
 from atowm.environment import Environment
@@ -116,10 +117,12 @@ class Shell:
         win.add(self.rail)
         self.rail.show_all()
         self.rail.collapse(self.catalogue.appearance.get("collapsed", True))
+        self.items = integrations.load(settings.status_items, keys)
         self.system = SystemState(
             self.device_error,
             environment,
             battery=settings.bar.battery_enabled,
+            items=tuple(self.items.values()),
             resumed=lambda: self.bars.refresh_clocks(),
         )
         self.focused_monitor: Gdk.Monitor | None = None
@@ -129,7 +132,7 @@ class Shell:
             self.system,
             self.notifications.feed,
             self.action,
-            settings.status_items,
+            self.items,
             options=settings.bar,
             keys=keys,
         )
@@ -275,7 +278,7 @@ class Shell:
         if change == "reload" or event.get("first"):
             self.system.schedule(self.system.keyboard.refresh)
         if change == "reload":
-            for item in self.bars.items.values():
+            for item in self.items.values():
                 item.reload()
         binding = event.get("binding", {}).get("command", "").removeprefix("focus, ")
         if self.guide and (
@@ -855,6 +858,8 @@ class Shell:
         self.local_apps.stop()
         self.ssh.stop()
         self.bars.stop()
+        for item in self.items.values():
+            item.stop()
         self.activity.stop()
         self.events.close()
         self.desktops.stop()

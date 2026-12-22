@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
 from atowm.keybindings import DEFAULTS, Keybindings
+from atowm.reading import Observable
 from atowm.status.capture import Source
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gtk, Pango
@@ -26,20 +26,14 @@ class Status:
     glyph: glyphs.Glyph | None = None
 
 
-class StatusItem:
+class StatusItem(Observable[Status]):
     """One instance per session. The bar owns the buttons and their lifetime."""
 
     shortcuts: Shortcuts | None = None
 
-    def __init__(self, changed: Callable[[], None], keys: Keybindings = DEFAULTS) -> None:
+    def __init__(self, keys: Keybindings = DEFAULTS) -> None:
+        super().__init__(Status("Offline", "Service unavailable"))
         self.keys = keys
-        self.changed = changed
-        self.status = Status("Offline", "Service unavailable")
-
-    def publish(self, status: Status) -> None:
-        if self.status != status:
-            self.status = status
-            self.changed()
 
     def activate(self) -> None:
         """Optional action when the status is clicked."""
@@ -54,7 +48,6 @@ class StatusItem:
 class StatusButton(Gtk.Button):
     def __init__(self, item: StatusItem) -> None:
         super().__init__()
-        self.item = item
         self.previous: Status | None = None
         self.get_style_context().add_class("statusItem")
         self.set_can_focus(False)
@@ -68,12 +61,10 @@ class StatusButton(Gtk.Button):
         self.row.show()
         self.set_no_show_all(True)
         self.connect("clicked", lambda _: item.activate())
-        self.refresh()
+        detach = item.subscribe(self.refresh)
+        self.connect("destroy", lambda _: detach())
 
-    def refresh(self) -> None:
-        status = self.item.status
-        if self.previous == status:
-            return
+    def refresh(self, status: Status) -> None:
         context = self.get_style_context()
         if self.previous:
             context.remove_class(self.previous.tone)

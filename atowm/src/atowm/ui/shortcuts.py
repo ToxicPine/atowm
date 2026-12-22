@@ -180,7 +180,7 @@ class Help(Overlay):
         self.scroll.set_propagate_natural_height(True)
 
         left, right = reference(ui.keys)
-        right += tuple(item.shortcuts for item in ui.bars.items.values() if item.shortcuts)
+        right += tuple(item.shortcuts for item in ui.items.values() if item.shortcuts)
         if ui.clipboard:
             right += (
                 ("Clipboard", (*ui.keys.rows(("clipboard", "Search clipboard history")), *CLIPBOARD)),

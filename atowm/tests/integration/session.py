@@ -874,8 +874,8 @@ def exercise_topbar() -> None:
     check_bar_spacing(compact)
     compact.window.destroy()
 
-    provider = StatusItem(lambda: None)
-    muted = StatusItem(lambda: None)
+    provider = StatusItem()
+    muted = StatusItem()
     muted.publish(Status("Skydiving", "Muted", glyph=glyphs.MUTED_MIC))
     other = TopBar(
         shell.catalogue,
@@ -920,9 +920,7 @@ def exercise_topbar() -> None:
     assert len(other.clock.get_text()) > 5
     other.refit(576)
     provider.publish(Status("", "Unavailable"))
-    other.items["first"].refresh()
     muted.publish(Status("", "Muted", glyph=glyphs.MUTED_MIC))
-    other.items["second"].refresh()
     other.battery.display(battery.Battery(100, 4, 1))
     check_bar_spacing(other)
     other.network.update(Failed("Unavailable"))
@@ -4092,9 +4090,9 @@ def exercise_keyboard() -> None:
 
 def exercise_waterfall() -> None:
     bars = shell.bars
-    provider = bars.items["waterfall"]
-    assert list(bars.items) == ["waterfall"]
-    assert provider.status.label == "Offline"
+    provider = shell.items["waterfall"]
+    assert list(shell.items) == ["waterfall"]
+    assert provider.current.label == "Offline"
     bus = Gio.bus_get_sync(Gio.BusType.SESSION)
     actions = Gio.SimpleActionGroup()
     shortcut = Gio.SimpleAction.new_stateful("command-shortcut", None, GLib.Variant("s", ""))
@@ -4110,11 +4108,11 @@ def exercise_waterfall() -> None:
     registration = bus.export_action_group(PATH, actions)
     owner = Gio.bus_own_name_on_connection(bus, NAME, Gio.BusNameOwnerFlags.DO_NOT_QUEUE)
     try:
-        pump(lambda: provider.status.label == "Idle", "Missing initial Waterfall state")
+        pump(lambda: provider.current.label == "Idle", "Missing initial Waterfall state")
         start.set_enabled(False)
-        pump(lambda: not provider.status.enabled, "Start stayed enabled")
+        pump(lambda: not provider.current.enabled, "Start stayed enabled")
         start.set_enabled(True)
-        pump(lambda: provider.status.enabled, "Start stayed disabled")
+        pump(lambda: provider.current.enabled, "Start stayed disabled")
         expected: list[str] = []
         for phase, command in (
             ("signed-out", "signin"),
@@ -4128,7 +4126,7 @@ def exercise_waterfall() -> None:
         ):
             status.set_state(GLib.Variant("(sb)", (phase, True)))
             label = {"signed-out": "Login", "sharing": "Skydiving"}.get(phase, phase.title())
-            pump(lambda: provider.status.label == label, "Waterfall state did not change")
+            pump(lambda: provider.current.label == label, "Waterfall state did not change")
             for bar in bars.views.values():
                 button = bar.items["waterfall"]
                 assert button.caption.get_text() == label
@@ -4139,7 +4137,7 @@ def exercise_waterfall() -> None:
                     expected.append(command)
             pump(lambda: opened == expected, f"Unexpected actions for {phase}: {opened}")
         status.set_state(GLib.Variant("(sb)", ("sharing", False)))
-        pump(lambda: provider.status.label == "Skydiving", "Second share missing")
+        pump(lambda: provider.current.label == "Skydiving", "Second share missing")
         for accelerator, label in (
             ("<Super><Shift>k", "Super+Shift+K"),
             ("<Super><Shift>Return", "Super+Shift+Return"),
@@ -4162,8 +4160,8 @@ def exercise_waterfall() -> None:
         for value in ("unmuted", "muted", "unmuted", "disabled", "muted"):
             mic.set_state(GLib.Variant("s", value))
             hint = f"Skydive microphone  ·  {value.capitalize()}"
-            pump(lambda: hint in provider.status.tooltip, "Stale Skydive microphone state")
-            assert provider.status.sources == {Source.SCREEN}
+            pump(lambda: hint in provider.current.tooltip, "Stale Skydive microphone state")
+            assert provider.current.sources == {Source.SCREEN}
             for bar in bars.views.values():
                 button = bar.items["waterfall"]
                 assert button.caption.get_text() == "Skydiving"
@@ -4177,18 +4175,18 @@ def exercise_waterfall() -> None:
                 else:
                     assert image is None
         status.set_state(GLib.Variant("(sb)", ("stopping", False)))
-        pump(lambda: provider.status.label == "Stopping", "Missing stop while muted")
+        pump(lambda: provider.current.label == "Stopping", "Missing stop while muted")
         assert all(bar.items["waterfall"].icon is None for bar in bars.views.values())
         status.set_state(GLib.Variant("(sb)", ("sharing", False)))
-        pump(lambda: provider.status.label == "Skydiving", "Missing muted session")
+        pump(lambda: provider.current.label == "Skydiving", "Missing muted session")
         assert all(bar.items["waterfall"].icon is not None for bar in bars.views.values())
         actions.remove_action("mic")
-        pump(lambda: "Skydive microphone" not in provider.status.tooltip, "Stale microphone hint")
+        pump(lambda: "Skydive microphone" not in provider.current.tooltip, "Stale microphone hint")
         assert all(bar.items["waterfall"].icon is None for bar in bars.views.values())
     finally:
         Gio.bus_unown_name(owner)
         bus.unexport_action_group(registration)
-    pump(lambda: provider.status.label == "Offline", "Stale Waterfall status")
+    pump(lambda: provider.current.label == "Offline", "Stale Waterfall status")
     assert provider.shortcuts and "Send a prompt" not in dict(provider.shortcuts[1]).values()
     assert all(bar.lamps[Source.SCREEN].active for bar in bars.views.values())
     shell.system.capture.publish(Failed("PipeWire unavailable"))
@@ -5337,7 +5335,7 @@ with (
     patch.object(Catalogue, "save", side_effect=OSError("Disk full")),
     patch("atowm.notifications.center.Notifications.error") as report,
 ):
-    assert integrations.load([], lambda: None) == {}
+    assert integrations.load([]) == {}
     shell = Shell(
         environment.runtime,
         replace(environment, login_animation=True),
@@ -5388,7 +5386,7 @@ try:
         exercise_recovery()
     exercise_presets()
 finally:
-    provider = shell.bars.items["waterfall"]
+    provider = shell.items["waterfall"]
     with patch.object(provider, "stop", wraps=provider.stop) as stop:
         shell.shutdown()
         stop.assert_called_once_with()
