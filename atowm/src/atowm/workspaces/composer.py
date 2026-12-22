@@ -455,5 +455,5 @@ class TakeAction(Overlay):
             resolve,
             register,
             launch,
-            finish_detached=plan.base is not None,
+            finish_detached=True,
         )

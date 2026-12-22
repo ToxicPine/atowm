@@ -220,6 +220,23 @@ try:
         task.command[-1],
     ]
     assert not (codex / "app-server-daemon").exists()
+
+    # Mirror output loss before GTK handles the staging result. Even /here
+    # has a persistent chat by then and must finish the accepted launch.
+    shell.open_dialog("take-action", None)
+    here = shell.prompt
+    assert isinstance(here, TakeAction)
+    pump(lambda: here.home is not None, "Current checkout was not resolved")
+    here.buffer.set_text("/here Check the build")
+    with patch.object(shell, "spawn") as spawn:
+        here.submit()
+        here.window.destroy()
+        here.on_close()
+        pump(lambda: spawn.called, "Lost the staged /here launch", timeout=20)
+    spawn.assert_called_once()
+    launched, argv = spawn.call_args.args
+    assert len(shell.catalogue.tasks) == 3 and launched in shell.catalogue.tasks
+    assert launched.cwd == home_task.cwd and launched.command[-1] in argv
 finally:
     finish.set()
     shell.shutdown()
