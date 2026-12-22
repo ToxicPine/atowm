@@ -3,7 +3,6 @@
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from atowm_common import DEFAULT_TERMINAL
 
@@ -34,22 +33,39 @@ class ActionOptions:
         return [DEFAULT_TERMINAL, "--", *env, *self.codex(), "resume", session]
 
 
-async def skills(server: Server, cwd: Path) -> dict[str, Any]:
+@dataclass(frozen=True)
+class Skill:
+    description: str
+    path: Path
+
+
+async def skills(server: Server, cwd: Path) -> dict[str, Skill]:
     result = await server.call(requests.skills_list(cwds=[str(cwd)]))
-    return {s["name"]: s for group in result["data"] for s in group["skills"] if s["enabled"]}
+    return {
+        s["name"]: Skill(
+            " ".join((s.get("shortDescription") or s["description"]).split()), Path(s["path"])
+        )
+        for group in result["data"]
+        for s in group["skills"]
+        if s["enabled"]
+    }
 
 
-def skill_hints(cwd: Path, options: ActionOptions) -> dict[str, str]:
-    available = run(cwd, lambda server: skills(server, cwd), home=options.codexHome)
-    return {k: s.get("shortDescription") or s["description"] for k, s in available.items()}
+def skill_hints(cwd: Path, options: ActionOptions) -> dict[str, Skill]:
+    return run(cwd, lambda server: skills(server, cwd), home=options.codexHome)
 
 
-def stage(cwd: Path, text: str, options: ActionOptions) -> tuple[str, list[dict[str, str]]]:
+def stage(
+    cwd: Path, text: str, options: ActionOptions, picked: dict[str, Path] | None = None
+) -> tuple[str, list[dict[str, str]]]:
     async def submit(server: Server) -> tuple[str, list[dict[str, str]]]:
-        names = {match[1] for match in SKILL.finditer(text)}
+        names = set(SKILL.findall(text))
         available = await skills(server, cwd) if names else {}
+        for name, path in (picked or {}).items():
+            if name not in available or available[name].path != path:
+                raise ValueError(f"Select ${name} again for this checkout.")
         selected = [
-            dict(type="skill", name=name, path=available[name]["path"])
+            dict(type="skill", name=name, path=str(available[name].path))
             for name in sorted(names & available.keys())
         ]
         # The server already runs in cwd. Passing cwd again can persist trust.

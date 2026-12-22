@@ -22,6 +22,12 @@ home = Path.home()
 project = home / "src" / "example"
 project.mkdir(parents=True)
 subprocess.run(["git", "init", "-q", "-b", "main", str(project)], check=True)
+local = project / ".agents/skills/repo-check"
+local.mkdir(parents=True)
+(local / "SKILL.md").write_text(
+    "---\nname: repo-check\ndescription: Check this repository\n---\nVerify the repository layout.\n"
+)
+subprocess.run(["git", "-C", str(project), "add", ".agents"], check=True)
 subprocess.run(
     [
         "git",
@@ -32,7 +38,6 @@ subprocess.run(
         "-c",
         "user.email=a@b",
         "commit",
-        "--allow-empty",
         "-qm",
         "Initial",
     ],
@@ -116,6 +121,8 @@ action = ActionOptions(enable=True, codexHome=str(codex), profile="work")
 # An explicit cwd on thread/start can silently trust a repository in workspace-write mode.
 stage(project, "Leave this request staged", action)
 assert str(project) not in (codex / "config.toml").read_text()
+with (codex / "config.toml").open("a") as config:
+    config.write(f'[projects."{project}"]\ntrust_level = "trusted"\n')
 load_theme()
 env = Environment.read()
 sway.use(env.compositor)
@@ -149,6 +156,10 @@ try:
     pump(lambda: dialog.suffix, "Missing completion", timeout=20)
     assert dialog.path.get_text() == "~/src/example"
     assert dialog.status.get_text() == "New worktree from main"
+    keys(" $repo-")
+    pump(lambda: dialog.matches, "Missing destination skill", timeout=20)
+    keys("-k", "Return")
+    assert dialog.text().endswith("$repo-check ")
     with patch("atowm.workspaces.action.uid", return_value="abcdef123456"):
         keys("-k", "Return")
         pump(lambda: len(shell.catalogue.tasks) == 2, "Workspace did not open", timeout=20)
@@ -163,6 +174,7 @@ try:
     assert suggestion.encode() not in runs[0] and START.encode() not in runs[0]
     assert json.loads(runs[0])["model"] == "gpt-6-luna"
     assert b"Inspect the build log for failures" in runs[0]
+    assert b"Verify the repository layout" in runs[0]
     assert shell.catalogue.history[0].command == [
         "kitty",
         "--",

@@ -41,7 +41,7 @@ from atowm.workspaces.action import (
     infer,
     parse,
 )
-from atowm.workspaces.action_server import SKILL, skill_hints
+from atowm.workspaces.action_server import SKILL, Skill, skill_hints
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -60,7 +60,10 @@ class TakeAction(Overlay):
         self.projects = ui.catalogue.projects.copy()
         self.preview = Debounced(ui.pool, ui.autocomplete.debounceMs, self.analyze, self.preview_ready)
         self.plan: Plan | None = None
-        self.skills: dict[str, str] | None = None
+        self.skill_folder = self.folder
+        self.skill_request: Future[dict[str, Skill]] | None = None
+        self.skills: dict[str, Skill] = {}
+        self.picked: dict[str, Path] = {}
         self.matches: list[tuple[str, str]] = []
         self.index = 0
         self.page = 1
@@ -157,6 +160,11 @@ class TakeAction(Overlay):
     def show_location(self) -> None:
         self.status.set_text(self.detail)
         self.path.set_text(short_path(str(self.folder)))
+        if self.skill_folder != self.folder:
+            self.skill_folder = self.folder
+            self.skill_request = None
+            self.skills = {}
+            self.suggest()
 
     def changed(self, *_: object) -> None:
         text = self.text()
@@ -202,8 +210,12 @@ class TakeAction(Overlay):
                 self.buffer.get_iter_at_offset(match.end()),
             )
 
+        names = set()
         for match in SKILL.finditer(text):
+            names.add(match[1])
             bold(match)
+        for name in self.picked.keys() - names:
+            del self.picked[name]
         if partial := re.search(r"(?<![\w$])\$$", text):
             bold(partial)
         for match in re.finditer(r"\S+", text):
@@ -254,11 +266,14 @@ class TakeAction(Overlay):
         if not self.buffer.get_has_selection() and (match := TOKEN.search(text[:cursor])):
             token = match[0]
             if token.startswith("$"):
-                if self.skills is None:
-                    self.skills = {}
-                    future = self.ui.pool.submit(skill_hints, self.current, self.ui.take_action)
-                    future.add_done_callback(lambda result: GLib.idle_add(self.skills_ready, result))
-                choices = self.skills
+                if self.skill_request is None:
+                    self.skill_request = self.ui.pool.submit(
+                        skill_hints, self.folder, self.ui.take_action
+                    )
+                    self.skill_request.add_done_callback(
+                        lambda result: GLib.idle_add(self.skills_ready, result)
+                    )
+                choices = {"$" + k: v.description for k, v in self.skills.items()}
             else:
                 used = set(text[: match.start()].split())
                 if used <= COMMANDS.keys():
@@ -287,13 +302,13 @@ class TakeAction(Overlay):
             self.scroll.hide()
         self.update_hints()
 
-    def skills_ready(self, result: Future[dict[str, str]]) -> None:
-        if self.closing or not self.window.get_realized():
+    def skills_ready(self, result: Future[dict[str, Skill]]) -> None:
+        if result is not self.skill_request or self.closing or not self.window.get_realized():
             return
         try:
-            self.skills = {"$" + k: " ".join(v.split()) for k, v in result.result().items()}
+            self.skills = result.result()
         except (OSError, ValueError) as error:
-            self.skills = None
+            self.skill_request = None
             super().notify_error("Could not load Codex skills", str(error))
             return
         self.suggest()
@@ -330,7 +345,8 @@ class TakeAction(Overlay):
         text, end = self.text(), self.cursor()
         if match := TOKEN.search(text[:end]):
             name = self.matches[index][0]
-            if name.startswith("$"):
+            skill = self.skills.get(name[1:]) if name.startswith("$") else None
+            if skill:
                 if full := SKILL.match(text, match.start()):
                     end = max(end, full.end())
             else:
@@ -342,6 +358,8 @@ class TakeAction(Overlay):
             )
             self.buffer.insert_at_cursor(name + (" " if end == len(text) else ""))
             self.buffer.end_user_action()
+            if skill:
+                self.picked[name[1:]] = skill.path
             self.editor.grab_focus()
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
@@ -393,9 +411,11 @@ class TakeAction(Overlay):
         self.preview.cancel()
         self.start.set_label("Starting…")
 
+        picked = self.picked.copy()
+
         def resolve() -> tuple[Task, list[str]]:
             try:
-                return self.preparation.prepare(plan)
+                return self.preparation.prepare(plan, picked)
             except DirectoryError as error:
                 raise ValueError("The destination changed. Check the location and try again.") from error
 

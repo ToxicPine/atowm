@@ -111,17 +111,17 @@ def current_location(folder: Path) -> tuple[Path, str]:
     return path, f"Checkout on {branch or 'detached HEAD'}"
 
 
-def worktree_subdir(folder: Path, base: str) -> Path:
+def worktree_root(folder: Path, base: str) -> Path:
     root = Path(git(folder, "rev-parse", "--show-toplevel").rstrip("\n"))
     relative = folder.relative_to(root)
     if relative.parts:
         try:
             if git(root, "cat-file", "-t", f"{base}:{relative}").strip() == "tree":
-                return relative
+                return root
         except ValueError:
             pass
         raise DraftError(f"Choose a base branch containing {relative}.")
-    return relative
+    return root
 
 
 @dataclass(frozen=True)
@@ -179,7 +179,7 @@ def infer(
     name = data["base"].strip() or project.branch
     for ref in (name, f"refs/heads/{name}", f"refs/remotes/{name}"):
         if ref in project.branches:
-            worktree_subdir(path, ref)
+            worktree_root(path, ref)
             label = ref.removeprefix("refs/heads/").removeprefix("refs/remotes/")
             return Plan(path, f"New worktree from {label}", ref, prompt, result.suffix)
     raise DraftError(f"Choose an existing base branch in {short_path(str(path))}.")
@@ -192,12 +192,13 @@ class Preparation:
         self.options = options
         self.created: dict[tuple[Path, str], tuple[str, Path]] = {}
 
-    def prepare(self, plan: Plan) -> tuple[Task, list[str]]:
+    def prepare(self, plan: Plan, picked: dict[str, Path] | None = None) -> tuple[Task, list[str]]:
         folder = directory(plan.folder)
         if folder != plan.folder:
             raise ValueError("The destination changed. Check the location and try again.")
         if plan.base:
-            relative = worktree_subdir(folder, plan.base)
+            root = worktree_root(folder, plan.base)
+            relative = folder.relative_to(root)
             key = (folder, plan.base)
             if key in self.created:
                 task_id, checkout = self.created[key]
@@ -207,6 +208,12 @@ class Preparation:
                 task_id = uid()
                 checkout = Project.inspect(folder).checkout("new", plan.base, task_id)
                 self.created[key] = task_id, checkout
+            # Repository skills move with the checkout. Global skills stay put.
+            if picked:
+                picked = {
+                    name: checkout / path.relative_to(root) if path.is_relative_to(root) else path
+                    for name, path in picked.items()
+                }
         else:
             if current_location(folder)[1] != plan.detail:
                 raise ValueError("The checkout changed. Check the location and try again.")
@@ -215,7 +222,7 @@ class Preparation:
             cwd = directory(checkout / relative)
             if not cwd.is_relative_to(checkout):
                 raise ValueError("The destination is outside the checkout.")
-            thread, skills = stage(cwd, plan.prompt, self.options)
+            thread, skills = stage(cwd, plan.prompt, self.options, picked)
             session = str(UUID(thread))
         except (OSError, ValueError) as error:
             if plan.base:

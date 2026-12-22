@@ -48,7 +48,7 @@ Press **Super+Shift+A** in a local workspace and describe a task for Codex. Try 
 
 After a short pause, Take Action sends the draft and current path to the autocomplete model through a private Codex app-server. This happens **before you press Enter**. The footer shows the folder and checkout that Enter will use. **Tab** accepts a suggested continuation. Unaccepted text stays out of the request.
 
-Type `$` for enabled skills or start with `/` for commands. While the list is open, use **↑ ↓** to select a match and **Enter** or **Tab** to insert it. **Esc** hides the list, then closes the dialog.
+Type `$` for skills enabled in the folder shown below the editor, or start with `/` for commands. While the list is open, use **↑ ↓** to select a match and **Enter** or **Tab** to insert it. **Esc** hides the list, then closes the dialog. If the destination changes and a selected skill is missing or points to a different file, Take Action asks you to choose again.
 
 | Command | Effect |
 | --- | --- |
