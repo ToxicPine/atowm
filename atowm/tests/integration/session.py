@@ -3891,7 +3891,17 @@ def exercise_keyboard() -> None:
     keys("-k", "Tab")
     assert form.window.get_focus() is form.submit, form.window.get_focus()
     keys("-M", "shift", "-k", "Tab", "-k", "Tab", "-m", "shift")
-    pump(lambda: form.choice.get_style_context().has_class("current-field"), "Shift+Tab lost focus")
+    pump(lambda: form.base_button.get_style_context().has_class("current-field"), "Shift+Tab lost focus")
+    send_key(form.window, Gdk.KEY_Return, presses=2)
+    assert form.editing and form.window.get_focus() is form.editing.entry
+    keys("-M", "alt", "-k", "Up", "-m", "alt")
+    assert not form.editing and form.window.get_focus() is form.base_button
+    keys("-k", "Down")
+    assert form.editing and form.editing.index == 1
+    keys("-M", "shift", "-k", "Tab", "-m", "shift")
+    assert not form.editing and form.mode.get_style_context().has_class("current-field")
+    assert form.base == "refs/heads/main"
+    keys("-k", "Tab")
     plan = form.status.get_text(), form.detail.get_text()
     release = Event()
 
@@ -3960,13 +3970,128 @@ def exercise_keyboard() -> None:
     assert "Disk full" in reason and "Existing worktree" in reason and saving.task_id in reason
     assert str(created) in Project.inspect(repo).worktrees
 
-    form = new_checkout()
-    target = Path(form.detail.get_text())
+    server = Path.home() / "keyboard-server"
+    subprocess.run(["git", "clone", "-q", str(repo), str(server)], check=True)
+    subprocess.run(
+        ["git", "-C", str(server), "update-ref", "--stdin"],
+        input="create refs/heads/new/topic HEAD\n"
+        + "".join(f"create refs/heads/series/{i:02d} HEAD\n" for i in range(40)),
+        text=True,
+        check=True,
+    )
+    subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", str(server)], check=True)
+    remote = new_checkout()
+    remote.base_button.grab_focus()
+    assert "local main" in remote.status.get_text()
+    keys("new/topic")
+    picker = remote.editing
+    assert picker and remote.window.get_focus() is picker.entry
+    assert picker.entry.get_text() == "new/topic"
+    assert remote.base_button.get_mapped() and remote.summary.get_mapped()
+    assert picker.menu.get_mapped() and remote.initial_app.get_mapped()
+    assert not remote.submit.is_sensitive()
     keys("-M", "ctrl", "-k", "Return", "-m", "ctrl")
+    assert remote.editing and not remote.busy
+    release = Event()
+    with patch.object(Project, "list_remote", side_effect=lambda *_: release.wait(5) and []) as read:
+        try:
+            keys("-k", "F5", "-k", "F5")
+            pump(lambda: read.called, "Remote branch lookup did not start")
+            assert read.call_count == 1 and "Refreshing…" in remote.hint.get_text()
+            keys("-k", "Escape")
+            assert not picker.request and remote.window.get_focus() is remote.base_button
+            assert remote.base == "refs/heads/main"
+        finally:
+            release.set()
+    keys("-k", "Return")
+    picker.entry.set_text("new/topic")
+    keys("-k", "F5")
+    pump(lambda: not picker.request, "Remote branch listing stalled")
+    assert remote.submit.is_sensitive() and not remote.error_id and "F5" in remote.hint.get_text()
+    picker.entry.set_text("series/")
+    assert len(picker.rows.entries) == picker.page_size < len(picker.options)
+    keys("-k", "Page_Down")
+    assert picker.index == picker.page_size and picker.offset == picker.index
+    with input_devices():
+        seat = picker.scroll.get_display().get_default_seat()
+        pump(lambda: seat.get_pointer(), "No pointer for the branch list")
+        scroll_down(picker.scroll)
+    assert picker.offset == picker.page_size + 1 and picker.index == picker.page_size
+    assert not remote.submit.is_sensitive() and "Select" not in remote.hint.get_text()
+    keys("-k", "Return", "-M", "ctrl", "-k", "Return", "-m", "ctrl")
+    assert remote.editing and not remote.busy
+    picker.adjustment.set_value(picker.index)
+    assert remote.submit.is_sensitive()
+    selected = picker.options[picker.index]
+    subprocess.run(["git", "-C", str(server), "branch", "series/0"], check=True)
+    keys("-k", "F5")
+    pump(lambda: not picker.request, "Remote branch refresh stalled")
+    assert picker.entry.get_text() == "series/" and picker.options[picker.index] == selected
+    assert picker.index == picker.page_size + 1
+    keys("-k", "Return", "-k", "Return")
+    picker.entry.set_text("series/")
+    picker.select(picker.options.index(selected))
+    subprocess.run(["git", "-C", str(server), "branch", "-D", selected.branch], check=True)
+    keys("-k", "F5")
+    check_error(remote, "Base branch removed")
+    assert remote.base is None and remote.status.get_text() == "Choose a base branch"
+    assert picker.entry.get_text() == "series/" and not remote.submit.is_sensitive()
+    keys("-k", "Return")
+    assert remote.editing and picker.rows.get_selected_row() is None
+    keys("-k", "Down")
+    assert remote.submit.is_sensitive() and picker.index == picker.offset
+    picker.entry.set_text("new/topic")
+    keys("-k", "Return")
+    assert remote.base_label.get_text() == "origin/new/topic"
+    assert "latest origin/new/topic" in remote.status.get_text()
+    destination = Path(remote.detail.get_text())
+    server.rename(server.with_suffix(".offline"))
+    remote.create()
+    check_error(remote, "Could not create workspace")
+    assert "origin/new/topic" in shell.notifications.feed.history[remote.error_id].body
+    assert not destination.exists()
+    assert not any(task.id == remote.task_id for task in shell.catalogue.tasks)
+    assert shell.form is remote and remote.submit.is_sensitive() and remote.base
+    server.with_suffix(".offline").rename(server)
+    subprocess.run(["git", "-C", str(server), "branch", "-D", "new/topic"], check=True)
+    keys("-M", "ctrl", "-k", "Return", "-m", "ctrl")
+    pump(lambda: remote.base is None, "Deleted branch was still eligible for creation")
+    assert remote.window.get_focus() is remote.base_button and not remote.editing
+    assert "origin/new/topic was removed" in shell.notifications.feed.history[remote.error_id].body
+    assert not remote.submit.is_sensitive() and not destination.exists()
+    remote.dismiss()
+    pump(lambda: shell.form is None, "Could not leave the workspace form")
+
+    subprocess.run(["git", "-C", str(repo), "remote", "add", "mirror", str(server)], check=True)
+    form = new_checkout()
+    form.base_button.clicked()
+    assert form.branches
+    assert form.branches.remote.get_active_id() == "origin"
+    form.branches.remote.set_active_id("mirror")
+    form.branches.entry.set_text("mirror/main")
+    keys("-k", "Tab")
+    focus = form.window.get_focus()
+    assert focus and focus.is_ancestor(form.branches.remote)
+    keys("-k", "F5")
+    pump(lambda: not form.branches.request, "Listing did not recover after reconnect")
+    assert form.window.get_focus() is form.branches.entry
+    # The selected remote advances after listing. Ctrl+Enter must use the
+    # highlighted remote's new tip, even though the saved base is local.
+    subprocess.run(
+        ["git", "-C", str(server), "-c", "user.name=Test", "-c", "user.email=test@example.org",
+         "commit", "-qm", "advanced", "--allow-empty"],
+        check=True,
+    )
+    target = Path(form.detail.get_text())
+    with held_modifier("ctrl", "-k", "Return"):
+        pump(lambda: "Create from selection" in form.hint.get_text(), "Missing branch shortcut")
     pump(
         lambda: shell.current and shell.current.id == form.task_id, "Ctrl+Enter did not create workspace"
     )
     assert shell.current and shell.current.cwd == str(target)
+    assert subprocess.check_output(["git", "-C", str(target), "rev-parse", "HEAD"]) == (
+        subprocess.check_output(["git", "-C", str(server), "rev-parse", "main"])
+    )
     assert sum(t.id == form.task_id for t in shell.catalogue.tasks) == 1
     assert shell.current.title == "Terminal" and shell.current.section == "Active"
     assert (

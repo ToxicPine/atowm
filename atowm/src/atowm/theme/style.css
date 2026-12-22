@@ -59,7 +59,7 @@ button:hover, menuitem:hover { background-color: alpha(@reflection, .075); }
 button:active { background-color: alpha(@reflection, .13); }
 button:disabled { opacity: .55; }
 
-entry, combobox button {
+entry, combobox button, .branchChoice {
   border-radius: 0;
   background: linear-gradient(@surfaceInset, @surface);
   border: 1px solid @borderStrong;
@@ -79,8 +79,8 @@ entry, combobox button {
   background: linear-gradient(@primaryBright, @primaryStrong 48%, @primary 51%, @primaryShade);
   font-weight: bold;
 }
-.primary:hover, .secondary:hover, .dismiss:hover, combobox button:hover { border-color: @borderHover; }
-.primary:active, .secondary:active, .dismiss:active { background: @surfacePressed; }
+.primary:hover, .secondary:hover, .dismiss:hover, combobox button:hover, .branchChoice:hover { border-color: @borderHover; }
+.primary:active, .secondary:active, .dismiss:active, .branchChoice:active { background: @surfacePressed; }
 .primary:focus, .secondary:focus, .dismiss:focus, entry:focus, combobox button:focus,
 .workspace .current-field, .workspace combobox.current-field button {
   outline: none;
