@@ -30,6 +30,9 @@ class Codex(unittest.IsolatedAsyncioTestCase):
                 send.return_value = acquired
                 hooks.observe(True, json.dumps(dict(id=1, method="turn/start", params=params)))
                 hooks.observe(False, '{"id":1,"result":{"turn":{"id":"turn"}}}')
+                if not acquired:
+                    rename = dict(threadId=thread["id"], threadName="Review")
+                    hooks.observe(False, json.dumps(dict(method="thread/name/updated", params=rename)))
         for ident in (str(uuid4()), session):
             params = dict(threadId=ident, turnId="turn")
             hooks.observe(
@@ -41,6 +44,7 @@ class Codex(unittest.IsolatedAsyncioTestCase):
             [c.args[0] for c in send.call_args_list],
             ["lock", "lock", "title", "remember", "working", "attention", "ack", "failed"],
         )
+        self.assertEqual(send.call_args_list[2].kwargs["value"], "Review")
         self.assertEqual(send.call_args_list[3].kwargs["command"][-1], session)
 
     async def test_shared_daemon(self) -> None:

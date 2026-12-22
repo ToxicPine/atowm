@@ -34,8 +34,8 @@ class Hooks:
         self.session = self.turn = ""
         self.waiting: set[int | str] = set()
 
-    def remember(self, name: str) -> None:
-        self.threads[self.session] = name
+    def remember(self) -> None:
+        name = self.threads[self.session]
         self.send("title", value=" ".join(name.replace("\0", "").split())[:72] or "Codex")
         # Never accept a local command or directory from the host.
         argv = [DEFAULT_TERMINAL, "--", "atowm-codex", "resume", self.session]
@@ -61,28 +61,32 @@ class Hooks:
                 "params": {"threadId": str(s), "input": list(items)},
             } if s in self.threads:
                 text = next((i["text"] for i in items if isinstance(i.get("text"), str)), "")
-                self.pending[ident] = s, (self.threads[s] or text)[:256]
+                self.pending[ident] = s, text[:256]
             case False, {"id": ident} as reply if "method" not in reply and ident in self.pending:
                 session, prompt = self.pending.pop(ident)
                 match reply:
                     case {"result": {"turn": {"id": str(turn)}}}:
                         self.finish()
+                        self.threads[session] = self.threads[session] or prompt
                         if not self.send("lock"):
                             self.session = ""
                             return
                         if self.session != session:
                             self.session = session
-                            self.remember(prompt)
+                            self.remember()
                         self.turn = turn
                         self.send("working")
+            case False, {
+                "method": "thread/name/updated",
+                "params": {"threadId": thread, "threadName": str(name)},
+            } if thread in self.threads and name.strip() and name != self.threads[thread]:
+                self.threads[thread] = name
+                if thread == self.session:
+                    self.remember()
             case False, {"method": method, "params": {"threadId": thread} as params} as msg if (
                 thread == self.session
             ):
                 match method, params:
-                    case "thread/name/updated", {"threadName": str(name)} if (
-                        name.strip() and name != self.threads[thread]
-                    ):
-                        self.remember(name)
                     case "turn/completed", {"turn": {"id": turn, "status": status}} if turn == self.turn:
                         self.finish(
                             {"completed": "complete", "interrupted": "stopped"}.get(status, "failed")
