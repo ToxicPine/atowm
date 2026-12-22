@@ -31,6 +31,7 @@ from atowm.notifications.inbox import Inbox
 from atowm.projects import Project
 from atowm.reading import Absent, Checking, Failed, Ready
 from atowm.session import sway
+from atowm.session.events import DesktopEvents
 from atowm.session.launcher import Launcher
 from atowm.session.menu import SessionMenu
 from atowm.session.panes import Pane, Tab, panes
@@ -60,6 +61,7 @@ from atowm.workspaces.history import ConfirmClose, History
 from atowm.workspaces.recovery import Recovery
 from atowm.workspaces.switcher import Switcher
 from atowm_common import icons
+from atowm_common.events import Reader, event_path
 from atowm_common.projects import DirectoryError, DirectoryIssue
 from atowm_remote.server import catalogue as remote_catalogue
 from atowm_viewer import Target
@@ -1220,7 +1222,7 @@ def exercise_targets() -> None:
             radios, "bluetooth", return_value=RadioState(True, "Headphones")
         ) as bluetooth,
         patch.object(shell.system.audio, "monitor", monitor),
-        patch.object(sound, "default_sink", side_effect=select),
+        patch.object(sound, "default_sink", side_effect=select) as lookup,
         patch.object(sound, "select_sink", side_effect=select),
         patch.object(sound, "volume", return_value=Level(43)) as volume,
         patch.object(displays, "discover", return_value=connected) as outputs,
@@ -1317,15 +1319,22 @@ def exercise_targets() -> None:
         assert panel.window.get_focus() == audio.rows[sinks[-1]].choose
         keys("-k", "Down", "-k", "Down")
         headphones = audio.rows[sinks[1]]
+        volume.return_value = Level(21)
         headphones.slider.scale.set_value(21)
         pump(lambda: not headphones.device.running, "Output volume did not settle")
         volume.assert_any_call(sinks[1], 21, muted=None)
         assert default == sinks[0] and panel.volume.scale.get_value() == 43
         keys("-k", "Return")
         assert panel.page is None and audio.selected == sinks[1] and default == sinks[0]
+        # Even a new subscriber joining mid-write must follow the confirmed route.
+        levels = []
+        detach = shell.system.audio.subscribe_default_level(levels.append)
+        assert levels == [Ready(Level(43))]
         switch.set()
         pump(lambda: not audio.inventory.running, "Output selection did not return")
         assert audio.selected == default == sinks[1]
+        assert levels[-1] == Ready(Level(21))
+        volume.return_value = Level(43)
         assert panel.window.get_focus() == audio.picker
         assert audio.rows[sinks[1]].widget.get_style_context().has_class("chosen")
         audio.picker.clicked()
@@ -1412,6 +1421,15 @@ def exercise_targets() -> None:
         pump(lambda: laptop not in light_group.rows and len(audio.rows) == 1, "Removed target retained")
         assert not panel.brightness.is_sensitive() and light_group.picker.get_visible()
         assert not panel.volume.is_sensitive()
+        assert isinstance(levels[-1], Failed)
+        lookup.side_effect = TimeoutError()
+        shell.system.audio.refresh()
+        pump(lambda: not shell.system.audio.running, "Default lookup did not settle")
+        assert isinstance(levels[-1], Failed) and "too long" in levels[-1].message
+        monitor.sinks = ()
+        shell.system.audio.refresh()
+        pump(lambda: isinstance(levels[-1], Absent), "Empty graph was not reported")
+        detach()
         # Exercise the dense grid with future controls and long device names.
         for name, sizes in (("Hotspot", [2, 2]), ("Airplane", [3, 2]), ("VPN", [3, 3])):
             device = Radio(
@@ -5324,6 +5342,98 @@ def exercise_notifications() -> None:
     print("Notification timers, stacking, replacement, inbox and app actions passed")
 
 
+def exercise_desktop_events() -> None:
+    server = shell.desktop_events
+    assert server is not None
+    # An occupied path must not prevent session startup or remove unrelated files.
+    with patch("atowm.session.events.logging.warning"):
+        assert DesktopEvents.start(environment.runtime, {}) is None
+    path = event_path(environment.runtime, environment.applications["WAYLAND_DISPLAY"])
+    reader = Reader(path)
+    # A queued connection keeps the socket readable even when accept fails.
+    # Back off, then serve that same reader once resources are available.
+    with patch.object(server, "listener", wraps=server.listener) as listener, patch(
+        "atowm.session.events.logging.warning"
+    ):
+        listener.accept.side_effect = OSError("No descriptors")
+        reader.connect()
+        pump(lambda: listener.accept.called, "Listener did not attempt to accept")
+        listener.accept.assert_called_once()
+    center = shell.notifications
+    quiet = center.feed.quiet
+    received = []
+
+    def receive(event: str) -> dict:
+        def ready() -> bool:
+            received.extend(message for _, message in reader.updates())
+            return any(message["event"] == event for message in received)
+
+        pump(ready, f"Missing desktop event {event}")
+        index = next(i for i, message in enumerate(received) if message["event"] == event)
+        return received.pop(index)
+
+    initial = receive("shell")["state"]
+    assert not initial["quiet"] and "notification" not in initial
+    assert set(initial["capture"]) == {"screen", "mic", "camera"}
+    other = Reader(path)
+    other.connect()
+    pump(lambda: list(other.updates()), "Second reader was not rejected")
+    assert other.connection is None
+    # Notifications are deliveries, even when Do Not Disturb suppresses a
+    # transient before the next GTK turn. Keep whitespace and the entire body.
+    quiet.publish(True)
+    body = "First  line\n" + "long " * 100
+    hidden = center.push(Notice("Chat", "Hidden", body, transient=True))
+    assert hidden not in center.feed.history
+    assert receive("quiet")["value"] is True
+    assert receive("notification")["value"] == {
+        "id": hidden, "source": "Chat", "title": "Hidden", "body": body, "urgent": False,
+    }
+    quiet.publish(False)
+    assert receive("quiet")["value"] is False
+    # More arrivals than preview slots, followed by identical replacements
+    # before the socket flush. Each delivery must survive in order.
+    ids = [center.push(Notice("Build", str(i), "queued")) for i in range(3)]
+    for _ in range(2):
+        center.push(Notice("Build", "Done", "finished"), ids[-1])
+    arrivals = [receive("notification")["value"] for _ in range(5)]
+    assert [event["id"] for event in arrivals] == [*ids, ids[-1], ids[-1]]
+    assert [event["title"] for event in arrivals] == ["0", "1", "2", "Done", "Done"]
+    center.previews.shift(1)
+    center.remove(ids[0])
+    modal = Gtk.Window()
+    center.previews.cover(modal)
+    extra = center.push(Notice("Chat", "Behind modal", "message"))
+    modal.destroy()
+    assert receive("notification")["value"]["id"] == extra
+    # A blocked reader disconnects. Reconnecting never replays inbox content.
+    with patch.object(server, "send", side_effect=BlockingIOError):
+        missed = center.push(Notice("Build", "Offline", "missed"))
+        pump(lambda: server.client is None, "Reader backpressure stalled the session")
+    reader.close()
+    reader = Reader(path)
+    reader.connect()
+    assert "notification" not in receive("shell")["state"]
+    fresh = center.push(Notice("Build", "Online", "new"))
+    assert receive("notification")["value"]["id"] == fresh
+    # Serialization runs after notification handling, outside the feed listener.
+    with patch("atowm.session.events.json.dumps", side_effect=ValueError), patch(
+        "atowm.session.events.logging.exception"
+    ):
+        failed = center.push(Notice("Build", "Error", "encoding"))
+        assert server.client and center.previews.timer
+        pump(lambda: server.client is None, "Encoder failure leaked the subscription")
+    reader.close()
+    for ident in [*ids[1:], extra, missed, fresh, failed]:
+        center.remove(ident)
+    reader = Reader(path)
+    reader.connect()
+    assert "notification" not in receive("shell")["state"]
+    reader.close()
+    pump(lambda: server.client is None, "Subscription was not retired")
+    print("Desktop events, ordered notification deliveries, backpressure and reconnects passed")
+
+
 environment = Environment.read()
 sway.use(environment.compositor)
 load_theme()
@@ -5355,6 +5465,7 @@ try:
     assert shell.current in Catalogue(environment.state).tasks
     surfaces = [shell.window, *(bar.window for bar in shell.bars.views.values())]
     pump(lambda: all(w.get_opacity() == 1 for w in surfaces), "login fade did not complete")
+    exercise_desktop_events()
     exercise_clipboard()
     exercise_session_menu()
     exercise_network()
