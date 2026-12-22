@@ -34,6 +34,7 @@ let
   custom = evaluate modules.default {
     enable = true;
     kitty.enable = false;
+    defaultWorkspacePreset = "Dev";
     workspacePresets.Dev = {
       local = [ { localCommand = [ "kitty" ]; } ];
       remote = [
@@ -118,6 +119,8 @@ assert !(validLayout [ (terminal // { localApp = "kitty.desktop"; }) ]);
 assert !(validLayout [ terminal (terminal // { below = 2; }) ]);
 assert !(validLayout [ terminal (terminal // { tabWith = 1; size = 50; }) ]);
 assert wm.programs.atowm.workspacePresets == {};
+assert wm.programs.atowm.defaultWorkspacePreset == null;
+assert custom.programs.atowm.defaultWorkspacePreset == "Dev";
 assert custom.programs.atowm.workspacePresets.Dev.local == [ { localCommand = [ "kitty" ]; } ];
 assert builtins.elem { remoteApp = "browser.desktop"; rightOf = 1; size = 40; }
   custom.programs.atowm.workspacePresets.Dev.remote;

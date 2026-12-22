@@ -50,7 +50,7 @@ from atowm.workspaces import rail
 from atowm.workspaces.activity import Activity
 from atowm.workspaces.create import Create
 from atowm.workspaces.history import ConfirmClose, History
-from atowm.workspaces.presets import Layout, Preset
+from atowm.workspaces.presets import Layout, Preset, Window, local_command
 from atowm.workspaces.recovery import Recovery
 from atowm.workspaces.switcher import Switcher
 
@@ -66,7 +66,6 @@ class Shell:
     def __init__(
         self,
         runtime: Path,
-        controllers: dict[str, list[str]],
         policy: Policy | None = None,
         *,
         clipboard: ClipboardPolicy = ClipboardPolicy(),
@@ -74,9 +73,10 @@ class Shell:
         bar_options: BarOptions = BarOptions(),
         max_docked_rows: int = rail.DEFAULT_DOCKED_ROWS,
         presets: dict[str, Preset] | None = None,
+        default_preset: str | None = None,
     ) -> None:
         self.catalogue = Catalogue()
-        self.controllers = controllers
+        self.default_preset = default_preset or ""
         self.presets = presets or {}
         self.starting: dict[int, Layout] = {}
         self.pending: dict[int, tuple[Task, int | None, subprocess.Popen[bytes]]] = {}
@@ -215,6 +215,12 @@ class Shell:
         for monitor, bar in self.bars.views.items():
             bar.refit(monitor.get_geometry().width - (rail.WIDTH if monitor == sidebar else 0))
 
+    def local_presets(self, preset: str) -> dict[str, list[Window]]:
+        choices = {name: entries for name, p in self.presets.items() if (entries := p.get("local"))}
+        if preset not in choices:
+            return {"": [{"localCommand": [DEFAULT_TERMINAL]}], **choices}
+        return choices
+
     def create(self, preset: str = "") -> None:
         if preset and preset not in self.presets:
             self.notifications.error("Unknown workspace preset", preset)
@@ -302,10 +308,17 @@ class Shell:
     def previous(self) -> Task | None:
         return next((t for t in self.recent[1:] if self.available(t)), None)
 
-    def home(self) -> None:
+    def home(self, preset: str = "") -> None:
+        entries = self.presets.get(preset or self.default_preset, {}).get("local")
         try:
-            self.start(self.catalogue.add_home())
-        except OSError as error:
+            if not entries:
+                self.start(self.catalogue.add_home())
+                return
+            task = self.catalogue.new_home()
+            task.command = local_command(self, entries[0])
+            self.catalogue.add(task)
+            Layout(self, task, entries).start()
+        except (OSError, ValueError) as error:
             self.notifications.error("Could not create workspace", str(error))
 
     def adopt(self, desktop: sway.Node, home: Task | None) -> Task:
@@ -815,7 +828,6 @@ class Shell:
 
 def run(config: Path | None) -> None:
     settings = json.loads(config.read_text()) if config else {}
-    controllers = settings.get("controllers", {"Terminal": [DEFAULT_TERMINAL]})
     policy = Policy(**settings.get("notifications", {}))
     max_docked_rows = settings.get("sidebar", {}).get("maxDockedRows", rail.DEFAULT_DOCKED_ROWS)
     if type(max_docked_rows) is not int or max_docked_rows < 1:
@@ -829,13 +841,13 @@ def run(config: Path | None) -> None:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         shell = Shell(
             Path(tmp),
-            controllers,
             policy,
             clipboard=ClipboardPolicy(**settings.get("clipboard", {})),
             status_items=settings.get("statusItems"),
             bar_options=BarOptions.from_settings(settings.get("topBar", {})),
             max_docked_rows=max_docked_rows,
             presets=settings.get("workspacePresets"),
+            default_preset=settings.get("defaultWorkspacePreset"),
         )
 
         def quit_session() -> bool:

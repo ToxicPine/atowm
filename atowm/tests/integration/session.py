@@ -2225,13 +2225,8 @@ def exercise() -> None:
     project = Path.home() / "native"
     project.mkdir()
     shell.catalogue.projects.append(str(project))
-    shell.controllers["Terminal"] = [
-        "kitty",
-        "bash",
-        "--norc",
-        "-c",
-        "pwd > native-cwd; exec bash --norc",
-    ]
+    command = ["kitty", "bash", "--norc", "-c", "pwd > native-cwd; exec bash --norc"]
+    shell.presets["Terminal"] = {"local": [{"localCommand": command}]}
     form = Create(shell)
     form.choose(str(project))
     pump(lambda: form.submit.get_sensitive(), "No valid directory")
@@ -3163,6 +3158,7 @@ def exercise_presets() -> None:
         assert shell.form is None and shell.current is previous
 
     terminal = ["kitty", "bash", "--norc"]
+    assert shell.local_presets("")[""] == [{"localCommand": ["kitty"]}]
     uri = "ssh://user@lab:2222/remote%20folder"
     with patch.dict(
         shell.presets,
@@ -3180,14 +3176,23 @@ def exercise_presets() -> None:
             ],
         },
     ):
+        shell.action("new")
+        assert shell.form and shell.form.initial_app.get_active_id() == "Terminal"
+        shell.form.dismiss()
+        pump(lambda: shell.form is None, "Default preset form did not close")
         sway.command("bindsym --no-repeat Mod4+Shift+y nop atowm-new Coding")
         keys("-M", "logo", "-M", "shift", "-k", "y", "-m", "shift", "-m", "logo")
         form = shell.form
         assert form and form.picking and "Coding" in form.heading.get_text()
-        assert shell.current is previous
+        assert shell.current is previous and form.initial_app.get_active_id() == "Coding"
         form.choose(str(Path.home() / "keyboard"))
         pump(lambda: form.project, "Project inspection failed")
-        assert not form.heading.get_layout().is_ellipsized(), "Short preset name was clipped"
+        assert not form.heading.get_layout().is_ellipsized()
+        assert form.initial_app.get_accessible().get_name() == "Preset"
+        form.initial_app.set_active_id("Terminal")
+        assert form.status.get_text() == "Open Terminal"
+        form.initial_app.set_active_id("Coding")
+        assert form.status.get_text() == "Open Coding"
         form.mode.set_active_id("existing")
         form.choice.set_active_id(str(Path.home() / "review"))
         form.create()
@@ -3222,7 +3227,8 @@ def exercise_presets() -> None:
                 shell, "spawn", side_effect=lambda task, _, **options: spawn(task, terminal, **options)
             ) as launches,
         ):
-            remote = Create(shell, "Coding")
+            with patch.object(shell, "default_preset", "Coding"):
+                remote = Create(shell)
             remote.choose(uri)
             pump(lambda: shell.current.id == remote.task_id, "SSH preset did not open")
             task = shell.current
@@ -3310,11 +3316,15 @@ def exercise_keyboard() -> None:
     try:
         sway.command("output HEADLESS-1 mode 640x480")
         pump(lambda: monitor.get_geometry().height == 480, "Output did not shrink")
-        with patch.dict(shell.controllers, Editor=["kitty"]):
-            small = Create(shell)
+        long_name = "Editor with a long name " * 8
+        editor = {"local": [{"localCommand": ["kitty"]}]}
+        with patch.dict(shell.presets, {"Editor": editor, long_name: editor}):
+            small = Create(shell, long_name)
+            pump(small.heading.get_mapped, "Preset picker did not open")
+            assert small.body.get_allocated_width() == 528
             small.choose(str(repo))
             pump(small.reveal.get_child_revealed, "Small workspace form did not open")
-            assert small.initial_app.get_mapped()
+            assert small.initial_app.get_mapped() and small.body.get_allocated_width() == 528
             assert small.window.get_allocated_height() == 480
             assert small.body.get_allocated_height() <= 460
             check_centered(small)
@@ -4855,7 +4865,8 @@ with (
     assert integrations.load([], lambda: None) == {}
     shell = Shell(
         Path(os.environ["XDG_RUNTIME_DIR"]),
-        {"Terminal": ["kitty", "bash", "--norc"]},
+        presets={"Terminal": {"local": [{"localCommand": ["kitty", "bash", "--norc"]}]}},
+        default_preset="Terminal",
         status_items=["waterfall", "waterfall"],
         max_docked_rows=2,
         clipboard=ClipboardPolicy(enable=True),

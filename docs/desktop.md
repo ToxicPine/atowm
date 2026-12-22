@@ -4,7 +4,7 @@ In long dialog lists, scroll to browse without changing the selection. Use **↑
 
 ## Workspaces
 
-You start in a Home workspace with no windows open. Press **Super+Return** to open a terminal in your home directory. **Super+Shift+N** or **Super+N** followed by **Enter** creates another Home workspace and opens a terminal there.
+You start in a Home workspace with no windows open. Press **Super+Return** to open a terminal in your home directory. **Super+Shift+N** or **Super+N** followed by **Enter** creates another Home workspace and opens your [default preset](controllers.md#workspace-presets) or Kitty.
 
 Home and project workspaces stay in the sidebar after you close their last window and across logins. Switching to an empty workspace leaves it empty. Press **Super+Return** to start a terminal there. Creating a workspace or restoring one from History runs its initial command.
 
@@ -16,7 +16,7 @@ For a local project, press **Super+N** and type a name, abbreviation or director
 
 You can also choose **Browse** to find a folder in the Workspace dialog. **Select** opens the project options. **Esc** returns to your search and keeps the query.
 
-Leave the name blank to use the initial app’s name. Additional unnamed workspaces in the same project get a number, such as **Terminal 2**. A new workspace starts idle in **Active**. The first terminal holds the [controller lock](controllers.md) and can rename the workspace with `atowmctl title -- "Fare checks"` and start its timer with `atowmctl working`.
+Leave the name blank to use the preset name or **Terminal**. Additional unnamed workspaces in the same project get a number, such as **Terminal 2**. A new workspace starts idle in **Active**. The first window holds the [controller lock](controllers.md) and can rename the workspace with `atowmctl title -- "Fare checks"` and start its timer with `atowmctl working`.
 
 | Checkout | What opens |
 | --- | --- |
