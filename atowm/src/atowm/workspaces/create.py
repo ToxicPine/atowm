@@ -565,13 +565,14 @@ class Create(Overlay):
         return self.initial_app.get_active_id() or ""
 
     def preview(self, *_: object) -> None:
-        if not self.project or self.busy or self.editing:
+        if not self.project or self.busy:
             return
         mode, choice = self.mode.get_active_id(), self.choice.get_active_id()
         if not mode or (mode != "new" and not choice):
             return
-        self.submit.set_sensitive(mode != "new" or self.base is not None)
-        self.update_hints(self.window.get_focus())
+        if not self.editing:
+            self.submit.set_sensitive(mode != "new" or self.base is not None)
+            self.update_hints(self.window.get_focus())
         self.choice.set_tooltip_text(choice)
         target = self.project.path
         name = self.preset_name

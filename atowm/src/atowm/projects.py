@@ -153,7 +153,7 @@ class MissingBase(ValueError):
 
     def __init__(self, base: WorktreeBase) -> None:
         self.base = base
-        super().__init__(f"Branch removed. Choose another base instead of {base_name(base)}.")
+        super().__init__(f"{base_name(base)} was removed. Choose another base branch.")
 
 
 class WorktreeCreated(ValueError):
