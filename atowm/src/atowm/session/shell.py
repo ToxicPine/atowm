@@ -135,6 +135,7 @@ class Shell:
             self.device_error,
             environment,
             battery=settings.bar.battery_enabled,
+            tray=settings.bar.tray_enabled,
             items=tuple(self.items.values()),
             resumed=lambda: self.bars.refresh_clocks(),
         )
@@ -318,6 +319,8 @@ class Shell:
             self.desktops.focused(current["id"])
         elif "current" in event or change in ("reload", "unspecified"):
             self.desktops.refresh()
+        elif change == "urgent" and "container" in event:
+            self.raise_from_tray(event["container"])
         elif change == "new" and "container" in event:
             self.mapped(event["container"])
         elif change == "exit":
@@ -325,6 +328,15 @@ class Shell:
         if change in ("close", "move", "empty", "new", "title") or event.get("first"):
             for job in self.closing.values():
                 job.changed()
+
+    def raise_from_tray(self, node: sway.Node) -> None:
+        # Sway only marks a window that asks for focus. Finish the user's own request.
+        tray = self.system.tray
+        if tray and node.get("urgent") and tray.raises(node.get("pid", 0)):
+            try:
+                sway.command(f"[con_id={node['id']}] focus")
+            except (OSError, ValueError) as error:
+                self.notifications.error("Could not focus window", str(error))
 
     def mapped(self, node: sway.Node, tree: sway.Node | None = None) -> None:
         pending = self.pending.pop(node.get("pid", -1), None)

@@ -162,6 +162,19 @@ in {
         };
         showPercentage = lib.mkEnableOption "the charge percentage beside the battery icon";
       };
+      tray = {
+        enable = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = "Show the status icons of running applications in the top bar.";
+        };
+        maxIcons = lib.mkOption {
+          type = lib.types.nullOr lib.types.ints.unsigned;
+          default = null;
+          example = 5;
+          description = "Most icons to show before the rest move into the tray menu. Null shows as many as fit.";
+        };
+      };
     };
     takeAction = {
       enable = lib.mkEnableOption "Take Action and its private Codex runtime";

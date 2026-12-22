@@ -8,7 +8,7 @@ from contextlib import contextmanager
 
 from atowm.status.capture import Source
 from atowm.status.topbar import TopBar
-from atowm.ui.bindings import Gtk
+from atowm.ui.bindings import Gdk, Gtk
 
 
 def pump(until: Callable[[], object], message: str, *, timeout: float = 10) -> None:
@@ -26,6 +26,17 @@ def keys(*args: str) -> None:
     with subprocess.Popen(["wtype", "-s", "100", *args, "-s", "50"]) as keyboard:
         pump(lambda: keyboard.poll() is not None, "Keyboard input timed out")
         assert keyboard.wait() == 0
+
+
+def scroll_down(widget: Gtk.Widget) -> None:
+    window = widget.get_window()
+    pointer = widget.get_display().get_default_seat().get_pointer()
+    assert window and pointer
+    wheel = Gdk.Event.new(Gdk.EventType.SCROLL)
+    wheel.scroll.window = window
+    wheel.scroll.direction = Gdk.ScrollDirection.DOWN
+    wheel.set_device(pointer)
+    widget.event(wheel)
 
 
 @contextmanager
@@ -50,7 +61,8 @@ def check_dividers(bar: TopBar) -> None:
     assert isinstance(divider, Gtk.Separator)
     assert divider.get_visible() == (network.get_visible() and server.get_visible())
     indicators = bar.lamps[Source.SCREEN].get_parent()
-    expected = [*bar.items.values(), bar.inbox, bar.controls, indicators]
+    tray = () if bar.tray is None else (bar.tray,)
+    expected = [*tray, *bar.items.values(), bar.inbox, bar.controls, indicators]
     expected.extend(item for item in (bar.keyboard, bar.battery, bar.clock) if item is not None)
     assert right[::2] == expected
     assert len(right) == 2 * len(expected) - 1

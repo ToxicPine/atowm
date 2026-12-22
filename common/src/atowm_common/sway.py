@@ -16,6 +16,7 @@ from atowm_common.protocol import OutcomeUnknown
 class Node(TypedDict, total=False):
     id: int
     pid: int
+    urgent: bool
     atowm_close_id: int
     type: str
     layout: str

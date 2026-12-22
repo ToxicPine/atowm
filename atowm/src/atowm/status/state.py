@@ -18,6 +18,7 @@ from atowm.status.indicators import CaptureControl
 from atowm.status.item import StatusItem
 from atowm.status.radios import Radio
 from atowm.status.targets import Targets
+from atowm.tray.watcher import Tray
 from atowm.ui.bindings import GLib
 
 OBJECTS = "org.freedesktop.DBus.ObjectManager"
@@ -31,6 +32,7 @@ class SystemState:
         environment: Environment,
         *,
         battery: bool,
+        tray: bool,
         resumed: Callable[[], None],
         items: tuple[StatusItem, ...] = (),
     ) -> None:
@@ -39,6 +41,7 @@ class SystemState:
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="status")
         self.stopped = False
         self.battery = BatteryMonitor() if battery else None
+        self.tray = Tray(report) if tray else None
         self.capture = State[frozenset[Source]]()
         self.controls = {
             Source.MIC: CaptureControl(Source.MIC, self.pool, report, audio.microphone),
@@ -285,5 +288,7 @@ class SystemState:
         self.recorder.stop()
         if self.battery:
             self.battery.stop()
+        if self.tray:
+            self.tray.stop()
         self.monitor.stop()
         self.pool.shutdown(wait=False, cancel_futures=True)

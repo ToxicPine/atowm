@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from math import ceil
+from typing import Any
 
 import cairo
 
@@ -24,6 +25,7 @@ from atowm.status.network import Connection, Link
 from atowm.status.remote import Server
 from atowm.status.state import SystemState
 from atowm.theme import BAR_HEIGHT, chrome
+from atowm.tray.bar import TrayArea
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.widgets import box, label, set_class
@@ -36,17 +38,26 @@ class BarOptions:
     show_clock_date: bool = False
     battery_enabled: bool = True
     show_battery_percentage: bool = False
+    tray_enabled: bool = True
+    max_tray_icons: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.max_tray_icons is not None and self.max_tray_icons < 0:
+            raise ValueError("topBar.tray.maxIcons cannot be negative")
 
     @classmethod
-    def from_settings(cls, settings: dict[str, dict[str, bool]]) -> BarOptions:
+    def from_settings(cls, settings: dict[str, dict[str, Any]]) -> BarOptions:
         clock = settings.get("clock", {})
         battery = settings.get("battery", {})
+        tray = settings.get("tray", {})
         return cls(
             keyboard_enabled=settings.get("keyboard", {}).get("enable", True),
             clock_enabled=clock.get("enable", True),
             show_clock_date=clock.get("showDate", False),
             battery_enabled=battery.get("enable", True),
             show_battery_percentage=battery.get("showPercentage", False),
+            tray_enabled=tray.get("enable", True),
+            max_tray_icons=tray.get("maxIcons"),
         )
 
 
@@ -200,12 +211,15 @@ class TopBar:
             else None
         )
         self.clock = label("", "clock") if options.clock_enabled else None
+        self.tray = TrayArea(options.max_tray_icons) if options.tray_enabled else None
         self.refit(monitor.get_geometry().width)
 
         # The expanding network area separates the two ends of the bar.
         # On the right, each provider is a section and the capture icons share one.
+        # The tray comes first, so new applications never move the fixed controls.
         add_sections(
             bar,
+            self.tray,
             *self.items.values(),
             self.inbox,
             self.controls,
@@ -320,6 +334,8 @@ class TopBars:
                 bar.window.connect("destroy", lambda _, detach=detach_battery: detach())
             if bar.keyboard is not None:
                 bar.keyboard.bind(self.system.keyboard)
+            if bar.tray is not None and self.system.tray is not None:
+                bar.tray.bind(self.system.tray)
             detach_link = self.system.link.subscribe(bar.network.update)
             bar.window.connect("destroy", lambda _, detach=detach_link: detach())
             bar.bind_capture(self.system)

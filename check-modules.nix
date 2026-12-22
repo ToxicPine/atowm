@@ -69,6 +69,7 @@ let
     topBar.clock.enable = false;
     topBar.battery.enable = false;
     topBar.keyboard.enable = false;
+    topBar.tray.enable = false;
     wallpaper = {
       image = ./atowm/src/atowm/theme/art/meridian.png;
       mode = "fill";
@@ -192,9 +193,11 @@ assert wm.programs.atowm.topBar == {
   keyboard.enable = true;
   clock = { enable = true; showDate = false; };
   battery = { enable = true; showPercentage = false; };
+  tray = { enable = true; maxIcons = null; };
 };
 assert !custom.programs.atowm.topBar.clock.enable;
 assert !custom.programs.atowm.topBar.keyboard.enable;
+assert !custom.programs.atowm.topBar.tray.enable;
 assert wm.services.upower.enable && !custom.services.upower.enable;
 assert wm.services.power-profiles-daemon.enable && !tlp.services.power-profiles-daemon.enable;
 assert tlp.services.upower.enable;
