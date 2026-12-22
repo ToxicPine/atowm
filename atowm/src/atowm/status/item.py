@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
+from atowm.keybindings import DEFAULTS, Keybindings
 from atowm.status.capture import Source
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gtk, Pango
@@ -30,7 +31,8 @@ class StatusItem:
 
     shortcuts: Shortcuts | None = None
 
-    def __init__(self, changed: Callable[[], None]) -> None:
+    def __init__(self, changed: Callable[[], None], keys: Keybindings = DEFAULTS) -> None:
+        self.keys = keys
         self.changed = changed
         self.status = Status("Offline", "Service unavailable")
 

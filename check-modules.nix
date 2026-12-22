@@ -34,6 +34,7 @@ let
   custom = evaluate modules.default {
     enable = true;
     kitty.enable = false;
+    keybindings = { launcher = [ "Super+Y" "Alt+F2" ]; history = null; };
     defaultWorkspacePreset = { local = "Dev"; remote = "Monitor"; };
     workspacePresets.Monitor.remote = [ { remoteCommand = [ "htop" ]; } ];
     workspacePresets.Dev = {
@@ -99,6 +100,13 @@ let
   } { workstation = { enable = true; user = "example"; }; };
   inherit (packages) kitty-theme nushell-theme waterfall;
 in
+assert import ./atowm/tests/keybindings.nix { inherit (pkgs) lib; };
+assert wm.programs.atowm.keybindings == {};
+assert custom.programs.atowm.keybindings == { launcher = [ "Super+Y" "Alt+F2" ]; history = null; };
+assert !(builtins.tryEval (builtins.length (evaluate modules.wm {
+  enable = true;
+  keybindings.launcher = "Super+C";
+}).assertions)).success;
 assert !(builtins.elem packages.codex wm.environment.systemPackages);
 assert builtins.elem packages.codex codexDesktop.environment.systemPackages;
 assert cameras.services.pipewire.wireplumber.extraConfig."90-atowm-camera"."wireplumber.profiles".main."hardware.video-capture" == "disabled";

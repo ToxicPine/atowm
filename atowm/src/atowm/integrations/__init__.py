@@ -3,13 +3,16 @@
 from collections.abc import Callable
 
 from atowm.integrations.waterfall import Waterfall
+from atowm.keybindings import DEFAULTS, Keybindings
 from atowm.status.item import StatusItem
 
 PROVIDERS: dict[str, type[StatusItem]] = {"waterfall": Waterfall}
 
 
-def load(names: list[str], changed: Callable[[], None]) -> dict[str, StatusItem]:
+def load(
+    names: list[str], changed: Callable[[], None], keys: Keybindings = DEFAULTS
+) -> dict[str, StatusItem]:
     for name in names:
         if name not in PROVIDERS:
             raise ValueError(f"Unknown status integration: {name}")
-    return {name: PROVIDERS[name](changed) for name in dict.fromkeys(names)}
+    return {name: PROVIDERS[name](changed, keys) for name in dict.fromkeys(names)}

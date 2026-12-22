@@ -9,13 +9,13 @@ from typing import TYPE_CHECKING
 import cairo
 from atowm_common.colors import accent
 
+from atowm.keybindings import Keybindings, Rows
 from atowm.model import SECTIONS, Catalogue, Task
 from atowm.theme import chrome
 from atowm.ui import glyphs
 from atowm.ui.bindings import Gdk, GLib, Gtk, Layer
 from atowm.ui.motion import RESIZE, Transition, ease_in_out, enabled
-from atowm.ui.shortcuts import LEGEND
-from atowm.ui.widgets import ActionMenu, TextLines, box, label, optical_label, set_class
+from atowm.ui.widgets import ActionMenu, TextLines, box, clipped_label, label, optical_label, set_class
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -121,12 +121,12 @@ class RailBody(Gtk.Box):
             cr.restore()
 
 
-def grip(toggle: Callable[[], None], *, collapsed: bool) -> Gtk.Button:
+def grip(toggle: Callable[[], None], keys: Keybindings, *, collapsed: bool) -> Gtk.Button:
     action = "Expand sidebar" if collapsed else "Collapse sidebar"
     button = Gtk.Button()
     button.get_style_context().add_class("grip")
     button.set_size_request(chrome.GRIP_WIDTH, chrome.GRIP_HEIGHT)
-    button.set_tooltip_text(f"{action}  ·  Super+B")
+    button.set_tooltip_text(keys.hint("sidebar", action))
     button.get_accessible().set_name(action)
     button.connect("clicked", lambda _: toggle())
     button.connect("draw", chrome.grip, collapsed)
@@ -149,7 +149,7 @@ def footer_trim(*docked: Gtk.Widget) -> Gtk.DrawingArea:
     return trim
 
 
-def footer(toggle: Gtk.Button | None) -> Gtk.Widget:
+def footer(toggle: Gtk.Button | None, hints: Rows) -> Gtk.Widget:
     base = box(style="grain")
     base.set_margin_end(chrome.RIM)
     legend = TextLines("legend")
@@ -160,13 +160,15 @@ def footer(toggle: Gtk.Button | None) -> Gtk.Widget:
     legend.set_margin_top(6)
     legend.set_margin_bottom(6)
     legend.connect("draw", chrome.hints, notched)
-    for shortcut, title in LEGEND:
+    if notched:
+        legend.set_size_request(-1, chrome.GRIP_HEIGHT)
+    for shortcut, title in hints:
         row = box(spacing=7)
         row.add(label(title))
         rule = Gtk.Separator()
         rule.set_valign(Gtk.Align.CENTER)
         row.pack_start(rule, True, True, 0)
-        row.add(label(shortcut, "shortcut"))
+        row.add(clipped_label(shortcut, "shortcut", 15))
         legend.add(row)
     base.pack_start(legend, True, True, 0)
     if toggle is None:
@@ -183,20 +185,26 @@ class Rail(Gtk.Stack):
     """Only the expanded rail reserves space. The closed tab is its own small surface."""
 
     def __init__(
-        self, window: Gtk.Window, catalogue: Catalogue, toggle: Callable[[], None], options: Options
+        self,
+        window: Gtk.Window,
+        catalogue: Catalogue,
+        toggle: Callable[[], None],
+        options: Options,
+        keys: Keybindings,
     ) -> None:
         super().__init__()
         self.window = window
         self.set_homogeneous(False)
-        self.body = RailBody(floating_grip=options.showToggleButton and not options.showShortcutHints)
+        hints = keys.legend() if options.showShortcutHints else ()
+        self.body = RailBody(floating_grip=options.showToggleButton and not hints)
         self.sections = {name: Section(name, catalogue, options.maxDockedRows) for name in SECTIONS}
         for name, group in self.sections.items():
             self.body.add_section(group, group.header, expand=name == "Active")
-        self.handle = grip(toggle, collapsed=False) if options.showToggleButton else None
+        self.handle = grip(toggle, keys, collapsed=False) if options.showToggleButton else None
         opened: Gtk.Widget = self.body
-        if options.showShortcutHints:
+        if hints:
             self.body.add(footer_trim(self.sections["Working"], self.sections["Snoozed"]))
-            self.body.add(footer(self.handle))
+            self.body.add(footer(self.handle, hints))
         elif self.handle is not None:
             # Keep counts and task menus clear. The scrollbar runs behind the grip.
             for section in self.sections.values():
@@ -208,7 +216,7 @@ class Rail(Gtk.Stack):
             self.handle.set_margin_bottom(10)
             opened.add_overlay(self.handle)
         self.add_named(opened, "open")
-        self.edge = grip(toggle, collapsed=True) if options.showToggleButton else None
+        self.edge = grip(toggle, keys, collapsed=True) if options.showToggleButton else None
         if self.edge is not None:
             self.add_named(self.edge, "collapsed")
 

@@ -1,5 +1,5 @@
 { lib, callPackage, symlinkJoin, atowm, sway, palette, libdecor, runCommand, writeText, writeShellApplication
-, dbus, kitty, makeFontsConf, dejavu_fonts, orbitron, jetbrains-mono, swaybg }:
+, dbus, kitty, makeFontsConf, dejavu_fonts, orbitron, jetbrains-mono, swaybg, keybindings ? {} }:
 let
   # The Cairo plugin shares the host connection. The GTK plugin would open
   # a second connection to Sway itself during startup.
@@ -38,28 +38,26 @@ let
       "/etc/fonts/conf.d"
     ];
   };
-  # Super+N, Super+P and others can belong to the outer desktop. Derive
-  # alternate chords while keeping the bare Super hold and release shared.
-  alternateKeys = runCommand "nested-shortcuts.conf" { } ''
-    sed -n '/^bindsym /s/Mod4+/Mod4+Mod1+/p' ${atowm}/share/atowm/sway.conf > "$out"
-  '';
+  bindings = import ../atowm/keybindings.nix { inherit lib; nested = true; overrides = keybindings; };
+  settings = writeText "nested-session.json" (builtins.toJSON {
+    keybindings = bindings.labels;
+  });
   config = writeText "nested-sway.conf" ''
-    include ${atowm}/share/atowm/sway.conf
-    include ${alternateKeys}
+    include ${atowm}/share/atowm/base.conf
+    ${bindings.sway}
     output * bg ${atowm}/share/atowm/mesh.png tile $atowmCanvas
     include ''${XDG_CONFIG_HOME:-$HOME/.config}/atowm/wallpaper.conf
     # Neither warps nor confinement can move the host pointer.
     mouse_warping none
     seat * pointer_constraint disable
-    bindsym Mod4+Shift+e exit
-    bindsym Mod4+Mod1+Shift+e exit
-    exec ${atowm}/bin/atowm session
+    exec ${atowm}/bin/atowm session --config ${settings}
   '';
   launcher = writeShellApplication {
     name = "atowm-nested";
     runtimeInputs = [ compositor atowm dbus kitty swaybg ];
     runtimeEnv = {
       ATOWM_CONFIG = config;
+      ATOWM_NESTED = "1";
       ATOWM_DBUS_CONFIG = "${dbus}/share/dbus-1/session.conf";
       FONTCONFIG_FILE = fonts;
     };

@@ -17,10 +17,9 @@ in {
     programs.atowm.extraSwayConfig = lib.mkBefore ''
       for_window [app_id="^io\.github\.ToxicPine\.Waterfall$"] floating enable
       exec ${waterfall}/bin/waterfall serve
-      bindsym --no-repeat Mod4+Shift+g exec ${waterfall}/bin/waterfall toggle
-      bindsym --locked --no-repeat Mod4+Shift+x exec ${waterfall}/bin/waterfall force-stop
-      bindsym --no-repeat Mod4+Shift+m exec ${waterfall}/bin/waterfall mute
-      bindsym --no-repeat Mod4+Shift+comma exec ${waterfall}/bin/waterfall-preferences
+      ${lib.concatStringsSep "\n" (lib.mapAttrsToList (chord: spec:
+        "bindsym ${lib.optionalString (spec.locked or false) "--locked "}--no-repeat ${chord} exec ${waterfall}/bin/${spec.command}"
+      ) (import ./shortcuts.nix))}
     '';
   };
 }

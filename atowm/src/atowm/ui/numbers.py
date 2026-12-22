@@ -10,8 +10,14 @@ from atowm.ui.widgets import label
 
 
 class CornerNumber(Gtk.Overlay):
-    def __init__(self, number: int, width: int, height: int, *, large: bool = False) -> None:
+    def __init__(self, number: str, width: int, height: int, *, large: bool = False) -> None:
         super().__init__()
+        digit = self.digit = label(number, "digit")
+        if large:
+            digit.get_style_context().add_class("large")
+        if len(number) > 1:
+            digit.show()
+            width = max(width, digit.get_preferred_width()[1] + 24)
         self.width, self.height = width, height
         self.set_halign(Gtk.Align.END)
         self.set_valign(Gtk.Align.END)
@@ -19,13 +25,10 @@ class CornerNumber(Gtk.Overlay):
         shade.set_size_request(width, height)
         shade.connect("draw", self.vignette)
         self.add(shade)
-        digit = self.digit = label(str(number), "digit")
         digit.set_halign(Gtk.Align.END)
         digit.set_valign(Gtk.Align.END)
         digit.set_margin_end(13 if large else 11)
         digit.set_margin_bottom(8 if large else 3)
-        if large:
-            digit.get_style_context().add_class("large")
         self.add_overlay(digit)
 
     def vignette(self, area: Gtk.DrawingArea, cr: cairo.Context) -> bool:

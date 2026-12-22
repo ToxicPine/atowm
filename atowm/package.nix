@@ -4,6 +4,7 @@
 , openssh, wl-clipboard
 , pythonSet }:
 let
+  bindings = import ./keybindings.nix { inherit lib; };
   viewer = callPackage ../viewer/package.nix { inherit pythonSet; };
   onRemote = callPackage ./on-remote.nix { inherit viewer; };
   palette = callPackage ../common/palette.nix { };
@@ -37,7 +38,10 @@ in stdenvNoCC.mkDerivation {
     ln -s ${env}/${python3.sitePackages}/atowm/theme/art/*.png $out/share/atowm/
     ln -s ${onRemote}/bin/on-remote "''${out}/bin/on-remote"
     ln -s ${env}/bin/atowmctl $out/bin/atowmctl
-    ${palette.render} < ${./config/sway.conf} > "$out/share/atowm/sway.conf"
+    ${palette.render} < ${./config/sway.conf} > "$out/share/atowm/base.conf"
+    cat "$out/share/atowm/base.conf" - > "$out/share/atowm/sway.conf" <<'EOF'
+    ${bindings.sway}
+    EOF
   '';
   preFixup = ''
     makeWrapper ${env}/bin/atowm $out/bin/atowm \
