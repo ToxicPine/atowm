@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import subprocess
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 
-from atowm.reading import Failed, Reading, Ready, Unavailable
+from atowm.reading import Checking, Failed, Reading, Ready, Unavailable
 from atowm.status import audio, displays
 from atowm.status.capture import PipeWire, Sink
 from atowm.status.device import Device, Level, Report, error_detail
@@ -171,6 +172,38 @@ class Targets(Device[Inventory]):
                 device.publish(Failed(reason))
             else:
                 device.refresh()
+
+    def subscribe_default_level(self, listener: Callable[[Reading[Level]], None]) -> Callable[[], None]:
+        """Follow the confirmed route and level, including while a chooser is optimistic."""
+        detach_level: Callable[[], None] | None = None
+
+        def follow(_: Reading[Inventory]) -> None:
+            nonlocal detach_level
+            if detach_level:
+                detach_level()
+                detach_level = None
+            inventory = self.confirmed
+            if isinstance(inventory, Unavailable):
+                listener(inventory)
+                return
+            default = inventory.value.default
+            if default is None:
+                # An empty graph is Absent above. A graph with sinks but no
+                # resolved route cannot establish the default output's level.
+                listener(Failed(inventory.value.issue or "No default output"))
+            elif (device := self.levels.get(default)) is None:
+                listener(Checking())
+            else:
+                detach_level = device.subscribe(lambda _: listener(device.confirmed))
+
+        detach_inventory = self.subscribe(follow)
+
+        def stop() -> None:
+            detach_inventory()
+            if detach_level:
+                detach_level()
+
+        return stop
 
     def check_sink(self, target: Sink) -> tuple[Sink, ...]:
         sinks = self.monitor.sinks if self.monitor else None

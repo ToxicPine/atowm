@@ -32,12 +32,14 @@ Unavailable = Checking | Absent | Failed
 type Reading[T] = Unavailable | Ready[T]
 
 
-class State[T]:
-    def __init__(self) -> None:
-        self.current: Reading[T] = Checking()
-        self.listeners: dict[Callable[[Reading[T]], None], None] = {}
+class Observable[T]:
+    """A current value with immediate replay and change-only delivery."""
 
-    def subscribe(self, listener: Callable[[Reading[T]], None]) -> Callable[[], None]:
+    def __init__(self, initial: T) -> None:
+        self.current = initial
+        self.listeners: dict[Callable[[T], None], None] = {}
+
+    def subscribe(self, listener: Callable[[T], None]) -> Callable[[], None]:
         self.listeners[listener] = None
         listener(self.current)
 
@@ -46,10 +48,17 @@ class State[T]:
 
         return unsubscribe
 
-    def publish(self, reading: Reading[T]) -> None:
+    def publish(self, reading: T) -> None:
         if reading == self.current:
             return
         self.current = reading
         for listener in tuple(self.listeners):
             if listener in self.listeners:
                 listener(reading)
+
+
+class State[T](Observable[Reading[T]]):
+    """A device or service reading that starts out unknown."""
+
+    def __init__(self) -> None:
+        super().__init__(Checking())

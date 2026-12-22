@@ -5,6 +5,21 @@ from atowm.notifications.feed import Feed, Notice, Policy
 
 
 class Notifications(unittest.TestCase):
+    def test_unread_tracks_replacement_and_eviction_independently_of_quiet(self) -> None:
+        feed = Feed(Policy(visible=1, limit=1), Mock())
+        seen: list[int] = []
+        feed.unread.subscribe(seen.append)
+        feed.quiet.publish(True)
+        first = Notice("Build", "Pending", "")
+        ident = feed.push(first, preview=False)
+        feed.mark_read(first)
+        feed.push(Notice("Build", "Done", ""), ident, preview=False)
+        feed.mark_read(first)  # A stale row must not acknowledge the replacement.
+        feed.quiet.publish(False)
+        feed.push(Notice("Chat", "Transient", "", transient=True))
+        feed.tick(10)
+        self.assertEqual(seen, [0, 1, 0, 1, 0])
+
     def test_old_interval_does_not_debit_a_replacement_or_newly_visible_card(self) -> None:
         feed = Feed(Policy(visible=2, timeout=5), Mock())
         old = [Notice("App", title, "") for title in "AB"]

@@ -1,13 +1,30 @@
-{ lib, runCommand, makeWrapper, python3, grim, ffmpeg-headless, pipewire, coreutils }:
-runCommand "sway-rewind" {
-  nativeBuildInputs = [ makeWrapper ];
+{ lib, runCommandCC, makeWrapper, python314, pipewire, coreutils
+, wayland, wayland-scanner, wayland-protocols }:
+let
+  python = python314.withPackages (p: [ p.av ]);
+in runCommandCC "sway-rewind" {
+  nativeBuildInputs = [ makeWrapper wayland-scanner ];
+  buildInputs = [ python314 wayland ];
   meta = {
-    description = "Rolling screen capture and snapshots for Sway";
+    description = "Rolling window recordings and desktop events for Sway";
     mainProgram = "sway-rewind";
     platforms = lib.platforms.linux;
   };
 } ''
-  makeWrapper ${python3}/bin/python "''${out}/bin/sway-rewind" \
-    --add-flags "-I ${./rewind.py}" \
-    --prefix PATH : ${lib.makeBinPath [ grim ffmpeg-headless pipewire coreutils ]}
+  mkdir -p "''${out:?}/lib"
+  cp ${./rewind.py} "''${out}/lib/rewind.py"
+  cp ${./matroska.py} "''${out}/lib/matroska.py"
+  cp ${./window.py} "''${out}/lib/window.py"
+  cp -r ${../common/src/atowm_common} "''${out}/lib/atowm_common"
+  for protocol in ext-foreign-toplevel-list ext-image-capture-source ext-image-copy-capture; do
+    xml="${wayland-protocols}/share/wayland-protocols/staging/''${protocol}/''${protocol}-v1.xml"
+    wayland-scanner client-header "''${xml}" "''${protocol}.h"
+    wayland-scanner private-code "''${xml}" "''${protocol}.c"
+  done
+  flags=(-O3 -fPIC -shared -Wall -Werror -I${python314}/include/python${python314.pythonVersion})
+  "''${CC:?}" "''${flags[@]}" -I. ${./capture.c} ext-*.c -lwayland-client -o "''${out}/lib/capture.so"
+  "''${CC}" "''${flags[@]}" ${./tiles.c} -o "''${out}/lib/tiles.so"
+  makeWrapper ${python}/bin/python "''${out}/bin/sway-rewind" \
+    --add-flags "-I ''${out}/lib/rewind.py" \
+    --prefix PATH : ${lib.makeBinPath [ pipewire coreutils ]}
 ''

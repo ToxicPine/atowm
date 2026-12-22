@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass
 from math import ceil, tau
 
 import cairo
 from atowm_common.colors import rgb
 
-from atowm import integrations
 from atowm.keybindings import DEFAULTS, Keybindings
 from atowm.model import Catalogue
+from atowm.notifications.feed import Feed
 from atowm.reading import Failed, Reading, Unavailable
 from atowm.session import outputs
 from atowm.session.ssh import Connection as SSHConnection
@@ -246,13 +246,19 @@ class TopBar:
         self.controls.set_tooltip_text(self.keys.hint("controls", "System controls") + issue)
         self.controls.get_accessible().set_description(issue.strip())
 
-    def unread(self, count: int, quiet: bool) -> None:
-        self.bell.update(bool(count), quiet)
-        tip = self.keys.hint("inbox", f"Notifications  ·  {count} unread")
-        if quiet:
-            tip += "  ·  Do Not Disturb"
-        self.inbox.set_tooltip_text(tip)
-        self.inbox.get_accessible().set_name(tip)
+    def bind_notifications(self, feed: Feed) -> None:
+        def update(_: object) -> None:
+            count, quiet = feed.unread.current, feed.quiet.current
+            self.bell.update(bool(count), quiet)
+            tip = self.keys.hint("inbox", f"Notifications  ·  {count} unread")
+            if quiet:
+                tip += "  ·  Do Not Disturb"
+            self.inbox.set_tooltip_text(tip)
+            self.inbox.get_accessible().set_name(tip)
+
+        for source in (feed.unread, feed.quiet):
+            detach = source.subscribe(update)
+            self.window.connect("destroy", lambda _, detach=detach: detach())
 
     def set_time(self, now: time.struct_time) -> None:
         if self.clock is None:
@@ -262,15 +268,17 @@ class TopBar:
             self.clock.set_text(stamp)
             self.clock.set_tooltip_text(time.strftime("%A, %d %B %Y · %Z", now))
 
-    def set_capture(
-        self, sources: frozenset[Source] | None, extra: set[Source], recorder_issue: str
-    ) -> None:
-        for source, lamp in self.lamps.items():
-            active = source in extra or (sources is not None and source in sources)
-            issue = "PipeWire unavailable" if sources is None else ""
-            if source == Source.SCREEN and recorder_issue:
-                issue = recorder_issue
-            lamp.update(active, issue)
+    def bind_capture(self, system: SystemState) -> None:
+        def update(_: object) -> None:
+            for source, reading in system.capture_activity.current.items():
+                if isinstance(reading, Unavailable):
+                    self.lamps[source].update(False, reading.message)
+                else:
+                    self.lamps[source].update(reading.value, "")
+
+        for provider in (system.capture_activity, *system.controls.values()):
+            detach = provider.subscribe(update)
+            self.window.connect("destroy", lambda _, detach=detach: detach())
 
 
 class TopBars:
@@ -278,8 +286,9 @@ class TopBars:
         self,
         catalogue: Catalogue,
         system: SystemState,
+        notifications: Feed,
         action: Callable[[str, Gdk.Monitor], None],
-        status_items: Iterable[str],
+        items: dict[str, StatusItem],
         *,
         options: BarOptions,
         keys: Keybindings = DEFAULTS,
@@ -291,12 +300,9 @@ class TopBars:
         self.action = action
         self.views: dict[Gdk.Monitor, TopBar] = {}
         self.servers: dict[Gdk.Monitor, SSHConnection] = {}
-        self.count = 0
+        self.notifications = notifications
         self.timer = 0
-        self.items = integrations.load(status_items, self.items_changed, keys)
-        # Each lamp combines PipeWire, direct recorders and optional integrations.
-        for source in (system.capture, system.recorder, *system.controls.values()):
-            source.subscribe(lambda _: self.refresh_indicators())
+        self.items = items
 
     def sync(self, monitors: set[Gdk.Monitor]) -> None:
         # Retain surfaces across rearrangements. Sway adjusts their usable width
@@ -314,7 +320,7 @@ class TopBars:
             )
             bar.inbox.connect("clicked", lambda _, target: self.action("inbox", target), monitor)
             bar.controls.connect("clicked", lambda _, target: self.action("controls", target), monitor)
-            bar.unread(self.count, self.system.quiet)
+            bar.bind_notifications(self.notifications)
             if bar.battery is not None and self.system.battery is not None:
                 bar.battery.connect("clicked", lambda _, target: self.action("power", target), monitor)
                 detach_battery = self.system.battery.subscribe(bar.set_battery)
@@ -323,7 +329,7 @@ class TopBars:
                 bar.keyboard.bind(self.system.keyboard)
             detach_link = self.system.link.subscribe(bar.network.update)
             bar.window.connect("destroy", lambda _, detach=detach_link: detach())
-            self.render_indicators(bar)
+            bar.bind_capture(self.system)
             bar.server.display(self.servers.get(monitor))
             bar.window.show_all()
         # A hotplug can straddle a minute boundary between timer ticks.
@@ -335,32 +341,6 @@ class TopBars:
         self.servers = servers
         for monitor, bar in self.views.items():
             bar.server.display(self.servers.get(monitor))
-
-    def unread(self, count: int) -> None:
-        self.count = count
-        for bar in self.views.values():
-            bar.unread(count, self.system.quiet)
-
-    def render_indicators(self, bar: TopBar) -> None:
-        capture, recorder = self.system.capture.current, self.system.recorder.current
-        sources = None if isinstance(capture, Unavailable) else capture.value
-        extra = {source for item in self.items.values() for source in item.status.sources}
-        if not isinstance(recorder, Unavailable) and recorder.value:
-            extra.add(Source.SCREEN)
-        bar.set_capture(sources, extra, recorder.message if isinstance(recorder, Unavailable) else "")
-
-    def refresh_indicators(self) -> None:
-        for bar in self.views.values():
-            self.render_indicators(bar)
-
-    def items_changed(self) -> None:
-        if not self.views:
-            # Providers may publish during construction, before the first output.
-            return
-        for bar in self.views.values():
-            for button in bar.items.values():
-                button.refresh()
-        self.refresh_indicators()
 
     def refresh_clocks(self) -> None:
         if self.timer:
@@ -380,7 +360,5 @@ class TopBars:
         self.refresh_clocks()
 
     def stop(self) -> None:
-        for item in self.items.values():
-            item.stop()
         self.servers.clear()
         self.sync(set())

@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TypedDict
 
+from atowm.reading import Failed, Reading, Ready, Unavailable
+
 # As the kernel reports them, including the newline.
 RECORDERS = (b"wf-recorder\n", b"wl-screenrec\n")
 
@@ -19,6 +21,28 @@ class Source(StrEnum):
     SCREEN = "Screen capture"
     MIC = "Microphone"
     CAMERA = "Camera"
+
+
+def capture_activity(
+    pipewire: Reading[frozenset[Source]], recorder: Reading[bool], extra: set[Source]
+) -> dict[Source, Reading[bool]]:
+    """Any positive report wins. Only report inactivity when all relevant checks succeeded."""
+
+    def activity(source: Source) -> Reading[bool]:
+        if source in extra or (not isinstance(pipewire, Unavailable) and source in pipewire.value):
+            return Ready(True)
+        if source == Source.SCREEN:
+            if isinstance(recorder, Ready) and recorder.value:
+                return Ready(True)
+            if isinstance(recorder, Failed):
+                return recorder
+            if isinstance(recorder, Unavailable) and not isinstance(pipewire, Failed):
+                return recorder
+        if isinstance(pipewire, Unavailable):
+            return pipewire
+        return Ready(False)
+
+    return {source: activity(source) for source in Source}
 
 
 class Info(TypedDict, total=False):
