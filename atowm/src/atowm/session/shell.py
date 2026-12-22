@@ -478,7 +478,8 @@ class Shell:
             elif verb == "new" and isinstance(self.prompt, Switcher):
                 self.prompt.dismiss(after=lambda: self.create(preset))
         elif self.help:
-            self.help.dismiss(after=None if action == "help" else lambda: self.action(action, monitor))
+            resume = lambda: self.desktops.attempt(lambda: self.action(action, monitor))
+            self.help.dismiss(after=None if action == "help" else resume)
         elif action in DIALOGS:
             self.open_dialog(action, monitor)
         elif verb == "new":
@@ -494,7 +495,9 @@ class Shell:
         match action:
             case "apps":
                 self.prompt = Launcher(self)
-            case "clipboard" if self.clipboard:
+            case "clipboard":
+                if not self.clipboard:
+                    raise ValueError("Clipboard history is off.")
                 self.prompt = ClipboardDialog(self, self.clipboard)
             case "controls":
                 self.prompt = Controls(self, monitor)
@@ -541,6 +544,8 @@ class Shell:
                         return select_tab(tree, group[(index + step) % len(group)])
             case "terminal" | "tab" | "horizontal" | "vertical":
                 self.open_terminal(action)
+            case _:
+                raise ValueError(f"Unknown action “{action}”.")
 
     def open_terminal(self, position: str) -> None:
         task = self.current

@@ -130,6 +130,28 @@ class DesktopUpdates(unittest.TestCase):
         Shell.binding(self.shell, "tab")
         self.report.assert_called_once_with("Could not run shortcut", "Sway IPC timed out")
 
+    def test_unavailable_actions_are_reported_and_never_open_a_terminal(self) -> None:
+        shell = self.shell
+        shell.form = shell.prompt = shell.help = shell.clipboard = None
+        shell.open_dialog = lambda *args: Shell.open_dialog(shell, *args)
+        shell.perform = lambda action: Shell.perform(shell, action)
+        self.action.side_effect = lambda *args: Shell.action(shell, *args)
+        self.model.dispatch("histroy", "terminal")
+        self.report.assert_called_once_with("Could not run shortcut", "Unknown action “histroy”.")
+        self.model.dispatch("clipboard")
+        self.report.assert_called_with("Could not run shortcut", "Clipboard history is off.")
+        shell.open_terminal.assert_not_called()
+
+        # Help closes first, then runs the action from its exit animation.
+        self.report.reset_mock()
+        shell.help = Mock()
+        self.model.dispatch("histroy")
+        self.report.assert_not_called()
+        resume = shell.help.dismiss.call_args.kwargs["after"]
+        shell.help = None
+        resume()
+        self.report.assert_called_once_with("Could not run shortcut", "Unknown action “histroy”.")
+
     def test_no_focus_cannot_target_the_previous_or_next_workspace(self) -> None:
         self.applied.side_effect = [True, False, True]
         with patch.object(
