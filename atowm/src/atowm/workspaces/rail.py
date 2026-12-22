@@ -227,7 +227,6 @@ class Rail(Gtk.Stack):
 
 def task_actions(ui: Shell, task: Task) -> ActionMenu:
     actions = ActionMenu("Task actions")
-    actions.menu.set_property("rect-anchor-dx", chrome.RIM)
     actions.add_action(
         "Unpin" if task.pinned else "Pin", glyphs.PIN, lambda: ui.edit_workspace(task, "pin")
     )
@@ -261,14 +260,19 @@ class Row(Gtk.Box):
         self.gutter.set_size_request(3, -1)
         self.add(self.gutter)
         content = Gtk.Overlay()
-        content.set_margin_end(ui.rail.body.content_inset)
+        # Inset the labels and menu trigger without shrinking the row's hit area.
+        inset = ui.rail.body.content_inset
+        details = ui.activity.content(task)
+        details.set_margin_end(inset)
         self.open_button = Gtk.Button()
-        self.open_button.add(ui.activity.content(task))
+        self.open_button.add(details)
         self.open_button.connect("clicked", lambda _: ui.open(task))
         content.add(self.open_button)
         self.actions = task_actions(ui, task)
         self.actions.set_halign(Gtk.Align.END)
         self.actions.set_valign(Gtk.Align.START)
+        self.actions.set_margin_end(inset)
+        self.actions.menu.set_property("rect-anchor-dx", chrome.RIM + inset)
         # Keep the project line outside the menu's anchor rectangle.
         self.actions.set_margin_top(27)
         content.add_overlay(self.actions)
