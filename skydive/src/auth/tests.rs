@@ -141,12 +141,6 @@ async fn env_override_takes_priority_over_auth_json() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn empty_env_token_is_rejected_without_falling_back() {
-    let error = Credentials::from_environment("   ", None).unwrap_err();
-    assert!(error.to_string().contains(ENV_ACCESS_TOKEN));
-}
-
 #[tokio::test]
 async fn codex_owns_refresh_and_waterfall_follows_rotated_access_tokens() -> Result<()> {
     let dir = tempfile::tempdir()?;

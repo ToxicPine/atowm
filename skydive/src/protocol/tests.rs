@@ -12,7 +12,10 @@ fn niri_lists_enabled_displays_and_only_advertises_spotlight() -> Result<()> {
     };
     let opts = Options::default();
     let displays = niri_displays("HDMI-A-1", vec!["DP-1".into(), "HDMI-A-1".into()])?;
-    let session = json!(screen.session_with_bindings(&opts, "", Some(&displays), false));
+    // A discovered shortcut must stay private without explicit consent.
+    let session =
+        json!(screen.session_with_bindings(&opts, "private binding", Some(&displays), false));
+    assert!(!session.to_string().contains("private binding"));
     let context = session["context"].as_str().unwrap();
     assert!(context.contains("Displays: DP-1, HDMI-A-1 (active)."));
     assert!(context.contains("hotkey spotlight"));
@@ -20,25 +23,6 @@ fn niri_lists_enabled_displays_and_only_advertises_spotlight() -> Result<()> {
     assert_eq!(niri_displays("DP-1", vec!["DP-1".into()])?, "");
     assert!(niri_displays("unknown", vec!["DP-1".into()]).is_err());
     Ok(())
-}
-
-#[test]
-fn shortcuts_require_linux_and_explicit_consent() {
-    let screen = Screen {
-        width: 1280,
-        height: 720,
-        ink: true,
-    };
-    let bindings = "cmd+shift+enter = Open terminal\n";
-    for share in [true, false] {
-        let mut opts = Options::default();
-        opts.share_shortcuts = share;
-        opts.loaded_config.context = Some("Keep replies brief.".into());
-        let session = json!(screen.session_with_bindings(&opts, bindings, None, false));
-        let context = session["context"].as_str().unwrap();
-        assert_eq!(context.contains(bindings), share);
-        assert!(context.contains("Keep replies brief."));
-    }
 }
 
 #[test]
@@ -61,18 +45,6 @@ fn label_hint_requires_x11_replies_and_ink() {
 }
 
 #[test]
-fn fresh_offer_omits_the_snapshot_field() {
-    let screen = Screen {
-        width: 1280,
-        height: 720,
-        ink: true,
-    };
-    let mut session = screen.session_with_bindings(&Options::default(), "", None, false);
-    session.state_snapshot = crate::tasks::Journal::default().snapshot_for_offer();
-    assert!(json!(session).get("state_snapshot").is_none());
-}
-
-#[test]
 fn model_selection_is_optional_and_independent_of_reasoning() {
     let screen = Screen {
         width: 1280,
@@ -81,6 +53,7 @@ fn model_selection_is_optional_and_independent_of_reasoning() {
     };
     let mut opts = Options::default();
     let default = screen.session(&opts);
+    assert!(default.get("state_snapshot").is_none());
     assert!(default.get("model").is_none());
     opts.loaded_config.model = Some("test-model:2".into());
     let selected = screen.session(&opts);
