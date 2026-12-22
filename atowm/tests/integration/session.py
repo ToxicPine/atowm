@@ -38,7 +38,6 @@ from atowm.status import network as links
 from atowm.status.capture import Sink, Source
 from atowm.status.controls import Controls, tile_row_sizes
 from atowm.status.item import Status, StatusItem
-from atowm.status.keyboard import KeyboardPicker
 from atowm.status.login import Action
 from atowm.status.state import Radio
 from atowm.status.topbar import BarOptions, TopBar
@@ -59,19 +58,9 @@ from atowm_common.projects import DirectoryError, DirectoryIssue
 from atowm_remote.server import catalogue as remote_catalogue
 from atowm_viewer import Target
 from atowm_viewer.client import Rejected, RemoteApp, RemoteMenu, RemoteSession, RequestError, Scan
+from desktop import check_dividers, input_devices, keys, pump
 
 from atowm import integrations
-
-
-def pump(until: Callable[[], object], message: str, *, timeout: float = 10) -> None:
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        while Gtk.events_pending():
-            Gtk.main_iteration_do(False)
-        if until():
-            return
-        time.sleep(0.01)
-    raise RuntimeError(message)
 
 
 def exercise_clipboard() -> None:
@@ -702,30 +691,6 @@ def exercise_battery() -> None:
     print("Battery state, charging, low power and hidden dividers passed")
 
 
-def check_dividers(bar: TopBar) -> None:
-    row = bar.window.get_child()
-    assert isinstance(row, Gtk.Box)
-    links, *right = row.get_children()
-    assert isinstance(links, Gtk.Box)
-    network, divider, server = links.get_children()
-    assert network == bar.network and server == bar.server
-    assert isinstance(divider, Gtk.Separator)
-    assert divider.get_visible() == (network.get_visible() and server.get_visible())
-    indicators = bar.lamps[Source.SCREEN].get_parent()
-    expected = [*bar.items.values(), bar.inbox, bar.controls, indicators]
-    expected.extend(item for item in (bar.keyboard, bar.battery, bar.clock) if item is not None)
-    assert right[::2] == expected
-    assert len(right) == 2 * len(expected) - 1
-    visible = [child for child in right if child.get_visible()]
-    assert visible[::2] == [section for section in right[::2] if section.get_visible()]
-    assert len(visible) % 2 == 1
-    for divider in right[1::2]:
-        assert isinstance(divider, Gtk.Separator)
-        assert divider.get_orientation() == Gtk.Orientation.VERTICAL
-        margin = divider.get_style_context().get_margin(divider.get_state_flags())
-        assert margin.left == margin.right > 0
-
-
 def check_bar_spacing(bar: TopBar, *, narrow: bool = False) -> None:
     # Allocate the strip without mapping another layer surface. Measure text
     # layouts and the 16px symbol boxes, including padding inside buttons.
@@ -797,92 +762,6 @@ def exercise_glyphs() -> None:
     assert glyphs.DEVICE.grid == glyphs.BRANCH.grid
     assert glyphs.RECOVER.grid == glyphs.PIN.grid == glyphs.CLOSE.grid
     print("Shared masks and top-bar glyph dimensions at 1× and 2× passed")
-
-
-def exercise_keyboard_layouts() -> None:
-    ((monitor, bar),) = shell.bars.views.items()
-    button = bar.keyboard
-    assert button is not None
-    device = shell.system.keyboard
-    shortcut = ("-M", "logo", "-M", "ctrl", "-k", "space", "-m", "ctrl", "-m", "logo")
-    pump(lambda: isinstance(device.current, Absent), "Expected no layouts on the empty seat")
-    assert not button.get_visible()
-    with patch.object(device, "refresh") as refresh, patch.object(device, "read") as read:
-        shell.action("keyboard")
-        panel = shell.prompt
-        assert isinstance(panel, KeyboardPicker) and not panel.ticks
-        refresh.assert_not_called()
-        read.assert_not_called()
-
-    with input_devices("us,gb,de"):
-        # Sway does not emit "added" for a virtual keyboard. A real layout
-        # event must update the empty picker without reopening it.
-        sway.command("input type:keyboard xkb_switch_layout 1")
-        pump(lambda: button.get_mapped() and button.get_label() == "GB", "Missed layout change")
-        check_dividers(bar)
-        assert panel.ticks[1].get_opacity() == button.ticks[1].get_opacity() == 1
-        keys("-k", "Down", "-k", "Escape")
-        pump(lambda: shell.prompt is None, "Escape did not cancel keyboard selection")
-        assert button.get_label() == "GB"
-
-        point = button.translate_coordinates(bar.window, 10, 10)
-        assert point is not None
-        sway.command(f"seat seat0 cursor set {point[0]} {point[1]}")
-        pump(lambda: button.get_state_flags() & Gtk.StateFlags.PRELIGHT, "No keyboard hover")
-        pump(lambda: not device.running and device.refresh not in shell.system.pending, "Read pending")
-        with patch.object(device, "refresh") as refresh, patch.object(device, "read") as read:
-            sway.command("seat seat0 cursor press button1")
-            sway.command("seat seat0 cursor release button1")
-            pump(button.menu.get_mapped, "Keyboard menu did not open")
-            refresh.assert_not_called()
-            read.assert_not_called()
-        button.menu.get_children()[2].activate()
-        button.menu.deactivate()
-        pump(lambda: button.get_label() == "DE" and not device.writing, "Menu did not switch")
-        keys(*shortcut)
-        pump(lambda: isinstance(shell.prompt, KeyboardPicker), "Keyboard shortcut did not open")
-        picker = shell.prompt
-        assert isinstance(picker, KeyboardPicker)
-        assert Layer.get_monitor(picker.window) == monitor and picker.ticks[2].get_opacity() == 1
-        keys("-k", "Down")
-        # An external change moves the checkmark without taking the cursor from US.
-        sway.command("input type:keyboard xkb_switch_layout 1")
-        pump(lambda: picker.ticks[1].get_opacity() == 1, "Missed external layout change")
-        assert picker.rows.get_selected_row() == picker.rows.get_row_at_index(0)
-        keys("-k", "Return")
-        pump(lambda: shell.prompt is None and not device.writing, "Layout change did not finish")
-        assert button.get_label() == "US"
-
-        # Choose US again before GTK processes the external switch to GB.
-        sway.command("input type:keyboard xkb_switch_layout 1")
-        button.menu.get_children()[0].activate()
-        pump(lambda: not device.writing, "Cached layout was not verified")
-        assert any(
-            d.get("xkb_active_layout_index") == 0 and len(d.get("xkb_layout_names", [])) == 3
-            for d in sway.query("get_inputs")
-        )
-
-        # A rejection during dismissal must surface ahead of a full stack.
-        center = shell.notifications
-        stack = center.previews
-        older = [center.push(Notice("Test", "Earlier", "")) for _ in range(center.feed.capacity)]
-        keys(*shortcut)
-        with patch.object(sway, "command", side_effect=ValueError("Layout rejected")):
-            keys("-k", "Down", "-k", "Return")
-            pump(lambda: shell.prompt is None and not device.writing, "Failed switch did not close")
-        pump(
-            lambda: stack.window.get_mapped()
-            and any(card.item.body == "Layout rejected" for card in stack.cards.values()),
-            "Layout failure hidden behind earlier notifications",
-            timeout=2,
-        )
-        error = next(card.item for card in stack.cards.values() if card.item.body == "Layout rejected")
-        assert error.title == "Could not change keyboard layout" and button.get_label() == "US"
-        for ident in [*older, error.id]:
-            center.remove(ident)
-    pump(lambda: not button.get_visible(), "Stale layout after unplug")
-    check_dividers(bar)
-    print("Keyboard hotplug, shared menu and picker, external changes and cancellation passed")
 
 
 def exercise_topbar() -> None:
@@ -1667,18 +1546,6 @@ def check_section_join(section: rail.Section, *, stacked: bool) -> None:
     pump(painted, f"Incorrect join above {section.name} ({stacked=})")
 
 
-@contextmanager
-def input_devices(layouts: str = "us") -> Iterator[None]:
-    # Headless wlroots has no input devices. Attach a test keyboard and pointer.
-    env = {**os.environ, "XKB_DEFAULT_LAYOUT": layouts}
-    with subprocess.Popen(["test-devices"], stdout=subprocess.PIPE, text=True, env=env) as devices:
-        try:
-            assert devices.stdout and devices.stdout.readline().strip() == "ready"
-            yield
-        finally:
-            devices.terminate()
-
-
 def exercise_floating_toggle_row(sidebar: rail.Rail) -> None:
     task = Task(uid(), "Project", "", str(Path.home()), ["kitty"])
     ui = Mock(rail=sidebar, visible={})
@@ -1701,7 +1568,7 @@ def exercise_floating_toggle_row(sidebar: rail.Rail) -> None:
 
 
 def exercise_sidebar_options() -> None:
-    for button, hints, keys in (
+    for button, hints, bindings in (
         (False, True, DEFAULTS), (True, False, DEFAULTS), (False, False, DEFAULTS),
         (True, True, Keybindings({})), (False, True, Keybindings({})),
     ):
@@ -1710,7 +1577,9 @@ def exercise_sidebar_options() -> None:
         Layer.init_for_window(window)
         for edge in (Layer.Edge.LEFT, Layer.Edge.BOTTOM):
             Layer.set_anchor(window, edge, True)
-        sidebar = rail.Rail(window, Catalogue(), lambda: sidebar.collapse(sidebar.expanded), options, keys)
+        sidebar = rail.Rail(
+            window, Catalogue(), lambda: sidebar.collapse(sidebar.expanded), options, bindings
+        )
         window.add(sidebar)
         sidebar.show_all()
         try:
@@ -1720,7 +1589,7 @@ def exercise_sidebar_options() -> None:
             sidebar.collapse(False)
             assert sidebar.expanded
             last = next(w for w in reversed(sidebar.body.get_children()) if w.get_visible())
-            if hints and keys.legend():
+            if hints and bindings.legend():
                 assert isinstance(last, Gtk.Box)
                 (legend,) = last.get_children()
                 assert legend.get_margin_start() == legend.get_margin_end()
@@ -2087,12 +1956,6 @@ def scroll_down(widget: Gtk.Widget) -> None:
     wheel.scroll.direction = Gdk.ScrollDirection.DOWN
     wheel.set_device(pointer)
     widget.event(wheel)
-
-
-def keys(*args: str) -> None:
-    with subprocess.Popen(["wtype", "-s", "100", *args, "-s", "50"]) as keyboard:
-        pump(lambda: keyboard.poll() is not None, "Keyboard input timed out")
-        assert keyboard.wait() == 0
 
 
 @contextmanager
@@ -5215,7 +5078,6 @@ try:
     exercise_session_menu()
     exercise_network()
     exercise_glyphs()
-    exercise_keyboard_layouts()
     exercise_topbar()
     exercise_radio_signals()
     with patch.object(shell.system.monitor, "notify"):

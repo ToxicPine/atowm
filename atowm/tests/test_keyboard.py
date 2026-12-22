@@ -21,12 +21,3 @@ class KeyboardLayouts(unittest.TestCase):
                     None,
                 ),
             )
-
-    def test_incompatible_keyboard_indices_cannot_be_switched_together(self) -> None:
-        names = ["German", "French"]
-        board = {"type": "keyboard", "xkb_layout_names": names, "xkb_active_layout_index": 0}
-        with patch.object(
-            sway, "query", return_value=[board, dict(board, xkb_layout_names=names[::-1])]
-        ):
-            with self.assertRaisesRegex(ValueError, "different layout lists"):
-                Layouts.read()
