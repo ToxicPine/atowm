@@ -16,6 +16,7 @@ SKILL = re.compile(r"(?<![\w$])\$([\w-]+(?:[.:][\w-]+)*)")
 
 @dataclass(frozen=True, kw_only=True)
 class ActionOptions:
+    enable: bool = False
     codexHome: str | None = None
     profile: str | None = None
 

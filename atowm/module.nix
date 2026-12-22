@@ -12,6 +12,7 @@ let
     inherit lib;
     overrides = cfg.keybindings;
     clipboard = cfg.clipboard.enable;
+    takeAction = cfg.takeAction.enable;
     waterfall = cfg.waterfall.enable;
     session = true;
   };
@@ -102,6 +103,9 @@ in {
     package = lib.mkOption {
       type = lib.types.package;
       default = packageFor pkgs;
+      apply = package: if package ? withTakeAction && package.withTakeAction != cfg.takeAction.enable
+        then package.override { withTakeAction = cfg.takeAction.enable; }
+        else package;
       description = "atowm package used by the session.";
     };
     workspacePresets = import ./workspace-presets.nix { inherit lib; };
@@ -160,6 +164,7 @@ in {
       };
     };
     takeAction = {
+      enable = lib.mkEnableOption "Take Action and its private Codex runtime";
       codexHome = codexHome "Take Action skills and sessions";
       profile = lib.mkOption {
         type = lib.types.nullOr (lib.types.strMatching "[a-zA-Z0-9_-]+");

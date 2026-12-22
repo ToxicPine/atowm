@@ -42,6 +42,8 @@ The controller can [capture, type and click in background windows](controllers.m
 
 ## Take Action
 
+Set `programs.atowm.takeAction.enable = true;` in NixOS, rebuild and restart the session. The base desktop leaves Take Action off. The [workstation](workstation.md) enables it by default. Set the option to `false` to remove the shortcut, its help entry and the Codex runtime from atowm. This leaves independently installed Codex tools alone.
+
 Press **Super+Shift+A** in a local workspace and describe a task for Codex. Try “In atowm, fix the flaky sidebar test in a new worktree from main.” Use **Shift+Enter** for another line.
 
 After a short pause, Take Action sends the draft and current path to the autocomplete model through a private Codex app-server. This happens **before you press Enter**. The footer shows the folder and checkout that Enter will use. **Tab** accepts a suggested continuation. Unaccepted text stays out of the request.
@@ -63,7 +65,7 @@ The new workspace appears in the sidebar while you stay where you are. Codex sta
 
 ### Codex and autocomplete settings
 
-Take Action uses the standard `codex` command on your PATH, independently of the optional Codex launcher and its daemon. The workstation includes the CLI. On other installations, install it and sign in.
+Enabling Take Action supplies the pinned Codex CLI for the desktop. Sign in with Codex before use. The optional launcher and its daemon have their own switch, `programs.atowm.codex.enable`.
 
 These NixOS defaults control suggestions and location inference. Choose a model available to your account and a reasoning effort it supports. Increase `debounceMs` to send fewer drafts. The confidence threshold filters only the suggested continuation.
 
@@ -287,7 +289,7 @@ The guide dims each window from border to border, including its title bar. App i
 | Shortcut | Action |
 | --- | --- |
 | Super+Return / Super+D | Open a terminal or the app launcher |
-| Super+Shift+A | Take Action with Codex |
+| Super+Shift+A | Take Action with Codex (when enabled) |
 | Super+R / Super+Shift+R | Open workspace history or recover remote windows |
 | `Super+\` / Super+− / Super+T | Add a terminal beside, below or in a tab |
 | Super+← / → or Super+[ / ] | Previous or next tab |

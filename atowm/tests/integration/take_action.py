@@ -112,7 +112,7 @@ trust_level = "trusted"
 (preview / "config.toml").write_text(
     f'notify = ["touch", "{home}/preview-notified"]\n' + (codex / "config.toml").read_text()
 )
-action = ActionOptions(codexHome=str(codex), profile="work")
+action = ActionOptions(enable=True, codexHome=str(codex), profile="work")
 # An explicit cwd on thread/start can silently trust a repository in workspace-write mode.
 stage(project, "Leave this request staged", action)
 assert str(project) not in (codex / "config.toml").read_text()

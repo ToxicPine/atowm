@@ -17,7 +17,9 @@ programs.atowm.keybindings = {
 Omit an action to keep its defaults. A string or nonempty list replaces the
 whole assignment. Above, `previousTab` keeps the arrow shortcut and drops
 **Super+[**. Use `null` to remove every shortcut for an action. Buttons and
-other ways to invoke the action keep working.
+other ways to invoke the action keep working. The `takeAction` binding applies
+only when [Take Action](desktop.md#take-action) is enabled. To remove its
+Codex dependency too, set `programs.atowm.takeAction.enable = false;`.
 
 Help shows all alternatives in order. Tooltips, guide badges and sidebar hints
 use the first. Disabled shortcuts disappear, including the entire hint panel

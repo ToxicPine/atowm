@@ -41,6 +41,7 @@ let
   };
   custom = evaluate modules.default {
     enable = true;
+    package = packages.default;
     kitty.enable = false;
     polkitAgent.enable = false;
     keybindings = { launcher = [ "Super+Y" "Alt+F2" ]; history = null; };
@@ -55,7 +56,7 @@ let
       ];
     };
     sidebar = { maxDockedRows = 5; showToggleButton = false; showShortcutHints = false; };
-    takeAction = { codexHome = "/work/codex"; profile = "work"; };
+    takeAction = { enable = true; codexHome = "/work/codex"; profile = "work"; };
     autocomplete = {
       codexHome = "/preview/codex";
       model = "preview-model";
@@ -142,6 +143,12 @@ assert !(systemAudio.services.pipewire.wireplumber.extraConfig ? "90-atowm-camer
 assert !(builtins.elem waterfall wm.environment.systemPackages);
 assert !builtins.hasAttr waterfallStyle wm.environment.etc;
 assert !wm.programs.atowm.clipboard.enable;
+assert !wm.programs.atowm.package.withTakeAction;
+assert !agentDesktop.programs.atowm.package.withTakeAction;
+assert workstation.programs.atowm.takeAction.enable;
+assert custom.programs.atowm.package.withTakeAction;
+assert !(builtins.elem packages.codex.codex wm.programs.atowm.package.runtimeTools);
+assert builtins.elem packages.codex.codex custom.programs.atowm.package.runtimeTools;
 assert custom.programs.atowm.clipboard == {
   enable = true; images = false; limit = 12; minutes = 5; maxBytes = 2048;
 };
@@ -257,7 +264,8 @@ from atowm.settings import Settings
 settings = Settings.load(Path(sys.argv[1]), nested=False)
 custom = sys.argv[1] == sys.argv[2]
 assert settings.autocomplete == (Autocomplete("preview-model", "medium", 300, 0.9, 12, "/preview/codex") if custom else Autocomplete())
-assert settings.take_action == (ActionOptions(codexHome="/work/codex", profile="work") if custom else ActionOptions())' "$settings" "${settingsOf custom}"
+assert bool(settings.keys.first("takeAction")) == custom
+assert settings.take_action == (ActionOptions(enable=True, codexHome="/work/codex", profile="work") if custom else ActionOptions())' "$settings" "${settingsOf custom}"
   done
   touch "$out"
 ''

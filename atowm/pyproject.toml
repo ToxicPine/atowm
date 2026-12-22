@@ -7,11 +7,13 @@ dependencies = [
   "atowm-common[desktop]",
   "atowm-viewer",
   "atowm-tools",
-  "websockets==16.0",
   "netifaces==0.11.0; sys_platform == 'linux'",
   "pycairo==1.29.0; sys_platform == 'linux'",
   "PyGObject==3.56.3; sys_platform == 'linux'",
 ]
+
+[project.optional-dependencies]
+take-action = ["websockets==16.0"]
 
 [project.scripts]
 atowm = "atowm.__main__:cli"

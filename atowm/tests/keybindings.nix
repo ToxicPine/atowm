@@ -5,6 +5,7 @@ let
   default = resolve {};
   custom = resolve {
     clipboard = true;
+    takeAction = true;
     session = true;
     overrides = {
       session = "shift+Mod4+P";
@@ -26,6 +27,9 @@ assert has default "bindsym --no-repeat Mod4+d nop atowm-apps";
 assert has default "bindsym Mod4+bracketleft nop atowm-previous-tab";
 assert has default "bindsym Mod4+h focus left";
 assert has default "bindsym Mod4+Ctrl+Down resize grow height 24 px or 3 ppt";
+assert default.labels.takeAction == [];
+assert has custom "bindsym --no-repeat Mod4+Shift+a nop atowm-take-action";
+assert (resolve { overrides.takeAction = "Super+D"; }).labels.takeAction == [];
 assert default.labels.clipboard == [] && default.labels.session == [];
 assert has custom "bindsym --no-repeat Mod4+Shift+v nop atowm-clipboard";
 assert has custom "bindsym --no-repeat Mod4+Shift+p nop atowm-session";

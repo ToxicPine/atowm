@@ -75,6 +75,7 @@ try:
     shown = set(labels(shell.help.scroll))
     assert {"Power & session", "Super+Shift+P"} <= shown and "Super+Shift+E" not in shown
     assert {"Alt+F2 or Super+Y", "Alt+F3", "Super+U"} <= shown
+    assert "Take Action" not in shown
     assert not {"Super+D", "Super+B", "Super+N", "Super+R", "Workspace history", "Hold Super"} & shown
     # Every displayed global shortcut comes from this session's resolved choices.
     rows = [row for column in reference(keys) for _, group in column for row in group]

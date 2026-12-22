@@ -52,7 +52,10 @@
         inherit uv2nix pyproject-nix pyproject-build-systems;
       };
       build = path: pkgs: pkgs.callPackage path { pythonSet = workspaceFor pkgs; };
-      packageFor = build ./atowm/package.nix;
+      packageFor = pkgs: pkgs.callPackage ./atowm/package.nix {
+        pythonSet = workspaceFor pkgs;
+        codex = cliFor pkgs "codex";
+      };
       remoteFor = pkgs: pkgs.callPackage ./remote/package.nix {
         pythonSet = workspaceFor pkgs;
         # The pinned 26.05 package set doesn't include zmx yet.

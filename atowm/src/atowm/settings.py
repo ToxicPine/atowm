@@ -30,7 +30,7 @@ _WINDOW: Shape = {
 }
 _FILE: Shape = {
     "keybindings": {str: [str]},
-    "takeAction": {"codexHome": (str, type(None)), "profile": (str, type(None))},
+    "takeAction": {"enable": bool, "codexHome": (str, type(None)), "profile": (str, type(None))},
     "autocomplete": {
         "codexHome": (str, type(None)),
         "model": str,
@@ -64,7 +64,7 @@ class Settings:
     presets: Mapping[str, Preset] = field(default_factory=dict)
     default_presets: Mapping[str, str | None] = field(default_factory=dict)
     autocomplete: Autocomplete = Autocomplete()
-    take_action: ActionOptions = ActionOptions()
+    take_action: ActionOptions = ActionOptions(enable=bool(DEFAULTS.first("takeAction")))
 
     @classmethod
     def load(cls, config: Path | None, *, nested: bool) -> Settings:
@@ -89,5 +89,5 @@ class Settings:
             data.get("workspacePresets", {}),
             data.get("defaultWorkspacePreset", {}),
             Autocomplete(**data.get("autocomplete", {})),
-            ActionOptions(**data.get("takeAction", {})),
+            ActionOptions(**data["takeAction"]) if "takeAction" in data else cls.take_action,
         )

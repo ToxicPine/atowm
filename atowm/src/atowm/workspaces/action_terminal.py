@@ -12,8 +12,6 @@ from typing import Any
 from uuid import UUID
 
 from atowm_tools.ipc import request
-from websockets.asyncio.server import ServerConnection, unix_serve
-from websockets.exceptions import ConnectionClosed
 
 from atowm.codex.client import app_server, codex_environment
 from atowm.workspaces.action_server import ActionOptions
@@ -80,6 +78,9 @@ async def report(events: asyncio.Queue[dict[str, object]]) -> None:
 
 
 async def run(pending: Pending, options: ActionOptions) -> int:
+    from websockets.asyncio.server import ServerConnection, unix_serve
+    from websockets.exceptions import ConnectionClosed
+
     owner = asyncio.current_task()
     assert owner
     loop = asyncio.get_running_loop()

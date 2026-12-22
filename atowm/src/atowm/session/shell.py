@@ -509,6 +509,8 @@ class Shell:
     def open_dialog(self, action: str, monitor: Gdk.Monitor | None) -> None:
         match action:
             case "take-action":
+                if not self.take_action.enable:
+                    raise ValueError("Take Action is off.")
                 if self.current.remote:
                     raise ValueError("Open a local workspace to use Take Action.")
                 self.prompt = TakeAction(self)

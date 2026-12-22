@@ -43,6 +43,7 @@ in {
         enable = mkDefault true;
         nushell.enable = mkDefault true;
         waterfall.enable = mkDefault true;
+        takeAction.enable = mkDefault true;
         plymouth.enable = mkDefault true;
         login.enable = mkDefault true;
         # Without a multiplexer socket direnv-instant falls back to blocking.

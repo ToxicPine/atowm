@@ -14,7 +14,7 @@ Keep the [uv workspace](../pyproject.toml) together. Run `nix develop` at the ro
 
 To add a top-bar integration, implement [StatusItem](src/atowm/status/item.py) and [register it](src/atowm/integrations/__init__.py). Publish updates on the GTK thread. One provider serves all monitors. See the [Waterfall module](../skydive/module.nix) for activation and key bindings.
 
-The flake exports the default package, `overlays.default` and `lib.mkPackage pkgs`. Supplied package sets must match the PyGObject, Pycairo and netifaces versions in [uv.lock](../uv.lock).
+The flake exports the default package, `overlays.default` and `lib.mkPackage pkgs`. The standalone package omits [Take Action](../docs/desktop.md#take-action) and its runtime dependencies by default. Use `(atowm.lib.mkPackage pkgs).override { withTakeAction = true; }` to include them. Supplied package sets must match the PyGObject, Pycairo and netifaces versions in [uv.lock](../uv.lock).
 
 ## Keyboard shortcuts
 

@@ -37,6 +37,10 @@ dependencies = [
     { name = "netifaces", marker = "sys_platform == 'linux'" },
     { name = "pycairo", marker = "sys_platform == 'linux'" },
     { name = "pygobject", marker = "sys_platform == 'linux'" },
+]
+
+[package.optional-dependencies]
+take-action = [
     { name = "websockets" },
 ]
 
@@ -53,8 +57,9 @@ requires-dist = [
     { name = "netifaces", marker = "sys_platform == 'linux'", specifier = "==0.11.0" },
     { name = "pycairo", marker = "sys_platform == 'linux'", specifier = "==1.29.0" },
     { name = "pygobject", marker = "sys_platform == 'linux'", specifier = "==3.56.3" },
-    { name = "websockets", specifier = "==16.0" },
+    { name = "websockets", marker = "extra == 'take-action'", specifier = "==16.0" },
 ]
+provides-extras = ["take-action"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pygobject-stubs", specifier = "==2.20.0" }]
