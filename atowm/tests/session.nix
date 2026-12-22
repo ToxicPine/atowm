@@ -67,7 +67,14 @@ let
     export GDK_PIXBUF_MODULE_FILE="$TMPDIR/loaders.cache"
     ${gdk-pixbuf.dev}/bin/gdk-pixbuf-query-loaders \
       ${librsvg}/lib/gdk-pixbuf-2.0/*/loaders/*.so > "$GDK_PIXBUF_MODULE_FILE"
-    dbus-run-session --config-file=${dbus}/share/dbus-1/session.conf -- ${command}
+    # Sway crashes when /dev/shm is full. A Nix sandbox has its own, but other
+    # builds share the host's, often 64 MiB in a container. Mount a private one there.
+    private=()
+    { read -r; read -r shm; } < <(df --output=size -k /dev/shm)
+    if (( shm < 256 * 1024 )); then
+      private=(unshare --map-root-user --mount sh -c 'mount -t tmpfs -o size=256m tmpfs /dev/shm && exec "$@"' sh)
+    fi
+    "''${private[@]}" dbus-run-session --config-file=${dbus}/share/dbus-1/session.conf -- ${command}
     touch "$out"
   '';
   desktop = name: extra: bindings: script: timeout:
