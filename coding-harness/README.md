@@ -15,6 +15,9 @@ For example, set `programs.atowm.claude-code.enable = true;` or run
 
 ## Multiple windows
 
+Codex and OpenCode use their built-in background services. Closing a window
+leaves the service running.
+
 Open one terminal per agent. The timer runs until all turns finish.
 Failed or stopped turns take priority over a green check. Antigravity
 shows approval prompts only in its terminal.
@@ -32,12 +35,16 @@ the lock, run `atowmctl unlock` there or close it.
 Press **Super+N**, enter `ssh://dev/home/sam/project` and launch the agent
 from the desktop to share activity across windows.
 
-- **OpenCode, Claude Code and Antigravity** run on the host. Install the
+- **OpenCode** runs its terminal UI locally. Install and sign in to OpenCode 2
+  on the host. Enable SSH forwarding and use a key or unlocked agent.
+  The UI reconnects without resending prompts. Active turns survive SSH
+  drops while the host keeps the OpenCode service running.
+- **Claude Code and Antigravity** run on the host. Install the
   same package on both machines and sign in on the host. Check the remote
   `PATH` with `ssh dev atowm-claude --version`, for example. After 20 seconds
   without a report, ATOWM marks active turns stopped. Reconnecting with zmx
   restores the latest state.
 - **Codex** runs locally and connects to the host’s signed-in
   [Codex daemon](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/app-server-daemon/README.md).
-  Check support with `ssh dev codex app-server proxy --help`. Closing the
-  window leaves the daemon running. Check History before retrying a turn.
+  Check support with `ssh dev codex app-server proxy --help`.
+  Check History before retrying a turn.
