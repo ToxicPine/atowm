@@ -338,6 +338,68 @@ class Tasks(unittest.TestCase):
             catalogue.update_task(task, "working")
             self.assertEqual(Catalogue(Path(d)).tasks[0].snapshot(), restored.snapshot())
 
+    def test_shared_reports_keep_one_timer_and_independent_attention(self) -> None:
+        shell = Mock()
+        shell.change.side_effect = Task.update
+        with tempfile.TemporaryDirectory() as root:
+            control = Control(Path(root) / "sock", shell, lambda f: f())
+            task = Task("t", "One", "/", "/", [])
+            a, b, other = (control.grant(task)["ATOWM_TOKEN"] for _ in range(3))
+
+            def share(token: str, state: str, value: str = "") -> object:
+                return control.prepare(dict(op="share", token=token, state=state, value=value))
+
+            control.prepare(dict(op="lock", token=other))
+            with self.assertRaisesRegex(ValueError, "Another"):
+                share(a, "working")
+            control.prepare(dict(op="unlock", token=other))
+            self.assertEqual(share(a, "working"), "owner")
+            timer = task.run
+            self.assertEqual(share(b, "working", "Approve?"), "member")
+            share(a, "working", "Question?")
+            self.assertEqual((task.section, task.attention), ("Active", "Question?"))
+            share(a, "complete")
+            self.assertEqual(task.attention, "Approve?")
+            control.prepare(dict(op="ack", token=b))
+            self.assertIs(task.run, timer)
+            self.assertEqual((task.section, task.attention), ("Working", ""))
+            share(b, "complete")
+            self.assertEqual(task.outcome, "complete")
+            share(a, "failed")
+            share(b, "working")
+            self.assertTrue(task.working)
+            share(b, "complete")
+            self.assertEqual(task.outcome, "failed")
+            share(a, "working", "Review")
+            task.update("activate")
+            control.dismiss(task)
+            share(b, "working")
+            self.assertEqual(task.attention, "")
+            for op in ("title", "remember", "close", "windows", "key", "lock"):
+                with self.subTest(op=op), self.assertRaises(ValueError):
+                    control.prepare(dict(op=op, token=b))
+            with self.assertRaises(ValueError):
+                control.prepare(dict(op="unlock", token=other))
+            share(b, "working", "Input?")
+            share(other, "working", "Also waiting")
+            control.ended(task, other)
+            self.assertTrue(task.working)
+            self.assertEqual(task.attention, "Input?")
+            control.ended(task, a)
+            self.assertEqual(control.owners[task.id], b)
+            self.assertTrue(control.lock_path(task).exists())
+            self.assertEqual(task.attention, "Input?")
+            self.assertNotIn(a, control.departed)
+            self.assertEqual(share(b, "working"), "owner")
+            with self.assertRaisesRegex(ValueError, "expired"):
+                share(a, "complete")
+            share(b, "working", "Approval")
+            control.prepare(dict(op="unlock", token=b))
+            self.assertEqual((task.outcome, task.attention), ("stopped", ""))
+            self.assertFalse(control.lock_path(task).exists())
+            self.assertFalse(control.shared)
+            control.prepare(dict(op="lock", token=b))
+
     def test_controller_lifetime_and_handoff(self) -> None:
         shell = Mock()
         shell.change.side_effect = Task.update

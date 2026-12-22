@@ -18,7 +18,7 @@ from websockets.asyncio.connection import Connection
 from websockets.asyncio.server import unix_serve
 from websockets.exceptions import ConnectionClosed
 
-from .hooks import Hooks, report
+from .hooks import ConnectionState, Hooks, report
 
 
 @asynccontextmanager
@@ -64,13 +64,13 @@ async def tunnel(host: Target | None) -> AsyncIterator[tuple[str, socket.socket]
             yield cwd, local
 
 
-async def relay(ui: Connection, stream: socket.socket, worker: ThreadPoolExecutor) -> None:
-    hooks = Hooks(report)
+async def relay(ui: Connection, stream: socket.socket, worker: ThreadPoolExecutor, hooks: Hooks) -> None:
+    connection = ConnectionState()
 
     async def copy(source: Connection, destination: Connection) -> None:
         async for data in source:
             # Keep lock replies and hook state ordered without blocking either socket.
-            worker.submit(hooks.observe, source is ui, data)
+            worker.submit(hooks.observe, connection, source is ui, data)
             await destination.send(data)
 
     try:
@@ -81,7 +81,7 @@ async def relay(ui: Connection, stream: socket.socket, worker: ThreadPoolExecuto
                 for task in pending:
                     task.cancel()
     finally:
-        worker.submit(hooks.finish)
+        worker.submit(hooks.disconnected, connection)
 
 
 async def run(host: Target | None) -> int:
@@ -91,6 +91,7 @@ async def run(host: Target | None) -> int:
         asyncio.get_running_loop().add_signal_handler(sig, current.cancel)
     # Serialize controller requests without delaying the TUI or SSH traffic.
     with tempfile.TemporaryDirectory(dir="/tmp") as folder, ThreadPoolExecutor(1) as worker:
+        hooks = Hooks(report)
         path = str(Path(folder) / "client")
         async with tunnel(host) as (cwd, first):
             ready = [first]
@@ -98,18 +99,22 @@ async def run(host: Target | None) -> int:
             async def connected(ui: Connection) -> None:
                 try:
                     if ready:
-                        await relay(ui, ready.pop(), worker)
+                        await relay(ui, ready.pop(), worker, hooks)
                     else:
                         # Codex may reconnect or open an auxiliary connection.
                         async with tunnel(host) as (_, stream):
-                            await relay(ui, stream, worker)
+                            await relay(ui, stream, worker, hooks)
                 except* (ConnectionClosed, OSError, TimeoutError):
                     await ui.close(1011, "Codex connection closed")
 
-            async with await unix_serve(connected, path, max_size=None, close_timeout=1):
-                argv = ["codex", "--remote", "unix://" + path, "--cd", cwd, *sys.argv[1:]]
-                async with child(argv) as proc:
-                    return await proc.wait()
+            try:
+                async with await unix_serve(connected, path, max_size=None, close_timeout=1):
+                    argv = ["codex", "--remote", "unix://" + path, "--cd", cwd, *sys.argv[1:]]
+                    async with child(argv) as proc:
+                        return await proc.wait()
+            finally:
+                # A tunnel can disappear mid-turn. Only TUI exit ends reporting.
+                worker.submit(hooks.finish)
 
 
 def main() -> None:

@@ -2,12 +2,13 @@
 
 Set `programs.atowm.codex.enable = true;` and run `atowm-codex login` if needed.
 Choose **Codex** in the launcher or run `atowm-codex` in a workspace terminal.
-Codex requests control for that terminal when a turn starts. If another
-terminal owns the lock, Codex keeps running and retries on the next turn.
+Each Codex window [shares progress](../docs/controllers.md#share-progress-across-windows)
+with other Codex and OpenCode windows. Any pending approval takes priority.
+The workspace stays busy until the last running turn ends. A separate
+exclusive lock still blocks reporting. Codex retries on the next turn.
 
-When Codex [controls the workspace](../docs/controllers.md), it reports progress
-and approval requests and saves the conversation for **Super+R**. The title
-can include the first 72 characters of your prompt.
+The first participant sets the workspace title and saves its conversation
+for **Super+R**. The title can include the first 72 characters of your prompt.
 
 ## SSH projects
 
@@ -30,8 +31,10 @@ SSH carries remote traffic. Existing Codex hooks and configuration stay intact.
 
 The daemon is experimental. Clients sharing an account and `CODEX_HOME` share
 credentials, history and the daemon’s startup environment. Closing a window
-leaves the daemon running. A disconnected turn can continue after the workspace
-timer stops. Check History before retrying.
+leaves the daemon running. During a connection loss, the sidebar keeps the
+last known state. When the TUI reconnects, atowm checks the same turn in the
+resumed thread and its history. Closing the TUI stops tracking that turn.
+The daemon can still finish it, so check History before retrying.
 
 Without an SSH target, launches outside ATOWM, commands like `exec` and `login`,
 and invocations starting with a flag bypass workspace reporting.

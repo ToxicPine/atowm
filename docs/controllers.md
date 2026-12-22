@@ -2,7 +2,7 @@
 
 Workspaces start unlocked, including those reopened from History. Run `atowmctl lock` in any workspace terminal to claim control. Programs started there share its token. Other terminals get their own tokens.
 
-Only the owner can report status, save history, close the workspace or control windows. Repeating `lock` as the owner succeeds. To hand off control, close the owning terminal or run `atowmctl unlock` there, then claim the lock elsewhere.
+With an exclusive lock, only the owner can report status, save history, close the workspace or control windows. Repeating `lock` as the owner succeeds. To hand off control, close the owning terminal or run `atowmctl unlock` there, then claim the lock elsewhere.
 
 The broker creates an empty, private lock file beside its socket and removes it when the owning app exits, even after a crash. Bash scripts that want to release control earlier can use an exit trap in the shell that should own it.
 
@@ -13,6 +13,22 @@ atowmctl lock && trap 'atowmctl unlock' EXIT
 Both commands are silent on success. Failure returns a nonzero exit status and one JSON line on stderr, for example `{"error":"Another application controls this workspace"}`. The full CLI also accepts `atowm lock` and `atowm unlock`.
 
 For SSH projects, [remote terminals and apps](remote.md#report-progress-from-the-other-computer) can claim the same lock, send reports, [refresh the app list and icons](remote.md#how-the-menu-stays-up-to-date) with `atowmctl refresh-apps` and save a command for that SSH workspace. Window titles work independently of the lock. The reporting channel cannot read History, run local commands or control windows.
+
+## Share progress across windows
+
+[Codex](../codex/README.md) and the [OpenCode example](#opencode-example) can run side by side. Start each in its own atowm terminal. The first participant owns the title, History entry and window commands. When its terminal closes or unlocks, the next participant takes over. Processes in the same terminal share one token and count as one participant.
+
+A request for input takes priority in the sidebar. If several windows need input, atowm shows the first in join order. Answering that request reveals the next one. Opening the workspace or dismissing attention acknowledges all current messages. The timer continues while any window is working. Once work ends, a failure takes precedence over a stopped turn, then a successful completion. Idle windows have no result to contribute.
+
+To integrate another tool, use `atowmctl share STATE [ATTENTION]` instead of `lock`. It prints `owner` or `member`. Each call replaces just this terminal’s state and clears its previous message unless you supply one. You can safely send the current state again after reconnecting.
+
+```sh
+atowmctl share working
+atowmctl share working -- "Approve the forecast tests?"
+atowmctl share complete
+```
+
+A different terminal’s exclusive lock blocks sharing. Only its owner can opt in by calling `share`. After joining, each participant can also use the ordinary run, attention and acknowledgement commands for its own reports. Use `atowmctl unlock` to leave. The lock file lasts until the last participant leaves.
 
 ## Workspace presets
 
@@ -93,9 +109,11 @@ The controller can use `atowm close` to close its workspace without a confirmati
 
 ## OpenCode example
 
-The [OpenCode plugin](examples/atowm.js) calls `atowmctl` for you. It follows one top-level conversation per OpenCode process. The session title becomes the workspace title, a busy turn starts the timer and permission requests appear in the notification inbox. The completion check means the turn ended without a session error. Check the conversation for the actual test results.
+The [OpenCode plugin](examples/atowm.js) calls `atowmctl` for you. It follows one top-level conversation per OpenCode process. A busy turn starts the timer and permission requests appear in the notification inbox. The completion check means the turn ended without a session error. Check the conversation for the actual test results.
 
-To try it with OpenCode 1.19.3, copy the file to `~/.config/opencode/plugins/atowm.js` and start `opencode` in a local workspace terminal. The plugin requests the lock on startup. If another terminal owns it, OpenCode still runs without controlling the workspace. Once the session has a title, the plugin saves `kitty opencode --session <id>` for **Super+R**. Change `kitty` in the example if you use another terminal.
+To try it with OpenCode 1.19.3, copy the file to `~/.config/opencode/plugins/atowm.js` on the machine running OpenCode and start `opencode` in a workspace terminal. Replace older copies when upgrading. If another terminal holds an exclusive lock, OpenCode still runs.
+
+When it owns the workspace, the plugin sets the title and saves `kitty opencode --session <id>` for **Super+R**. Change `kitty` if you use another terminal. Over [SSH](remote.md#report-progress-from-the-other-computer), install the matching `atowmctl` on the host. The plugin saves a remote OpenCode command and retries its latest status if the SSH connection drops.
 
 ## Resume a session
 

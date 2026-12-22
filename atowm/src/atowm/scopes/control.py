@@ -11,10 +11,11 @@ import time
 from collections.abc import Callable
 from concurrent.futures import Future
 from contextlib import suppress
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from atowm_common.protocol import MAX_REQUEST_BYTES, NotPlaced, OutcomeUnknown
+from atowm_common.protocol import MAX_REQUEST_BYTES, RUN_ACTIONS, NotPlaced, OutcomeUnknown
 
 from atowm.model import LAST_WORKSPACE, TASK_ACTIONS, Launch, Task
 from atowm.scopes.protocol import Request, parse_request
@@ -23,11 +24,18 @@ if TYPE_CHECKING:
     from atowm.session.shell import Shell
 
 
+@dataclass
+class Activity:
+    state: str
+    attention: str = ""
+
+
 class Control:
     def __init__(self, path: Path, ui: Shell, dispatch: Callable[[Callable[[], bool]], object]) -> None:
         self.path, self.ui, self.dispatch = str(path), ui, dispatch
         self.grants: dict[str, Task] = {}
         self.owners: dict[str, str] = {}
+        self.shared: dict[str, dict[str, Activity]] = {}
         self.departed: dict[str, tuple[float, Task]] = {}
 
     def lock_path(self, task: Task) -> Path:
@@ -45,10 +53,41 @@ class Control:
         # An earlier controller's exit hook cannot overwrite its successor's history.
         self.departed = {k: v for k, v in self.departed.items() if v[1] is not task}
 
-    def unlock(self, task: Task) -> None:
-        self.ui.cancel_placements(task, self.owners[task.id])
+    def publish(self, task: Task, members: dict[str, Activity]) -> None:
+        states = {member.state for member in members.values()}
+        state = next((s for s in ("working", "failed", "stopped", "complete") if s in states), "idle")
+        attention = next((m.attention for m in members.values() if m.attention), "")
+        self.ui.change(task, state)
+        if task.attention != attention:
+            self.ui.change(task, "attention" if attention else "ack", attention)
+
+    def share(self, task: Task, token: str, state: str, message: str) -> None:
+        # Only the existing owner can opt an exclusive workspace into sharing.
+        if task.id not in self.shared:
+            self.lock(task, token)
+        members = self.shared.setdefault(task.id, {})
+        members[token] = Activity(state, message.strip()[:240])
+        self.publish(task, members)
+
+    def dismiss(self, task: Task) -> None:
+        # A desktop acknowledgement applies to all requests currently displayed.
+        for member in self.shared.get(task.id, {}).values():
+            member.attention = ""
+
+    def unlock(self, task: Task, token: str) -> None:
+        self.ui.cancel_placements(task, token)
+        members = self.shared.get(task.id)
+        if members:
+            del members[token]
+            if members:
+                self.owners[task.id] = next(iter(members))
+                self.publish(task, members)
+                return
+            del self.shared[task.id]
         self.lock_path(task).unlink(missing_ok=True)
         del self.owners[task.id]
+        if members is not None and task.attention:
+            self.ui.change(task, "ack")
         if task.working:
             self.ui.change(task, "stopped")
 
@@ -59,9 +98,12 @@ class Control:
 
     def ended(self, task: Task, token: str) -> None:
         self.grants.pop(token, None)
+        if token in self.shared.get(task.id, {}):
+            self.unlock(task, token)
+            return
         if self.owners.get(task.id) != token:
             return
-        self.unlock(task)
+        self.unlock(task, token)
         # Allow a terminal's HUP/EXIT trap to finish after its process is reaped.
         now = time.monotonic()
         self.departed = {k: v for k, v in self.departed.items() if v[0] > now}
@@ -109,11 +151,25 @@ class Control:
         if op == "lock":
             self.lock(task, token)
             return None
+        if op == "share":
+            self.share(task, token, req["state"], req.get("value", ""))
+            return "owner" if self.owners[task.id] == token else "member"
+        members = self.shared.get(task.id, {})
+        if op == "unlock" and (self.owners.get(task.id) == token or token in members):
+            self.unlock(task, token)
+            return None
+        if token in members and op in (*RUN_ACTIONS, "attention", "ack"):
+            member = members[token]
+            if op in RUN_ACTIONS:
+                member.state = op
+            elif op == "attention":
+                member.attention = req.get("value", "").strip()[:240] or "Needs attention"
+            else:
+                member.attention = ""
+            self.publish(task, members)
+            return task.section
         if self.owners.get(task.id) != token:
             raise ValueError("Controller lock required. Run atowmctl lock")
-        if op == "unlock":
-            self.unlock(task)
-            return None
         if op == "refresh-apps":
             if not task.remote:
                 raise ValueError("This workspace is local")

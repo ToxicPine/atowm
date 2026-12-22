@@ -608,6 +608,8 @@ class Shell:
         """Show UI failures here. Controller requests receive the exception over IPC."""
         try:
             self.change(task, action)
+            if action == "ack":
+                self.control.dismiss(task)
         except (OSError, ValueError) as error:
             self.notifications.error("Could not update workspace", str(error))
             return False
@@ -638,6 +640,7 @@ class Shell:
             return
         try:
             self.catalogue.update_task(task, "activate")
+            self.control.dismiss(task)
         except OSError as error:
             self.notifications.error("Could not save workspace state", str(error))
             return

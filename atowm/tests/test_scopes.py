@@ -15,6 +15,9 @@ class Protocol(unittest.TestCase):
         for message in (
             None,
             {"op": "display"},
+            {"op": "share"},
+            {"op": "share", "state": "close"},
+            {"op": "share", "state": "working", "command": ["false"]},
             {"op": "status", "value": "working"},
             {"op": "windows", "button": "right"},
             {"op": "tree", "tile": None},

@@ -27,6 +27,7 @@ class Reports(socketserver.StreamRequestHandler):
                 "remember",
                 "refresh-apps",
                 "lock",
+                "share",
                 "unlock",
                 "title",
                 "attention",
@@ -41,6 +42,8 @@ class Reports(socketserver.StreamRequestHandler):
                 # cannot choose another host or register a local executable.
                 report = {k: data[k] for k in ("op", "cwd", "title", "command") if k in data}
                 report["remote"] = True
+            elif data["op"] == "share":
+                report = {k: data[k] for k in ("op", "state", "value") if k in data}
             else:
                 report = {k: data[k] for k in ("op", "value") if k in data}
             reply = {"result": request(report, timeout=3)}

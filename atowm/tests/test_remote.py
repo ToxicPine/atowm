@@ -91,6 +91,7 @@ class Remote(unittest.TestCase):
                         with client.makefile("rb") as stream:
                             return json.loads(stream.readline())
 
+                self.assertIn("error", send("share", state="working"))
                 self.assertIn("error", send("lock"))
                 self.assertIn("error", send("title", value="hijack"))
                 self.assertIn("error", send("remember", command=["false"]))
@@ -133,6 +134,21 @@ class Remote(unittest.TestCase):
                 self.assertIn("result", send("ack"))
                 self.assertIn("result", send("unlock"))
                 self.assertFalse(task.working or task.attention)
+                local = control.grant(task)["ATOWM_TOKEN"]
+                control.prepare(dict(op="share", token=local, state="working"))
+                self.assertEqual(send("share", state="working", value="Approve?"), {"result": "member"})
+                self.assertIn("error", send("title", value="hijack"))
+                self.assertIn("error", send("share", state="close"))
+                self.assertEqual(task.attention, "Approve?")
+                timer = task.run
+            # Re-create the SSH listener with the same terminal grant. An offline
+            # completion supersedes the last approval without stopping its peer.
+            with patch.dict(os.environ, grant, XDG_RUNTIME_DIR=root), reports() as path:
+                self.assertEqual(send("share", state="complete"), {"result": "member"})
+                self.assertEqual(task.attention, "")
+                self.assertIs(task.run, timer)
+                control.prepare(dict(op="share", token=local, state="complete"))
+                self.assertEqual(task.outcome, "complete")
                 control.ended(task, grant["ATOWM_TOKEN"])
                 self.assertIn("error", send("lock"))
             self.assertFalse(Path(path).exists())
