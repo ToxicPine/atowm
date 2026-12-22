@@ -13,7 +13,7 @@
     ln -s ${nodejs}/bin/node "$plugin/node"
     cp ${./proxy.mjs} "$plugin/proxy.mjs"
     cp ${./connect.sh} "$plugin/connect.sh"
-    ln -s ../server.js "$plugin/tui/tui.js"
+    cp ${./tui.js} "$plugin/tui/tui.js"
     cp ${./server.js} "$plugin/server.js"
     echo '{"plugins":["./"]}' > "$plugin/opencode.json"
   '';

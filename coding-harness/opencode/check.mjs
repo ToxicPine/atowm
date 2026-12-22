@@ -7,7 +7,7 @@ import { dirname } from "node:path"
 import { createInterface } from "node:readline"
 import { test } from "node:test"
 
-const { default: plugin } = await import(process.argv[2])
+const { default: plugin, observe } = await import(process.argv[2])
 
 test("SSH windows reuse the service after EOF and select their own project", { timeout: 20000 }, async t => {
   using project = mkdtempDisposableSync(process.cwd() + "/project ' & ")
@@ -39,7 +39,7 @@ test("SSH windows reuse the service after EOF and select their own project", { t
   const proxy = spawn(process.execPath, [dirname(process.argv[2]) + "/proxy.mjs"])
   t.after(() => proxy.kill())
   const lines = createInterface({ input: proxy.stdout })
-  proxy.stdin.write(JSON.stringify({ directory, password, token: "window" }) + "\n")
+  proxy.stdin.write(JSON.stringify({ directory, password, token: "window", socketPath: "./service" }) + "\n")
   const [local] = await once(lines, "line")
   const probe = new URL("/api/fs/list", local)
   probe.searchParams.set("location[directory]", process.cwd())
@@ -113,29 +113,34 @@ test("OpenCode 2 tracks a resumed session through parallel approvals and interru
   ])
 })
 
-test("Each TUI ignores other windows and recovers missed approvals and results", { timeout: 5000 }, async t => {
-  const { reports, server } = await collect(t, "tui-hook")
-  const sessionID = "ses_main"
-  const info = { title: "Review", time: {} }
+test("Opening a running tab recovers approvals and preserves its failure across other turns", { timeout: 5000 }, async t => {
+  const { reports } = await collect(t, "tui-hook")
+  const info = { title: "Review", time: { busy: 1 } }
+  const build = { title: "Build", time: {} }
   let emit
-  plugin.setup({
-    ui: { router: { current: () => ({ sessionID }) } },
-    data: { listen: fn => { emit = (type, data) => fn({ details: { type, data } }) } },
-    client: { session: { get: async () => info }, permission: { list: async () => [{ id: "approval" }] } },
-  })
-  emit("session.execution.started", { sessionID: "ses_other" })
-  emit("session.execution.started", { sessionID })
-  await once(server, "report")
-  info.time.busy = 1
-  emit("server.connected")
-  await once(server, "report")
+  const observer = observe({
+    data: {
+      listen: fn => { emit = (type, sessionID) => fn({ details: { type, data: { sessionID } } }) },
+      session: { get: () => ({ title: "Build" }) },
+    },
+    client: {
+      session: { get: async ({ sessionID }) => sessionID === "ses_a" ? info : build },
+      permission: { list: async ({ sessionID }) => sessionID === "ses_a" ? [{ id: "approval" }] : [] },
+    },
+  }, process.env.ATOWM_AGENT_HOOK)
+  await observer.open(["ses_b"])
+  await emit("session.execution.started", "ses_other")
+  await observer.open(["ses_a", "ses_b"])
+  build.time.busy = 1
+  await emit("session.execution.started", "ses_b")
   info.time.idle = 2
-  info.outcome = "succeeded"
-  emit("server.connected")
-  await once(server, "report")
-  assert.deepEqual(reports, [
-    [sessionID, "start", "Review"],
-    [sessionID, "waiting", "Review"],
-    [sessionID, "complete", "Review"],
+  info.outcome = "failed"
+  await emit("server.connected")
+  assert.deepEqual(reports.at(-1), ["ses_b", "start", "Build"])
+  await emit("session.execution.succeeded", "ses_b")
+  assert.deepEqual(reports.slice(0, 2), [
+    ["ses_a", "start", "Review"],
+    ["ses_a", "waiting", "Review"],
   ])
+  assert.deepEqual(reports.at(-1), ["ses_a", "failed", "Review"])
 })
