@@ -436,11 +436,7 @@ class Create(Overlay):
             return
 
         def prepare() -> Task:
-            cwd = (
-                directory(path)
-                if mode == "current"
-                else Project.inspect(path).checkout(mode, choice, task_id)
-            )
+            cwd = directory(path) if mode == "current" else Project.inspect(path).checkout(mode, choice, task_id)
             root = str(cwd if mode == "current" else path)
             return Task(task_id, title, root, str(cwd), argv)
 
@@ -463,4 +459,6 @@ class Create(Overlay):
             else:
                 self.ui.start(task)
 
-        self.run_action("Could not create workspace", prepare, register, start, dismiss_on_error=True)
+        self.run_action(
+            "Could not create workspace", prepare, register, start, dismiss_on_error=True
+        )

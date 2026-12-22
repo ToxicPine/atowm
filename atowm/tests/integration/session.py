@@ -25,7 +25,6 @@ from atowm.projects import Project
 from atowm.reading import Checking, Failed, Ready
 from atowm.session import sway
 from atowm.session.launcher import Launcher
-from atowm.session.placement import Placement
 from atowm.session.shell import Shell
 from atowm.session.ssh import Connection, Connections, login
 from atowm.session.targets import Pane, Tab, panes
@@ -3007,22 +3006,14 @@ def exercise_presets() -> None:
 
         spawn = shell.spawn
 
-        def record(
-            task: Task,
-            argv: list[str],
-            *,
-            controller: bool,
-            placement: Placement | None,
-            viewer: RemoteSession | None,
-        ) -> int | None:
-            # Keep native Wayland placement and grants. Substitute the two
-            # transport processes so no test depends on a live SSH host.
-            return spawn(task, terminal, controller=controller, placement=placement, viewer=viewer)
-
+        # Keep native placement and grants. Substitute a local terminal for the
+        # two transport processes so the test needs no live SSH host.
         with (
             patch("atowm.session.ssh.Connection.run"),
             patch("atowm.workspaces.create.check_project"),
-            patch.object(shell, "spawn", side_effect=record) as launches,
+            patch.object(
+                shell, "spawn", side_effect=lambda task, _, **options: spawn(task, terminal, **options)
+            ) as launches,
         ):
             remote = Create(shell, "Coding")
             remote.choose(uri)

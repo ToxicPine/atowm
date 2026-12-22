@@ -32,31 +32,21 @@ Use foreground, Wayland-native commands. A GUI that reuses another process or st
 
 ## Workspace presets
 
-Bind a key to `nop atowm-new NAME` to open the usual workspace creator with
-a preset selected. Pick Home, a local checkout or worktree, or an SSH address.
-Nothing launches until you submit. **Ctrl+Enter** uses the preset too.
-**Super+N** and **Super+Shift+N** keep their defaults.
-
-For example, **Super+Shift+Y** below opens the Coding preset. Install the
-applications you reference. This example assumes a local
-`atowm-codex.desktop` launcher that can use an SSH backend, Neovim on
-the local machine and the remote desktop helper on the SSH host.
+Bind a key to `nop atowm-new NAME` to open the workspace creator with a preset. Choose Home, a local folder or worktree, or an SSH project as usual. The preset then opens its `local` or `remote` window list in the new workspace. **Super+N** and **Super+Shift+N** are unchanged.
 
 ```nix
 programs.atowm = {
   enable = true;
-  workspacePresets.Coding = let
-    codex = { localApp = "atowm-codex.desktop"; };
-  in {
+  workspacePresets.Coding = {
     local = [
-      codex
-      { localCommand = [ "kitty" "--" "nvim" ]; rightOf = 1; size = 40; }
-      { localApp = "kitty.desktop"; below = 2; size = 35; }
+      { localCommand = [ "kitty" "nvim" ]; }
+      { localCommand = [ "kitty" ]; rightOf = 1; size = 40; }
+      { localCommand = [ "kitty" "lazygit" ]; tabWith = 2; }
     ];
     remote = [
-      codex
+      { remoteCommand = [ "nvim" ]; }
       { remoteApp = "org.gnome.TextEditor.desktop"; rightOf = 1; size = 40; }
-      { remoteCommand = [ "htop" ]; below = 2; size = 35; }
+      { localApp = "kitty.desktop"; below = 2; }
     ];
   };
   extraSwayConfig = ''
@@ -65,37 +55,20 @@ programs.atowm = {
 };
 ```
 
-For a terminal-only preset, use `local = [ { localCommand = [ "kitty" ]; } ];`.
-Omitting a list or leaving it empty uses normal creation for that location,
-including the launcher for SSH projects.
-
-Each window has one launch target.
+An empty or omitted list keeps normal creation for that kind of project. Each window sets exactly one target.
 
 | Setting | What opens |
 | --- | --- |
-| `localApp` | A local desktop entry by ID, including ordinary apps omitted from the SSH launcher. |
-| `localCommand` | A local executable or script with an argument list. No shell expansion. |
-| `remoteApp` | A desktop entry on the SSH host, streamed in a [VNC viewer](remote.md#optional-linux-support-for-remote-apps). |
-| `remoteCommand` | A program with arguments in a local Kitty window running [SSH](remote.md#open-a-terminal-over-ssh) in the remote project directory. |
+| `localApp` | A local desktop entry by ID. |
+| `localCommand` | A local executable and its arguments, without shell expansion. |
+| `remoteApp` | A desktop entry on the SSH host, [streamed over VNC](remote.md#optional-linux-support-for-remote-apps). |
+| `remoteCommand` | A program in a Kitty window running [SSH](remote.md#open-a-terminal-over-ssh) in the remote project directory. |
 
-Local processes start in the selected checkout or worktree. In SSH workspaces
-they start in your local home directory and receive `ATOWM_SSH_DESTINATION`,
-`ATOWM_SSH_PORT` and `ATOWM_REMOTE_PATH`. An empty port uses your SSH
-configuration. An empty path means the remote home directory. Remote targets
-are valid only in the `remote` list.
+Remote targets belong only in `remote`. Local windows there start in your home directory with the [SSH variables](remote.md#add-a-local-wrapper), so a wrapper can connect to the same host.
 
-The first window owns the controller lock. Number windows from 1. Give each
-later window one of `rightOf`, `below` or `tabWith` pointing to an earlier
-number. For example, `{ localCommand = [ "kitty" ]; tabWith = 1; }` adds
-a tab to the controller's pane. On a split, `size` sets the new pane's
-percentage (1–99) of its immediate split.
+Windows are numbered from 1 and open in order. The first owns the controller lock. Each later window sets one of `rightOf`, `below` or `tabWith` to an earlier number. `size` is the new pane's percentage of its split.
 
-Use foreground applications that open their own tiled Wayland windows.
-A wrapper script should use `exec` to start the window. ATOWM waits for each
-window before placing the next. If a window fails to open, its dependents
-are skipped and independent windows can still open. Closing the workspace
-or releasing control stops the remaining launches. Switching workspaces,
-reconnecting and resuming from History do not replay a preset.
+Use foreground applications that open their own tiled Wayland window. If one fails to open, the windows that reference it are skipped. Closing the workspace or releasing control stops the remaining launches. A preset runs only at creation, never when switching, reconnecting or resuming from History.
 
 ## Report task status
 

@@ -33,7 +33,7 @@ let
       else if !remote && (entry.remoteApp != null || entry.remoteCommand != null)
         then error "remote launches require an SSH workspace"
       else if (if i == 1 then anchors != [] else builtins.length anchors != 1 || builtins.head anchors >= i)
-        then error "only windows after the first must reference exactly one earlier window"
+        then error "every window after the first needs exactly one earlier anchor, the first none"
       else if entry.size != null && (i == 1 || entry.tabWith != null)
         then error "size requires a split"
       else lib.filterAttrs (_: value: value != null) entry

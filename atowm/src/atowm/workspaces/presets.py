@@ -78,8 +78,6 @@ class Layout:
             if not task.remote:
                 raise ValueError("A remote command requires an SSH workspace")
             argv = terminal_command(task.project, command=entry["remoteCommand"])
-        elif request is None and not task.remote:
-            argv = task.command
         else:
             argv = local_command(ui, entry)
 

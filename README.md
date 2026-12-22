@@ -29,9 +29,8 @@ side by side.
 
 Press `Super+Shift+N` for a fresh workspace with its own terminal. `Super+Space`
 opens the workspace switcher. `Super+Tab` takes you straight back to the browser
-and terminal. [Workspace presets](docs/controllers.md#workspace-presets)
-let a shortcut open the project picker and arrange your apps after you choose
-a local folder, worktree or SSH project.
+and terminal. A [workspace preset](docs/controllers.md#workspace-presets) opens
+your usual windows in each new workspace.
 
 ## See what’s happening elsewhere
 

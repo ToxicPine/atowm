@@ -423,6 +423,7 @@ class Shell:
             self.guide = Guide(self, action)
             return
         verb, _, preset = action.partition(" ")
+        preset = preset.strip()
         if self.prompt:
             if (
                 (action == "history" and isinstance(self.prompt, History))
@@ -435,7 +436,7 @@ class Shell:
             ):
                 self.prompt.dismiss()
             elif verb == "new" and isinstance(self.prompt, Switcher):
-                self.prompt.dismiss(after=lambda: self.create(preset.strip()))
+                self.prompt.dismiss(after=lambda: self.create(preset))
             return
         if self.help:
             self.help.dismiss(after=None if action == "help" else lambda: self.action(action, monitor))
@@ -479,7 +480,7 @@ class Shell:
         if action == "home":
             return self.home()
         if verb == "new":
-            return self.create(preset.strip())
+            return self.create(preset)
         if action == "sidebar":
             return self.toggle()
         if action == "close-tab":
