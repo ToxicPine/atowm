@@ -16,7 +16,6 @@ let
     ];
   }).config;
   wm = evaluate modules.wm { enable = true; };
-  codexHost = evaluate modules.codex { codex.server.enable = true; };
   codexDesktop = evaluate modules.wm { enable = true; codex.enable = true; };
   kitty = evaluate modules.kitty { kitty.enable = true; };
   shell = evaluate modules.nushell { nushell.enable = true; };
@@ -84,9 +83,6 @@ assert !(wm.systemd.user.services ? atowm-codex);
 assert !(builtins.elem packages.codex wm.environment.systemPackages);
 assert builtins.elem packages.codex codexDesktop.environment.systemPackages;
 assert !(codexDesktop.systemd.user.services ? atowm-codex);
-assert !codexHost.programs.sway.enable;
-assert codexHost.systemd.user.services.atowm-codex.wantedBy == [ ];
-assert codexHost.systemd.user.services.atowm-codex.serviceConfig.RuntimeDirectoryMode == "0700";
 assert cameras.services.pipewire.wireplumber.extraConfig."90-atowm-camera"."wireplumber.profiles".main."hardware.video-capture" == "disabled";
 assert cameraService.wantedBy == [ "pipewire.service" ];
 assert cameraService.unitConfig.ConditionPathExists == "!%S/atowm/camera-disabled";
@@ -173,7 +169,6 @@ pkgs.runCommand "atowm-module-check" {
   ];
   buildInputs = [ pkgs.gtk4 pkgs.libadwaita pkgs.gsettings-desktop-schemas ];
 } ''
-  test -x ${pkgs.lib.findFirst (p: p.name or "" == "atowm-codex-server") null codexHost.environment.systemPackages}/bin/atowm-codex-server
   export HOME="$TMPDIR" GTK_A11Y=none GSK_RENDERER=cairo GSETTINGS_BACKEND=memory
   export XDG_DATA_DIRS="$GSETTINGS_SCHEMAS_PATH:$XDG_DATA_DIRS"
   xvfb-run -a python3 ${./gtk4-theme/check.py} ${packages.palette} \

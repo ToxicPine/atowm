@@ -8,8 +8,6 @@ runCommand "atowm-codex-check" {
   export TMPDIR="''${HOME}/tmp"
   mkdir "''${TMPDIR}"
   atowm-codex --version
-  mkdir codex
-  cp ${./server.py} codex/server.py
   python -I -m unittest discover -s ${./tests} -v
   touch "''${out}"
 ''

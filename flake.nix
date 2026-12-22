@@ -79,10 +79,9 @@
         wm.imports = [
           (import ./atowm/module.nix { inherit packageFor; })
           self.nixosModules.kitty
-          self.nixosModules.codex
+          (import ./codex/module.nix { inherit clientFor codexFor; })
           ./skydive/module.nix
         ];
-        codex = import ./codex/module.nix { inherit clientFor codexFor; };
         kitty = import ./kitty-theme/module.nix { themeFor = kittyThemeFor; };
         nushell = import ./nushell-theme/module.nix { themeFor = nushellThemeFor; };
         plymouth = ./plymouth-theme;

@@ -3,7 +3,6 @@ import json
 import os
 import socket
 import subprocess
-import sys
 import tempfile
 import unittest
 from collections.abc import Callable
@@ -11,7 +10,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
-from atowm_codex.client import child, local_argv, relay, run, target, tunnel
+from atowm_codex.client import child, local_argv, relay, run, tunnel
 from atowm_codex.hooks import AppServerHooks, Message, Reports
 from atowm_viewer import Target
 from websockets.asyncio.client import unix_connect
@@ -152,27 +151,6 @@ class Hooks(unittest.TestCase):
             reports.close()
             send.assert_called_with("failed")
 
-    def test_target(self) -> None:
-        with patch.dict(os.environ, ATOWM_SSH_DESTINATION=""):
-            self.assertIsNone(target())
-            os.environ.update(
-                ATOWM_SSH_DESTINATION="dev", ATOWM_SSH_PORT="2222", ATOWM_REMOTE_PATH="/a b"
-            )
-            self.assertEqual(target(), Target("dev", 2222, "/a b"))
-            for port in ("0", "65536", "-V"):
-                os.environ["ATOWM_SSH_PORT"] = port
-                with self.assertRaises(ValueError):
-                    target()
-
-
-# Run the packaged helper and real Codex proxy, replacing just SSH and systemd.
-BACKEND = """
-import os, runpy, subprocess
-assert 'ATOWM_TOKEN' not in os.environ
-subprocess.run = lambda *args, **kwargs: None
-runpy.run_path('codex/server.py', run_name='__main__')
-"""
-
 
 async def rpc(client: Connection, ident: int, method: str, **params: object) -> Message:
     await client.send(json.dumps(dict(id=ident, method=method, params=params)))
@@ -260,15 +238,18 @@ class SharedServer(unittest.IsolatedAsyncioTestCase):
 
     async def test_simultaneous_directories_and_stale_socket(self) -> None:
         def ssh(*, command: str) -> list[str]:
-            self.assertEqual(command, "atowm-codex-server")
-            return [sys.executable, "-c", BACKEND]
+            return ["sh", "-c", 'test -z "${ATOWM_TOKEN+x}" && ' + command]
 
         with (
             tempfile.TemporaryDirectory(dir="/tmp") as root,
-            patch.dict(os.environ, XDG_RUNTIME_DIR=root, ATOWM_TOKEN="private"),
+            patch.dict(os.environ, HOME=root, CODEX_HOME=root + "/.codex", ATOWM_TOKEN="private"),
             patch.object(Target, "ssh_args", side_effect=ssh),
         ):
-            endpoint = Path(root) / "atowm-codex/server.sock"
+            home = Path(root) / ".codex"
+            settings = home / "app-server-daemon/settings.json"
+            settings.parent.mkdir(parents=True)
+            settings.write_text('{"shutdownGraceSeconds":0,"updater":{"autoUpdateEnabled":false}}')
+            endpoint = home / "app-server-control/app-server-control.sock"
             endpoint.parent.mkdir(mode=0o700)
             with socket.socket(socket.AF_UNIX) as stale:
                 stale.bind(str(endpoint))
@@ -290,8 +271,20 @@ class SharedServer(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(result["cwd"], cwd)
                         return result["thread"]["id"]
 
-            async with child(["codex", "app-server", "--listen", f"unix://{endpoint}"]) as server:
-                a, b = await asyncio.gather(launch("one"), launch("two 'quoted'"))
+            daemon = ["codex", "app-server", "daemon"]
+            try:
+                a, b = await asyncio.gather(launch("one"), launch("two 'quoted' $HOME"))
                 self.assertNotEqual(a, b)
+                listener = endpoint.stat()
                 self.assertNotIn(await launch("third"), (a, b))
-                self.assertIsNone(server.returncode)
+                self.assertEqual(endpoint.stat().st_ino, listener.st_ino)
+                status = json.loads(subprocess.check_output([*daemon, "start"]))
+                self.assertEqual(status["status"], "alreadyRunning")
+                self.assertEqual(status["socketPath"], str(endpoint))
+                async with tunnel(Target("test", None, "")) as (cwd, _):
+                    self.assertEqual(cwd, root)
+                with self.assertRaises(OSError):
+                    async with tunnel(Target("test", None, root + "/missing")):
+                        self.fail("missing directory accepted")
+            finally:
+                subprocess.run([*daemon, "stop"], check=True)

@@ -2,7 +2,7 @@
 
 The desktop runs the Codex TUI in Kitty. Local projects use local Codex.
 For an SSH project, the app-server runs as your account on the other host.
-Use the same flake revision at both ends so the protocols match.
+The host needs a compatible Codex CLI and a POSIX shell on the SSH path.
 
 ## Desktop
 
@@ -34,41 +34,40 @@ prompted. Existing Codex configuration and hooks stay in place.
 
 ## SSH host
 
-On a NixOS host with SSH and a systemd user manager, enable just the server.
+Install Codex on the host and run `codex login` there. Verify the host key
+and check that `ssh dev codex app-server daemon --help` and
+`ssh dev codex app-server proxy --help` work with a key or unlocked agent.
+Linux and macOS hosts can use the regular Codex installation. The connector
+uses `sh` and absolute POSIX paths. It does not support Windows-native shells.
 
-```nix
-{
-  imports = [ atowm.nixosModules.codex ];
-  programs.atowm.codex.server.enable = true;
-}
-```
+On NixOS, use `environment.systemPackages = [ pkgs.codex ];` if your
+package set provides both commands. The host needs no ATOWM module,
+helper or systemd user service.
 
-Log in to the host, check that `atowm-codex-server` is on the noninteractive
-SSH path and run `codex login` there. Use a key or an unlocked agent and
-verify the host key before launching. In **Super+N** enter
-`ssh://dev/home/sam/project`, then choose **Codex** in the launcher.
-Omit the path for the remote home. The remote desktop package is optional.
-For a direct connection outside the desktop, run
+In **Super+N** enter `ssh://dev/home/sam/project`, then choose **Codex**
+in the launcher. Omit the path for the remote home. For a direct connection
+outside the desktop, run
 
 ```sh
 ATOWM_SSH_DESTINATION=dev ATOWM_REMOTE_PATH='/home/sam/project' atowm-codex
 ```
 
-`ATOWM_SSH_PORT` is optional. SSH aliases and jump hosts work. The helper
-resolves the project directory separately for each connection. The TUI
-receives that absolute path with `--cd`. Avoid supplying a second directory
-or remote address. To override the pinned CLI, set
-`programs.atowm.codex.package` on both machines to a compatible package
-supporting Unix transport, `app-server proxy` and `--no-daemon`.
+`ATOWM_SSH_PORT` is optional. SSH aliases and jump hosts work. Each SSH
+connection runs `codex app-server daemon start` in the login directory.
+Codex starts or reuses its daemon for that account and `CODEX_HOME`. Each
+client resolves its own project directory and passes it to the local TUI
+with `--cd`. Avoid supplying a second directory or remote address.
+`codex app-server proxy` connects each client to the daemon over SSH stdio.
+ATOWM opens no TCP listener and keeps the workspace token on the desktop.
 
-Concurrent logins start the same `atowm-codex.service` through systemd.
-Each client attaches via its own SSH stdio proxy. The private runtime
-socket has no network listener. The workspace token stays on the desktop.
-The service uses the user manager's environment, so configure tools and
-credentials there or in Codex. The service stays available after the last
-window closes until the user manager exits or you run
-`systemctl --user stop atowm-codex`. That stops all attached clients.
-Inspect startup failures with `journalctl --user -u atowm-codex`.
+The daemon inherits its startup environment and may also serve other Codex
+clients. Closing a window disconnects its proxy and leaves the daemon running.
+Use `codex app-server daemon version` on the host to inspect it.
+`codex app-server daemon stop` affects **every attached client**. Codex
+manages its own runtime and may install or update a copy under `CODEX_HOME`.
+The [native daemon interface](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/app-server-daemon/README.md)
+is experimental. Use compatible CLI versions at both ends. The NixOS option
+`programs.atowm.codex.package` overrides the pinned CLI.
 
 ## Reporting and history
 
@@ -97,5 +96,5 @@ boundaries.
 
 Run `nix build .#checks.aarch64-linux.codex` (or substitute your Linux
 system) to exercise the packaged CLI, hook composition and two simultaneous
-clients against a real app-server. The test replaces SSH and systemd startup
-and requires no model credentials.
+clients against a real daemon and proxies. The test substitutes a local
+shell for SSH, uses an isolated Codex home and requires no model credentials.

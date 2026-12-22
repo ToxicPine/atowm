@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import shlex
 import signal
 import socket
 import sys
@@ -38,28 +39,10 @@ async def child(
                 await proc.wait()
 
 
-def target() -> Target | None:
-    dest = os.getenv("ATOWM_SSH_DESTINATION")
-    if not dest:
-        return None
-    port = os.getenv("ATOWM_SSH_PORT")
-    path = os.getenv("ATOWM_REMOTE_PATH", "")
-    if (
-        dest.startswith("-")
-        or not dest.isprintable()
-        or (path and (not path.startswith("/") or not path.isprintable()))
-    ):
-        raise ValueError("Expected an SSH destination and absolute remote directory")
-    if port and (not port.isdecimal() or not 0 < int(port) < 65536):
-        raise ValueError("Invalid SSH port")
-    return Target(dest, int(port) if port else None, path)
-
-
 @asynccontextmanager
 async def tunnel(host: Target) -> AsyncIterator[tuple[str, socket.socket]]:
-    # The remote helper replies with the resolved cwd, then execs Codex's byte
-    # proxy. No TCP listener, SSH forwarding permissions or remote token needed.
-    argv = host.ssh_args(command="atowm-codex-server")
+    script = Path(__file__).with_name("connect.sh").read_text()
+    argv = host.ssh_args(command="sh -c " + shlex.quote(script))
     local, peer = socket.socketpair()
     with local, peer:
         async with child(argv, peer=peer.fileno(), env=ssh_environment()):
@@ -68,16 +51,14 @@ async def tunnel(host: Target) -> AsyncIterator[tuple[str, socket.socket]]:
             line = b""
             async with asyncio.timeout(30):
                 # Send path data on stdin so it never passes through a login shell.
-                await asyncio.get_running_loop().sock_sendall(
-                    local, json.dumps(host.path).encode() + b"\n"
-                )
+                await asyncio.get_running_loop().sock_sendall(local, host.path.encode() + b"\n")
                 while not line.endswith(b"\n"):
                     part = await asyncio.get_running_loop().sock_recv(local, 8192)
                     if not part or len(line) + len(part) > 32768:
                         raise OSError("Could not start the Codex SSH backend")
                     line += part
-            cwd = json.loads(line)
-            if not isinstance(cwd, str) or not cwd.startswith("/") or not cwd.isprintable():
+            cwd = line[:-1].decode()
+            if not cwd.startswith("/") or not cwd.isprintable():
                 raise ValueError("Invalid SSH working directory")
             yield cwd, local
 
@@ -193,7 +174,7 @@ async def run(host: Target | None) -> int:
 
 def main() -> None:
     try:
-        host = target()
+        host = Target.from_environment()
         if not host and not (os.getenv("ATOWM_SOCKET") and os.getenv("ATOWM_TOKEN")):
             os.execvp("codex", ["codex", *sys.argv[1:]])
         sys.exit(asyncio.run(run(host)))
