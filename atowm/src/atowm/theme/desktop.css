@@ -98,6 +98,20 @@ button.grip, button.grip:hover, button.grip:active {
   margin: 6px;
   background: alpha(@reflection, .14);
 }
+/* The focused application's menus start where the labels above them do, and
+ * their titles are as tall as the buttons. */
+.menuRow { padding: 0 5px; }
+.menuRow.compact { padding: 0 2px; }
+.menuRow menubar { background: transparent; }
+.menuRow menubar > menuitem {
+  min-height: 0;
+  margin: 3px 0;
+  padding: 0 8px;
+  border: none;
+  color: @steelText;
+}
+.menuRow menubar > menuitem:first-child { font-weight: 700; }
+.menuRow menubar > menuitem:hover { background: @selection; }
 .topbar .links > box, .topbar .statusItem, .topbar .battery {
   min-width: 0;
   padding: 0 3px;

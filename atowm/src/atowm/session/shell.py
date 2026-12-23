@@ -6,6 +6,7 @@ import fcntl
 import secrets
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -42,6 +43,7 @@ from atowm.settings import Settings
 from atowm.status.capture import Source
 from atowm.status.controls import Controls
 from atowm.status.keyboard import KeyboardPicker
+from atowm.status.menubar import MenuBar
 from atowm.status.network import Connection
 from atowm.status.power import PowerMode
 from atowm.status.state import SystemState
@@ -134,6 +136,9 @@ class Shell:
         )
         self.focused_monitor: Gdk.Monitor | None = None
         self.notifications = Notifications(self, settings.notifications)
+        self.menus = MenuBar(
+            environment.runtime, self.notifications.error, permanent=sys.platform == "darwin"
+        )
         self.bars = TopBars(
             self.catalogue,
             self.system,
@@ -141,6 +146,7 @@ class Shell:
             self.action,
             self.items,
             options=settings.bar,
+            menus=self.menus,
             keys=keys,
         )
         display = environment.applications.get("WAYLAND_DISPLAY", "wayland-0")
@@ -265,6 +271,7 @@ class Shell:
 
     def event(self, event: sway.Event) -> None:
         change = event.get("change")
+        self.menus.event(event)
         if "input" in event:
             if event["input"].get("type") == "keyboard":
                 self.system.schedule(self.system.keyboard.refresh)
@@ -877,6 +884,7 @@ class Shell:
         self.local_apps.stop()
         self.ssh.stop()
         self.bars.stop()
+        self.menus.stop()
         for item in self.items.values():
             item.stop()
         self.activity.stop()

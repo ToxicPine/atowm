@@ -47,6 +47,14 @@ def topbar(widget: Gtk.Widget, cr: cairo.Context) -> None:
     fill(cr, "shadow", 0, BAR_HEIGHT - 1, width, 1)
 
 
+def menu_row(widget: Gtk.Widget, cr: cairo.Context) -> None:
+    """Carry the strip's dark lower edge on, below its engraved line."""
+    width = widget.get_allocated_width()
+    fill(cr, "steelDeep", 0, 0, width, BAR_HEIGHT)
+    fill(cr, "steelEdge", 0, BAR_HEIGHT - 2, width, 1)
+    fill(cr, "shadow", 0, BAR_HEIGHT - 1, width, 1)
+
+
 def rail(widget: Gtk.Widget, cr: cairo.Context) -> None:
     w, h = widget.get_allocated_width(), widget.get_allocated_height()
     _, top, right, bottom = cr.clip_extents()
