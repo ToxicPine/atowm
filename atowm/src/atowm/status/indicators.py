@@ -133,11 +133,14 @@ class Lamp(glyphs.Icon):
             for width, opacity in ((9, 0.045), (5, 0.12), (3, 0.21)):
                 cr.set_source_rgba(*color, opacity * level)
                 cr.mask_surface(self.glyph.mask(bounds, width))
-        cr.set_source_rgb(*(a + (b - a) * level for a, b in zip(rgb("iconMuted"), color, strict=True)))
-        cr.mask_surface(self.glyph.mask(bounds))
-        cr.translate(bounds.width / 2, bounds.height / 2)
-        if self.source == Source.SCREEN:
-            cr.arc(0, -0.5, 2.2, 0, tau)
-            cr.fill()
-        elif self.off:
-            glyphs.draw_status_slash(cr)
+        with glyphs.marked(cr):
+            cr.set_source_rgb(
+                *(a + (b - a) * level for a, b in zip(rgb("iconMuted"), color, strict=True))
+            )
+            cr.mask_surface(self.glyph.mask(bounds))
+            cr.translate(bounds.width / 2, bounds.height / 2)
+            if self.source == Source.SCREEN:
+                cr.arc(0, -0.5, 2.2, 0, tau)
+                cr.fill()
+            elif self.off:
+                glyphs.draw_status_slash(cr)

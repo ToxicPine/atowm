@@ -5,10 +5,9 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from math import ceil, tau
+from math import ceil
 
 import cairo
-from atowm_common.colors import rgb
 
 from atowm.keybindings import DEFAULTS, Keybindings
 from atowm.model import Catalogue
@@ -111,19 +110,13 @@ class Bell(glyphs.Icon):
         self.queue_draw()
 
     def render(self, cr: cairo.Context, bounds: glyphs.IconSize) -> None:
-        super().render(cr, bounds)
-        if not (self.quiet or self.unread):
-            return
-        cr.translate(bounds.width / 2, bounds.height / 2)
-        if self.quiet:
-            glyphs.draw_status_slash(cr)
-        if self.unread:
-            cr.set_source_rgb(*rgb("primaryShade"))
-            cr.arc(5, -5, 4.2, 0, tau)
-            cr.fill()
-            cr.set_source_rgb(*rgb("primaryHighlight"))
-            cr.arc(5, -5, 2.8, 0, tau)
-            cr.fill()
+        with glyphs.marked(cr):
+            super().render(cr, bounds)
+            cr.translate(bounds.width / 2, bounds.height / 2)
+            if self.quiet:
+                glyphs.draw_status_slash(cr)
+            if self.unread:
+                glyphs.draw_status_dot(cr)
 
 
 def add_sections(row: Gtk.Box, *sections: Gtk.Widget | None) -> None:
