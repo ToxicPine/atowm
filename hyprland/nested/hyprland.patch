@@ -1,0 +1,90 @@
+--- a/src/Compositor.cpp
++++ b/src/Compositor.cpp
+@@ -209,7 +209,8 @@
+     std::mt19937                    engine(dev());
+     std::uniform_int_distribution<> distribution(0, INT32_MAX);
+ 
+-    m_instanceSignature = std::format("{}_{}_{}", GIT_COMMIT_HASH, std::time(nullptr), distribution(engine));
++    // The window's own runtime directory leaves less room for the path of a socket.
++    m_instanceSignature = std::format("{:.8}_{}_{}", GIT_COMMIT_HASH, std::time(nullptr), distribution(engine));
+ 
+     setenv("HYPRLAND_INSTANCE_SIGNATURE", m_instanceSignature.c_str(), true);
+ 
+@@ -317,11 +318,9 @@
+     option.backendType        = Aquamarine::eBackendType::AQ_BACKEND_HEADLESS;
+     option.backendRequestMode = Aquamarine::eBackendRequestMode::AQ_BACKEND_REQUEST_MANDATORY;
+     implementations.emplace_back(option);
+-    option.backendType        = Aquamarine::eBackendType::AQ_BACKEND_DRM;
+-    option.backendRequestMode = Aquamarine::eBackendRequestMode::AQ_BACKEND_REQUEST_IF_AVAILABLE;
+-    implementations.emplace_back(option);
++    // Only ever a window: the seat and its displays belong to the host.
+     option.backendType        = Aquamarine::eBackendType::AQ_BACKEND_WAYLAND;
+-    option.backendRequestMode = Aquamarine::eBackendRequestMode::AQ_BACKEND_REQUEST_FALLBACK;
++    option.backendRequestMode = Aquamarine::eBackendRequestMode::AQ_BACKEND_REQUEST_MANDATORY;
+     implementations.emplace_back(option);
+ 
+     m_aqBackend = CBackend::create(implementations, options);
+--- a/src/devices/IKeyboard.cpp
++++ b/src/devices/IKeyboard.cpp
+@@ -84,7 +84,10 @@
+     Log::logger->log(Log::DEBUG, "Attempting to create a keymap for layout {} with variant {} (rules: {}, model: {}, options: {})", rules.layout, rules.variant, rules.rules,
+                      rules.model, rules.options);
+ 
+-    if (!m_xkbFilePath.empty()) {
++    if (const auto HOST = aq(); HOST && !HOST->keymap.empty())
++        m_xkbKeymap = xkb_keymap_new_from_string(CONTEXT, HOST->keymap.c_str(), XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS);
++
++    if (!m_xkbKeymap && !m_xkbFilePath.empty()) {
+         auto path = absolutePath(m_xkbFilePath, Config::mgr()->currentConfigPath());
+ 
+         if (FILE* const KEYMAPFILE = fopen(path.c_str(), "r"); !KEYMAPFILE)
+--- a/src/devices/Keyboard.cpp
++++ b/src/devices/Keyboard.cpp
+@@ -41,7 +41,22 @@
+             updateXkbStateWithKey(event.key + 8, event.pressed);
+     });
+ 
+-    m_listeners.modifiers = keeb->events.modifiers.listen([this] {
++    m_listeners.keymap = keeb->events.keymap.listen([this] {
++        // A new keyboard gets its keymap with the rest of its configuration.
++        if (!m_xkbKeymap)
++            return;
++        const auto RULES = m_currentRules;
++        setKeymap(RULES);
++        m_keyboardEvents.keymap.emit(SKeymapEvent{});
++    });
++
++    m_listeners.modifiers = keeb->events.modifiers.listen([this](const Aquamarine::IKeyboard::SModifiersEvent& event) {
++        if (const auto HOST = aq(); HOST && !HOST->keymap.empty()) {
++            // The host also switches layouts.
++            updateModifiers(event.depressed, event.latched, event.locked, event.group);
++            return;
++        }
++
+         updateModifiersState();
+ 
+         m_keyboardEvents.modifiers.emit(SModifiersEvent{
+--- a/src/devices/Keyboard.hpp
++++ b/src/devices/Keyboard.hpp
+@@ -17,6 +17,7 @@
+     struct {
+         CHyprSignalListener destroy;
+         CHyprSignalListener key;
++        CHyprSignalListener keymap;
+         CHyprSignalListener modifiers;
+     } m_listeners;
+ };
+\ No newline at end of file
+--- a/src/helpers/Monitor.cpp
++++ b/src/helpers/Monitor.cpp
+@@ -1401,6 +1401,10 @@
+     if (!m_enabled)
+         return 1;
+ 
++    // A host knows the scale. The size of its window says nothing about density.
++    if (m_output->scale > 0)
++        return m_output->scale;
++
+     static constexpr double MMPERINCH = 25.4;
+ 
+     const auto              DIAGONALPX = sqrt(pow(m_pixelSize.x, 2) + pow(m_pixelSize.y, 2));

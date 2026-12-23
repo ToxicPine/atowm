@@ -1,0 +1,490 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -35,7 +35,8 @@
+   gbm
+   libudev
+   libdisplay-info
+-  hwdata)
++  hwdata
++  libdecor-0)
+ 
+ configure_file(aquamarine.pc.in aquamarine.pc @ONLY)
+ 
+@@ -110,6 +111,8 @@
+ 
+ protocolnew("stable/xdg-shell" "xdg-shell" false)
+ protocolnew("stable/linux-dmabuf" "linux-dmabuf-v1" false)
++protocolnew("stable/viewporter" "viewporter" false)
++protocolnew("staging/fractional-scale" "fractional-scale-v1" false)
+ 
+ # Generate hwdata info
+ pkg_get_variable(HWDATA_DIR hwdata pkgdatadir)
+--- a/include/aquamarine/backend/Wayland.hpp
++++ b/include/aquamarine/backend/Wayland.hpp
+@@ -9,13 +9,20 @@
+ #include <wayland.hpp>
+ #include <xdg-shell.hpp>
+ #include <linux-dmabuf-v1.hpp>
++#include <memory>
++#include <set>
+ #include <tuple>
+ 
++class CCWpFractionalScaleManagerV1;
++class CCWpViewport;
++class CCWpViewporter;
++
+ namespace Aquamarine {
+     class CBackend;
+     class CWaylandBackend;
+     class CWaylandOutput;
+     class CWaylandPointer;
++    class CHostWindow;
+ 
+     typedef std::function<void(void)> FIdleCallback;
+ 
+@@ -51,6 +58,7 @@
+         virtual bool                                                      destroy();
+         virtual std::vector<SDRMFormat>                                   getRenderFormats();
+         virtual bool                                                      pendingPageFlip();
++        virtual void                                                      toggleFullscreen();
+ 
+         Hyprutils::Memory::CWeakPointer<CWaylandOutput>                   self;
+ 
+@@ -63,6 +71,8 @@
+ 
+         void                                              sendFrameAndSetCallback();
+         void                                              onFrameDone();
++        void                                              onResize();
++        void                                              announceSize();
+         void                                              onEnter(Hyprutils::Memory::CSharedPointer<CCWlPointer> pointer, uint32_t serial);
+ 
+         // frame loop
+@@ -84,11 +94,14 @@
+ 
+         struct {
+             Hyprutils::Memory::CSharedPointer<CCWlSurface>   surface;
+-            Hyprutils::Memory::CSharedPointer<CCXdgSurface>  xdgSurface;
+-            Hyprutils::Memory::CSharedPointer<CCXdgToplevel> xdgToplevel;
+             Hyprutils::Memory::CSharedPointer<CCWlCallback>  frameCallback;
++            Hyprutils::Memory::CSharedPointer<CCWpViewport>  cursorViewport;
++            std::shared_ptr<CHostWindow>                     window;
++            bool                                             announced = false, resized = false;
+         } waylandState;
+ 
++        Hyprutils::Memory::CSharedPointer<std::function<void(void)>> frameIdle;
++
+         friend class CWaylandBackend;
+         friend class CWaylandPointer;
+     };
+@@ -104,7 +117,8 @@
+         Hyprutils::Memory::CWeakPointer<CWaylandBackend> backend;
+ 
+       private:
+-        const std::string name = "wl_keyboard";
++        const std::string  name = "wl_keyboard";
++        std::set<uint32_t> pressed;
+     };
+ 
+     class CWaylandPointer : public IPointer {
+@@ -175,6 +189,8 @@
+             Hyprutils::Memory::CSharedPointer<CCWlShm>                    shm;
+             Hyprutils::Memory::CSharedPointer<CCXdgWmBase>                xdg;
+             Hyprutils::Memory::CSharedPointer<CCWlCompositor>             compositor;
++            Hyprutils::Memory::CSharedPointer<CCWpViewporter>             viewporter;
++            Hyprutils::Memory::CSharedPointer<CCWpFractionalScaleManagerV1> scales;
+             Hyprutils::Memory::CSharedPointer<CCZwpLinuxDmabufV1>         dmabuf;
+             Hyprutils::Memory::CSharedPointer<CCZwpLinuxDmabufFeedbackV1> dmabufFeedback;
+ 
+--- a/include/aquamarine/input/Input.hpp
++++ b/include/aquamarine/input/Input.hpp
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include <string>
+ #include <hyprutils/signal/Signal.hpp>
+ #include <hyprutils/math/Vector2D.hpp>
+ 
+@@ -18,6 +19,9 @@
+         virtual const std::string& getName() = 0;
+         virtual void               updateLEDs(uint32_t leds);
+ 
++        // The host's layouts, when it is the one that manages them.
++        std::string keymap;
++
+         struct SKeyEvent {
+             uint32_t timeMs  = 0;
+             uint32_t key     = 0;
+@@ -32,6 +36,7 @@
+             Hyprutils::Signal::CSignalT<>                destroy;
+             Hyprutils::Signal::CSignalT<SKeyEvent>       key;
+             Hyprutils::Signal::CSignalT<SModifiersEvent> modifiers;
++            Hyprutils::Signal::CSignalT<>                keymap;
+         } events;
+     };
+ 
+--- a/include/aquamarine/output/Output.hpp
++++ b/include/aquamarine/output/Output.hpp
+@@ -172,10 +172,12 @@
+         virtual size_t                                                    getDeGammaSize();
+         virtual bool                                                      destroy(); // not all backends allow this!!!
+         virtual bool                                                      pendingPageFlip() = 0;
++        virtual void                                                      toggleFullscreen() {} // only a window on a host has this
+ 
+         std::string                                                       name, description, make, model, serial;
+         SParsedEDID                                                       parsedEDID;
+         Hyprutils::Math::Vector2D                                         physicalSize;
++        float                                                             scale = 0; // set by a host
+         bool                                                              enabled    = false;
+         bool                                                              nonDesktop = false;
+         eSubpixelMode                                                     subpixel   = AQ_SUBPIXEL_NONE;
+--- a/src/allocator/GBM.cpp
++++ b/src/allocator/GBM.cpp
+@@ -260,7 +260,8 @@
+     }
+ 
+     events.destroy.emit();
+-    if (bo) {
++    // The compositor can hold on to a buffer for longer than to the device it is on.
++    if (bo && allocator) {
+         if (gboMapping)
+             gbm_bo_unmap(bo, gboMapping); // FIXME: is it needed before destroy?
+         gbm_bo_destroy(bo);
+--- a/src/backend/Wayland.cpp
++++ b/src/backend/Wayland.cpp
+@@ -4,6 +4,9 @@
+ #include <xdg-shell.hpp>
+ #include "Shared.hpp"
+ #include "FormatUtils.hpp"
++#include "HostWindow.hpp"
++#include <fractional-scale-v1.hpp>
++#include <viewporter.hpp>
+ #include <cstring>
+ #include <xf86drm.h>
+ #include <gbm.h>
+@@ -97,15 +100,20 @@
+ 
+         if (NAME == "wl_seat") {
+             TRACE(backend->log(AQ_LOG_TRACE, std::format("  > binding to global: {} (version {}) with id {}", name, 9, id)));
+-            waylandState.seat = makeShared<CCWlSeat>((wl_proxy*)wl_registry_bind((wl_registry*)waylandState.registry->resource(), id, &wl_seat_interface, 9));
++            waylandState.seat = makeShared<CCWlSeat>((wl_proxy*)wl_registry_bind((wl_registry*)waylandState.registry->resource(), id, &wl_seat_interface, std::min(version, 9u)));
+             initSeat();
+         } else if (NAME == "xdg_wm_base") {
+             TRACE(backend->log(AQ_LOG_TRACE, std::format("  > binding to global: {} (version {}) with id {}", name, 6, id)));
+-            waylandState.xdg = makeShared<CCXdgWmBase>((wl_proxy*)wl_registry_bind((wl_registry*)waylandState.registry->resource(), id, &xdg_wm_base_interface, 6));
++            waylandState.xdg = makeShared<CCXdgWmBase>((wl_proxy*)wl_registry_bind((wl_registry*)waylandState.registry->resource(), id, &xdg_wm_base_interface, std::min(version, 6u)));
+             initShell();
+         } else if (NAME == "wl_compositor") {
+             TRACE(backend->log(AQ_LOG_TRACE, std::format("  > binding to global: {} (version {}) with id {}", name, 6, id)));
+-            waylandState.compositor = makeShared<CCWlCompositor>((wl_proxy*)wl_registry_bind((wl_registry*)waylandState.registry->resource(), id, &wl_compositor_interface, 6));
++            waylandState.compositor = makeShared<CCWlCompositor>((wl_proxy*)wl_registry_bind((wl_registry*)waylandState.registry->resource(), id, &wl_compositor_interface, std::min(version, 6u)));
++        } else if (NAME == "wp_viewporter") {
++            waylandState.viewporter = makeShared<CCWpViewporter>((wl_proxy*)wl_registry_bind((wl_registry*)waylandState.registry->resource(), id, &wp_viewporter_interface, 1));
++        } else if (NAME == "wp_fractional_scale_manager_v1") {
++            waylandState.scales = makeShared<CCWpFractionalScaleManagerV1>(
++                (wl_proxy*)wl_registry_bind((wl_registry*)waylandState.registry->resource(), id, &wp_fractional_scale_manager_v1_interface, 1));
+         } else if (NAME == "wl_shm") {
+             TRACE(backend->log(AQ_LOG_TRACE, std::format("  > binding to global: {} (version {}) with id {}", name, 1, id)));
+             waylandState.shm = makeShared<CCWlShm>((wl_proxy*)wl_registry_bind((wl_registry*)waylandState.registry->resource(), id, &wl_shm_interface, 1));
+@@ -123,7 +131,7 @@
+ 
+     wl_display_roundtrip(waylandState.display);
+ 
+-    if (!waylandState.xdg || !waylandState.compositor || !waylandState.seat || !waylandState.dmabuf || waylandState.dmabufFailed || !waylandState.shm) {
++    if (!waylandState.xdg || !waylandState.compositor || !waylandState.seat || !waylandState.dmabuf || waylandState.dmabufFailed || !waylandState.shm || !waylandState.viewporter) {
+         backend->log(AQ_LOG_ERROR, "Wayland backend cannot start: Missing protocols");
+         return false;
+     }
+@@ -149,7 +157,6 @@
+     o->self = o;
+     if (backend->ready)
+         o->swapchain = CSwapchain::create(backend->primaryAllocator, self.lock());
+-    idleCallbacks.emplace_back([this, o]() { backend->events.newOutput.emit(SP<IOutput>(o)); });
+     return true;
+ }
+ 
+@@ -175,12 +182,21 @@
+         wl_display_flush(waylandState.display);
+     } while (ret > 0);
+ 
++    if (wl_display_get_error(waylandState.display)) {
++        // The host is gone, and its windows with it.
++        for (auto const& o : std::vector(outputs))
++            o->destroy();
++        return false;
++    }
++
+     // dispatch frames
+     if (backend->ready) {
+-        for (auto const& f : idleCallbacks) {
+-            f();
++        // A callback can add another.
++        while (!idleCallbacks.empty()) {
++            const auto CALLBACKS = std::exchange(idleCallbacks, {});
++            for (auto const& f : CALLBACKS)
++                f();
+         }
+-        idleCallbacks.clear();
+     }
+ 
+     return true;
+@@ -211,7 +227,31 @@
+ 
+     backend->backend->log(AQ_LOG_DEBUG, "New wayland keyboard wl_keyboard");
+ 
++    keyboard->setKeymap([this](CCWlKeyboard* r, wl_keyboard_keymap_format format, int32_t fd, uint32_t size) {
++        keymap.clear();
++        if (format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 && size > 0) {
++            void* text = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
++            if (text != MAP_FAILED) {
++                keymap.assign((const char*)text, strnlen((const char*)text, size));
++                munmap(text, size);
++            }
++        }
++        close(fd);
++        events.keymap.emit();
++    });
++
++    keyboard->setLeave([this](CCWlKeyboard* r, uint32_t serial, wl_proxy* surface) {
++        // Later releases go to another window.
++        for (const auto KEY : std::exchange(pressed, {}))
++            events.key.emit(SKeyEvent{.timeMs = 0, .key = KEY, .pressed = false});
++    });
++
+     keyboard->setKey([this](CCWlKeyboard* r, uint32_t serial, uint32_t timeMs, uint32_t key, wl_keyboard_key_state state) {
++        if (state == WL_KEYBOARD_KEY_STATE_PRESSED)
++            pressed.insert(key);
++        else if (!pressed.erase(key))
++            return;
++
+         events.key.emit(SKeyEvent{
+             .timeMs  = timeMs,
+             .key     = key,
+@@ -244,16 +284,13 @@
+     backend->backend->log(AQ_LOG_DEBUG, "New wayland pointer wl_pointer");
+ 
+     pointer->setMotion([this](CCWlPointer* r, uint32_t serial, wl_fixed_t x, wl_fixed_t y) {
+-        const auto STATE = backend->focusedOutput->state->state();
+-
+-        if (!backend->focusedOutput || (!STATE.mode && !STATE.customMode))
++        // The frame around the window has the pointer otherwise.
++        if (!backend->focusedOutput)
+             return;
+ 
+-        const Vector2D size = STATE.customMode ? STATE.customMode->pixelSize : STATE.mode->pixelSize;
++        Vector2D local = {wl_fixed_to_double(x), wl_fixed_to_double(y)};
++        local          = local / backend->focusedOutput->waylandState.window->size();
+ 
+-        Vector2D       local = {wl_fixed_to_double(x), wl_fixed_to_double(y)};
+-        local                = local / size;
+-
+         timespec now;
+         clock_gettime(CLOCK_MONOTONIC, &now);
+ 
+@@ -283,10 +320,15 @@
+                 continue;
+ 
+             o->cursorState.serial = 0;
++            if (backend->focusedOutput == o)
++                backend->focusedOutput.reset();
+         }
+     });
+ 
+     pointer->setButton([this](CCWlPointer* r, uint32_t serial, uint32_t timeMs, uint32_t button, wl_pointer_button_state state) {
++        if (!backend->focusedOutput)
++            return;
++
+         events.button.emit(SButtonEvent{
+             .timeMs  = timeMs,
+             .button  = button,
+@@ -295,6 +337,9 @@
+     });
+ 
+     pointer->setAxis([this](CCWlPointer* r, uint32_t timeMs, wl_pointer_axis axis, wl_fixed_t value) {
++        if (!backend->focusedOutput)
++            return;
++
+         events.axis.emit(SAxisEvent{
+             .timeMs = timeMs,
+             .axis   = axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL ? AQ_POINTER_AXIS_HORIZONTAL : AQ_POINTER_AXIS_VERTICAL,
+@@ -467,62 +512,24 @@
+         return;
+     }
+ 
+-    waylandState.xdgSurface = makeShared<CCXdgSurface>(backend->waylandState.xdg->sendGetXdgSurface(waylandState.surface->resource()));
++    waylandState.window = std::make_shared<CHostWindow>(backend->waylandState.display, (wl_surface*)waylandState.surface->resource(), backend->waylandState.viewporter,
++                                                        backend->waylandState.scales);
++    if (!backend->waylandState.scales)
++        waylandState.surface->setPreferredBufferScale([this](CCWlSurface* r, int32_t scale) { waylandState.window->setScale(scale * 120); });
++    waylandState.window->onResize = [this]() { onResize(); };
++    waylandState.window->onClose  = [this]() { destroy(); };
+ 
+-    if (!waylandState.xdgSurface->resource()) {
+-        backend->backend->log(AQ_LOG_ERROR, std::format("Output {} failed: no xdgSurface given. Errno: {}", name, errno));
+-        return;
+-    }
++    frameIdle = makeShared<std::function<void(void)>>([this]() { sendFrameAndSetCallback(); });
+ 
+-    waylandState.xdgSurface->setConfigure([this](CCXdgSurface* r, uint32_t serial) {
+-        backend->backend->log(AQ_LOG_DEBUG, std::format("Output {}: configure surface with {}", name, serial));
+-        r->sendAckConfigure(serial);
+-    });
+-
+-    waylandState.xdgToplevel = makeShared<CCXdgToplevel>(waylandState.xdgSurface->sendGetToplevel());
+-
+-    if (!waylandState.xdgToplevel->resource()) {
+-        backend->backend->log(AQ_LOG_ERROR, std::format("Output {} failed: no xdgToplevel given. Errno: {}", name, errno));
+-        return;
+-    }
+-
+-    waylandState.xdgToplevel->setWmCapabilities(
+-        [this](CCXdgToplevel* r, wl_array* arr) { backend->backend->log(AQ_LOG_DEBUG, std::format("Output {}: wm_capabilities received", name)); });
+-
+-    waylandState.xdgToplevel->setConfigure([this](CCXdgToplevel* r, int32_t w, int32_t h, wl_array* arr) {
+-        backend->backend->log(AQ_LOG_DEBUG, std::format("Output {}: configure toplevel with {}x{}", name, w, h));
+-        if (w == 0 || h == 0) {
+-            backend->backend->log(AQ_LOG_DEBUG, std::format("Output {}: w/h is 0, sending default hardcoded 1280x720", name));
+-            w = 1280;
+-            h = 720;
+-        }
+-        events.state.emit(SStateEvent{.size = {w, h}});
+-        sendFrameAndSetCallback();
+-    });
+-
+-    waylandState.xdgToplevel->setClose([this](CCXdgToplevel* r) { destroy(); });
+-
+-    waylandState.xdgToplevel->sendSetTitle(std::format("aquamarine - {}", name).c_str());
+-    waylandState.xdgToplevel->sendSetAppId("aquamarine");
+-
+-    auto inputRegion = makeShared<CCWlRegion>(backend->waylandState.compositor->sendCreateRegion());
+-    inputRegion->sendAdd(0, 0, INT32_MAX, INT32_MAX);
+-
+-    waylandState.surface->sendSetInputRegion(inputRegion.get());
+-    waylandState.surface->sendAttach(nullptr, 0, 0);
+-    waylandState.surface->sendCommit();
+-
+-    inputRegion->sendDestroy();
+-
+     backend->backend->log(AQ_LOG_DEBUG, std::format("Output {}: initialized", name));
+ }
+ 
+ Aquamarine::CWaylandOutput::~CWaylandOutput() {
+     events.destroy.emit();
+-    if (waylandState.xdgToplevel)
+-        waylandState.xdgToplevel->sendDestroy();
+-    if (waylandState.xdgSurface)
+-        waylandState.xdgSurface->sendDestroy();
++    // The compositor can hold on to its outputs for longer than to the backend.
++    if (backend && backend->backend)
++        backend->backend->removeIdleEvent(frameIdle);
++    waylandState.window.reset();
+     if (waylandState.surface)
+         waylandState.surface->sendDestroy();
+ }
+@@ -539,6 +546,8 @@
+ }
+ 
+ bool Aquamarine::CWaylandOutput::destroy() {
++    if (backend->focusedOutput == self)
++        backend->focusedOutput.reset();
+     events.destroy.emit();
+     waylandState.surface->sendAttach(nullptr, 0, 0);
+     waylandState.surface->sendCommit();
+@@ -547,6 +556,34 @@
+     return true;
+ }
+ 
++void Aquamarine::CWaylandOutput::toggleFullscreen() {
++    waylandState.window->toggleFullscreen();
++    wl_display_flush(backend->waylandState.display);
++}
++
++void Aquamarine::CWaylandOutput::onResize() {
++    if (!waylandState.announced) {
++        // The output exists once the host has given it a size.
++        waylandState.announced = true;
++        scale                  = waylandState.window->scale();
++        modes                  = {makeShared<SOutputMode>(SOutputMode{.pixelSize = waylandState.window->pixels(), .refreshRate = 60000, .preferred = true})};
++        backend->idleCallbacks.emplace_back([o = self.lock()]() {
++            o->backend->backend->events.newOutput.emit(SP<IOutput>(o));
++            o->announceSize();
++        });
++    } else if (waylandState.frameCallback)
++        waylandState.resized = true; // follow a live resize at the host's pace
++    else
++        announceSize();
++}
++
++void Aquamarine::CWaylandOutput::announceSize() {
++    waylandState.resized = false;
++    scale                = waylandState.window->scale();
++    events.state.emit(SStateEvent{.size = waylandState.window->pixels()});
++    sendFrameAndSetCallback();
++}
++
+ bool Aquamarine::CWaylandOutput::test() {
+     return true; // TODO:
+ }
+@@ -607,6 +644,7 @@
+     waylandState.surface->sendAttach(wlBuffer->waylandState.buffer.get(), 0, 0);
+     waylandState.surface->sendDamageBuffer(0, 0, INT32_MAX, INT32_MAX);
+     waylandState.surface->sendCommit();
++    wl_display_flush(backend->waylandState.display);
+ 
+     readyForFrameCallback = true;
+ 
+@@ -652,6 +690,8 @@
+     waylandState.frameCallback->setDone([this](CCWlCallback* r, uint32_t ms) { onFrameDone(); });
+ 
+     waylandState.surface->sendCommit();
++    // Frames also start while nothing else reads from or writes to the host.
++    wl_display_flush(backend->waylandState.display);
+ }
+ 
+ void Aquamarine::CWaylandOutput::onFrameDone() {
+@@ -659,6 +699,9 @@
+     readyForFrameCallback = false;
+     events.present.emit(IOutput::SPresentEvent{.presented = true});
+ 
++    if (waylandState.resized)
++        announceSize();
++
+     // FIXME: this is wrong, but otherwise we get bugs.
+     // thanks @phonetic112
+     scheduleFrame(AQ_SCHEDULE_NEEDS_FRAME);
+@@ -741,6 +784,12 @@
+         return false;
+     }
+ 
++    if (!waylandState.cursorViewport)
++        waylandState.cursorViewport =
++            makeShared<CCWpViewport>(backend->waylandState.viewporter->sendGetViewport(cursorState.cursorSurface->resource()));
++    const auto SIZE = (buffer->size / scale).round();
++    waylandState.cursorViewport->sendSetDestination(std::max(SIZE.x, 1.0), std::max(SIZE.y, 1.0));
++    cursorState.hotspot = hotspot / scale;
+     cursorState.cursorSurface->sendSetBufferScale(1);
+     cursorState.cursorSurface->sendSetBufferTransform(WL_OUTPUT_TRANSFORM_NORMAL);
+     cursorState.cursorSurface->sendAttach(cursorState.cursorWlBuffer.get(), 0, 0);
+@@ -750,6 +799,7 @@
+     // this may fail if we are not in focus
+     if (!backend->pointers.empty() && cursorState.serial)
+         backend->pointers.at(0)->pointer->sendSetCursor(cursorState.serial, cursorState.cursorSurface.get(), cursorState.hotspot.x, cursorState.hotspot.y);
++    wl_display_flush(backend->waylandState.display);
+ 
+     return true;
+ }
+@@ -783,12 +833,9 @@
+ 
+     if (waylandState.frameCallback)
+         frameScheduledWhileWaiting = true;
+-    else {
+-        backend->idleCallbacks.emplace_back([w = self]() {
+-            if (auto o = w.lock())
+-                o->sendFrameAndSetCallback();
+-        });
+-    }
++    else
++        // Runs even when the host has nothing to say.
++        backend->backend->addIdleEvent(frameIdle);
+ }
+ 
+ Aquamarine::CWaylandBuffer::CWaylandBuffer(SP<IBuffer> buffer_, Hyprutils::Memory::CWeakPointer<CWaylandBackend> backend_) : buffer(buffer_), backend(backend_) {

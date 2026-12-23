@@ -65,7 +65,7 @@ let
       #!${runtimeShell}
       set -euo pipefail
       export PATH="${lib.makeBinPath [ compositor atowm dbus kitty swaybg ]}:''${PATH}"
-      export ATOWM_CONFIG=${config}
+      export ATOWM_COMPOSITOR=sway ATOWM_CONFIG=${config}
       export ATOWM_NESTED=1
       export ATOWM_DBUS_CONFIG=${dbus}/share/dbus-1/session.conf
       export FONTCONFIG_FILE=${fonts}
