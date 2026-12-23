@@ -144,6 +144,29 @@ class Terminal(unittest.TestCase):
             self.assertEqual(attempt.args[0][-3:-1], ["--", "atlas"])
             self.assertEqual(attempt.args[0][0], "ssh")
 
+    def test_background_action_reports_the_retry_prompt_once_without_replaying(self) -> None:
+        with (
+            patch("atowm_viewer.terminal.reports", return_value=nullcontext("/local")),
+            patch("atowm_viewer.terminal.request") as report,
+            patch("atowm_viewer.terminal.choose", side_effect=["a", "retry", "q"]),
+            redirect_stdout(io.StringIO()),
+            patch(
+                "subprocess.run",
+                side_effect=[subprocess.CompletedProcess([], code) for code in (42, 255, 255, 255)],
+            ) as ssh,
+        ):
+            run(
+                Target.parse("ssh://atlas/project"),
+                project_shell=True,
+                program=("atowm-take-action", "id"),
+            )
+        self.assertEqual([c.args[0]["op"] for c in report.call_args_list], ["lock", "attention"])
+        self.assertIn("atlas", report.call_args_list[-1].args[0]["value"])
+        _, first, second, third = ssh.call_args_list
+        self.assertIn(SAVED_COMMAND, first.args[0][-1])
+        for reconnect in (second, third):
+            self.assertNotIn(SAVED_COMMAND, reconnect.args[0][-1])
+
     def test_automatic_retry_warns_once_when_the_first_login_was_offline(self) -> None:
         with (
             patch("atowm_viewer.terminal.choose", side_effect=["a", "retry", "q"]),
@@ -158,7 +181,8 @@ class Terminal(unittest.TestCase):
 
     def test_directory_failure_offers_project_retry_without_reconnecting_automatically(self) -> None:
         with (
-            patch("atowm_viewer.terminal.reports", return_value=nullcontext("")),
+            patch("atowm_viewer.terminal.reports", return_value=nullcontext("/local")),
+            patch("atowm_viewer.terminal.request") as report,
             patch("atowm_viewer.terminal.choose", side_effect=["r", "enter"]) as choose,
             redirect_stdout(io.StringIO()) as output,
             patch(
@@ -169,9 +193,16 @@ class Terminal(unittest.TestCase):
                 ],
             ) as ssh,
         ):
-            run(Target.parse("ssh://atlas/weather"), project_shell=True, program=("resume",))
+            run(
+                Target.parse("ssh://atlas/weather"),
+                project_shell=True,
+                program=("atowm-take-action", "id"),
+            )
+        self.assertEqual(
+            report.call_args.args[0], dict(op="attention", value="Check the terminal on atlas.")
+        )
         for attempt in ssh.call_args_list[1:3]:
-            self.assertIn("for encoded", attempt.args[0][-1])
+            self.assertIn(SAVED_COMMAND, attempt.args[0][-1])
         self.assertEqual(choose.call_args_list, [call(("R", "Try folder again"), PLAIN)] * 2)
         self.assertIn("Directory not found · /weather", output.getvalue())
         self.assertIn("Directory access denied · /weather", output.getvalue())

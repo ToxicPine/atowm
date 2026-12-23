@@ -1,4 +1,4 @@
-{ lib, callPackage, stdenvNoCC, makeWrapper, python3, gtk3, gtk-layer-shell
+{ lib, callPackage, stdenvNoCC, runCommand, makeWrapper, python3, gtk3, gtk-layer-shell
 , gobject-introspection, sway-unwrapped, grim, pipewire, wireplumber, systemd, brightnessctl, ddcutil, gitMinimal, iw, util-linux
 , kitty, adwaita-icon-theme, gsettings-desktop-schemas, wrapGAppsHook3
 , openssh, wl-clipboard
@@ -10,6 +10,20 @@ let
   onRemote = callPackage ./on-remote.nix { inherit viewer; };
   palette = callPackage ../common/palette.nix { };
   env = python.mkVirtualEnv "atowm-env" { atowm = lib.optional withTakeAction "take-action"; };
+  # No running desktop or remote display service is required on the SSH host.
+  hostEnv = python.mkVirtualEnv "atowm-action-host-env" {
+    atowm = [ "take-action" ];
+    atowm-remote = [ ];
+  };
+  actionHost = runCommand "atowm-action-host" { nativeBuildInputs = [ makeWrapper ]; } ''
+    makeWrapper ${lib.getExe codex} $out/bin/atowm-action-codex
+    makeWrapper ${hostEnv}/bin/python $out/bin/atowm-take-action \
+      --prefix PATH : "$out/bin:${lib.makeBinPath [ gitMinimal openssh ]}" \
+      --add-flags "-I -m atowm.workspaces.action_terminal"
+    makeWrapper ${hostEnv}/bin/python $out/bin/atowm-action-host \
+      --prefix PATH : "$out/bin:${lib.makeBinPath [ gitMinimal openssh ]}" \
+      --add-flags "-I -m atowm.workspaces.action_host"
+  '';
   unitTests = lib.fileset.toSource {
     root = ./tests;
     fileset = lib.fileset.difference ./tests (lib.fileset.unions [ ./tests/integration ./tests/keybindings.nix ]);
@@ -24,7 +38,7 @@ in stdenvNoCC.mkDerivation {
   nativeBuildInputs = [ makeWrapper gobject-introspection wrapGAppsHook3 gitMinimal ];
   buildInputs = [ gtk3 gtk-layer-shell adwaita-icon-theme gsettings-desktop-schemas ];
   passthru = {
-    inherit env desktopData withTakeAction;
+    inherit env desktopData withTakeAction actionHost;
     runtimeTools = tools;
     devEnv = python.mkVirtualEnv "atowm-dev" {
       atowm = [ ];
@@ -55,9 +69,7 @@ in stdenvNoCC.mkDerivation {
   preFixup = ''
     ${lib.optionalString withTakeAction ''
       # History needs a stable command across upgrades. Leave the user's codex on PATH alone.
-      makeWrapper ${lib.getExe codex} $out/bin/atowm-action-codex
-      makeWrapper ${env}/bin/python $out/bin/atowm-take-action \
-        --add-flags "-I -m atowm.workspaces.action_terminal"
+      ln -s ${actionHost}/bin/* $out/bin/
     ''}
     makeWrapper ${env}/bin/atowm $out/bin/atowm \
       "''${gappsWrapperArgs[@]}" --suffix XDG_DATA_DIRS : "${desktopData}" \

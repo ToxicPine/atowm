@@ -15,6 +15,7 @@ from uuid import UUID
 from atowm_tools.ipc import request
 
 from atowm.codex.client import app_server, codex_environment
+from atowm.environment import INHERITED
 from atowm.workspaces.action_server import ActionOptions
 
 # The TUI displays its initial prompt. Keep the private draft out of argv
@@ -91,7 +92,14 @@ async def run(pending: Pending, options: ActionOptions) -> int:
     events: asyncio.Queue[dict[str, object]] = asyncio.Queue()
     events.put_nowait(dict(op="lock"))
     session = pending.session
-    events.put_nowait(dict(op="remember", command=options.resume(session), cwd=str(cwd)))
+    remote = INHERITED.get("ATOWM_TOKEN") == "remote"
+
+    def remember() -> None:
+        # The SSH reports broker adds on-remote and binds the original target.
+        command = [*options.codex(), "resume", session] if remote else options.resume(session)
+        events.put_nowait(dict(op="remember", command=command, cwd=str(cwd)))
+
+    remember()
     reminder = loop.call_later(
         8, events.put_nowait, dict(op="attention", value="Check the terminal for a startup prompt.")
     )
@@ -103,7 +111,10 @@ async def run(pending: Pending, options: ActionOptions) -> int:
         started = time.monotonic()
 
         def sign_in(*, rejected: bool) -> None:
-            events.put_nowait(dict(op="codex-sign-in", rejected=rejected, started=started))
+            if remote:
+                events.put_nowait(dict(op="attention", value="Sign in to Codex on the remote host."))
+            else:
+                events.put_nowait(dict(op="codex-sign-in", rejected=rejected, started=started))
 
         async with app_server(cwd, options.codexHome) as server:
 
@@ -154,9 +165,7 @@ async def run(pending: Pending, options: ActionOptions) -> int:
                             working = None
                             events.put_nowait(dict(op="stopped"))
                         events.put_nowait(dict(op="ack"))
-                        events.put_nowait(
-                            dict(op="remember", command=options.resume(session), cwd=str(cwd))
-                        )
+                        remember()
                     if (
                         attachment.start_id is not None
                         and message.get("id") == attachment.start_id

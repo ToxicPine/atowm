@@ -313,7 +313,7 @@ class Catalogue:
         target = task.remote
         assert target
         task.title = self.default_title(task.project, target.folder)
-        self.add(task, register=True)
+        self.add(task, project=task.project)
 
     def new_home(self) -> Task:
         return Task(uid(), self.default_title("", "Home"), "", str(HOME), [DEFAULT_TERMINAL])
@@ -323,16 +323,20 @@ class Catalogue:
         self.add(task)
         return task
 
-    def add(self, task: Task, *, register: bool = False) -> None:
+    def add(self, task: Task, *, project: str = "", remember: bool = False) -> None:
         previous = self.projects
-        if register and task.project:
-            self.projects = [task.project, *(path for path in previous if path != task.project)]
+        history = self.history
+        if remember:
+            self.history = [Launch.from_task(task), *history]
+        if project:
+            self.projects = [project, *(path for path in previous if path != project)]
         self.tasks.insert(0, task)
         try:
             self.save()
         except OSError:
             self.tasks.pop(0)
             self.projects = previous
+            self.history = history
             raise
 
     def update_task(self, task: Task, action: str, value: str = "", *, add: Task | None = None) -> bool:

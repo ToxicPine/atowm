@@ -1,6 +1,7 @@
 """Real Sway, Kitty, private Codex app-server and TUI with a local Responses fixture."""
 
 import json
+import shutil
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -15,6 +16,7 @@ from atowm.session import sway
 from atowm.session.shell import Shell
 from atowm.settings import Settings
 from atowm.theme import load_theme
+from atowm.workspaces.action_remote import RemotePreparation
 from atowm.workspaces.action_server import ActionOptions, stage
 from atowm.workspaces.action_terminal import START
 from atowm.workspaces.composer import TakeAction
@@ -149,7 +151,7 @@ load_theme()
 env = Environment.read()
 sway.use(env.compositor)
 options = Autocomplete(
-    model="gpt-6.2-astra", reasoningEffort="medium", debounceMs=300, codexHome=str(preview)
+    model="gpt-6.2-astra", reasoningEffort="medium", debounceMs=100, codexHome=str(preview)
 )
 shell = Shell(env.runtime, env, Settings(autocomplete=options, take_action=action))
 try:
@@ -180,7 +182,7 @@ try:
     pump(lambda: isinstance(access.current, Absent), "Missing sign-out in dialog", timeout=20)
     assert f"CODEX_HOME={preview} atowm-action-codex login" in (dialog.start.get_tooltip_text() or "")
     assert dialog.path.get_text() == "~"
-    assert dialog.hints.get_text().startswith("F5")
+    assert "F5" not in dialog.hints.get_text()
     assert "CODEX_HOME" not in dialog.hints.get_text()
     with patch.object(dialog.access, "check", side_effect=OSError("Account check failed")):
         dialog.access.recheck()
@@ -191,8 +193,7 @@ try:
     assert dialog.window.get_focus() == dialog.close
     with patch.object(dialog.access, "recheck", wraps=dialog.access.recheck) as recheck:
         keys("-k", "F5")
-        recheck.assert_called_once()
-    pump(lambda: isinstance(dialog.access.current, Absent), "Recheck did not finish", timeout=20)
+        recheck.assert_not_called()
     keys("-k", "Tab")
     with (
         patch.object(Autocomplete, "complete") as complete,
@@ -356,6 +357,171 @@ try:
     shell.notifications.invoke(notice.id, "default")
     pump(lambda: isinstance(access.current, Ready), "Could not recheck from notification", timeout=20)
     assert shell.prompt is None and len(shell.catalogue.tasks) == 3
+
+    # Only SSH is substituted. Use the packaged helper, Codex, terminal and
+    # report forwarding in a separate login home with its own model settings.
+    config.write_text(provider)
+    runs.clear()
+    previous_tasks = shell.catalogue.tasks.copy()
+    guest = home / "guest"
+    requests = guest / "requests"
+
+    def submissions() -> list[dict]:
+        messages = map(json.loads, requests.read_bytes().splitlines())
+        return [message for message in messages if message["op"] == "prepare"]
+
+    repo = guest / "projects with spaces/example"
+    shutil.copytree(project, repo)
+    guest_config = guest / ".codex/config.toml"
+    guest_config.parent.mkdir()
+    guest_config.write_text(provider.replace("gpt-6.2-sol", "gpt-6-sol"))
+    uri = "ssh://alex@devbox:2222"
+    source = uri + str(repo).replace(" ", "%20")
+    duplicate = guest / "old/example"
+    duplicate.mkdir(parents=True)
+    shell.catalogue.projects.extend([source, uri + str(duplicate)])
+    shell.open_dialog("take-action", None)
+    remote = shell.prompt
+    assert isinstance(remote, TakeAction)
+    remote.target.set_active_id("custom")
+    remote.address.set_text(uri + "/missing")
+    remote.connect_target()
+    pump(lambda: remote.error_id, "Missing remote folder didn't notify")
+    assert not remote.available and "F5" not in remote.hints.get_text()
+    remote.target.set_active_id("custom")
+    remote.address.set_text(uri)
+    remote.connect_target()
+    remote.buffer.set_text(prompt + ".")
+    pump(
+        lambda: "Several folders match" in remote.status.get_text(),
+        "Missing inline correction",
+        timeout=20,
+    )
+    assert not remote.error_id and not remote.plan
+    duplicate.rmdir()
+    remote.buffer.set_text(prompt)
+    pump(lambda: remote.suffix, "No local preview for remote target", timeout=20)
+    assert remote.folder == repo and remote.suffix == suggestion
+    assert str(guest).encode() in previews[-1]
+    keys("-k", "Tab")
+    assert remote.text() == prompt + suggestion
+    keys(" $repo-")
+    pump(lambda: remote.matches, "Missing remote skill", timeout=20)
+    keys("-k", "Tab")
+    assert remote.picked["repo-check"].is_relative_to(repo)
+    pump(lambda: remote.plan, "No remote checkout preview", timeout=20)
+    # Preview and F5 must never send the prompt to the host.
+    keys("-k", "F5")
+    assert not remote.busy and not submissions() and prompt not in requests.read_text()
+
+    # The first request never arrives. One Start must make exactly one attempt.
+    (guest / "drop-request").touch()
+    remote.submit()
+    assert not remote.body.is_sensitive()
+    pump(lambda: remote.error_id and not remote.busy, "Missing disconnect notification")
+    (first,) = submissions()
+    assert not (guest / ".atowm/worktrees").exists()
+    assert remote.start.is_sensitive() and remote.editor.is_sensitive() and remote.target.is_sensitive()
+    assert "F5" not in remote.hints.get_text() and shell.catalogue.tasks == previous_tasks
+    keys("-k", "F5")
+    assert not remote.busy and submissions() == [first]
+
+    # The second request succeeds but loses its reply. Even a subsequent
+    # missing helper must leave the same checkout and chat recoverable.
+    (guest / "drop-reply").touch()
+    remote.submit()
+    pump(lambda: not remote.busy, "Lost reply did not unlock the draft", timeout=25)
+    assert remote.error_id and remote.start.is_sensitive() and not runs
+    (guest / "no-helper").touch()
+    remote.submit()
+    pump(lambda: not remote.busy, "Missing helper did not unlock the draft")
+    assert "action-host" in shell.notifications.feed.history[remote.error_id].body
+    assert remote.start.is_sensitive() and not runs
+    (tree,) = (guest / ".atowm/worktrees").iterdir()
+    with guest_config.open("a") as file:
+        file.write(f'[projects."{tree}"]\ntrust_level = "trusted"\n')
+    keys("-k", "Return")
+    pump(lambda: shell.prompt is None, "Did not recover staged chat", timeout=20)
+    ssh_task, *unchanged = shell.catalogue.tasks
+    assert unchanged == previous_tasks
+    assert ssh_task.remote and ssh_task.remote.path == str(tree)
+    assert shell.catalogue.projects[0] == source and ssh_task.project not in shell.catalogue.projects
+    assert shell.current is home_task
+    assert submissions() == [first] * 4
+    assert list((guest / ".atowm/worktrees").iterdir()) == [tree]
+    pump(lambda: ssh_task.outcome == "complete", "Remote turn did not finish", timeout=25)
+    (turn,) = runs
+    assert json.loads(turn)["model"] == "gpt-6-sol"
+    assert turn.count((prompt + suggestion).encode()) == 1
+    assert b"Verify the repository layout" in turn
+    assert shell.catalogue.history[0].command == [
+        "on-remote",
+        "--cwd",
+        str(tree),
+        "--",
+        "atowm-action-codex",
+        "resume",
+        ssh_task.command[-1],
+    ]
+
+    # History must not add generated checkout IDs to the target picker.
+    shell.open_dialog("take-action", None)
+    picker = shell.prompt
+    assert isinstance(picker, TakeAction)
+    assert source in picker.targets and ssh_task.project not in picker.targets
+
+    # A revised draft abandons the unconfirmed chat. Only the new prompt can run.
+    with guest_config.open("a") as file:
+        file.write(f'[projects."{repo}"]\ntrust_level = "trusted"\n')
+    requests.unlink()
+    runs.clear()
+    picker.target.set_active_id(source)
+    picker.buffer.set_text("/here Original task")
+    pump(lambda: picker.plan, "No remote source folder", timeout=20)
+    (guest / "drop-reply").touch()
+    picker.submit()
+    pump(lambda: picker.error_id and not picker.busy, "Missing disconnect", timeout=25)
+    picker.buffer.set_text("/here Revised task")
+    picker.submit()
+    pump(lambda: shell.prompt is None, "Revised task did not launch", timeout=25)
+    revised = shell.catalogue.tasks[0]
+    pump(lambda: revised.outcome == "complete", "Revised turn did not finish", timeout=25)
+    (turn,) = runs
+    assert b"Revised task" in turn and b"Original task" not in turn
+    original, edit = submissions()
+    assert original["key"] != edit["key"]
+    guest_archive = guest / ".codex/archived_sessions"
+    pump(
+        lambda: any("Original task" in p.read_text() for p in guest_archive.glob("*.jsonl")),
+        "Abandoned remote chat was not archived",
+        timeout=20,
+    )
+
+    # Opening from SSH defaults to that workspace. A late remote result
+    # must not redirect /here back to the remote checkout.
+    ready = threading.Event()
+
+    def delayed_home() -> tuple[Path, str]:
+        ready.wait(5)
+        return tree, "Remote checkout"
+
+    with (
+        patch.object(shell, "recent", [ssh_task]),
+        patch.object(RemotePreparation, "home", side_effect=delayed_home),
+    ):
+        shell.open_dialog("take-action", None)
+    switched = shell.prompt
+    assert isinstance(switched, TakeAction)
+    assert switched.target.get_active_id() == ssh_task.project
+    late = switched.home_request
+    assert late
+    switched.buffer.set_text("/here Review the changes")
+    assert not switched.start.get_sensitive()
+    switched.target.set_active_id("local")
+    ready.set()
+    pump(lambda: late.done() and switched.plan, "Local target did not recover")
+    assert switched.plan and switched.plan.folder == home
+    assert switched.text() == "/here Review the changes"
 finally:
     finish.set()
     shell.shutdown()

@@ -53,13 +53,15 @@ The controller can [capture, type and click in background windows](controllers.m
 
 Set `programs.atowm.takeAction.enable = true;` in NixOS, rebuild and restart the session. The base desktop leaves Take Action off. The [workstation](workstation.md) enables it by default. Set the option to `false` to remove the shortcut, its help entry and the Codex runtime from atowm. This leaves independently installed Codex tools alone.
 
-Press **Super+Shift+A** in a local workspace. The desktop tracks Codex sign-in in the background. If you’re signed out, the editor stays closed and a notification shows the login command. On a packaged desktop, run `atowm-action-codex login`, setting `CODEX_HOME` as shown if needed. Press the shortcut again after signing in. If a keyring change goes unnoticed, choose **Recheck** in the notification inbox.
+Press **Super+Shift+A** in any workspace. The desktop tracks Codex sign-in in the background. If you’re signed out, the editor stays closed and a notification shows the login command. On a packaged desktop, run `atowm-action-codex login`, setting `CODEX_HOME` as shown if needed. Press the shortcut again after signing in. If a keyring change goes unnoticed, choose **Recheck** in the notification inbox.
+
+**Target** starts on the current workspace’s computer and folder. Choose **This computer**, select a saved SSH workspace or choose **Add SSH target…** and enter an [SSH address](remote.md#take-action-over-ssh). Switching targets keeps your draft and checks the new destination before enabling **Start**.
 
 Describe a task in the editor. Try “In atowm, fix the flaky sidebar test in a new worktree from main.” Use **Shift+Enter** for another line.
 
-If you lose access while editing, your draft and the last verified destination stay visible. Suggestions pause and **Start** and **Enter** stay disabled, including for `/here`. Hover over **Start** for details or press **F5** to recheck. If sign-in expires during submission or the terminal’s first turn, a notification tells you to sign in again. Take Action never resubmits the task automatically.
+If you lose access while editing, your draft and the last verified destination stay visible. Suggestions pause and **Start** and **Enter** stay disabled, including for `/here`. Hover over **Start** for details. If sign-in expires during submission or the terminal’s first turn, a notification tells you to sign in again. After a failed submission, **F5** can recheck local sign-in. Press **Start** to submit again.
 
-Once Codex is available, Take Action sends the draft and current path to the autocomplete model through a private Codex app-server after a short pause. This happens **before you press Enter**, including when you sign back in with a draft open. The summary shows the folder and checkout that Enter will use. **Tab** accepts a suggested continuation. Unaccepted text stays out of the request.
+Once Codex is available, Take Action sends the draft and current path to the autocomplete model through a private Codex app-server on your computer after a short pause. This happens **before you press Enter**, including when you sign back in with a draft open. The summary shows the folder and checkout that Enter will use. **Tab** accepts a suggested continuation. Unaccepted text stays out of the request.
 
 Type `$` for skills enabled in the folder shown below the editor, or start with `/` for commands. While the list is open, use **↑ ↓** to select a match and **Enter** or **Tab** to insert it. **Esc** hides the list, then closes the dialog. If the destination changes and a selected skill is missing or points to a different file, Take Action asks you to choose again.
 
@@ -72,9 +74,9 @@ Type `$` for skills enabled in the folder shown below the editor, or start with 
 
 Take Action checks project names against saved projects and nearby directories. If a name doesn’t match, the summary keeps the last verified folder or falls back to the current workspace. For ambiguous names, enter a full path. You can’t combine `/worktree` with `/here` or `/review`.
 
-For a new worktree, name a local branch or a known remote branch such as `origin/main`. **New worktree from main** uses the local branch. **New worktree from latest origin/main** fetches that branch on submission. Previews only check local Git data. If names overlap, use a full ref such as `refs/remotes/origin/main`. The selected commit must contain the requested subfolder.
+For a new worktree, name a local branch or a known remote branch such as `origin/main`. **New worktree from main** uses the local branch. **New worktree from latest origin/main** fetches that branch on submission. Previews only read Git data already on the target. If names overlap, use a full ref such as `refs/remotes/origin/main`. The selected commit must contain the requested subfolder.
 
-Check the summary, then press **Enter** or click **Start**. If a pending check changes the destination, review the new details and press **Enter** again to confirm. No checkout is created during preview.
+Check the summary, then press **Enter** or click **Start**. If a pending check changes the destination, review the new details and press **Enter** again to confirm. No checkout is created during preview. The form stays in place with its controls disabled while the workspace is created.
 
 If staging fails after Codex returns a chat ID or atowm can’t save the workspace, atowm asks Codex to archive the unstarted chat. The dialog stays open. If a worktree was created, the summary shows its saved path. Press **Enter** to retry in that checkout without another fetch. If the display disconnects during creation, atowm finishes the accepted request or reports the error.
 

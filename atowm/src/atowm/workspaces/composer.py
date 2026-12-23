@@ -3,17 +3,21 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from concurrent.futures import Future
 from dataclasses import replace
+from functools import partial
 from html import escape
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import cairo
 from atowm_common.projects import DirectoryError
+from atowm_viewer import Target
 
 from atowm.codex.access import SignIn
 from atowm.codex.client import SignedOut
+from atowm.model import remote_project
 from atowm.projects import short_path
 from atowm.reading import Failed, Reading, Ready
 from atowm.theme import COLORS
@@ -29,7 +33,9 @@ from atowm.ui.widgets import (
     box,
     button,
     clipped_label,
+    field_group,
     navigation_key,
+    picker,
     selection_index,
     set_class,
 )
@@ -41,11 +47,10 @@ from atowm.workspaces.action import (
     Preparation,
     Prepared,
     command_choices,
-    current_location,
-    infer,
     parse,
 )
-from atowm.workspaces.action_server import SKILL, Skill, archive, skill_hints
+from atowm.workspaces.action_remote import RemotePreparation
+from atowm.workspaces.action_server import SKILL, Skill
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -61,10 +66,15 @@ class TakeAction(Overlay):
         branch = ui.activity.worktrees.branch(ui.current.cwd)
         self.detail = f"Checkout on {branch}" if branch else "Current folder"
         self.home: tuple[Path, str] | None = None
-        self.preparation = Preparation(ui.take_action)
-        self.requested = False
         self.projects = ui.catalogue.projects.copy()
-        self.preview = Debounced(ui.pool, ui.autocomplete.debounceMs, self.analyze, self.preview_ready)
+        self.preparation = Preparation(ui.take_action, self.current, self.projects)
+        self.requested = False
+        self.submitted = False
+        self.preparations = {"local": self.preparation}
+        self.home_request: Future[tuple[Path, str]] | None = None
+        self.preview = Debounced(
+            ui.pool, ui.autocomplete.debounceMs, self.analysis(), self.preview_ready
+        )
         self.plan: Plan | None = None
         self.destination = self.folder, self.detail
         self.skill_request: Future[dict[str, Skill]] | None = None
@@ -77,6 +87,33 @@ class TakeAction(Overlay):
         self.dismissed = False
 
         fields = box(True, 12, "fields")
+        known = [ui.current.project, *self.projects]
+        self.targets = {t.uri: t for uri in known if (t := remote_project(uri))}
+        self.target = picker(
+            [
+                ("local", "This computer"),
+                *((uri, self.target_label(t)) for uri, t in self.targets.items()),
+                ("custom", "Add SSH target…"),
+            ]
+        )
+        for cell in self.target.get_cells():
+            cell.set_property("ellipsize", Pango.EllipsizeMode.MIDDLE)
+            cell.set_property("max-width-chars", 20)
+            cell.set_property("single-paragraph-mode", True)
+        self.target.connect("notify::popup-shown", lambda *_: self.held.clear())
+        fields.add(field_group("Target", self.target))
+        self.custom = box(spacing=8)
+        self.address = Gtk.Entry()
+        self.address.set_placeholder_text("ssh://[user@]host[:port][/directory]")
+        self.address.get_accessible().set_name("SSH address")
+        self.address.connect("activate", self.connect_target)
+        self.connect_button = button("Connect", self.connect_target)
+        self.custom.pack_start(self.address, True, True, 0)
+        self.custom.add(self.connect_button)
+        fields.add(self.custom)
+        self.custom.show_all()
+        self.custom.hide()
+        self.custom.set_no_show_all(True)
         self.editor = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, accepts_tab=False)
         self.editor.get_accessible().set_name("Request for Codex")
         self.editor.set_left_margin(12)
@@ -122,25 +159,98 @@ class TakeAction(Overlay):
         self.start.set_sensitive(False)
         actions.add(self.start)
         self.body.add(actions)
-        self.focus_order = (self.editor, self.start)
+        self.focus_order = (self.target, self.address, self.connect_button, self.editor, self.start)
         self.window.connect("destroy", lambda *_: self.preview.cancel())
+        self.window.connect("destroy", self.abandon)
         self.window.connect_after("set-focus", lambda *_: self.update_hints())
         self.editor.connect(
             "notify::has-focus", lambda *_: set_class(pane, "current-field", self.editor.has_focus())
         )
         self.show(self.editor)
+        if remote := ui.current.remote:
+            self.target.set_active_id(remote.uri)
+        self.target.connect("changed", self.select_target)
+        self.select_target()
         detach = self.access.subscribe(self.access_changed)
         self.window.connect("destroy", lambda *_: detach())
-        future = ui.pool.submit(current_location, self.current)
+
+    @staticmethod
+    def target_label(target: Target) -> str:
+        label = target.endpoint.uri.removeprefix("ssh://")
+        return f"{label}  ·  {target.path}" if target.path else label
+
+    def connect_target(self, *_: object) -> None:
+        try:
+            target = Target.parse(self.address.get_text().strip())
+        except ValueError as error:
+            super().notify_error("Cannot open SSH target", str(error))
+            return
+        if target.uri not in self.targets:
+            self.targets[target.uri] = target
+            self.target.insert(len(self.targets), target.uri, self.target_label(target))
+        self.target.set_active_id(target.uri)
+        self.editor.grab_focus()
+
+    def select_target(self, *_: object) -> None:
+        key = self.target.get_active_id()
+        if not key:
+            return
+        self.preview.invalidate()
+        self.abandon()
+        self.home_request = None
+        self.home = None
+        self.plan = None
+        self.skill_request = None
+        self.skills.clear()
+        self.picked.clear()
+        if self.error_id:
+            self.ui.notifications.remove(self.error_id)
+            self.error_id = 0
+        self.custom.set_visible(key == "custom")
+        target = self.targets.get(key)
+        if target and key not in self.preparations:
+            self.preparations[key] = RemotePreparation(
+                target, self.projects, self.ui.ssh.control_path(target)
+            )
+        self.preparation = self.preparations.get(key, self.preparations["local"])
+        self.current = self.preparation.initial
+        self.target.set_tooltip_text(target.uri if target else None)
+        self.folder, self.detail = self.current, "Current folder"
+        self.show_location()
+        self.changed()
+        if key == "custom":
+            self.address.grab_focus()
+            return
+        future = self.ui.pool.submit(self.preparation.home)
+        self.home_request = future
+        self.update_hints()
         future.add_done_callback(lambda result: GLib.idle_add(self.home_ready, result))
+
+    def abandon(self, *_: object) -> None:
+        self.submitted = False
+        if not self.busy and (pending := self.preparation.pending):
+            self.preparation.pending = None
+            self.ui.pool.submit(pending.abandon)
+            if self.error_id:
+                self.ui.notifications.remove(self.error_id)
+                self.error_id = 0
+
+    @property
+    def can_recheck(self) -> bool:
+        return self.submitted and isinstance(self.access.current, (SignIn, Failed))
 
     @property
     def available(self) -> bool:
-        return isinstance(self.access.current, Ready)
+        return (
+            isinstance(self.access.current, Ready)
+            and not self.custom.get_visible()
+            and (not self.preparation.target or self.home is not None)
+        )
 
     def access_changed(self, reading: Reading[bool]) -> None:
         if self.busy or self.closing:
             return
+        self.target.set_sensitive(isinstance(reading, Ready))
         if isinstance(reading, SignIn):
             tip = f"{reading.message}\nRun {reading.command}"
         elif isinstance(reading, Failed):
@@ -170,12 +280,26 @@ class TakeAction(Overlay):
         self.changed()
 
     def home_ready(self, result: Future[tuple[Path, str]]) -> None:
-        if self.closing or self.busy or not self.window.get_realized():
+        if (
+            result is not self.home_request
+            or self.closing
+            or self.busy
+            or not self.window.get_realized()
+        ):
             return
+        self.home_request = None
         try:
             self.home = result.result()
-        except (OSError, ValueError):
-            return  # The next preview checks the actual destination.
+        except (OSError, ValueError) as error:
+            if self.preparation.target:
+                super().notify_error("Cannot open SSH target", str(error))
+                self.update_hints()
+            return
+        if self.preparation.target:
+            self.current = self.home[0]
+            self.folder, self.detail = self.home
+            self.changed()
+            return
         if not self.plan and not self.requested and self.folder == self.current:
             self.folder, self.detail = self.home
             self.show_location()
@@ -206,13 +330,20 @@ class TakeAction(Overlay):
         previous, _ = self.destination
         self.destination = folder, "Saved worktree" if tree else self.detail
         self.status.set_text(self.destination[1])
-        self.path.set_text(short_path(str(folder)))
+        self.path.set_text(str(folder) if self.preparation.target else short_path(str(folder)))
+        self.path.set_tooltip_text(str(folder))
+        if self.custom.get_visible():
+            self.path.set_text("")
+            self.status.set_text("Enter an SSH address")
         if previous != folder:
             self.skill_request = None
             self.skills = {}
             self.suggest()
 
-    def changed(self, *_: object) -> None:
+    def changed(self, buffer: Gtk.TextBuffer | None = None) -> None:
+        if buffer is not None:
+            self.abandon()
+        self.preview.compute = self.analysis()
         text = self.text()
         self.plan = None
         self.requested = False
@@ -222,7 +353,8 @@ class TakeAction(Overlay):
         self.suggest()
         if not self.available and text.strip():
             # Keep the last verified destination visible while previews are paused.
-            self.status.set_text(self.destination[1])
+            if not self.custom.get_visible():
+                self.status.set_text(self.destination[1])
             return
         if not text.strip() or (
             TOKEN.fullmatch(text.strip()) and (self.matches or text.strip() in ("/", "$"))
@@ -272,8 +404,14 @@ class TakeAction(Overlay):
                 break
             bold(match)
 
-    def analyze(self, text: str) -> Plan:
-        return infer(text, self.current, self.projects, self.ui.autocomplete, self.folder)
+    def analysis(self) -> Callable[[str], Plan]:
+        # Bind the target and paths on GTK before the worker can race a switch.
+        return partial(
+            self.preparation.infer,
+            current=self.current,
+            autocomplete=self.ui.autocomplete,
+            previous=self.folder,
+        )
 
     def preview_ready(self, result: Future[Plan]) -> None:
         if self.closing or self.busy or not self.window.get_realized():
@@ -325,7 +463,7 @@ class TakeAction(Overlay):
             if token.startswith("$"):
                 if self.skill_request is None:
                     self.skill_request = self.ui.pool.submit(
-                        skill_hints, self.destination[0], self.ui.take_action
+                        self.preparation.skills, self.destination[0]
                     )
                     self.skill_request.add_done_callback(
                         lambda result: GLib.idle_add(self.skills_ready, result)
@@ -360,7 +498,12 @@ class TakeAction(Overlay):
         self.update_hints()
 
     def skills_ready(self, result: Future[dict[str, Skill]]) -> None:
-        if result is not self.skill_request or self.closing or not self.window.get_realized():
+        if (
+            result is not self.skill_request
+            or self.busy
+            or self.closing
+            or not self.window.get_realized()
+        ):
             return
         try:
             self.skills = result.result()
@@ -388,7 +531,9 @@ class TakeAction(Overlay):
         self.page = self.rows.fit(min(190, self.scroll.height_limit(self.window, self.body)))
 
     def update_hints(self) -> None:
-        recheck = (("F5", "Recheck"),) if isinstance(self.access.current, (SignIn, Failed)) else ()
+        if self.busy:
+            return
+        recheck = (("F5", "Recheck"),) if self.can_recheck else ()
         if self.window.get_focus() != self.editor:
             self.hints.set_hints(("Enter", "Activate"), ("Tab", "Move"), *recheck)
         elif self.matches:
@@ -430,8 +575,18 @@ class TakeAction(Overlay):
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
         key = navigation_key(event.keyval)
         modifiers = event.state & (SHORTCUTS | SHIFT)
-        if key == Gdk.KEY_F5 and not modifiers and not self.available:
-            if not self.repeated and isinstance(self.access.current, (SignIn, Failed)):
+        if self.target.get_property("popup-shown"):
+            return False
+        if (
+            (focus := win.get_focus())
+            and (focus == self.target or focus.is_ancestor(self.target))
+            and key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter)
+            and not modifiers
+        ):
+            self.target.popup()
+            return True
+        if key == Gdk.KEY_F5 and not modifiers:
+            if self.can_recheck and not self.repeated:
                 self.access.recheck()
             return True
         if win.get_focus() == self.editor and not modifiers:
@@ -460,8 +615,10 @@ class TakeAction(Overlay):
         return super().key(win, event)
 
     def notify_error(self, title: str, detail: str) -> None:
-        # A completed checkout is independent of later changes to its base.
-        if not self.available or (self.plan and self.preparation.saved(self.plan)):
+        if self.preparation.pending and self.available:
+            # Keep the exact destination visible for another Start.
+            self.start.set_sensitive(True)
+        elif not self.available or (self.plan and self.preparation.saved(self.plan)):
             self.access_changed(self.access.current)
         else:
             self.plan = None
@@ -481,12 +638,14 @@ class TakeAction(Overlay):
             self.preview.flush(text)
             return
         self.preview.cancel()
+        self.submitted = True
 
         picked = self.picked.copy()
+        preparation = self.preparation
 
         def resolve() -> Prepared:
             try:
-                return self.preparation.prepare(plan, picked)
+                return preparation.prepare(plan, picked)
             except DirectoryError as error:
                 raise ValueError("The destination changed. Check the location and try again.") from error
 
@@ -497,20 +656,24 @@ class TakeAction(Overlay):
         def register(result: Prepared) -> None:
             task = result.task
             try:
-                self.ui.catalogue.add(task, register=True)
+                # Register the source repository. The workspace and History
+                # still point at the exact checkout the chat was staged in.
+                remote = task.remote
+                project = replace(remote, path=str(plan.folder)).uri if remote else task.project
+                self.ui.catalogue.add(task, project=project, remember=bool(remote))
             except OSError as error:
                 # Catalogue.add rolled back. No terminal has been launched.
-                cleanup = self.ui.pool.submit(
-                    archive, Path(task.cwd), result.session, self.ui.take_action
-                )
+                cleanup = self.ui.pool.submit(preparation.archive, task, result.session)
                 cleanup.add_done_callback(lambda done: GLib.idle_add(archived, done))
-                if task.project != task.cwd:
+                if not task.remote and task.project != task.cwd:
                     raise ValueError(f"Worktree saved at {short_path(task.cwd)}. {error}") from error
                 raise
 
         def launch(result: Prepared) -> None:
             self.ui.sidebar()
-            self.ui.spawn(result.task, result.argv, take_action=True)
+            if result.task.remote:
+                self.ui.history_changed()
+            self.ui.spawn(result.task, result.argv, take_action=not result.task.remote)
 
         def recover(error: Exception) -> None:
             if isinstance(error, SignedOut):

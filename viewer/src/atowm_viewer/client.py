@@ -92,7 +92,9 @@ class Scan:
             for child in self._children:
                 child.kill()
 
-    def run(self, command: list[str], payload: bytes) -> subprocess.CompletedProcess[bytes]:
+    def run(
+        self, command: list[str], payload: bytes, timeout: int
+    ) -> subprocess.CompletedProcess[bytes]:
         if self.cancelled:
             raise RequestError("Scan cancelled")
         with subprocess.Popen(
@@ -110,7 +112,7 @@ class Scan:
                     raise RequestError("Scan cancelled")
                 self._children.add(child)
             try:
-                out, err = child.communicate(payload, timeout=12)
+                out, err = child.communicate(payload, timeout=timeout)
                 return subprocess.CompletedProcess(command, child.returncode, out, err)
             except BaseException:
                 child.kill()
@@ -123,14 +125,20 @@ class Scan:
 def request(
     target: Target, op: str, *, control: str = "none", scan: Scan | None = None, **fields: str
 ) -> dict[str, Any]:
-    command = target.ssh(control=control)
     payload = json.dumps(dict(op=op, **fields)).encode() + b"\n"
+    return response(exchange(target.ssh(control=control), payload, timeout=12, scan=scan))
+
+
+def exchange(
+    command: list[str], payload: bytes, *, timeout: int, scan: Scan | None = None, missing: str = ""
+) -> bytes:
+    """Exchange one request with a fixed SSH helper. Only explicit refusals are safe to retry."""
     try:
         if scan:
-            result = scan.run(command, payload)
+            result = scan.run(command, payload, timeout)
         else:
             result = subprocess.run(
-                command, input=payload, capture_output=True, env=ssh_environment(), timeout=12
+                command, input=payload, capture_output=True, env=ssh_environment(), timeout=timeout
             )
     except subprocess.TimeoutExpired as error:
         raise RequestError("Remote request timed out") from error
@@ -141,9 +149,11 @@ def request(
         if result.returncode == 255:
             raise RequestError("SSH connection failed", detail)
         if result.returncode in (126, 127):
+            if missing:
+                raise Rejected(missing)
             raise Rejected("atowm-remote unavailable", detail)
         raise RequestError("Remote command failed", detail)
-    return response(result.stdout)
+    return result.stdout
 
 
 type CloseResult = Literal["gone", "last", "other"]

@@ -28,6 +28,46 @@ explicit port appears as `ssh -p 2222 sam@atlas`. New workspaces start with
 the folder name as their title, or **Home** when the directory is omitted.
 Use **Super+Space** to search by title, path or SSH login.
 
+## Take Action over SSH
+
+Enable [Take Action](desktop.md#take-action) on your desktop. On the remote
+Linux host, run `nix profile add .#action-host` from the same revision of
+this repository. On NixOS you can instead add
+`atowm.packages.${pkgs.stdenv.hostPlatform.system}.action-host` to
+`environment.systemPackages`. A desktop with Take Action enabled already
+includes these commands. No remote display service is required.
+
+Sign in on the host with `atowm-action-codex login`. Check that
+`ssh -T -o BatchMode=yes dev 'command -v atowm-action-host'` prints a path.
+Allow SSH Unix socket forwarding for workspace activity and notifications.
+
+Press **Super+Shift+A** and choose the SSH workspace under **Target**.
+To use a new host, choose **Add SSH target…**, enter an address such as
+`ssh://dev/home/sam/project` and press **Enter**. An address without a path
+starts in the remote home directory.
+
+Your local autocomplete model receives the draft and the selected path.
+Before **Start**, the host checks the inferred location, Git refs and skills.
+Project lookup uses saved folders for the same SSH login and port. If
+several folders match, the form asks for the full path.
+
+Press **Start** to send the task to the host. It uses its own Codex
+configuration and sign-in for the chat and terminal. A new worktree keeps
+the source repository in **Target**. History resumes the chat in the
+worktree. Your desktop stays on the current workspace. Open the new one
+from the sidebar or a notification if Codex needs input.
+
+If a target check fails, fix the connection, folder or sign-in and select
+the target again. Each press of **Start** sends one request. If SSH drops
+during submission, a notification appears and the form unlocks. Press
+**Start** again with the unchanged draft to reuse the same request ID.
+The host can return the saved chat without creating another checkout.
+
+Editing the draft or changing targets makes the next **Start** a new
+request. When you edit, switch targets or close the form, the desktop
+tries to archive any abandoned chat. A disconnected host may keep an
+unstarted chat or worktree. Only the workspace terminal starts a model turn.
+
 ## If a project won't open
 
 For both local and SSH folders, **Cannot open project** tells you whether
@@ -409,7 +449,7 @@ reserving the key and saving the answer can leave an unfinished entry.
 After 30 seconds the helper reports that outcome as unknown. Older helpers
 and expired receipts can also leave the outcome unknown.
 
-Only graphical launches and closes need these receipts. Ending the same
+Take Action also uses these receipts for staging. Ending the same
 uniquely named zmx session twice is safe. A resize sends the latest size
 and a menu refresh reads current state. A controller report could overwrite
 newer progress and a saved command could run a job twice, so the desktop

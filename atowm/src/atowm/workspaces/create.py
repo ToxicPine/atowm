@@ -714,7 +714,7 @@ class Create(Overlay):
             if not task.title:
                 task.title = catalogue.default_title(task.project, name)
             try:
-                catalogue.add(task, register=True)
+                catalogue.add(task, project=task.project)
             except OSError as error:
                 if mode != "new" or not tree:
                     raise
