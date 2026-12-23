@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -15,6 +16,7 @@ from atowm.model import Catalogue, Task
 from atowm.scopes.control import Control
 from atowm_common.protocol import NotPlaced, OutcomeUnknown
 from atowm_tools.cli import main as hook
+from atowm_tools.ipc import request
 
 
 class Controller(unittest.TestCase):
@@ -53,6 +55,13 @@ class Controller(unittest.TestCase):
             self.assertTrue(output.endswith("\n"), args)
             self.assertEqual(len(output.splitlines()), 1, args)
         return output
+
+    def test_regular_workspace_cannot_change_session_codex_access(self) -> None:
+        self.invoke("atowmctl", "lock")
+        with self.assertRaisesRegex(ValueError, "Take Action controller required"):
+            request(dict(op="codex-sign-in", rejected=True, started=time.monotonic()))
+        self.shell.codex_access.signed_out.assert_not_called()
+        self.shell.change.assert_not_called()
 
     def test_hooks_update_live_status_until_the_grant_is_revoked(self) -> None:
         self.assertIn("lock required", json.loads(self.invoke("atowm", "status", code=1))["error"])

@@ -32,6 +32,7 @@ class Notice:
     resident: bool = False
     transient: bool = False
     timeout_ms: int = -1
+    default_action: tuple[str, Callable[[], None]] | None = None
     stamp: float = field(default_factory=time.time)
     id: int = 0
     read: bool = False

@@ -89,6 +89,7 @@ class TakeAction(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as tmp,
             patch("atowm.projects.HOME", Path(tmp).resolve()),
+            patch("atowm.workspaces.action.run"),
             patch("atowm.autocomplete.run", return_value=json.dumps(response)) as model,
             patch(
                 "atowm.workspaces.action.stage",

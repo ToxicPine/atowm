@@ -70,6 +70,7 @@ def stage(
 
     async def submit(server: Server) -> tuple[str, list[dict[str, str]]]:
         nonlocal thread
+        await server.require_access()
         names = set(SKILL.findall(text))
         available = await skills(server, cwd) if names else {}
         for name, path in (picked or {}).items():

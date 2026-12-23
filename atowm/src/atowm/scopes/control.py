@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from atowm_common.protocol import MAX_REQUEST_BYTES, NotPlaced, OutcomeUnknown
 
+from atowm.codex.client import SignedOut
 from atowm.environment import HOME
 from atowm.model import TASK_ACTIONS, Launch, Task
 from atowm.scopes.protocol import Request, parse_request
@@ -28,6 +29,7 @@ class Control:
     def __init__(self, path: Path, ui: Shell, dispatch: Callable[[Callable[[], bool]], object]) -> None:
         self.path, self.ui, self.dispatch = str(path), ui, dispatch
         self.grants: dict[str, Task] = {}
+        self.action_grants: set[str] = set()
         self.owners: dict[str, str] = {}
         self.departed: dict[str, tuple[float, Task]] = {}
 
@@ -56,13 +58,16 @@ class Control:
         if task.working:
             self.ui.change(task, "stopped")
 
-    def grant(self, task: Task) -> dict[str, str]:
+    def grant(self, task: Task, *, take_action: bool = False) -> dict[str, str]:
         token = secrets.token_urlsafe(32)
         self.grants[token] = task
+        if take_action:
+            self.action_grants.add(token)
         return dict(ATOWM_SOCKET=self.path, ATOWM_TOKEN=token, ATOWM_TASK=task.id, ATOWM_CWD=task.cwd)
 
     def ended(self, task: Task, token: str) -> None:
         self.grants.pop(token, None)
+        self.action_grants.discard(token)
         if self.owners.get(task.id) != token:
             return
         self.unlock(task)
@@ -119,6 +124,14 @@ class Control:
             raise ValueError("Controller lock required. Run atowmctl lock")
         if op == "unlock":
             self.unlock(task)
+            return None
+        if op == "codex-sign-in":
+            access = self.ui.codex_access
+            if token not in self.action_grants or access is None:
+                raise ValueError("Take Action controller required")
+            error = SignedOut(rejected=req["rejected"], started=req["started"])
+            access.signed_out(error, self.ui.take_action.codexHome)
+            self.ui.change(task, "attention", str(error))
             return None
         if op == "refresh-apps":
             if not task.remote:

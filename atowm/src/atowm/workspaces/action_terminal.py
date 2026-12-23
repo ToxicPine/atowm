@@ -5,6 +5,7 @@ import json
 import signal
 import sys
 import tempfile
+import time
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -99,11 +100,19 @@ async def run(pending: Pending, options: ActionOptions) -> int:
     async def connected(ui: ServerConnection) -> None:
         nonlocal working
         attachment = Attachment(pending)
+        started = time.monotonic()
+
+        def sign_in(*, rejected: bool) -> None:
+            events.put_nowait(dict(op="codex-sign-in", rejected=rejected, started=started))
+
         async with app_server(cwd, options.codexHome) as server:
 
             async def forward() -> None:
+                nonlocal started
                 async for data in ui:
                     message = json.loads(data)
+                    if message.get("method") == "turn/start":
+                        started = time.monotonic()
                     try:
                         changed = attachment.outgoing(message)
                     except ValueError as error:
@@ -117,11 +126,30 @@ async def run(pending: Pending, options: ActionOptions) -> int:
 
             async def receive() -> None:
                 nonlocal working, session
+                needs_login = False
                 async for line in server.reader:
                     message = json.loads(line)
+                    # The TUI can stop at its login screen before sending turn/start.
+                    result = message.get("result")
+                    if (
+                        isinstance(result, dict)
+                        and "requiresOpenaiAuth" in result
+                        and "account" in result
+                    ):
+                        server.requires_openai_auth = result["requiresOpenaiAuth"] is True
+                        if (
+                            server.requires_openai_auth
+                            and not result.get("account")
+                            and not pending.sent
+                            and not needs_login
+                        ):
+                            reminder.cancel()
+                            needs_login = True
+                            sign_in(rejected=False)
                     if attachment.switched(message) and attachment.session != session:
                         assert attachment.session
                         session = attachment.session
+                        needs_login = False
                         if working is ui:
                             working = None
                             events.put_nowait(dict(op="stopped"))
@@ -136,16 +164,25 @@ async def run(pending: Pending, options: ActionOptions) -> int:
                     ):
                         attachment.start_id = None
                         reminder.cancel()
+                        needs_login = False
                         events.put_nowait(dict(op="ack"))
                         if "error" in message:
                             events.put_nowait(dict(op="failed"))
-                            events.put_nowait(dict(op="attention", value=message["error"]["message"]))
+                            error = message["error"]
+                            needs_login = server.login_required(error)
+                            if needs_login:
+                                sign_in(rejected=True)
+                            else:
+                                events.put_nowait(dict(op="attention", value=error["message"]))
                     await ui.send(line.decode())
                     params = message.get("params", {})
                     if params.get("threadId") != session:
                         continue
                     match message.get("method"):
                         case "turn/started":
+                            if needs_login:
+                                needs_login = False
+                                events.put_nowait(dict(op="ack"))
                             working = ui
                             events.put_nowait(dict(op="working"))
                         case "turn/completed" if working is ui:
@@ -155,7 +192,12 @@ async def run(pending: Pending, options: ActionOptions) -> int:
                                 status, "failed"
                             )
                             events.put_nowait(dict(op=outcome))
-                        case "thread/status/changed":
+                            if outcome == "failed" and server.login_required(
+                                params["turn"].get("error") or {}
+                            ):
+                                needs_login = True
+                                sign_in(rejected=True)
+                        case "thread/status/changed" if not needs_login:
                             if params["status"].get("activeFlags"):
                                 events.put_nowait(dict(op="attention", value="Codex needs your input."))
                             else:

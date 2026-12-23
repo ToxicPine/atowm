@@ -1,5 +1,6 @@
 """Wire fields shared by the command line, controller and compositor."""
 
+import time
 from typing import TypedDict, cast
 
 from atowm_common.protocol import RUN_ACTIONS, valid_text
@@ -32,6 +33,8 @@ class Request(TypedDict, total=False):
     action: str
     wait: int
     force: bool
+    started: float
+    rejected: bool
 
 
 WINDOW_OPERATIONS = (
@@ -57,6 +60,7 @@ _REQUIRED: dict[str, tuple[str, ...]] = {
     "tab": ("command",),
     "split": ("command", "axis"),
     "title": ("value",),
+    "codex-sign-in": ("started", "rejected"),
     "capture": ("window",),
     "click": ("window", "x", "y"),
     "drag": ("window", "x", "y", "end_x", "end_y"),
@@ -112,7 +116,9 @@ def parse_request(data: object) -> Request:
             valid = type(value) is int and 0 < value < 2**32
         elif name == "wait":
             valid = type(value) is int and 1 <= value <= MAX_CLOSE_WAIT
-        elif name in _LAUNCH_OPTIONS or name in ("remote", "force"):
+        elif name == "started":
+            valid = type(value) is float and 0 < value <= time.monotonic()
+        elif name in _LAUNCH_OPTIONS or name in ("remote", "force", "rejected"):
             valid = type(value) is bool
         elif name == "percent":
             valid = type(value) is int and 1 <= value <= 99

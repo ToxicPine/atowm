@@ -18,12 +18,13 @@ from atowm_viewer.client import RemoteApp, RemoteSession
 from atowm import integrations
 from atowm.clipboard.dialog import ClipboardDialog
 from atowm.clipboard.watch import Clipboard
+from atowm.codex.access import Access, SignIn
 from atowm.environment import Environment
 from atowm.model import SECTIONS, Catalogue, Task, terminal_command
 from atowm.notifications.center import Notifications
 from atowm.notifications.feed import Notice
 from atowm.notifications.inbox import Inbox
-from atowm.reading import Failed, Reading
+from atowm.reading import Failed, Reading, Ready
 from atowm.scopes import native
 from atowm.scopes.control import Control
 from atowm.scopes.protocol import EDITS, GESTURES, Request
@@ -107,6 +108,11 @@ class Shell:
         self.form: Create | None = None
         self.help: Help | None = None
         self.pool = ThreadPoolExecutor(max_workers=8)
+        self.codex_access = (
+            Access(self.pool, self.take_action.codexHome, self.autocomplete.codexHome)
+            if self.take_action.enable
+            else None
+        )
         self.control = Control(runtime / "control", self, GLib.idle_add)
         self.control.start()
         win = self.window = Gtk.Window(title="atowm", decorated=False)
@@ -164,6 +170,9 @@ class Shell:
             if settings.clipboard.enable
             else None
         )
+        self.codex_notice = 0
+        if self.codex_access:
+            self.codex_access.subscribe(self.codex_changed)
         self.network_notice = 0
         self.system.link.subscribe(self.network_changed)
         self.desktops = Desktops(self.apply_desktops, self.action, self.notifications.error)
@@ -175,6 +184,11 @@ class Shell:
     def clipboard_changed(self) -> None:
         if isinstance(self.prompt, ClipboardDialog):
             self.prompt.filter(preserve=True)
+
+    def codex_changed(self, reading: Reading[bool]) -> None:
+        if self.codex_notice and isinstance(reading, Ready):
+            self.notifications.remove(self.codex_notice)
+            self.codex_notice = 0
 
     def network_changed(self, reading: Reading[Connection]) -> None:
         # One temporary preview per failure, even across retries and new bars.
@@ -509,11 +523,27 @@ class Shell:
     def open_dialog(self, action: str, monitor: Gdk.Monitor | None) -> None:
         match action:
             case "take-action":
-                if not self.take_action.enable:
+                access = self.codex_access
+                if access is None:
                     raise ValueError("Take Action is off.")
                 if self.current.remote:
                     raise ValueError("Open a local workspace to use Take Action.")
-                self.prompt = TakeAction(self)
+                reading = access.current
+                if isinstance(reading, Ready):
+                    self.prompt = TakeAction(self)
+                    return
+                if isinstance(reading, SignIn):
+                    title, detail = reading.message, f"Run {reading.command}"
+                elif isinstance(reading, Failed):
+                    title, detail = reading.message, reading.detail
+                else:
+                    self.notifications.error(
+                        "Take Action", "Still checking Codex sign-in. Try again shortly.", transient=True
+                    )
+                    return
+                self.codex_notice = self.notifications.error(
+                    title, detail, self.codex_notice, action=("Recheck", access.recheck)
+                )
             case "apps":
                 self.prompt = Launcher(self)
             case "clipboard":
@@ -759,6 +789,7 @@ class Shell:
         cwd: str | None = None,
         placement: Placement | None = None,
         viewer: RemoteSession | None = None,
+        take_action: bool = False,
     ) -> int | None:
         if task.id in self.closing:
             return None
@@ -767,7 +798,7 @@ class Shell:
         if viewer and viewer.session in self.viewers:
             return None
         cwd = cwd or task.cwd
-        variables = self.control.grant(task)
+        variables = self.control.grant(task, take_action=take_action)
         try:
             env = {**self.environment.applications, **variables, "PWD": cwd}
             if remote:
@@ -871,6 +902,8 @@ class Shell:
                 overlay.window.destroy()
         self.window.destroy()
         self.system.stop()
+        if self.codex_access:
+            self.codex_access.stop()
         if self.clipboard:
             self.clipboard.stop()
         self.notifications.stop()

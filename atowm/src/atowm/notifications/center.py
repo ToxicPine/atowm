@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from atowm.model import Task
@@ -43,8 +44,17 @@ class Notifications:
         *,
         transient: bool = False,
         dialog: Gtk.Window | None = None,
+        action: tuple[str, Callable[[], None]] | None = None,
     ) -> int:
-        item = Notice("atowm", title, detail, urgent=True, internal=True, transient=transient)
+        item = Notice(
+            "atowm",
+            title,
+            detail,
+            urgent=True,
+            internal=True,
+            transient=transient,
+            default_action=action,
+        )
         ident = self.feed.push(item, replace)
         self.previews.prioritize(ident, dialog)
         self.changed()
@@ -93,6 +103,8 @@ class Notifications:
     def actions(self, item: Notice) -> tuple[tuple[str, str], ...]:
         if item.task and any(t.id == item.task for t in self.ui.catalogue.tasks):
             return (("default", "Open workspace"),)
+        if item.default_action:
+            return (("default", item.default_action[0]),)
         return item.actions
 
     def invoke(self, ident: int, key: str) -> None:
@@ -101,6 +113,9 @@ class Notifications:
             return
         if item.task:
             self.ui.open(next(t for t in self.ui.catalogue.tasks if t.id == item.task))
+        elif item.default_action:
+            self.remove(ident)
+            item.default_action[1]()
         else:
             self.bus.invoke(item.id, key)
             if not item.resident:

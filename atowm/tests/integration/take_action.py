@@ -8,8 +8,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from atowm.autocomplete import Autocomplete
-from atowm.codex.client import Server
+from atowm.codex.client import Server, SignedOut
 from atowm.environment import Environment
+from atowm.reading import Absent, Ready
 from atowm.session import sway
 from atowm.session.shell import Shell
 from atowm.settings import Settings
@@ -54,6 +55,9 @@ suggestion = " and rerun the suite"
 class Responses(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         request = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path == "/reject/responses":
+            self.send_error(401, "Unauthorized")
+            return
         if json.loads(request)["model"] == "gpt-6.2-astra":
             previews.append(request)
             folder = "example" if prompt.encode() in request else ""
@@ -115,9 +119,7 @@ wire_api = "responses"
 trust_level = "trusted"
 """)
 (codex / "work.config.toml").write_text('model = "gpt-6-luna"\n')
-(preview / "config.toml").write_text(
-    f'notify = ["touch", "{home}/preview-notified"]\n' + (codex / "config.toml").read_text()
-)
+preview_config = f'notify = ["touch", "{home}/preview-notified"]\n' + (codex / "config.toml").read_text()
 action = ActionOptions(enable=True, codexHome=str(codex), profile="work")
 # An explicit cwd on thread/start can silently trust a repository in workspace-write mode.
 call = Server.call
@@ -153,9 +155,62 @@ shell = Shell(env.runtime, env, Settings(autocomplete=options, take_action=actio
 try:
     home_task = shell.current
     shell.catalogue.projects.append(str(project))
-    keys("-M", "logo", "-M", "shift", "-k", "a", "-m", "shift", "-m", "logo")
+    assert shell.codex_access is not None
+    access = shell.codex_access
+    # Only the action home has a provider. No dialog or new probe on a blocked shortcut.
+    pump(lambda: isinstance(access.current, Absent), "Missing sign-in state", timeout=20)
+    shortcut = ("-M", "logo", "-M", "shift", "-k", "a", "-m", "shift", "-m", "logo")
+    with patch.object(access, "refresh") as refresh, patch.object(Autocomplete, "complete") as complete:
+        keys(*shortcut)
+        pump(lambda: shell.codex_notice, "Missing sign-in notification")
+        notice = shell.notifications.feed.history[shell.codex_notice]
+        assert "signed out of Codex" in notice.title
+        assert f"CODEX_HOME={preview} atowm-action-codex login" in notice.body
+        keys(*shortcut)
+        assert shell.prompt is None and shell.codex_notice == notice.id
+        refresh.assert_not_called()
+        complete.assert_not_called()
+    (preview / "config.toml").write_text(preview_config)
+    pump(lambda: isinstance(access.current, Ready), "Sign-in missed before opening", timeout=20)
+    assert shell.prompt is None and notice.id not in shell.notifications.feed.history
+    keys(*shortcut)
     assert isinstance(shell.prompt, TakeAction)
     dialog = shell.prompt
+    (preview / "config.toml").unlink()
+    pump(lambda: isinstance(access.current, Absent), "Missing sign-out in dialog", timeout=20)
+    assert f"CODEX_HOME={preview} atowm-action-codex login" in (dialog.start.get_tooltip_text() or "")
+    assert dialog.path.get_text() == "~"
+    assert dialog.hints.get_text().startswith("F5")
+    assert "CODEX_HOME" not in dialog.hints.get_text()
+    with patch.object(dialog.access, "check", side_effect=OSError("Account check failed")):
+        dialog.access.recheck()
+        assert "Checking" not in dialog.hints.get_text()
+        pump(lambda: "Account check failed" in (dialog.start.get_tooltip_text() or ""), "Missing error")
+        assert "Codex" not in dialog.hints.get_text() and not dialog.start.get_sensitive()
+    keys("-k", "Tab")
+    assert dialog.window.get_focus() == dialog.close
+    with patch.object(dialog.access, "recheck", wraps=dialog.access.recheck) as recheck:
+        keys("-k", "F5")
+        recheck.assert_called_once()
+    pump(lambda: isinstance(dialog.access.current, Absent), "Recheck did not finish", timeout=20)
+    keys("-k", "Tab")
+    with (
+        patch.object(Autocomplete, "complete") as complete,
+        patch.object(dialog.preparation, "prepare") as prepare,
+    ):
+        dialog.buffer.set_text(prompt)
+        keys("-k", "Return")
+        assert not dialog.start.get_sensitive() and not dialog.preview.latest
+        dialog.buffer.set_text("/here " + prompt)
+        keys("-k", "Return")
+        assert not dialog.start.get_sensitive() and not dialog.error_id
+        complete.assert_not_called()
+        prepare.assert_not_called()
+    # The session monitor observes login without reopening the dialog.
+    (preview / "config.toml").write_text(preview_config)
+    pump(lambda: dialog.start.get_sensitive(), "Sign-in did not restore Start", timeout=20)
+    assert dialog.text() == "/here " + prompt and not previews
+    dialog.buffer.set_text("")
     keys("-k", "slash", "-k", "Return")
     assert dialog.text() == "/worktree ", dialog.text()
     keys("$check-b")
@@ -166,12 +221,33 @@ try:
     # visible before we can create a checkout or send the request.
     dialog.buffer.insert_at_cursor(prompt)
     dialog.submit()
-    pump(lambda: dialog.start.get_label() == "Confirm", "Unseen destination", timeout=20)
+    assert dialog.start.get_label() == "Start" and not dialog.start.get_sensitive()
+    pump(lambda: dialog.plan and dialog.start.get_sensitive(), "Unseen destination", timeout=20)
+    assert dialog.start.get_label() == "Start"
     assert json.loads(previews[-1])["reasoning"]["effort"] == "medium"
     assert dialog.path.get_text() == "~/src/example"
     assert "New worktree from main" in dialog.status.get_text()
     assert not runs and not (home / ".atowm/worktrees").exists()
     assert not (home / "preview-notified").exists()
+    # Logout after the preview, before a file event can reach GTK.
+    draft = dialog.text()
+    config = codex / "config.toml"
+    provider = config.read_text()
+    config.unlink()
+    dialog.submit()
+    pump(lambda: dialog.error_id and not dialog.busy, "Missing sign-out notification", timeout=20)
+    notice = shell.notifications.feed.history[dialog.error_id]
+    assert "Sign in to Codex" in notice.body and "401" not in notice.body
+    assert f"CODEX_HOME={codex}" in (dialog.start.get_tooltip_text() or "")
+    assert dialog.path.get_text() == "~/src/example"
+    assert dialog.status.get_text() == "New worktree from main"
+    assert dialog.text() == draft and not dialog.start.get_sensitive() and not dialog.suffix
+    assert not runs and not (home / ".atowm/worktrees").exists()
+    config.write_text(provider)
+    pump(lambda: isinstance(dialog.access.current, Ready), "Task sign-in not restored", timeout=20)
+    pump(lambda: dialog.suffix, "Draft not restored", timeout=20)
+    assert not dialog.error_id
+    assert not runs and not (home / ".atowm/worktrees").exists()
     keys(" repo")
     pump(lambda: dialog.suffix, "Missing completion", timeout=20)
     assert dialog.path.get_text() == "~/src/example"
@@ -180,12 +256,23 @@ try:
     pump(lambda: dialog.matches, "Missing destination skill", timeout=20)
     keys("-k", "Return")
     assert dialog.text().endswith("$repo-check ")
-    # Fail the catalogue write after staging. Retrying must leave one active
-    # chat and start exactly one turn in the original worktree.
+    # A sign-out during staging must retain the checkout we already created.
     with (
         patch("atowm.workspaces.action.uid", return_value="abcdef123456"),
-        patch.object(shell.catalogue, "file", home),
+        patch("atowm.workspaces.action.stage", side_effect=SignedOut(rejected=True)),
     ):
+        keys("-k", "Return")
+        pump(lambda: dialog.error_id and not dialog.busy, "Missing sign-out after checkout", timeout=20)
+    assert dialog.path.get_text() == "~/.atowm/worktrees/abcdef123456", dialog.path.get_text()
+    assert not dialog.start.get_sensitive() and not dialog.suffix
+    before = len(previews)
+    assert "~/.atowm/worktrees/abcdef123456" in shell.notifications.feed.history[dialog.error_id].body
+    keys("-k", "F5")
+    pump(lambda: dialog.start.get_sensitive(), "Sign-in did not restore retry", timeout=20)
+    assert dialog.start.get_label() == "Start" and len(previews) == before
+    # Fail the catalogue write after staging. Retrying must leave one active
+    # chat and start exactly one turn in the original worktree.
+    with patch.object(shell.catalogue, "file", home):
         keys("-k", "Return")
         pump(
             lambda: any(prompt in p.read_text() for p in archived.glob("*.jsonl")),
@@ -193,7 +280,7 @@ try:
             timeout=20,
         )
     assert not runs and shell.catalogue.tasks == [home_task]
-    assert dialog.start.get_label() == "Retry"
+    assert dialog.start.get_label() == "Start"
     assert dialog.path.get_text() == "~/.atowm/worktrees/abcdef123456"
     keys("-k", "Return")
     pump(lambda: len(shell.catalogue.tasks) == 2, "Workspace did not open", timeout=20)
@@ -227,6 +314,15 @@ try:
     here = shell.prompt
     assert isinstance(here, TakeAction)
     pump(lambda: here.home is not None, "Current checkout was not resolved")
+    with patch.object(Autocomplete, "complete", side_effect=SignedOut()):
+        here.buffer.set_text("Check the build")
+        here.submit()
+        pump(lambda: here.error_id, "Missing sign-out during pending preview")
+        assert "signed out of Codex" in shell.notifications.feed.history[here.error_id].body
+        assert not here.start.get_sensitive() and here.text() == "Check the build"
+    here.buffer.set_text("")
+    (preview / "config.toml").write_text(preview_config)
+    pump(lambda: here.available, "Could not resume after sign-in", timeout=20)
     here.buffer.set_text("/here Check the build")
     with patch.object(shell, "spawn") as spawn:
         here.submit()
@@ -237,6 +333,29 @@ try:
     launched, argv = spawn.call_args.args
     assert len(shell.catalogue.tasks) == 3 and launched in shell.catalogue.tasks
     assert launched.cwd == home_task.cwd and launched.command[-1] in argv
+
+    # The local account check passes, but the terminal’s first turn gets a 401.
+    # A new dialog must pick up that rejection before it sends another draft.
+    (codex / "auth.json").write_text(json.dumps({"OPENAI_API_KEY": "fixture"}))
+    config.write_text(
+        provider.replace("/v1", "/reject").replace(
+            "[model_providers.fixture]",
+            "[model_providers.fixture]\nrequires_openai_auth = true\nstream_max_retries = 0",
+        )
+        + f'[projects."{home}"]\ntrust_level = "trusted"\n'
+    )
+    shell.spawn(*spawn.call_args.args, **spawn.call_args.kwargs)
+    pump(lambda: launched.outcome == "failed", "Terminal did not receive the 401", timeout=25)
+    pump(lambda: here.access.rejected is not None, "Terminal rejection was not shared")
+    assert "Sign in to Codex" in launched.attention
+    shell.open_dialog("take-action", None)
+    assert shell.prompt is None
+    notice = shell.notifications.feed.history[shell.codex_notice]
+    assert f"CODEX_HOME={codex}" in notice.body
+    # A keyring login need not touch auth.json. Recheck is explicit and never launches a task.
+    shell.notifications.invoke(notice.id, "default")
+    pump(lambda: isinstance(access.current, Ready), "Could not recheck from notification", timeout=20)
+    assert shell.prompt is None and len(shell.catalogue.tasks) == 3
 finally:
     finish.set()
     shell.shutdown()
