@@ -57,11 +57,17 @@ the source repository in **Target**. History resumes the chat in the
 worktree. Your desktop stays on the current workspace. Open the new one
 from the sidebar or a notification if Codex needs input.
 
-If a target check fails, fix the connection, folder or sign-in and press
-**F5** to recheck. If SSH drops during submission, keep the form open and
-press **F5** to check the original request. This looks up the saved result
-without repeating the checkout or staging another chat. If the host cannot
-confirm what happened, inspect the host before starting a new request.
+If a target check fails, fix the connection, folder or sign-in and select
+the target again. If SSH disconnects while staging, the desktop tries once
+more within the original timeout. Both attempts use the same request ID.
+The host can return the saved chat without creating another checkout.
+
+If the desktop still can’t confirm the result, a notification appears and
+the form unlocks. Press **Start** again with the unchanged draft to retry
+the same request. Editing the draft or changing targets makes the next
+**Start** a new request. Closing the form stops retries. The desktop tries
+to archive any abandoned chat. A disconnected host may keep an unstarted
+chat or worktree. Only the workspace terminal starts a model turn.
 
 ## If a project won't open
 
@@ -444,7 +450,7 @@ reserving the key and saving the answer can leave an unfinished entry.
 After 30 seconds the helper reports that outcome as unknown. Older helpers
 and expired receipts can also leave the outcome unknown.
 
-Only graphical launches and closes need these receipts. Ending the same
+Take Action also uses these receipts for staging. Ending the same
 uniquely named zmx session twice is safe. A resize sends the latest size
 and a menu refresh reads current state. A controller report could overwrite
 newer progress and a saved command could run a job twice, so the desktop

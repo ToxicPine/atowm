@@ -59,7 +59,7 @@ Press **Super+Shift+A** in any workspace. The desktop tracks Codex sign-in in th
 
 Describe a task in the editor. Try “In atowm, fix the flaky sidebar test in a new worktree from main.” Use **Shift+Enter** for another line.
 
-If you lose access while editing, your draft and the last verified destination stay visible. Suggestions pause and **Start** and **Enter** stay disabled, including for `/here`. Hover over **Start** for details or press **F5** to recheck. If sign-in expires during submission or the terminal’s first turn, a notification tells you to sign in again. Take Action never resubmits the task automatically.
+If you lose access while editing, your draft and the last verified destination stay visible. Suggestions pause and **Start** and **Enter** stay disabled, including for `/here`. Hover over **Start** for details. If sign-in expires during submission or the terminal’s first turn, a notification tells you to sign in again. After a failed submission, **F5** can recheck local sign-in. Press **Start** to submit again.
 
 Once Codex is available, Take Action sends the draft and current path to the autocomplete model through a private Codex app-server on your computer after a short pause. This happens **before you press Enter**, including when you sign back in with a draft open. The summary shows the folder and checkout that Enter will use. **Tab** accepts a suggested continuation. Unaccepted text stays out of the request.
 

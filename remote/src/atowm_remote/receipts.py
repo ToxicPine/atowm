@@ -46,20 +46,11 @@ def result(created: int, reply: str | None) -> Reply:
     return dict(status="unknown")
 
 
-def lookup(session: str, op: str, key: str, *, cancel_missing: bool = False) -> Reply:
-    request = identity(session, op, key)
+def lookup(session: str, op: str, key: str) -> Reply:
     with database() as db:
-        if cancel_missing:
-            # A check can overtake the original SSH process. Reserve a missing
-            # key before reporting that it is safe to start a new request.
-            with db:
-                db.execute(
-                    "INSERT OR IGNORE INTO receipts VALUES (?, ?, ?, ?, ?, ?)",
-                    (*request, b"", int(time.time()), json.dumps(dict(status="cancelled"))),
-                )
         row = db.execute(
             "SELECT created, reply FROM receipts WHERE session=? AND op=? AND key=?",
-            request,
+            identity(session, op, key),
         ).fetchone()
     return result(*row) if row else dict(status="unknown")
 

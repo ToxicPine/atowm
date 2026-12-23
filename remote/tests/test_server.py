@@ -196,12 +196,6 @@ class Receipts(unittest.TestCase):
         self.directory.mkdir()
         self.close = dict(op="close", key="b" * 32, session=SESSION)
 
-    def test_recheck_overtaking_a_delayed_preparation_blocks_late_dispatch(self) -> None:
-        request = dict(session="take-action", op="prepare", key=SESSION)
-        self.assertEqual(receipts.lookup(**request, cancel_missing=True), {"status": "cancelled"})
-        with self.assertRaisesRegex(ValueError, "reused"):
-            receipts.once(request, lambda: self.fail("Late request ran after cancellation"))
-
     def test_duplicate_close_never_retargets_and_survives_display_cleanup(self) -> None:
         window = dict(pid=15, id=5, focused=True)
         with (

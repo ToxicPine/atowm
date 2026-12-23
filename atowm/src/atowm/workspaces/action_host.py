@@ -43,18 +43,23 @@ def prepare(message: dict[str, Any]) -> receipts.Reply:
 
 def respond(message: dict[str, Any]) -> receipts.Reply:
     op = message["op"]
-    if op == "receipt":
-        try:
-            return receipts.lookup("take-action", "prepare", message["key"], cancel_missing=True)
-        except (OSError, sqlite3.Error) as error:
-            return dict(status="unavailable", error=str(error))
     if op == "prepare":
         # Reserve before Git or Codex can mutate anything. Only the fingerprint
         # and result are persisted, never the draft or the unaccepted suffix.
         identity = dict(
             session="take-action", op=op, key=message["key"], request=json.dumps(message, sort_keys=True)
         )
-        return receipts.once(identity, lambda: prepare(message))
+        try:
+            return receipts.once(identity, lambda: prepare(message))
+        except (OSError, sqlite3.Error, ValueError) as error:
+            # A failed reservation or lookup says nothing about an earlier attempt.
+            return dict(status="unavailable", error=str(error))
+    if op == "abandon":
+        # A lost reply may have left an unstarted chat. Never create one to clean it up.
+        saved = receipts.lookup("take-action", "prepare", message["key"])
+        if saved["status"] == "ok":
+            archive(absolute(str(saved["cwd"])), str(UUID(str(saved["session"]))), ActionOptions())
+        return dict(status="ok")
     path = absolute(message["path"]) if message["path"] else HOME
     match op:
         case "home":

@@ -1,4 +1,4 @@
-"""Loop back SSH into a separate home, losing the first successful staging reply."""
+"""Loop back SSH into a separate home, dropping one request and one reply."""
 
 import json
 import os
@@ -18,8 +18,13 @@ if command == "atowm-action-host":
     op = json.loads(data)["op"]
     with (guest / "requests").open("ab") as log:
         log.write(data + b"\n")
+    if op == "prepare" and (guest / "drop-request").exists():
+        (guest / "drop-request").unlink()
+        sys.exit(255)
     reply = subprocess.check_output([command], input=data)
-    if op == "prepare" and json.loads(reply)["status"] == "ok":
+    if op == "prepare" and (guest / "drop-reply").exists():
+        assert json.loads(reply)["status"] == "ok", reply
+        (guest / "drop-reply").unlink()
         sys.exit(255)
     sys.stdout.buffer.write(reply)
 elif "-R" in args:

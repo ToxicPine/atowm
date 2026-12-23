@@ -4,18 +4,20 @@ from __future__ import annotations
 
 import json
 import secrets
+import time
 from dataclasses import asdict, replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 from atowm_viewer import Target
-from atowm_viewer.client import Rejected, RequestError, exchange
+from atowm_viewer.client import Disconnected, RequestError, exchange
 
 from atowm.model import Task, remote_project
 from atowm.projects import RemoteBranch, Worktree, WorktreeBase
 from atowm.schema import check
-from atowm.workspaces.action import DraftError, Location, Plan, Preparation, Staged
+from atowm.workspaces.action import DraftError, Location, Pending, Plan, Preparation, Staged
 from atowm.workspaces.action_server import ActionOptions, Skill
 
 
@@ -55,12 +57,12 @@ class RemotePreparation(Preparation):
             if (t := remote_project(uri)) and t.endpoint == target.endpoint and t.path
         ]
 
-    def call(self, op: str, **data: object) -> dict[str, Any]:
+    def call(self, op: str, *, timeout: int = 40, **data: object) -> dict[str, Any]:
         payload = json.dumps(dict(op=op, **data), default=str).encode()
         raw = exchange(
             self.target.ssh_args(control=self.control, command="atowm-action-host"),
             payload,
-            timeout=150 if op == "prepare" else 40,
+            timeout=timeout,
             missing=f"Install the atowm action-host package on {self.target.destination}.",
         )
         try:
@@ -73,7 +75,7 @@ class RemotePreparation(Preparation):
             raise DraftError(str(reply["error"]))
         if reply["status"] == "unavailable":
             raise OSError(str(reply.get("error", "Remote receipt unavailable.")))
-        if reply["status"] == "error" and op not in ("prepare", "receipt"):
+        if reply["status"] == "error" and op != "prepare":
             raise ValueError(str(reply.get("error", "Remote operation failed.")))
         return reply
 
@@ -109,35 +111,40 @@ class RemotePreparation(Preparation):
         assert task.remote
         self.call("archive", path=task.remote.path, session=session)
 
-    def stage(self, plan: Plan, picked: dict[str, Path] | None) -> Staged:
-        # Never resubmit the mutation after a timeout, even on another SSH connection.
-        checking = self.pending is not None
+    def deliver(self, pending: Pending) -> dict[str, Any]:
+        # Only staging is deduplicated. Never replay the terminal command.
+        send = partial(self.call, "prepare", key=pending.key, **pending.request)
+        timeout = 150
+        deadline = time.monotonic() + timeout
         try:
-            if self.pending:
-                reply = self.call("receipt", key=self.pending)
-            else:
-                self.pending = secrets.token_hex(16)
-                tree = self.saved(plan)
-                reply = self.call(
-                    "prepare",
-                    key=self.pending,
-                    plan=asdict(replace(plan, suffix="")),
-                    picked=picked or {},
-                    tree=asdict(tree) if tree else None,
-                )
-        except (OSError, RequestError) as error:
-            if not checking and isinstance(error, Rejected):
-                self.pending = None
+            return send(timeout=timeout)
+        except Disconnected:
+            remaining = int(deadline - time.monotonic())
+            if remaining <= 0:
                 raise
-            raise ValueError(f"{error} Press F5 to check the original request.") from error
-        if reply["status"] == "cancelled":
-            self.pending = None
-            raise ValueError("The request did not reach the host. Check the destination and try again.")
+            return send(timeout=remaining)
+
+    def stage(self, plan: Plan, picked: dict[str, Path] | None) -> Staged:
+        tree = self.saved(plan)
+        request: dict[str, object] = dict(
+            plan=asdict(replace(plan, suffix="")),
+            picked=dict(picked or {}),
+            tree=asdict(tree) if tree else None,
+        )
+        if self.pending is None or self.pending.request != request:
+            key = secrets.token_hex(16)
+            self.pending = Pending(key, request, partial(self.call, "abandon", key=key))
+        try:
+            reply = self.deliver(self.pending)
+        except (OSError, RequestError) as error:
+            raise ValueError(f"{str(error).rstrip('.')}. Press Start to retry.") from error
+        if reply["status"] == "pending":
+            raise ValueError("The host is still preparing the request. Press Start again later.")
         if reply["status"] not in ("ok", "error"):
-            raise ValueError("Remote result unconfirmed. Press F5 to check the original request.")
-        if plan.base and reply.get("tree"):
-            self.created[plan.folder, plan.base] = decode_tree(reply["tree"])
+            raise ValueError("Remote result unconfirmed. Press Start to retry.")
         if reply["status"] == "error":
+            if plan.base and reply.get("tree"):
+                self.created[plan.folder, plan.base] = decode_tree(reply["tree"])
             self.pending = None
             raise ValueError(str(reply.get("error", "Remote preparation failed.")))
         check(
@@ -153,5 +160,7 @@ class RemotePreparation(Preparation):
         )
         session = str(UUID(reply["session"]))
         cwd = absolute(reply["cwd"])
+        if plan.base and reply["tree"]:
+            self.created[plan.folder, plan.base] = decode_tree(reply["tree"])
         self.pending = None
         return cwd, session, reply["skills"]

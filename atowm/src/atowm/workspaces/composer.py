@@ -69,6 +69,7 @@ class TakeAction(Overlay):
         self.projects = ui.catalogue.projects.copy()
         self.preparation = Preparation(ui.take_action, self.current, self.projects)
         self.requested = False
+        self.submitted = False
         self.preparations = {"local": self.preparation}
         self.home_request: Future[tuple[Path, str]] | None = None
         self.preview = Debounced(
@@ -160,6 +161,7 @@ class TakeAction(Overlay):
         self.body.add(actions)
         self.focus_order = (self.target, self.address, self.connect_button, self.editor, self.start)
         self.window.connect("destroy", lambda *_: self.preview.cancel())
+        self.window.connect("destroy", self.abandon)
         self.window.connect_after("set-focus", lambda *_: self.update_hints())
         self.editor.connect(
             "notify::has-focus", lambda *_: set_class(pane, "current-field", self.editor.has_focus())
@@ -194,6 +196,7 @@ class TakeAction(Overlay):
         if not key:
             return
         self.preview.invalidate()
+        self.abandon()
         self.home_request = None
         self.home = None
         self.plan = None
@@ -223,13 +226,18 @@ class TakeAction(Overlay):
         self.update_hints()
         future.add_done_callback(lambda result: GLib.idle_add(self.home_ready, result))
 
-    @property
-    def pending(self) -> bool:
-        return self.preparation.pending is not None
+    def abandon(self, *_: object) -> None:
+        self.submitted = False
+        if not self.busy and (pending := self.preparation.pending):
+            self.preparation.pending = None
+            self.ui.pool.submit(pending.abandon)
+            if self.error_id:
+                self.ui.notifications.remove(self.error_id)
+                self.error_id = 0
 
     @property
-    def target_failed(self) -> bool:
-        return self.preparation.target is not None and not self.home and not self.home_request
+    def can_recheck(self) -> bool:
+        return self.submitted and isinstance(self.access.current, (SignIn, Failed))
 
     @property
     def available(self) -> bool:
@@ -237,11 +245,10 @@ class TakeAction(Overlay):
             isinstance(self.access.current, Ready)
             and not self.custom.get_visible()
             and (not self.preparation.target or self.home is not None)
-            and not self.pending
         )
 
     def access_changed(self, reading: Reading[bool]) -> None:
-        if self.busy or self.closing or self.pending:
+        if self.busy or self.closing:
             return
         self.target.set_sensitive(isinstance(reading, Ready))
         if isinstance(reading, SignIn):
@@ -333,7 +340,9 @@ class TakeAction(Overlay):
             self.skills = {}
             self.suggest()
 
-    def changed(self, *_: object) -> None:
+    def changed(self, buffer: Gtk.TextBuffer | None = None) -> None:
+        if buffer is not None:
+            self.abandon()
         self.preview.compute = self.analysis()
         text = self.text()
         self.plan = None
@@ -524,14 +533,7 @@ class TakeAction(Overlay):
     def update_hints(self) -> None:
         if self.busy:
             return
-        if self.pending:
-            self.hints.set_hints(("F5", "Recheck"), ("Esc", "Close"))
-            return
-        recheck = (
-            (("F5", "Recheck"),)
-            if self.target_failed or isinstance(self.access.current, (SignIn, Failed))
-            else ()
-        )
+        recheck = (("F5", "Recheck"),) if self.can_recheck else ()
         if self.window.get_focus() != self.editor:
             self.hints.set_hints(("Enter", "Activate"), ("Tab", "Move"), *recheck)
         elif self.matches:
@@ -583,14 +585,8 @@ class TakeAction(Overlay):
         ):
             self.target.popup()
             return True
-        if key == Gdk.KEY_F5 and not modifiers and not self.available:
-            if self.repeated:
-                return True
-            if self.pending:
-                self.submit()
-            elif self.target_failed:
-                self.select_target()
-            elif isinstance(self.access.current, (SignIn, Failed)):
+        if key == Gdk.KEY_F5 and not modifiers:
+            if self.can_recheck and not self.repeated:
                 self.access.recheck()
             return True
         if win.get_focus() == self.editor and not modifiers:
@@ -619,15 +615,10 @@ class TakeAction(Overlay):
         return super().key(win, event)
 
     def notify_error(self, title: str, detail: str) -> None:
-        self.target.set_sensitive(not self.pending)
-        self.editor.set_sensitive(not self.pending)
-        if self.pending:
-            self.start.set_sensitive(False)
-            self.update_hints()
-            super().notify_error(title, detail)
-            return
-        # A completed checkout is independent of later changes to its base.
-        if not self.available or (self.plan and self.preparation.saved(self.plan)):
+        if self.preparation.pending and self.available:
+            # Keep the exact destination visible for another Start.
+            self.start.set_sensitive(True)
+        elif not self.available or (self.plan and self.preparation.saved(self.plan)):
             self.access_changed(self.access.current)
         else:
             self.plan = None
@@ -637,7 +628,7 @@ class TakeAction(Overlay):
 
     def submit(self, *_: object) -> None:
         text = self.text()
-        if (not self.available and not self.pending) or self.requested or not text.strip():
+        if not self.available or self.requested or not text.strip():
             return
         plan = self.plan
         if not plan:
@@ -647,6 +638,7 @@ class TakeAction(Overlay):
             self.preview.flush(text)
             return
         self.preview.cancel()
+        self.submitted = True
 
         picked = self.picked.copy()
         preparation = self.preparation

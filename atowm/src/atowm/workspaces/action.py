@@ -210,11 +210,18 @@ class Prepared:
 type Staged = tuple[Path, str, list[dict[str, str]]]
 
 
+@dataclass(frozen=True)
+class Pending:
+    key: str
+    request: dict[str, object]
+    abandon: Callable[[], object]
+
+
 class Preparation:
     """Retain only checkouts created by this composer, never adopt another workspace's tree."""
 
     target: Target | None = None
-    pending: str | None = None
+    pending: Pending | None = None
 
     def __init__(
         self, options: ActionOptions, initial: Path = HOME, projects: list[str] | None = None

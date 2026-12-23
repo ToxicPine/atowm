@@ -50,6 +50,10 @@ class RequestError(ValueError):
         super().__init__(detail or summary)
 
 
+class Disconnected(RequestError):
+    """SSH exited without confirming whether the request arrived."""
+
+
 class Rejected(RequestError):
     """An explicit refusal, as distinct from losing the reply to a possible launch."""
 
@@ -147,7 +151,7 @@ def exchange(
     if result.returncode:
         detail = result.stderr.decode(errors="replace").strip()[:512]
         if result.returncode == 255:
-            raise RequestError("SSH connection failed", detail)
+            raise Disconnected("SSH connection failed", detail)
         if result.returncode in (126, 127):
             if missing:
                 raise Rejected(missing)
