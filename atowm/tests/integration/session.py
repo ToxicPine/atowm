@@ -156,7 +156,6 @@ def exercise_clipboard() -> None:
     assert detail.get_children()[0].get_allocated_height() == 4 * 22
     keys("-k", "Tab", "-k", "Tab", "-k", "Return")
     assert dialog.chosen.clip.pinned
-    assert dialog.chosen.toggle.get_label() == "Pin" and dialog.chosen.toggle.get_active()
     with held_modifier("ctrl"):
         pump(lambda: "Ctrl+P" in dialog.hints.get_text(), "Pin shortcut stayed hidden")
         assert "Unpin" in dialog.hints.get_text() and "Scroll" in dialog.hints.get_text()

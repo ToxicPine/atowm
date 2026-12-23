@@ -77,14 +77,7 @@ class ClipRow(Gtk.Box):
         self.strip = strip = box(style="noticeActions")
         actions = box(spacing=1, style="noticeChoices")
         self.restore = button("Restore", lambda _: dialog.accept(), style="defaultAction")
-        self.toggle = Gtk.ToggleButton(label="Pin")
-        self.toggle.set_tooltip_text("Pin or unpin  ·  Ctrl+P")
-
-        def toggled(toggle: Gtk.ToggleButton) -> None:
-            if toggle.get_active() != self.clip.pinned:
-                dialog.pin()
-
-        self.toggle.connect("toggled", toggled)
+        self.toggle = button("", lambda _: dialog.pin(), "Pin or unpin  ·  Ctrl+P")
         self.delete = button("Delete", lambda _: dialog.delete(), "Delete  ·  Del")
         actions.add(self.restore)
         actions.add(self.toggle)
@@ -182,7 +175,7 @@ class ClipRow(Gtk.Box):
 
     def update_pin(self) -> None:
         self.pin.set_visible(self.clip.pinned)
-        self.toggle.set_active(self.clip.pinned)
+        self.toggle.set_label("Unpin" if self.clip.pinned else "Pin")
 
     def choose(self, selected: bool, animate: bool) -> None:
         set_class(self, "chosen", selected)

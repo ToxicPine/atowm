@@ -64,8 +64,6 @@
 .workspace .inboxRow scrolledwindow, .workspace .inboxRow viewport { background: transparent; }
 .inboxRow .message { color: @glassText; }
 .inboxRow .noticeBody scrollbar.vertical { margin-left: 6px; }
-.inboxRow .noticeChoices button:checked { background: @glassDeep; }
-.inboxRow .noticeChoices button:checked label { color: @glassHighlight; }
 .inboxRow .noticeActions .noticeDismiss {
   padding: 5px;
   border: 0;
