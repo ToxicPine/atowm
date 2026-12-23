@@ -242,7 +242,7 @@ sheet headerbar {
 }
 .header-lead { margin-right: 6px; }
 .header-lead switch { margin-left: 0; }
-.header-lead button {
+.header-lead button, headerbar button.back {
   min-width: 28px;
   min-height: 28px;
   padding: 0;
@@ -251,8 +251,10 @@ sheet headerbar {
   background: linear-gradient(var(--glassLight), var(--glassRaised) 48%, var(--glass) 51%, var(--glassDeep));
   box-shadow: inset 1px 1px color-mix(in srgb, var(--glassHighlight) 45%, transparent), inset -1px -1px var(--glassEdge), 0 1px 1px var(--shadow);
 }
-.header-lead button:hover { color: var(--reflection); background: var(--glassLight); }
-.header-lead button:active { background: var(--glassDeep); }
+/* libadwaita stretches this one. */
+headerbar button.back { margin: 4px 6px 4px 0; }
+.header-lead button:hover, headerbar button.back:hover { color: var(--reflection); background: var(--glassLight); }
+.header-lead button:active, headerbar button.back:active { background: var(--glassDeep); }
 .dialog-path { font-family: "JetBrains Mono", monospace; font-size: 12px; margin-left: 10px; color: var(--textOnFill); }
 windowcontrols button.close, windowcontrols button.close > image { min-width: 28px; min-height: 28px; padding: 0; margin: 0; background: none; box-shadow: none; }
 windowcontrols button.close > image {
