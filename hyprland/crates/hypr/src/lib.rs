@@ -6,14 +6,28 @@
 mod command;
 mod event;
 mod state;
+mod tree;
 
-pub use command::{Direction, Dispatch, Lua, quote};
+pub use command::{Dispatch, Lua, quote};
 pub use event::Event;
 pub use state::{Keyboard, Monitor, Snapshot, Window, Workspace};
+pub use tree::{Node, Rect};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use gio::prelude::*;
-use std::{env, path::PathBuf, time::Duration};
+use std::{env, io::Write, net::Shutdown, os::unix::net::UnixStream, path::PathBuf, time::Duration};
+
+/// The layout plugin's own reason for not doing something. Nothing changed.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Refused(pub String);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
 
 #[derive(Clone, Debug)]
 pub struct Hyprland {
@@ -37,18 +51,13 @@ impl Hyprland {
         Ok(Self { directory })
     }
 
-    async fn connect(&self, socket: &str) -> Result<gio::SocketConnection> {
-        let address = gio::UnixSocketAddress::new(&self.directory.join(socket));
-        Ok(gio::SocketClient::new().connect_future(&address).await?)
-    }
-
     async fn request(&self, text: &str) -> Result<Vec<u8>> {
-        let connection = self.connect(".socket.sock").await?;
-        connection
-            .output_stream()
-            .write_all_future(text.as_bytes().to_vec(), glib::Priority::DEFAULT)
-            .await
-            .map_err(|(_, error)| error)?;
+        // Hyprland stops everything until a new client has said what it wants. Do that at once, or
+        // GTK could meanwhile wait for Hyprland. A local socket takes a request without blocking.
+        let mut stream = UnixStream::connect(self.directory.join(".socket.sock"))?;
+        stream.write_all(text.as_bytes())?;
+        stream.shutdown(Shutdown::Write)?;
+        let connection = gio::Socket::from_fd(stream.into())?.connection_factory_create_connection();
         let input = connection.input_stream();
         let mut reply = Vec::new();
         loop {
@@ -83,6 +92,16 @@ impl Hyprland {
         self.command(&format!("eval {code}")).await
     }
 
+    /// Ask atowm's layout plugin. Fails with [`Refused`] if the plugin said no.
+    pub async fn layout(&self, words: &str) -> Result<String> {
+        let reply = String::from_utf8(self.request(&format!("atowm {words}")).await?)?;
+        if let Some(reason) = reply.strip_prefix("error: ") {
+            bail!(Refused(reason.trim_end().into()));
+        }
+        ensure!(reply != "unknown request", Refused("Hyprland did not load atowm’s plugin".into()));
+        Ok(reply)
+    }
+
     async fn command(&self, text: &str) -> Result<()> {
         let reply = self.request(text).await?;
         let reply = String::from_utf8_lossy(&reply);
@@ -108,7 +127,8 @@ impl Hyprland {
     }
 
     async fn follow(&self, handler: &impl Fn(Event), delay: &mut Duration) -> Result<()> {
-        let connection = self.connect(".socket2.sock").await?;
+        let address = gio::UnixSocketAddress::new(&self.directory.join(".socket2.sock"));
+        let connection = gio::SocketClient::new().connect_future(&address).await?;
         *delay = Duration::from_millis(250);
         // Anything may have changed before this subscription existed.
         handler(Event::Connected);

@@ -8,12 +8,21 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+atowm-core.workspace = true
+blake2.workspace = true
+futures-channel.workspace = true
+futures-util.workspace = true
 gio.workspace = true
 glib.workspace = true
 glib-unix.workspace = true
 libpulse-binding.workspace = true
 libpulse-glib-binding.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 tracing.workspace = true
+wayland-client.workspace = true
+wayland-protocols.workspace = true
 
 [lints]
 workspace = true

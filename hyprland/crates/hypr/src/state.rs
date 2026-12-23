@@ -28,36 +28,25 @@ pub struct Workspace {
     pub monitor: String,
 }
 
-fn address<'de, D: Deserializer<'de>>(source: D) -> Result<u64, D::Error> {
+fn hexadecimal<'de, D: Deserializer<'de>>(source: D) -> Result<u64, D::Error> {
     let text = String::deserialize(source)?;
     u64::from_str_radix(text.trim_start_matches("0x"), 16).map_err(D::Error::custom)
-}
-
-fn addresses<'de, D: Deserializer<'de>>(source: D) -> Result<Vec<u64>, D::Error> {
-    Vec::<String>::deserialize(source)?
-        .iter()
-        .map(|text| u64::from_str_radix(text.trim_start_matches("0x"), 16).map_err(D::Error::custom))
-        .collect()
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Window {
-    #[serde(deserialize_with = "address")]
+    /// Never reused, and small enough for every client. The layout plugin uses it too.
+    #[serde(rename = "stableId", deserialize_with = "hexadecimal")]
+    pub id: u64,
+    #[serde(deserialize_with = "hexadecimal")]
     pub address: u64,
-    /// Only the selected tab of a group is visible.
-    pub hidden: bool,
-    pub at: [i32; 2],
-    pub size: [i32; 2],
     pub workspace: WorkspaceRef,
     pub monitor: i64,
     pub floating: bool,
     pub class: String,
     pub title: String,
     pub pid: i32,
-    /// Every window in the same tab group, in order. Empty outside a group.
-    #[serde(deserialize_with = "addresses")]
-    pub grouped: Vec<u64>,
     /// 0 is the most recently focused window.
     #[serde(rename = "focusHistoryID")]
     pub focus_order: i64,
@@ -121,8 +110,8 @@ impl Snapshot {
         self.windows.iter().filter(move |window| window.workspace.name == workspace)
     }
 
-    pub fn window(&self, address: u64) -> Option<&Window> {
-        self.windows.iter().find(|window| window.address == address)
+    pub fn window(&self, id: u64) -> Option<&Window> {
+        self.windows.iter().find(|window| window.id == id)
     }
 }
 
@@ -139,17 +128,16 @@ mod tests {
 [{"id":-1337,"name":"atowm-0123456789ab","monitor":"eDP-1","monitorID":0,"windows":2}]
 
 
-[{"address":"0xa1","hidden":false,"at":[0,0],"size":[10,10],"workspace":{"id":-1337,"name":"atowm-0123456789ab"},
-  "floating":false,"monitor":0,"class":"kitty","title":"one","pid":7,"grouped":["0xa1","0xb2"],"focusHistoryID":1},
- {"address":"0xb2","hidden":true,"at":[0,0],"size":[10,10],"workspace":{"id":-1337,"name":"atowm-0123456789ab"},
-  "floating":false,"monitor":0,"class":"kitty","title":"two","pid":8,"grouped":["0xa1","0xb2"],"focusHistoryID":0}]
+[{"address":"0xa1","stableId":"1a","workspace":{"id":-1337,"name":"atowm-0123456789ab"},
+  "floating":false,"monitor":0,"class":"kitty","title":"one","pid":7,"focusHistoryID":1},
+ {"address":"0xb2","stableId":"1b","workspace":{"id":-1337,"name":"atowm-0123456789ab"},
+  "floating":false,"monitor":0,"class":"kitty","title":"two","pid":8,"focusHistoryID":0}]
 
 
 {"mice":[],"keyboards":[{"name":"k","layout":"us,de","active_keymap":"German","active_layout_index":1,"main":true}]}"#;
         let state = Snapshot::parse(reply).unwrap();
         assert_eq!(state.focused_monitor().unwrap().name, "eDP-1");
-        assert_eq!(state.active_window("atowm-0123456789ab").unwrap().address, 0xb2);
-        assert_eq!(state.windows[0].grouped, [0xa1, 0xb2]);
+        assert_eq!(state.active_window("atowm-0123456789ab").unwrap().id, 0x1b);
         assert_eq!(state.keyboards[0].active_layout_index, 1);
         assert!(Snapshot::parse(b"[]").is_err());
     }

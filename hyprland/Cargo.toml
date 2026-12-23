@@ -16,6 +16,7 @@ atowm-services = { path = "crates/services" }
 atowm-theme = { path = "crates/theme" }
 adw = { package = "libadwaita", version = "0.9", features = ["v1_8"] }
 anyhow = "1"
+blake2 = "0.10"
 futures-channel = "0.3"
 futures-util = { version = "0.3", default-features = false, features = ["std", "async-await-macro"] }
 gettext = "0.4"
@@ -29,11 +30,14 @@ gtk4-layer-shell = "0.9"
 libpulse-binding = "2"
 libpulse-glib-binding = "2"
 relm4 = { version = "0.11", default-features = false, features = ["macros", "libadwaita"] }
+rustix = { version = "1", features = ["event", "net", "process", "time"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt", "json", "std"] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

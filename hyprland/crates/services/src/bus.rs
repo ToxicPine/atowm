@@ -12,8 +12,17 @@ pub async fn system(name: &str, path: &str, interface: &str) -> Result<gio::DBus
     let bus = gio::bus_get_future(gio::BusType::System).await?;
     // Losing the system bus must not end the desktop session.
     bus.set_exit_on_close(false);
+    proxy(&bus, name, path, interface).await
+}
+
+/// The same for a service of the user's own session.
+pub async fn session(name: &str, path: &str, interface: &str) -> Result<gio::DBusProxy> {
+    proxy(&gio::bus_get_future(gio::BusType::Session).await?, name, path, interface).await
+}
+
+async fn proxy(bus: &gio::DBusConnection, name: &str, path: &str, interface: &str) -> Result<gio::DBusProxy> {
     Ok(gio::DBusProxy::new_future(
-        &bus,
+        bus,
         gio::DBusProxyFlags::GET_INVALIDATED_PROPERTIES,
         None,
         Some(name),

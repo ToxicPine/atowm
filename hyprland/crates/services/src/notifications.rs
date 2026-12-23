@@ -112,13 +112,13 @@ pub enum Change {
     Removed(u32),
 }
 
-type Observer = Box<dyn Fn(Change)>;
+type Observer = Rc<dyn Fn(Change)>;
 
 struct Inner {
     connection: RefCell<Option<gio::DBusConnection>>,
     next: Cell<u32>,
     limit: usize,
-    observer: RefCell<Option<Observer>>,
+    observers: RefCell<Vec<Observer>>,
 }
 
 #[derive(Clone)]
@@ -142,14 +142,14 @@ impl Notifications {
                 connection: RefCell::default(),
                 next: Cell::new(1),
                 limit,
-                observer: RefCell::default(),
+                observers: RefCell::default(),
             }),
         }
     }
 
-    /// Previews follow each change in order.
+    /// Hear about each change in order, for as long as the shell runs.
     pub fn observe(&self, observer: impl Fn(Change) + 'static) {
-        *self.inner.observer.borrow_mut() = Some(Box::new(observer));
+        self.inner.observers.borrow_mut().push(Rc::new(observer));
     }
 
     /// Become the session's notification server. `failed` runs if another one owns the name.
@@ -296,8 +296,8 @@ impl Notifications {
     }
 
     fn tell(&self, change: Change) {
-        if let Some(observer) = &*self.inner.observer.borrow() {
-            observer(change);
+        for observer in self.inner.observers.borrow().iter() {
+            observer(change.clone());
         }
     }
 

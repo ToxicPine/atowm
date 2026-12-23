@@ -73,6 +73,63 @@ impl Target {
         })
     }
 
+    /// The same server, without the folder. Workspaces on it share one connection.
+    pub fn endpoint(&self) -> Self {
+        Self { path: String::new(), ..self.clone() }
+    }
+
+    pub fn host(&self) -> &str {
+        self.destination.rsplit('@').next().unwrap_or_default()
+    }
+
+    pub fn uri(&self) -> String {
+        let (user, host) = match self.destination.rsplit_once('@') {
+            Some((user, host)) => (format!("{user}@"), host),
+            None => (String::new(), self.destination.as_str()),
+        };
+        let host = if host.contains(':') { format!("[{host}]") } else { host.into() };
+        let port = self.port.map(|port| format!(":{port}")).unwrap_or_default();
+        let path: String = self
+            .path
+            .bytes()
+            .map(|byte| match byte {
+                b'/' | b'.' | b'_' | b'-' | b'~' => char::from(byte).to_string(),
+                _ if byte.is_ascii_alphanumeric() => char::from(byte).to_string(),
+                _ => format!("%{byte:02X}"),
+            })
+            .collect();
+        format!("ssh://{user}{host}{port}{path}")
+    }
+
+    /// Arguments for a background connection. It never asks for anything and never forwards
+    /// anything that the user's configuration would. `control` is the socket of a shared one.
+    pub fn ssh(&self, options: &[&str], control: Option<&str>, command: Option<&str>) -> Vec<String> {
+        let mut arguments: Vec<String> = vec!["ssh".into()];
+        arguments.extend(options.iter().map(ToString::to_string));
+        if let Some(port) = self.port {
+            arguments.extend(["-p".into(), port.to_string()]);
+        }
+        arguments.extend(
+            [
+                "-T",
+                // A configured command conflicts with an explicit one.
+                "-oRemoteCommand=none",
+                "-a",
+                "-x",
+                "-oBatchMode=yes",
+                "-oClearAllForwardings=yes",
+                "-oConnectTimeout=6",
+                "-oServerAliveInterval=3",
+                "-oServerAliveCountMax=2",
+            ]
+            .map(String::from),
+        );
+        arguments.push(format!("-oControlPath={}", control.unwrap_or("none")));
+        arguments.extend(["--".into(), self.destination.clone()]);
+        arguments.extend(command.map(String::from));
+        arguments
+    }
+
     /// The last folder name, or None for the login directory.
     pub fn folder(&self) -> Option<&str> {
         (!self.path.is_empty()).then(|| self.path.trim_end_matches('/').rsplit('/').next().unwrap_or("/"))
@@ -95,6 +152,27 @@ impl Target {
     }
 }
 
+/// A window of an application that runs on a server.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteSession {
+    /// The desktop entry on the server.
+    pub desktop: String,
+    pub name: String,
+    /// 32 hexadecimal digits that name the application's display there.
+    pub session: String,
+    pub target: Target,
+}
+
+impl RemoteSession {
+    /// The viewer that starts the application, or only looks for a surviving one.
+    pub fn viewer(&self, project: &str, start: bool) -> Vec<String> {
+        let mut command =
+            ["atowm-viewer", "--", project, &self.session, &self.name].map(String::from).to_vec();
+        command.extend(start.then(|| self.desktop.clone()));
+        command
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -106,6 +184,8 @@ mod tests {
         assert_eq!(target.port, Some(2222));
         assert_eq!(target.path, "/srv/my app");
         assert_eq!(target.folder(), Some("my app"));
+        assert_eq!(target.uri(), "ssh://me@build.example:2222/srv/my%20app");
+        assert_eq!(Target::parse(&Target::parse("ssh://[::1]:22").unwrap().uri()).unwrap().port, Some(22));
         assert_eq!(Target::parse("ssh://[::1]:22").unwrap().destination, "::1");
         for bad in [
             "ssh://-oProxyCommand=x",

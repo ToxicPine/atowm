@@ -117,20 +117,26 @@ pub fn free_title<'a>(base: &str, used: impl Iterator<Item = &'a str> + Clone) -
     title
 }
 
+/// A terminal in a project. On a server it can run a command there instead of a login shell.
 /// Kitty owns a local SSH session, even if the remote host also has Kitty.
-pub fn terminal_command(project: &str) -> Vec<String> {
-    if project.starts_with("ssh://") {
-        [TERMINAL, "-o", "close_on_child_death=yes", "atowm-ssh", project].map(String::from).into()
-    } else {
-        vec![TERMINAL.into()]
+pub fn terminal_command(project: &str, command: &[String]) -> Vec<String> {
+    if !project.starts_with("ssh://") {
+        return vec![TERMINAL.into()];
     }
+    let mut out =
+        [TERMINAL, "-o", "close_on_child_death=yes", "atowm-ssh", project].map(String::from).to_vec();
+    if !command.is_empty() {
+        out.push("--".into());
+        out.extend_from_slice(command);
+    }
+    out
 }
 
 impl Task {
     pub fn new(title: String, project: String, cwd: String) -> Result<Self> {
         Ok(Self {
             id: new_id()?,
-            command: terminal_command(&project),
+            command: terminal_command(&project, &[]),
             title,
             project,
             cwd,
@@ -492,10 +498,16 @@ impl Catalogue {
     }
 
     pub fn add(&mut self, task: Task) -> Result<()> {
+        let project = task.project.clone();
+        self.add_from(task, project)
+    }
+
+    /// Add a workspace that is in another checkout than the project to remember.
+    pub fn add_from(&mut self, task: Task, project: String) -> Result<()> {
         self.commit(|now| {
-            if !task.project.is_empty() {
-                now.projects.retain(|path| *path != task.project);
-                now.projects.insert(0, task.project.clone());
+            if !project.is_empty() {
+                now.projects.retain(|path| *path != project);
+                now.projects.insert(0, project);
             }
             now.tasks.insert(0, task);
             Ok(())

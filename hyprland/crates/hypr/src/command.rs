@@ -20,26 +20,7 @@ pub fn quote(text: &str) -> String {
     out
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Direction {
-    Left,
-    Right,
-    Up,
-    Down,
-}
-
-impl Direction {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Left => "left",
-            Self::Right => "right",
-            Self::Up => "up",
-            Self::Down => "down",
-        }
-    }
-}
-
-/// Windows are addresses. Workspaces are names, which atowm derives from the task ID.
+/// Workspaces are names, which atowm derives from the task ID.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Dispatch {
     Workspace(String),
@@ -47,39 +28,14 @@ pub enum Dispatch {
         id: i64,
         name: String,
     },
-    FocusWindow(u64),
-    CloseWindow(u64),
-    ToggleFullscreen(u64),
-    ToggleFloating(u64),
-    /// Move without following it.
+    /// Move a window, by its address, without following it.
     MoveToWorkspace {
         window: u64,
         workspace: String,
     },
-    /// Turn a window into a tab group that later windows join.
-    Group(u64),
-    /// Join the tab group in this direction, if there is one.
-    IntoGroup {
-        window: u64,
-        direction: Direction,
-    },
-    /// Leave the tab group and tile beside it.
-    OutOfGroup {
-        window: u64,
-        direction: Direction,
-    },
-    /// Select a tab by its position, starting at 1.
-    SelectTab {
-        window: u64,
-        index: usize,
-    },
-    /// Where the next tiled window opens.
-    Preselect(Direction),
+    /// Focus a window, by its address, wherever it is.
+    FocusWindow(u64),
     Exit,
-}
-
-fn window(address: u64) -> String {
-    format!("window = \"address:0x{address:x}\"")
 }
 
 impl Dispatch {
@@ -91,32 +47,11 @@ impl Dispatch {
             Self::RenameWorkspace { id, name } => {
                 format!("hl.dsp.workspace.rename({{ workspace = \"{id}\", name = {} }})", quote(name))
             }
-            Self::FocusWindow(id) => format!("hl.dsp.focus({{ {} }})", window(*id)),
-            Self::CloseWindow(id) => format!("hl.dsp.window.close({{ {} }})", window(*id)),
-            Self::ToggleFullscreen(id) => {
-                format!("hl.dsp.window.fullscreen({{ {} }})", window(*id))
-            }
-            Self::ToggleFloating(id) => {
-                format!("hl.dsp.window.float({{ action = \"toggle\", {} }})", window(*id))
-            }
-            Self::MoveToWorkspace { window: id, workspace } => format!(
-                "hl.dsp.window.move({{ workspace = {}, follow = false, {} }})",
-                quote(&format!("name:{workspace}")),
-                window(*id)
+            Self::MoveToWorkspace { window, workspace } => format!(
+                "hl.dsp.window.move({{ workspace = {}, follow = false, window = \"address:0x{window:x}\" }})",
+                quote(&format!("name:{workspace}"))
             ),
-            Self::Group(id) => format!("hl.dsp.group.toggle({{ {} }})", window(*id)),
-            Self::IntoGroup { window: id, direction } => {
-                format!("hl.dsp.window.move({{ into_group = \"{}\", {} }})", direction.name(), window(*id))
-            }
-            Self::OutOfGroup { window: id, direction } => {
-                format!("hl.dsp.window.move({{ out_of_group = \"{}\", {} }})", direction.name(), window(*id))
-            }
-            Self::SelectTab { window: id, index } => {
-                format!("hl.dsp.group.active({{ index = {index}, {} }})", window(*id))
-            }
-            Self::Preselect(direction) => {
-                format!("hl.dsp.layout(\"preselect {}\")", &direction.name()[..1])
-            }
+            Self::FocusWindow(window) => format!("hl.dsp.focus({{ window = \"address:0x{window:x}\" }})"),
             Self::Exit => "hl.dsp.exit()".into(),
         }
     }

@@ -24,6 +24,15 @@ impl<T> Reading<T> {
             _ => None,
         }
     }
+
+    pub fn map<U>(self, change: impl FnOnce(T) -> U) -> Reading<U> {
+        match self {
+            Self::Unknown => Reading::Unknown,
+            Self::Unavailable => Reading::Unavailable,
+            Self::Failed(reason) => Reading::Failed(reason),
+            Self::Ready(value) => Reading::Ready(change(value)),
+        }
+    }
 }
 
 type Watcher<T> = Rc<dyn Fn(&T)>;

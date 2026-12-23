@@ -5,6 +5,7 @@ pub mod model;
 pub mod protocol;
 pub mod settings;
 pub mod target;
+pub mod wallpaper;
 
 use std::path::{Path, PathBuf};
 
