@@ -284,7 +284,8 @@ button.text-button, button.suggested-action, button.destructive-action, alertdia
 }
 button.text-button:hover { border-color: var(--borderHover); }
 button.text-button:active { background: var(--surfacePressed); }
-button.suggested-action, .dialog-footer button {
+/* A main action looks the same whether or not it removes something. */
+button.suggested-action, button.destructive-action, alertdialog button.destructive, .dialog-footer button {
   padding: 6px 12px;
   color: var(--glassDeep);
   font-weight: 700;
@@ -292,10 +293,6 @@ button.suggested-action, .dialog-footer button {
   background: linear-gradient(color-mix(in srgb, var(--reflection) 28%, transparent),
     color-mix(in srgb, var(--reflection) 10%, transparent) 48%, transparent 52%), var(--glassLight);
   box-shadow: inset 0 1px var(--glassHighlight), inset 0 -1px var(--glassEdge), 0 1px var(--glassDeep);
-}
-button.destructive, button.destructive-action, .destructive {
-  color: var(--textStrong);
-  background: linear-gradient(var(--primaryBright), var(--primaryStrong) 48%, var(--primary) 51%, var(--primaryShade));
 }
 switch { padding: 2px; border: 1px solid var(--borderStrong); background: var(--surfaceInset); box-shadow: inset 0 1px 2px var(--shadow); }
 switch:checked { border-color: var(--glassLight); background: var(--accentMuted); }

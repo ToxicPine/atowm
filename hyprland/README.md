@@ -45,7 +45,7 @@ Dialogs follow the [GNOME guidelines](https://developer.gnome.org/hig/), with on
 The footer is the exception. The guidelines put the main action at the end of the title bar. Here it sits beside its key.
 
 - There is at most one main action. It never navigates, and it turns insensitive instead of changing its label.
-- The main action finishes the dialog. In a list, choosing a row does that, so the button is for the whole list, such as **Clear All**, and has no accent. Settings that apply at once have no main action.
+- The main action finishes the dialog. In a list, choosing a row does that, so the button is for the whole list, such as **Clear All**. It’s destructive if it removes things: red in `adwaita`, the same blue as the others in `prophecy`. Settings that apply at once have no main action.
 - Labels name things. There are no captions that explain a control or what is about to happen. An error says what to do about it.
 - An entry with content opens in place when it’s selected, with its actions below. Nothing previews it elsewhere.
 - A question with two or three answers is a standard alert dialog.

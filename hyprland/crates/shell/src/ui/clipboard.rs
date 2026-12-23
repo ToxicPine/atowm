@@ -18,7 +18,7 @@ pub fn dialog(shell: &Shell) -> Option<adw::Dialog> {
         return None;
     }
     let source = shell.clone();
-    let clear = MainAction::for_list(&tr!("Clear All"));
+    let clear = MainAction::destructive(&tr!("Clear All"));
     clear.set_tooltip_text(Some("Ctrl+Shift+Del"));
     let picker = Picker::with_action(
         shell,

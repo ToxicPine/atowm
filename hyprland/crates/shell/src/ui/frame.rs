@@ -9,7 +9,8 @@
 //!   put in the title bar, so that the button is beside its key. There is one at most. It never
 //!   navigates, and it turns insensitive instead of changing its label.
 //! - The main action finishes the dialog. In a list, choosing a row does that, so the button is
-//!   for the whole list, such as Clear All, and has no accent. Settings that apply at once have none.
+//!   for the whole list, such as Clear All. One that removes things has the destructive style. Settings
+//!   that apply at once have none.
 
 use super::monitor_width;
 use crate::shell::Shell;
@@ -55,9 +56,9 @@ impl MainAction {
         Self(gtk::Button::builder().label(label).css_classes(classes).receives_default(true).build())
     }
 
-    /// For a whole list, where choosing a row is what finishes the dialog.
-    pub fn for_list(label: &str) -> Self {
-        Self(gtk::Button::with_label(label))
+    /// Removes a whole list. Enter is for the selected row, so this is not the default.
+    pub fn destructive(label: &str) -> Self {
+        Self(gtk::Button::builder().label(label).css_classes(["destructive-action"]).build())
     }
 }
 

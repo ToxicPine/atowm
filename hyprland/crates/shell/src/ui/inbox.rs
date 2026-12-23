@@ -15,7 +15,7 @@ use std::{cell::RefCell, collections::HashSet, rc::Rc};
 pub fn dialog(shell: &Shell) -> adw::Dialog {
     // They stay marked as new until they open, or the dialog closes.
     let (source, seen) = (shell.clone(), Rc::new(RefCell::new(HashSet::new())));
-    let clear = MainAction::for_list(&tr!("Clear All"));
+    let clear = MainAction::destructive(&tr!("Clear All"));
     let picker = Picker::with_action(
         shell,
         Options {
