@@ -20,8 +20,8 @@ fn edges(corner: CommandCorner) -> [Edge; 2] {
 }
 
 fn place(window: &gtk::ApplicationWindow, corner: CommandCorner) {
-    // With no explicit output Sway maps each new surface on the focused
-    // workspace. Zone zero respects the rail and bar without reserving space.
+    // With no explicit output both compositors map each new surface on the
+    // focused workspace. Zone zero respects the rail and bar without reserving space.
     let anchors = edges(corner);
     for edge in [Edge::Left, Edge::Right, Edge::Top, Edge::Bottom] {
         window.set_anchor(edge, anchors.contains(&edge));
@@ -55,8 +55,11 @@ impl Component for Composer {
     type Widgets = gtk::TextView;
     fn init_root() -> Self::Root {
         let window = window(tr("Waterfall Command"));
-        let sway = current_compositor() == Compositor::Sway;
-        if sway && gtk4_layer_shell::is_supported() {
+        let layered = matches!(
+            current_compositor(),
+            Compositor::Sway | Compositor::Hyprland
+        );
+        if layered && gtk4_layer_shell::is_supported() {
             window.init_layer_shell();
             window.set_namespace(Some("waterfall-command"));
             window.set_layer(Layer::Overlay);
@@ -66,7 +69,7 @@ impl Component for Composer {
                 LayerShell::set_margin(&window, edge, 16);
             }
             place(&window, CommandCorner::default());
-        } else if sway {
+        } else if layered {
             tracing::warn!("Layer shell unavailable, using compositor placement for the editor");
         }
         window
