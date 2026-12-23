@@ -61,7 +61,7 @@ class Selector:
         self.hint = KeyHints(clip=True)
         footer.pack_start(self.hint, True, True, 0)
         self.position = optical_label("", "position")
-        self.go = button("", lambda _: self.accept(), style="primary")
+        self.go = button("Continue", lambda _: self.accept(), style="primary")
         footer.add(self.go)
         self.page = box(True)
         self.page.add(self.body)
@@ -121,9 +121,6 @@ class Selector:
 
     def update_actions(self, *, opens: bool, preset: bool) -> None:
         self.opens, self.preset = opens, preset
-        caption = "Open" if opens else "Continue"
-        if self.go.get_label() != caption:
-            self.go.set_label(caption)
 
     def update_hints(self, focus: Gtk.Widget | None) -> None:
         action = ("↑↓", "Select")

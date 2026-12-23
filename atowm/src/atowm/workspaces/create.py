@@ -258,7 +258,6 @@ class Create(Overlay):
             self.branches = BranchPicker(self, self.project)
         self.search = self.branches.entry
         set_class(self.controls, "choosingBranch", True)
-        self.submit.set_label("Select")
         self.submit.set_tooltip_text("Ctrl+Enter to create from the selected branch")
         self.back.set_tooltip_text("Cancel branch selection  ·  Esc")
         self.branches.open(self.base)
@@ -269,7 +268,6 @@ class Create(Overlay):
         picker.close()
         self.search = None
         set_class(self.controls, "choosingBranch", False)
-        self.submit.set_label("Create")
         self.submit.set_tooltip_text("Ctrl+Enter from any field")
         self.back.set_tooltip_text(f"Change project  ·  Esc\n{self.project.path}")
         if base is not None:
@@ -600,7 +598,7 @@ class Create(Overlay):
         if self.busy or self.closing:
             return
         if picker := self.editing:
-            picker.accept()
+            picker.accept(create=True)
             return
         if self.picking:
             path = self.selector.selected_path()

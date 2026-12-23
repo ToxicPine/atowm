@@ -196,6 +196,7 @@ class Help(Overlay):
                 ("Clipboard", (*ui.keys.rows(("clipboard", "Search clipboard history")), *CLIPBOARD)),
             )
         columns = box(spacing=32, style="fields")
+        self.heading.set_tooltip_text("Super is the Windows or Command key.")
         self.columns = columns
         self.refit()
         for groups in (left, right):
@@ -213,7 +214,7 @@ class Help(Overlay):
             if scroll.get_upper() > scroll.get_page_size():
                 hint.set_hints(("↑↓", "Scroll"), ("PgUp/Dn", "Page"), ("Home/End", "Jump"))
             else:
-                hint.set_note("Super is the Windows or Command key.")
+                hint.set_hints()
 
         self.scroll.get_vadjustment().connect("changed", update_hint)
         footer.pack_start(hint, True, True, 0)

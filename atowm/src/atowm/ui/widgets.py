@@ -155,10 +155,6 @@ class KeyHints(Gtk.Label):
             self.variants[SHIFT] = (*shift, ("Shift+Tab", "Previous"))
         self.render(self.modifiers)
 
-    def set_note(self, text: str) -> None:
-        self.variants = {0: (("", text),)}
-        self.render(self.modifiers)
-
     def render(self, modifiers: int) -> None:
         self.modifiers = modifiers
         bindings = self.variants.get(modifiers, ())
@@ -166,8 +162,6 @@ class KeyHints(Gtk.Label):
         # Drop complete trailing pairs before cutting a key or its action in half.
         pairs = [
             f'<span foreground="{color}">{escape(keys)}</span>\u2003{escape(action)}'
-            if keys
-            else escape(action)
             for keys, action in bindings
         ]
         markup = "\u2003\u2003".join(pairs)
@@ -177,7 +171,7 @@ class KeyHints(Gtk.Label):
             layout.set_markup(markup, -1)
             if layout.get_pixel_size()[0] > self.available:
                 tooltip = layout.get_text()
-                while pairs and bindings[0][0] and layout.get_pixel_size()[0] > self.available:
+                while pairs and layout.get_pixel_size()[0] > self.available:
                     pairs.pop()
                     markup = "\u2003\u2003".join(pairs)
                     layout.set_markup(markup, -1)

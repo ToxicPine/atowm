@@ -127,8 +127,14 @@ class BranchPicker:
             hints = [("↑↓", "Move")] if self.options else []
             if ready:
                 hints.append(("Enter", "Select"))
-        if self.project.remotes:
-            hints.append(("", "Refreshing…") if self.request else ("F5", "Refresh"))
+        if self.project.remotes and not self.request:
+            hints.append(("F5", "Refresh"))
+        if self.request:
+            self.position.set_text("Refreshing…")
+        elif self.visible_index is not None:
+            self.position.set_text(position_text(self.visible_index, len(self.options)))
+        else:
+            self.position.set_text("")
         self.form.hint.set_hints(
             *hints,
             ("Esc", "Cancel"),
@@ -219,13 +225,11 @@ class BranchPicker:
             self.rows.select(index - self.offset)
         else:
             self.rows.unselect_all()
-            self.position.set_text("")
             self.update_hints()
 
     def selected(self, _: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
         if row:
             self.index = self.offset + row.get_index()
-            self.position.set_text(position_text(self.index, len(self.options)))
             self.update_hints()
 
     def key(self, event: Gdk.EventKey, focus: Gtk.Widget | None) -> bool:
