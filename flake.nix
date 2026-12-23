@@ -150,6 +150,10 @@
         };
       }) // lib.optionalAttrs (system == "aarch64-darwin") {
         inherit (desktopFor pkgs) wawona-desktop wawona-app;
+        macos-vm = (import nixpkgs {
+          inherit system;
+          config.allowUnfreePredicate = package: lib.getName package == "tart";
+        }).callPackage ./darwin/vm { };
       } // lib.optionalAttrs pkgs.stdenv.isLinux {
         remote = remoteFor pkgs;
         plymouth = pkgs.callPackage ./plymouth-theme/theme.nix { };
