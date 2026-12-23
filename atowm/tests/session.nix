@@ -96,6 +96,7 @@ let
 in linkFarm "atowm-session-test" {
   action = desktopFor actionApp "take-action" [] (keys actionApp {}) (withFixtures ./integration/take_action.py) 90;
   audio = check atowm "audio" [ pipewire wireplumber ] defaults "timeout 40 python ${./integration/audio.py}";
+  boundary = desktop "boundary" [] defaults (withFixtures ./integration/boundary.py) 60;
   keybindings = desktop "keybindings" [] custom ./integration/keybindings.py 40;
   keyboard = desktop "keyboard" [] defaults (withFixtures ./integration/keyboard.py) 40;
   remote = desktop "remote-session" [ remote viewer ] defaults ./integration/remote.py 50;

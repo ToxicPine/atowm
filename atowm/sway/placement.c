@@ -8,6 +8,7 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
+#include <wlr/types/wlr_xdg_shell.h>
 #include "log.h"
 #include "sway/commands.h"
 #include "sway/config.h"
@@ -55,7 +56,7 @@ struct launch {
 	struct wl_list clients; // binding.link
 	struct wl_listener display_destroy;
 	enum launch_state state;
-	size_t anchor, workspace, output;
+	size_t anchor, output;
 	enum sway_container_layout layout;
 	char *name;
 	bool fork, wait_for_tiled;
@@ -296,7 +297,6 @@ struct cmd_results *cmd_atowm_reserve(int argc, char **argv) {
 	launch->wait_for_tiled = !strcmp(argv[3], "wait");
 	launch->layout = layout;
 	launch->anchor = con->node.id;
-	launch->workspace = ws->node.id;
 	launch->name = strdup(ws->name);
 	launch->output = ws->output->node.id;
 	launch->io = wl_event_loop_add_fd(server.wl_event_loop, fd,
@@ -318,7 +318,49 @@ static bool match_anchor(struct sway_container *con, void *data) {
 
 static bool match_workspace(struct sway_workspace *ws, void *data) {
 	struct launch *launch = data;
-	return ws->node.id == launch->workspace;
+	return strcmp(ws->name, launch->name) == 0;
+}
+
+struct owner {
+	struct launch *launch;
+	struct wl_client *client; // NULL matches the whole launch
+};
+
+static bool match_owner(struct sway_container *con, void *data) {
+	struct owner *owner = data;
+	if (!con->view || !con->view->surface || !con->pending.workspace) {
+		return false;
+	}
+	struct wl_client *client = wl_resource_get_client(con->view->surface->resource);
+	return owner->client ? client == owner->client : lookup(client) == owner->launch;
+}
+
+// Later windows open where the application is now. It can leave the workspace
+// it was launched in, and that workspace can close.
+static struct sway_workspace *current_workspace(struct launch *launch,
+		struct wlr_surface *surface, struct sway_workspace *home) {
+	struct wlr_xdg_toplevel *toplevel = wlr_xdg_toplevel_try_from_wlr_surface(surface);
+	while (toplevel && (toplevel = toplevel->parent)) {
+		struct sway_view *parent = view_from_wlr_xdg_surface(toplevel->base);
+		if (parent && parent->surface && parent->container &&
+				parent->container->pending.workspace) {
+			return parent->container->pending.workspace;
+		}
+	}
+	// Ask the same client first. A terminal's children have their own, so
+	// their first window looks for the terminal instead.
+	struct wl_client *clients[] = { wl_resource_get_client(surface->resource), NULL };
+	for (size_t i = 0; i < sizeof(clients) / sizeof(*clients); ++i) {
+		struct owner owner = { launch, clients[i] };
+		if (home && workspace_find_container(home, match_owner, &owner)) {
+			return home;
+		}
+		struct sway_container *con = root_find_container(match_owner, &owner);
+		if (con) {
+			return con->pending.workspace;
+		}
+	}
+	return home;
 }
 
 static bool broker_connected(int fd) {
@@ -337,8 +379,10 @@ bool atowm_prepare(struct wlr_surface *surface, bool floating,
 		return true;
 	}
 	struct sway_workspace *ws = root_find_workspace(match_workspace, launch);
-	if (!ws || ws->node.destroying || !ws->output || !ws->output->enabled ||
-			strcmp(ws->name, launch->name) != 0) {
+	if (launch->state == PLACED) {
+		ws = current_workspace(launch, surface, ws);
+	}
+	if (!ws || ws->node.destroying || !ws->output || !ws->output->enabled) {
 		goto reject;
 	}
 	placement->workspace = ws;
