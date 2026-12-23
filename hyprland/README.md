@@ -16,22 +16,37 @@ programs.atowm = {
 };
 ```
 
-Rebuild and choose **atowm (Hyprland)** at login, or run `atowm-hyprland-session` from a TTY. The `keybindings`, `sidebar`, `topBar`, `notifications` and `polkitAgent` settings apply to both sessions. `extraConfig` is Lua, added after atowm’s [own Hyprland settings](session.nix).
+Rebuild and choose **atowm (Hyprland)** at login, or run `atowm-hyprland-session` from a TTY. Every `programs.atowm` option applies to both sessions, except `extraSwayConfig`. `extraConfig` is its counterpart here: Lua, added after atowm’s [own Hyprland settings](session.nix).
 
-Kitty keeps the [atowm terminal theme](../docs/desktop.md#kitty-and-nushell) in both sessions. Set `programs.atowm.kitty.enable = false;` for Kitty’s own colours.
+The [desktop guide](../docs/desktop.md), [remote workspaces](../docs/remote.md) and [`atowm` commands](../docs/controllers.md) describe both sessions. This one differs in a few ways:
 
-## What’s missing
+- `adwaita` keeps its own plain desktop until you set a [wallpaper](../docs/desktop.md#wallpaper). `prophecy` has the mesh. Changes to the personal wallpaper file apply when you save it.
+- Kitty keeps the [atowm terminal theme](../docs/desktop.md#kitty-and-nushell) in both. Set `programs.atowm.kitty.enable = false;` for Kitty’s own colours.
+- `prophecy` has the Sway session’s colours, frames, fonts and icons on libadwaita’s dialogs, so it isn’t pixel-identical.
 
-These work in the Sway session only:
+## In a window
 
-- the tray, clipboard history, Take Action, Skydive and the camera switch
-- workspace presets, the greeter’s motion handoff, wallpaper options and the nested session
-- remote applications and viewer recovery. SSH terminals work
-- `atowm` commands that act on background windows (`capture`, `type`, `key`, `click`, `drag`, `scroll`), `swap`, `place`, `resize`, `--anchor`, `refresh-apps` and `close begin`. They fail with an error that says so
-- the pane and tab guides, stacked layouts, and focusing a parent or child container
-- title bars on single windows. Tab groups have one
+Run `nix run .#nested-hyprland` from the repository root on another Wayland desktop, with `-- --fullscreen` to start fullscreen. The [shortcuts, state folder and host requirements](../nested/README.md#using-the-window) are those of the nested Sway session.
 
-**New Workspace** offers the current checkout or a new worktree. To open an existing worktree, enter its path. A new worktree starts from the last fetched commit of a remote branch.
+Its Hyprland and Aquamarine carry [two patches](nested), so Nix compiles both. They follow the host’s scale and keyboard layouts, draw a title bar and never open a display or input device directly.
+
+## Dialogs
+
+Dialogs follow the [GNOME guidelines](https://developer.gnome.org/hig/), with one exception for the keyboard.
+
+| Place | What goes there |
+| --- | --- |
+| Start of the title bar | **Back**, then actions on the whole view, such as **Browse** or **Clear All** |
+| End of the title bar | **Close**, and nothing else to press |
+| Footer | The keys that work now, then the main action |
+
+The footer is the exception. The guidelines put the main action at the end of the title bar. Here it sits beside its key.
+
+- There is at most one main action. It finishes the dialog and never navigates. It turns insensitive instead of changing its label.
+- A list has no main action, because choosing a row is what it is for. Settings that apply at once have none either.
+- A question with two or three answers is a standard alert dialog.
+
+Build dialogs with [`frame::Page`](crates/shell/src/ui/frame.rs). It has one slot for each of these places and no other way to add a button.
 
 ## Themes
 
@@ -66,7 +81,7 @@ active-border = "accent" # or a palette role, or { light = "#…", dark = "#…"
 | --- | --- |
 | `[metrics]` | [Sizes that code needs](crates/theme/src/lib.rs). CSS sets the rest |
 | `[icons]` | A picture for any [icon role](crates/theme/src/icons.rs). The default is Adwaita’s symbolic icon |
-| `[windows]` | [Gaps, borders, corners, background and tab bars](crates/theme/src/windows.rs), which Hyprland draws |
+| `[windows]` | [Gaps, borders, corners, background, tabs and titles](crates/theme/src/windows.rs), which Hyprland draws |
 | `painter` | `enamel` draws [frames that join across widgets](crates/theme/src/enamel.rs) |
 | `backdrop` | `true` adds a surface with the CSS class `backdrop` behind the windows |
 
@@ -80,18 +95,22 @@ Messages are marked with `tr!` and `trn!`, with the English text as the key. The
 
 ## Code
 
-| Crate | Purpose |
+| Part | Purpose |
 | --- | --- |
 | [core](crates/core) | The task catalogue, settings, shortcuts, SSH addresses and control protocol. No GTK |
 | [hypr](crates/hypr) | Typed Hyprland state, events and commands |
-| [services](crates/services) | Audio, network, Bluetooth, battery, brightness, power modes, logind and the notification server |
+| [services](crates/services) | Everything outside the shell: audio, network, Bluetooth, battery, displays, cameras, logind, notifications, the tray, the clipboard, Codex, SSH and Skydive |
 | [theme](crates/theme) | Theme files, styles, icons and painters |
 | [i18n](crates/i18n) | Translated messages |
 | [shell](crates/shell) | The session, the control socket and everything on screen |
+| [plugin](plugin) | A Hyprland plugin in C++ with Sway’s layouts, titles, and input for windows in the background |
+| [nested](nested) | The session in a window |
 
-The shell runs on one GTK main loop. Hyprland’s event socket, D-Bus signals and PulseAudio subscriptions wake it, and nothing polls. Each service publishes a `State` that replays its last reading to new subscribers, so a dialog opens with what is already known. A reading is unknown until the service answers, then ready or unavailable.
+The shell runs on one GTK main loop. Hyprland’s event socket, D-Bus signals, PipeWire and PulseAudio wake it. Only the brightness of external monitors is read on a timer, once a minute, because their own buttons send no event. Each service publishes a `State` that replays its last reading to new subscribers, so a dialog opens with what is already known. A reading is unknown until the service answers, then ready or unavailable.
 
-[Session](crates/shell/src/session.rs) owns the catalogue and keeps one named Hyprland workspace per task. It reads the compositor again after an event, then publishes a `View` that the sidebar and bars draw. Shortcuts that depend on the focused workspace wait for that read.
+[Session](crates/shell/src/session/mod.rs) owns the catalogue and keeps one named Hyprland workspace per task. It reads the compositor again after an event, then publishes a `View` that the sidebar and bars draw. Shortcuts that depend on the focused workspace wait for that read. If the shell crashes, it starts again and picks up the open windows.
+
+The [plugin](plugin/src) keeps a tree of splits, tabs and stacks for each workspace and does every change to it in one step, so a command from a controller can’t leave a layout half done. Hyprland only loads a plugin built for its exact version. The NixOS module builds it for `programs.hyprland.package`.
 
 ## Development
 
@@ -104,4 +123,4 @@ cargo test --workspace
 
 Inside a Hyprland session without another shell, run `ATOWM_THEME_PATH=$PWD/themes cargo run`. `ATOWM_LOG=debug` prints more to stderr as JSON Lines. Prophecy needs the images that the Nix package adds. Copy them from `result/share/atowm/themes/prophecy` after `nix build .#hyprland`.
 
-`nix build .#hyprland` builds the package. The `hyprland` and `hyprland-session` checks run the tests, check the generated Hyprland configuration and compare the bundled shortcuts with the [shared catalogue](../atowm/keybindings.nix).
+`nix build .#hyprland` builds the package. The `hyprland` and `hyprland-session` checks run the tests, build the plugin, check the generated Hyprland configuration and compare the bundled shortcuts with the [shared catalogue](../atowm/keybindings.nix).

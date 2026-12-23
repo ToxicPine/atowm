@@ -4,7 +4,8 @@
 > [!WARNING]
 > atowm is highly experimental. Expect bugs and breaking changes.
 
-atowm is a task-oriented window manager for NixOS, built on Sway. Each workspace
+atowm is a task-oriented window manager for NixOS, built on Sway, with a second
+session on [Hyprland](hyprland/README.md). Each workspace
 can report the status of the work being done therein, such as when a task
 finishes or needs your input.
 
@@ -101,7 +102,8 @@ nix run .#nested
 ```
 
 The [nested session](nested/README.md) keeps its own workspace history and
-shares your files. Press `Super+/` for keyboard shortcuts. If your desktop
+shares your files. For the Hyprland session, run `nix run .#nested-hyprland`.
+Press `Super+/` for keyboard shortcuts. If your desktop
 intercepts one, add `Alt`. Close the window to exit.
 
 ## Install
@@ -176,7 +178,8 @@ Run `nix develop` from the repository root and `nix flake check` on Linux. The
 [Hyprland session](hyprland/README.md) is a separate Rust workspace.
 
 Build components separately with `nix build .#remote`, `nix build .#viewer`,
-`nix build .#tools`, `nix build .#hyprland`, `nix build .#gtk4-theme`,
+`nix build .#tools`, `nix build .#hyprland`, `nix build .#nested-hyprland`,
+`nix build .#gtk4-theme`,
 `nix build .#kitty-theme`, `nix build .#nushell-theme` or
 `nix build .#waterfall`. [Waterfall](skydive/README.md) lives in `skydive/`.
 

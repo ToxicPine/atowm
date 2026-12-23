@@ -3,6 +3,8 @@
 Run `nix run .#nested` or `nix run ./nested` from the repository root on a Linux Wayland desktop.
 To start fullscreen, run `nix run .#nested -- --fullscreen` or, after installation, `atowm-nested --fullscreen`.
 
+The [Hyprland session](../hyprland/README.md#in-a-window) has its own package, `nested-hyprland`, with the command `atowm-nested-hyprland`. The shortcuts, state folder and host requirements below apply to both.
+
 ## Install on NixOS
 
 Add the [atowm flake input](../README.md#install) and include the following module in your `nixosSystem` configuration.

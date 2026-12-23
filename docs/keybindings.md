@@ -63,7 +63,7 @@ reserved as the second key of each immediate guide. For example,
 
 ## Nested sessions
 
-The [Nested package](../nested/README.md) adds **Alt** alternatives to Super
+Both [nested packages](../nested/README.md) add **Alt** alternatives to Super
 chords that lack Alt. The bare hold and release work as usual. Keyboard
 layouts follow the host, so the `keyboard` action is disabled.
 
@@ -104,4 +104,6 @@ command are independent of global keyboard shortcuts.
 Use `programs.atowm.extraSwayConfig` for custom commands, input settings or
 [preset shortcuts](controllers.md#workspace-presets). It is appended last.
 Raw Sway commands can override managed bindings and are outside collision
-checks and generated help. Use `keybindings` for changes to listed actions.
+checks and generated help. The Hyprland session has
+[`programs.atowm.hyprland.extraConfig`](../hyprland/README.md) for the same
+purpose. Use `keybindings` for changes to listed actions.

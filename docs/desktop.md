@@ -220,15 +220,18 @@ programs.atowm.topBar.tray.maxIcons = 5;
 
 ## Keyboard input
 
-Click the layout code in the top bar to choose a keyboard layout. **Super+Ctrl+Space** opens the picker on the focused monitor. The checkmark shows the active layout. Use **↑ ↓** to browse, **Enter** or **Space** to switch, and **Esc** to cancel. The picker closes immediately. If Sway rejects the change or fails to confirm it, a notification explains what went wrong.
+Click the layout code in the top bar to choose a keyboard layout. **Super+Ctrl+Space** opens the picker on the focused monitor. The checkmark shows the active layout. Use **↑ ↓** to browse, **Enter** or **Space** to switch, and **Esc** to cancel. The picker closes immediately. If the compositor rejects the change or fails to confirm it, a notification explains what went wrong.
 
-By default, the button appears when Sway has multiple layouts. Set `programs.atowm.topBar.keyboard.enable = false;` to hide it and keep **Super+Ctrl+Space** available.
+By default, the button appears when there are multiple layouts. Set `programs.atowm.topBar.keyboard.enable = false;` to hide it and keep **Super+Ctrl+Space** available.
 
 To configure US English and German on NixOS, add this to your configuration, rebuild and restart the session.
 
 ```nix
 programs.atowm.extraSwayConfig = ''
   input type:keyboard xkb_layout us,de
+'';
+programs.atowm.hyprland.extraConfig = ''
+  hl.config({ input = { kb_layout = "us,de" } })
 '';
 ```
 
@@ -249,11 +252,11 @@ programs.atowm.extraSwayConfig = ''
 '';
 ```
 
-Output positions use logical pixels, so a 3840×2160 display at 1.5 is 2560 wide. GTK 3 draws at integer scales and Sway resamples for fractional outputs, so fine lines can look slightly softer.
+Output positions use logical pixels, so a 3840×2160 display at 1.5 is 2560 wide. GTK 3 draws at integer scales and Sway resamples for fractional outputs, so fine lines can look slightly softer. The [Hyprland session](../hyprland/README.md) draws at the exact scale and sets it with `hl.monitor` in `programs.atowm.hyprland.extraConfig`.
 
 ## Wallpaper
 
-The default desktop tiles the bundled perforated mesh at its original size. To try a different image immediately, run these commands in a terminal on the desktop.
+The default desktop tiles the bundled perforated mesh at its original size. In the Sway session, you can try a different image immediately from a terminal.
 
 ```sh
 swaymsg -t get_outputs
@@ -261,9 +264,9 @@ swaymsg 'output * bg ~/Pictures/coast.jpg fill'
 swaymsg 'output eDP-1 bg ~/Pictures/coast.jpg fit'
 ```
 
-`fill` covers the display and crops the edges if needed. `fit` keeps the entire image visible. Both preserve its proportions. Sway also supports `stretch`, `center` and `tile`.
+`fill` covers the display and crops the edges if needed. `fit` keeps the entire image visible. Both preserve its proportions. The other modes are `stretch`, `center` and `tile`.
 
-For a personal setting, put the `output` lines in `~/.config/atowm/wallpaper.conf` (under `$XDG_CONFIG_HOME` if set). Run `swaymsg reload` to apply the file or discard a temporary change. Both the desktop and nested session read this file as Sway configuration.
+For a personal setting, put the `output` lines in `~/.config/atowm/wallpaper.conf` (under `$XDG_CONFIG_HOME` if set). Run `swaymsg reload` to apply the file or discard a temporary change. The Hyprland session applies it when you save and reads only those lines. Nested sessions use it too.
 
 For a NixOS default, configure the image and any per-monitor overrides, rebuild and start a new session.
 
@@ -281,7 +284,7 @@ programs.atowm.wallpaper = {
 
 A Nix path copies the image into the store. Use an absolute string such as `"/home/alice/Pictures/coast.jpg"` to load the file at runtime instead. With no explicit mode, custom images use `fill`. Set `image = null;` for a solid background. The optional `color` also fills uncovered areas and replaces missing files. It defaults to the theme’s canvas color.
 
-Output names or monitor identifiers from `swaymsg -t get_outputs` inherit any omitted settings. Sway reads the NixOS defaults first, then the personal file, then `programs.atowm.extraSwayConfig`. Remove custom settings and reload the corresponding configuration to restore the mesh.
+Output names or monitor identifiers from `swaymsg -t get_outputs` inherit any omitted settings. The NixOS defaults come first, then the personal file, then, on Sway, `programs.atowm.extraSwayConfig`. Remove custom settings and reload the corresponding configuration to restore the mesh.
 
 ## Skydive
 
@@ -352,11 +355,11 @@ Right-click a title bar to add a terminal tab. Scroll over the strip to switch t
 
 On the installed desktop, use the [`session` shortcut](keybindings.md) (default **Super+Shift+E**). Use **↑ ↓** to select an action. When several actions are available, hold **Alt** to see their numbers. Select by number with or without **Alt**, including on the numeric keypad. Release **Alt** and press **Enter** to choose, or click a row. If the selected action disappears, select again before pressing **Enter**.
 
-**Suspend** puts the computer to sleep immediately. **Log out**, **Restart** and **Power off** ask for confirmation. Press **Esc** to go back or close the menu. Logging out ends only this Sway session.
+**Suspend** puts the computer to sleep immediately. **Log out**, **Restart** and **Power off** ask for confirmation. Press **Esc** to go back or close the menu. Logging out ends only this session.
 
 Only available actions appear. For actions marked **Authentication required**, polkit prompts for credentials after the menu closes. Cancelling the prompt leaves the session running.
 
-The atowm NixOS module starts a graphical polkit agent with Sway for all desktop applications. If you already run an agent, set `programs.atowm.polkitAgent.enable = false;` to disable the bundled one.
+The atowm NixOS module starts a graphical polkit agent with the session for all desktop applications. If you already run an agent, set `programs.atowm.polkitAgent.enable = false;` to disable the bundled one.
 
 In the [nested desktop](../nested/README.md), **Super+Shift+E** still exits the nested window.
 
