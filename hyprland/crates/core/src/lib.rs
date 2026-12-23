@@ -1,0 +1,31 @@
+//! State and rules shared by every front end. Nothing here draws or talks to a compositor.
+
+pub mod keys;
+pub mod model;
+pub mod protocol;
+pub mod settings;
+pub mod target;
+
+use std::path::{Path, PathBuf};
+
+pub fn home() -> PathBuf {
+    std::env::var_os("HOME").map_or_else(|| "/".into(), PathBuf::from)
+}
+
+/// Replace the home directory with `~`.
+pub fn short_path(path: &str) -> String {
+    match Path::new(path).strip_prefix(home()) {
+        Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
+        Ok(rest) => format!("~/{}", rest.display()),
+        Err(_) => path.into(),
+    }
+}
+
+/// Expand `~` in a typed path.
+pub fn expand_path(path: &str) -> PathBuf {
+    match path.strip_prefix('~') {
+        Some("") => home(),
+        Some(rest) if rest.starts_with('/') => home().join(&rest[1..]),
+        _ => path.into(),
+    }
+}

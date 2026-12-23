@@ -1,0 +1,796 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: atowm-shell\n"
+"Report-Msgid-Bugs-To: \n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: crates/shell/src/app.rs
+msgid "Notifications are unavailable"
+msgstr "Benachrichtigungen sind nicht verfügbar"
+
+#: crates/shell/src/app.rs
+msgid "Another program shows them. Stop it, then log in again."
+msgstr ""
+"Ein anderes Programm zeigt sie an. Beenden Sie es und melden Sie sich neu an."
+
+#: crates/shell/src/app.rs
+msgid "Using the default theme"
+msgstr "Das Standardthema wird verwendet"
+
+#: crates/shell/src/app.rs crates/shell/src/session.rs
+msgid "Cannot close the workspace"
+msgstr "Arbeitsbereich kann nicht geschlossen werden"
+
+#: crates/shell/src/app.rs crates/shell/src/session.rs
+#: crates/shell/src/ui/create.rs
+msgid "Cannot create a workspace"
+msgstr "Arbeitsbereich kann nicht erstellt werden"
+
+#: crates/shell/src/app.rs
+msgid "Create another workspace first."
+msgstr "Erstellen Sie zuerst einen anderen Arbeitsbereich."
+
+#: crates/shell/src/app.rs
+#, rust-format
+msgid "Create another workspace first with {key}."
+msgstr "Erstellen Sie zuerst mit {key} einen anderen Arbeitsbereich."
+
+#: crates/shell/src/app.rs
+#, rust-format
+msgid "Create another workspace first with {first} or {second}."
+msgstr ""
+"Erstellen Sie zuerst mit {first} oder {second} einen anderen Arbeitsbereich."
+
+#: crates/shell/src/app.rs
+msgid "Cannot close the last workspace"
+msgstr "Der letzte Arbeitsbereich kann nicht geschlossen werden"
+
+#: crates/shell/src/app.rs
+msgid "Cannot suspend"
+msgstr "Bereitschaft nicht möglich"
+
+#: crates/shell/src/app.rs
+msgid "Cannot restart"
+msgstr "Neustart nicht möglich"
+
+#: crates/shell/src/app.rs
+msgid "Cannot power off"
+msgstr "Ausschalten nicht möglich"
+
+#: crates/shell/src/app.rs
+msgid "Cannot save the setting"
+msgstr "Einstellung kann nicht gespeichert werden"
+
+#: crates/shell/src/session.rs
+msgid "Shortcut failed"
+msgstr "Tastenkürzel fehlgeschlagen"
+
+#: crates/shell/src/session.rs crates/shell/src/ui/create.rs
+msgid "Home"
+msgstr "Persönlicher Ordner"
+
+#: crates/shell/src/session.rs
+msgid "Cannot save workspaces"
+msgstr "Arbeitsbereiche können nicht gespeichert werden"
+
+#: crates/shell/src/session.rs
+msgid "Cannot restore the workspace"
+msgstr "Arbeitsbereich kann nicht wiederhergestellt werden"
+
+#: crates/shell/src/session.rs
+msgid "Cannot update the workspace"
+msgstr "Arbeitsbereich kann nicht aktualisiert werden"
+
+#: crates/shell/src/session.rs
+#, rust-format
+msgid "“{title}” is still open"
+msgstr "„{title}“ ist noch geöffnet"
+
+#: crates/shell/src/session.rs
+#, rust-format
+msgid "Finish with its open window, then close it again."
+msgid_plural "Finish with its {n} open windows, then close it again."
+msgstr[0] ""
+"Beenden Sie die Arbeit im offenen Fenster und schließen Sie ihn erneut."
+msgstr[1] ""
+"Beenden Sie die Arbeit in den {n} offenen Fenstern und schließen Sie ihn "
+"erneut."
+
+#: crates/shell/src/session.rs
+msgid "Cannot open the application"
+msgstr "Anwendung kann nicht geöffnet werden"
+
+#: crates/shell/src/session.rs
+msgid "Cannot change the keyboard layout"
+msgstr "Tastaturbelegung kann nicht geändert werden"
+
+#: crates/shell/src/ui/bar.rs crates/shell/src/ui/controls.rs
+msgid "System Controls"
+msgstr "Systemsteuerung"
+
+#: crates/shell/src/ui/bar.rs
+msgid "Offline"
+msgstr "Offline"
+
+#: crates/shell/src/ui/bar.rs
+msgid "Not Connected"
+msgstr "Nicht verbunden"
+
+#: crates/shell/src/ui/bar.rs
+msgid "Connecting…"
+msgstr "Verbinden …"
+
+#: crates/shell/src/ui/bar.rs
+msgid "Wired"
+msgstr "Kabelgebunden"
+
+#: crates/shell/src/ui/bar.rs
+#, rust-format
+msgid "{name}, {percent}% signal"
+msgstr "{name}, {percent} % Signal"
+
+#: crates/shell/src/ui/bar.rs crates/shell/src/ui/help.rs
+#: crates/shell/src/ui/inbox.rs
+msgid "Notifications"
+msgstr "Benachrichtigungen"
+
+#: crates/shell/src/ui/bar.rs
+#, rust-format
+msgid "{n} unread notification"
+msgid_plural "{n} unread notifications"
+msgstr[0] "{n} ungelesene Benachrichtigung"
+msgstr[1] "{n} ungelesene Benachrichtigungen"
+
+#: crates/shell/src/ui/bar.rs crates/shell/src/ui/controls.rs
+#: crates/shell/src/ui/inbox.rs
+msgid "Do Not Disturb"
+msgstr "Nicht stören"
+
+#: crates/shell/src/ui/bar.rs
+msgid "The screen is being recorded"
+msgstr "Der Bildschirm wird aufgenommen"
+
+#: crates/shell/src/ui/bar.rs
+msgid "The microphone is in use"
+msgstr "Das Mikrofon wird verwendet"
+
+#: crates/shell/src/ui/bar.rs
+msgid "The microphone is muted"
+msgstr "Das Mikrofon ist stummgeschaltet"
+
+#: crates/shell/src/ui/bar.rs
+msgid "The microphone is on"
+msgstr "Das Mikrofon ist eingeschaltet"
+
+#: crates/shell/src/ui/bar.rs crates/shell/src/ui/keyboard.rs
+msgid "Keyboard Layout"
+msgstr "Tastaturbelegung"
+
+#: crates/shell/src/ui/bar.rs crates/shell/src/ui/power.rs
+msgid "Power Mode"
+msgstr "Energiemodus"
+
+#: crates/shell/src/ui/bar.rs
+#, rust-format
+msgid "{n}%"
+msgstr "{n} %"
+
+#: crates/shell/src/ui/bar.rs crates/shell/src/ui/clock.rs
+#, rust-format
+msgid "{hours}h {minutes}m"
+msgstr "{hours} h {minutes} min"
+
+#: crates/shell/src/ui/bar.rs
+#, rust-format
+msgid "{n}%, full in {time}"
+msgstr "{n} %, voll in {time}"
+
+#: crates/shell/src/ui/bar.rs
+#, rust-format
+msgid "{n}%, charging"
+msgstr "{n} %, wird geladen"
+
+#: crates/shell/src/ui/bar.rs
+#, rust-format
+msgid "{n}%, {time} left"
+msgstr "{n} %, noch {time}"
+
+#: crates/shell/src/ui/bar.rs
+msgid "Fully charged"
+msgstr "Vollständig geladen"
+
+#: crates/shell/src/ui/bar.rs
+#, rust-format
+msgid "{n}%, plugged in"
+msgstr "{n} %, am Netz"
+
+#: crates/shell/src/ui/bar.rs crates/shell/src/ui/labels.rs
+msgid "%d %b  %H:%M"
+msgstr "%d. %b  %H:%M"
+
+#: crates/shell/src/ui/bar.rs
+msgid "%A, %d %B %Y · %Z"
+msgstr "%A, %d. %B %Y · %Z"
+
+#: crates/shell/src/ui/clock.rs
+#, rust-format
+msgid "{n}s"
+msgstr "{n} s"
+
+#: crates/shell/src/ui/clock.rs
+#, rust-format
+msgid "{n}m"
+msgstr "{n} min"
+
+#: crates/shell/src/ui/confirm.rs
+msgid "It has no open windows."
+msgstr "Er hat keine offenen Fenster."
+
+#: crates/shell/src/ui/confirm.rs
+#, rust-format
+msgid "Its open window will close."
+msgid_plural "Its {n} open windows will close."
+msgstr[0] "Sein offenes Fenster wird geschlossen."
+msgstr[1] "Seine {n} offenen Fenster werden geschlossen."
+
+#: crates/shell/src/ui/confirm.rs
+#, rust-format
+msgid "Close “{title}”?"
+msgstr "„{title}“ schließen?"
+
+#: crates/shell/src/ui/confirm.rs
+msgid "Cancel"
+msgstr "Abbrechen"
+
+#: crates/shell/src/ui/confirm.rs
+msgid "Close Workspace"
+msgstr "Arbeitsbereich schließen"
+
+#: crates/shell/src/ui/controls.rs crates/shell/src/ui/create.rs
+msgid "Move"
+msgstr "Weiter"
+
+#: crates/shell/src/ui/controls.rs
+msgid "Toggle"
+msgstr "Umschalten"
+
+#: crates/shell/src/ui/controls.rs
+msgid "Adjust"
+msgstr "Anpassen"
+
+#: crates/shell/src/ui/controls.rs crates/shell/src/ui/create.rs
+#: crates/shell/src/ui/history.rs crates/shell/src/ui/inbox.rs
+#: crates/shell/src/ui/keyboard.rs crates/shell/src/ui/launcher.rs
+#: crates/shell/src/ui/power.rs crates/shell/src/ui/session_menu.rs
+#: crates/shell/src/ui/switcher.rs
+msgid "Close"
+msgstr "Schließen"
+
+#: crates/shell/src/ui/controls.rs
+msgid "Wi-Fi"
+msgstr "WLAN"
+
+#: crates/shell/src/ui/controls.rs
+msgid "Cannot change Wi-Fi"
+msgstr "WLAN kann nicht geändert werden"
+
+#: crates/shell/src/ui/controls.rs
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+#: crates/shell/src/ui/controls.rs
+msgid "Cannot change Bluetooth"
+msgstr "Bluetooth kann nicht geändert werden"
+
+#: crates/shell/src/ui/controls.rs
+msgid "Brightness"
+msgstr "Helligkeit"
+
+#: crates/shell/src/ui/controls.rs
+msgid "Volume"
+msgstr "Lautstärke"
+
+#: crates/shell/src/ui/controls.rs
+msgid "Microphone"
+msgstr "Mikrofon"
+
+#: crates/shell/src/ui/controls.rs
+msgid "Unmute"
+msgstr "Stummschaltung aufheben"
+
+#: crates/shell/src/ui/controls.rs
+msgid "Mute"
+msgstr "Stummschalten"
+
+#: crates/shell/src/ui/create.rs
+msgid "New Workspace"
+msgstr "Neuer Arbeitsbereich"
+
+#: crates/shell/src/ui/create.rs crates/shell/src/ui/sidebar.rs
+msgid "Workspace"
+msgstr "Arbeitsbereich"
+
+#: crates/shell/src/ui/create.rs
+msgid "Project, folder or ssh:// address"
+msgstr "Projekt, Ordner oder ssh://-Adresse"
+
+#: crates/shell/src/ui/create.rs
+msgid "No matching folders"
+msgstr "Keine passenden Ordner"
+
+#: crates/shell/src/ui/create.rs crates/shell/src/ui/history.rs
+#: crates/shell/src/ui/inbox.rs crates/shell/src/ui/keyboard.rs
+#: crates/shell/src/ui/launcher.rs crates/shell/src/ui/power.rs
+#: crates/shell/src/ui/session_menu.rs crates/shell/src/ui/switcher.rs
+msgid "Select"
+msgstr "Auswählen"
+
+#: crates/shell/src/ui/create.rs
+msgid "Complete"
+msgstr "Ergänzen"
+
+#: crates/shell/src/ui/create.rs crates/shell/src/ui/inbox.rs
+#: crates/shell/src/ui/launcher.rs crates/shell/src/ui/switcher.rs
+msgid "Open"
+msgstr "Öffnen"
+
+#: crates/shell/src/ui/create.rs
+msgid "Skip options"
+msgstr "Direkt erstellen"
+
+#: crates/shell/src/ui/create.rs
+msgid "Cannot open the project"
+msgstr "Projekt kann nicht geöffnet werden"
+
+#: crates/shell/src/ui/create.rs
+msgid "Name"
+msgstr "Name"
+
+#: crates/shell/src/ui/create.rs
+msgid "Current checkout"
+msgstr "Aktueller Checkout"
+
+#: crates/shell/src/ui/create.rs
+msgid "New worktree"
+msgstr "Neuer Worktree"
+
+#: crates/shell/src/ui/create.rs
+msgid "Checkout"
+msgstr "Checkout"
+
+#: crates/shell/src/ui/create.rs
+msgid "Base branch"
+msgstr "Basis-Branch"
+
+#: crates/shell/src/ui/create.rs
+msgid "Create"
+msgstr "Erstellen"
+
+#: crates/shell/src/ui/create.rs
+msgid "Back"
+msgstr "Zurück"
+
+#: crates/shell/src/ui/create.rs
+#, rust-format
+msgid "Creates branch {branch} in {folder}"
+msgstr "Erstellt den Branch {branch} in {folder}"
+
+#: crates/shell/src/ui/create.rs
+msgid "No branch is checked out"
+msgstr "Kein Branch ist ausgecheckt"
+
+#: crates/shell/src/ui/create.rs
+#, rust-format
+msgid "On branch {branch}"
+msgstr "Auf dem Branch {branch}"
+
+#: crates/shell/src/ui/create.rs
+msgid "Creating the worktree…"
+msgstr "Worktree wird erstellt …"
+
+#: crates/shell/src/ui/help.rs
+msgid "Workspaces"
+msgstr "Arbeitsbereiche"
+
+#: crates/shell/src/ui/help.rs
+msgid "New workspace"
+msgstr "Neuer Arbeitsbereich"
+
+#: crates/shell/src/ui/help.rs
+msgid "New Home workspace"
+msgstr "Neuer Arbeitsbereich im persönlichen Ordner"
+
+#: crates/shell/src/ui/help.rs crates/shell/src/ui/switcher.rs
+msgid "Search workspaces"
+msgstr "Arbeitsbereiche suchen"
+
+#: crates/shell/src/ui/help.rs
+msgid "Previous workspace"
+msgstr "Vorheriger Arbeitsbereich"
+
+#: crates/shell/src/ui/help.rs
+msgid "Browse upwards"
+msgstr "Nach oben blättern"
+
+#: crates/shell/src/ui/help.rs
+msgid "Browse downwards"
+msgstr "Nach unten blättern"
+
+#: crates/shell/src/ui/help.rs
+msgid "Hold to show workspace numbers"
+msgstr "Halten, um Nummern anzuzeigen"
+
+#: crates/shell/src/ui/help.rs
+msgid "Select workspace 1, and so on up to 9"
+msgstr "Arbeitsbereich 1 bis 9 auswählen"
+
+#: crates/shell/src/ui/help.rs
+msgid "Next nine workspaces"
+msgstr "Nächste neun Arbeitsbereiche"
+
+#: crates/shell/src/ui/help.rs
+msgid "Workspace history"
+msgstr "Verlauf der Arbeitsbereiche"
+
+#: crates/shell/src/ui/help.rs
+msgid "Close workspace"
+msgstr "Arbeitsbereich schließen"
+
+#: crates/shell/src/ui/help.rs
+msgid "Launch"
+msgstr "Starten"
+
+#: crates/shell/src/ui/help.rs crates/shell/src/ui/sidebar.rs
+msgid "Terminal"
+msgstr "Terminal"
+
+#: crates/shell/src/ui/help.rs
+msgid "Terminal beside"
+msgstr "Terminal daneben"
+
+#: crates/shell/src/ui/help.rs
+msgid "Terminal below"
+msgstr "Terminal darunter"
+
+#: crates/shell/src/ui/help.rs
+msgid "Terminal in a tab"
+msgstr "Terminal in einem Reiter"
+
+#: crates/shell/src/ui/help.rs crates/shell/src/ui/launcher.rs
+msgid "Applications"
+msgstr "Anwendungen"
+
+#: crates/shell/src/ui/help.rs
+msgid "Windows"
+msgstr "Fenster"
+
+#: crates/shell/src/ui/help.rs
+msgid "Focus left"
+msgstr "Fokus nach links"
+
+#: crates/shell/src/ui/help.rs
+msgid "Focus right"
+msgstr "Fokus nach rechts"
+
+#: crates/shell/src/ui/help.rs
+msgid "Focus above"
+msgstr "Fokus nach oben"
+
+#: crates/shell/src/ui/help.rs
+msgid "Focus below"
+msgstr "Fokus nach unten"
+
+#: crates/shell/src/ui/help.rs
+msgid "Move left"
+msgstr "Nach links verschieben"
+
+#: crates/shell/src/ui/help.rs
+msgid "Move right"
+msgstr "Nach rechts verschieben"
+
+#: crates/shell/src/ui/help.rs
+msgid "Move up"
+msgstr "Nach oben verschieben"
+
+#: crates/shell/src/ui/help.rs
+msgid "Move down"
+msgstr "Nach unten verschieben"
+
+#: crates/shell/src/ui/help.rs
+msgid "Make narrower"
+msgstr "Schmaler"
+
+#: crates/shell/src/ui/help.rs
+msgid "Make wider"
+msgstr "Breiter"
+
+#: crates/shell/src/ui/help.rs
+msgid "Make shorter"
+msgstr "Niedriger"
+
+#: crates/shell/src/ui/help.rs
+msgid "Make taller"
+msgstr "Höher"
+
+#: crates/shell/src/ui/help.rs
+msgid "Group or ungroup as tabs"
+msgstr "Als Reiter gruppieren oder trennen"
+
+#: crates/shell/src/ui/help.rs
+msgid "Previous tab"
+msgstr "Vorheriger Reiter"
+
+#: crates/shell/src/ui/help.rs
+msgid "Next tab"
+msgstr "Nächster Reiter"
+
+#: crates/shell/src/ui/help.rs
+msgid "Change the split direction"
+msgstr "Teilungsrichtung ändern"
+
+#: crates/shell/src/ui/help.rs
+msgid "Float or tile"
+msgstr "Schwebend oder gekachelt"
+
+#: crates/shell/src/ui/help.rs
+msgid "Fullscreen"
+msgstr "Vollbild"
+
+#: crates/shell/src/ui/help.rs
+msgid "Close window"
+msgstr "Fenster schließen"
+
+#: crates/shell/src/ui/help.rs crates/shell/src/ui/inbox.rs
+msgid "Desktop"
+msgstr "Schreibtisch"
+
+#: crates/shell/src/ui/help.rs
+msgid "Show or hide the sidebar"
+msgstr "Seitenleiste ein- oder ausblenden"
+
+#: crates/shell/src/ui/help.rs
+msgid "Hide notification previews"
+msgstr "Benachrichtigungsvorschau ausblenden"
+
+#: crates/shell/src/ui/help.rs
+msgid "System controls"
+msgstr "Systemsteuerung"
+
+#: crates/shell/src/ui/help.rs
+msgid "Mute or unmute the microphone"
+msgstr "Mikrofon stummschalten oder einschalten"
+
+#: crates/shell/src/ui/help.rs
+msgid "Keyboard layout"
+msgstr "Tastaturbelegung"
+
+#: crates/shell/src/ui/help.rs
+msgid "Power mode"
+msgstr "Energiemodus"
+
+#: crates/shell/src/ui/help.rs
+msgid "Power and session"
+msgstr "Energie und Sitzung"
+
+#: crates/shell/src/ui/help.rs
+msgid "Keyboard shortcuts"
+msgstr "Tastenkürzel"
+
+#: crates/shell/src/ui/history.rs
+msgid "No saved workspaces yet. Controllers save one with “atowm remember”."
+msgstr ""
+"Noch keine gespeicherten Arbeitsbereiche. Steuerprogramme speichern einen "
+"mit „atowm remember“."
+
+#: crates/shell/src/ui/history.rs crates/shell/src/ui/switcher.rs
+msgid "No matching workspaces"
+msgstr "Keine passenden Arbeitsbereiche"
+
+#: crates/shell/src/ui/history.rs
+msgid "Workspace History"
+msgstr "Verlauf der Arbeitsbereiche"
+
+#: crates/shell/src/ui/history.rs
+msgid "Search workspace history"
+msgstr "Verlauf durchsuchen"
+
+#: crates/shell/src/ui/history.rs
+msgid "Restore"
+msgstr "Wiederherstellen"
+
+#: crates/shell/src/ui/inbox.rs
+msgid "Search notifications"
+msgstr "Benachrichtigungen suchen"
+
+#: crates/shell/src/ui/inbox.rs
+msgid "No notifications"
+msgstr "Keine Benachrichtigungen"
+
+#: crates/shell/src/ui/inbox.rs
+msgid "Remove"
+msgstr "Entfernen"
+
+#: crates/shell/src/ui/inbox.rs
+msgid "Clear All"
+msgstr "Alle löschen"
+
+#: crates/shell/src/ui/inbox.rs
+msgid "Application"
+msgstr "Anwendung"
+
+#: crates/shell/src/ui/keyboard.rs
+msgid "There is only one keyboard layout"
+msgstr "Es gibt nur eine Tastaturbelegung"
+
+#: crates/shell/src/ui/keyboard.rs
+msgid "Add another in the Hyprland input settings."
+msgstr "Fügen Sie in den Hyprland-Eingabeeinstellungen eine weitere hinzu."
+
+#: crates/shell/src/ui/keyboard.rs crates/shell/src/ui/power.rs
+msgid "Apply"
+msgstr "Anwenden"
+
+#: crates/shell/src/ui/labels.rs
+msgid "Needs input"
+msgstr "Benötigt Eingabe"
+
+#: crates/shell/src/ui/labels.rs crates/shell/src/ui/sidebar.rs
+msgid "Working"
+msgstr "In Arbeit"
+
+#: crates/shell/src/ui/labels.rs
+msgid "Done"
+msgstr "Fertig"
+
+#: crates/shell/src/ui/labels.rs
+msgid "Stopped"
+msgstr "Angehalten"
+
+#: crates/shell/src/ui/labels.rs
+msgid "Failed"
+msgstr "Fehlgeschlagen"
+
+#: crates/shell/src/ui/launcher.rs
+msgid "Search applications"
+msgstr "Anwendungen suchen"
+
+#: crates/shell/src/ui/launcher.rs
+msgid "No matching applications"
+msgstr "Keine passenden Anwendungen"
+
+#: crates/shell/src/ui/launcher.rs
+#, rust-format
+msgid "Cannot open {name}"
+msgstr "{name} kann nicht geöffnet werden"
+
+#: crates/shell/src/ui/launcher.rs
+msgid "Its desktop entry has no command."
+msgstr "Der Desktop-Eintrag enthält keinen Befehl."
+
+#: crates/shell/src/ui/power.rs
+msgid "Performance"
+msgstr "Leistung"
+
+#: crates/shell/src/ui/power.rs
+msgid "Balanced"
+msgstr "Ausgeglichen"
+
+#: crates/shell/src/ui/power.rs
+msgid "Power Saver"
+msgstr "Energiesparen"
+
+#: crates/shell/src/ui/power.rs
+msgid "Limited by the hardware at the moment"
+msgstr "Derzeit von der Hardware begrenzt"
+
+#: crates/shell/src/ui/power.rs
+msgid "Uses more power"
+msgstr "Verbraucht mehr Energie"
+
+#: crates/shell/src/ui/power.rs
+msgid "Suits everyday work"
+msgstr "Für alltägliche Arbeiten"
+
+#: crates/shell/src/ui/power.rs
+msgid "Extends battery life"
+msgstr "Verlängert die Akkulaufzeit"
+
+#: crates/shell/src/ui/power.rs
+msgid "Power modes are unavailable"
+msgstr "Energiemodi sind nicht verfügbar"
+
+#: crates/shell/src/ui/power.rs
+msgid "Start power-profiles-daemon to choose one."
+msgstr "Starten Sie power-profiles-daemon, um einen auszuwählen."
+
+#: crates/shell/src/ui/power.rs
+msgid "Cannot change the power mode"
+msgstr "Energiemodus kann nicht geändert werden"
+
+#: crates/shell/src/ui/session_menu.rs
+msgid "Power and Session"
+msgstr "Energie und Sitzung"
+
+#: crates/shell/src/ui/session_menu.rs
+msgid "Confirm"
+msgstr "Bestätigen"
+
+#: crates/shell/src/ui/session_menu.rs
+msgid "Suspend"
+msgstr "Bereitschaft"
+
+#: crates/shell/src/ui/session_menu.rs
+msgid "Log Out"
+msgstr "Abmelden"
+
+#: crates/shell/src/ui/session_menu.rs
+msgid "Restart"
+msgstr "Neu starten"
+
+#: crates/shell/src/ui/session_menu.rs
+msgid "Power Off"
+msgstr "Ausschalten"
+
+#: crates/shell/src/ui/sidebar.rs
+msgid "Pinned"
+msgstr "Angeheftet"
+
+#: crates/shell/src/ui/sidebar.rs
+msgid "Active"
+msgstr "Aktiv"
+
+#: crates/shell/src/ui/sidebar.rs
+msgid "Snoozed"
+msgstr "Zurückgestellt"
+
+#: crates/shell/src/ui/sidebar.rs
+msgid "Workspace Actions"
+msgstr "Aktionen für den Arbeitsbereich"
+
+#: crates/shell/src/ui/sidebar.rs
+msgid "Unpin"
+msgstr "Lösen"
+
+#: crates/shell/src/ui/sidebar.rs
+msgid "Pin"
+msgstr "Anheften"
+
+#: crates/shell/src/ui/sidebar.rs
+msgid "Dismiss Attention"
+msgstr "Hinweis verwerfen"
+
+#: crates/shell/src/ui/sidebar.rs
+msgid "Wake"
+msgstr "Wieder aufnehmen"
+
+#: crates/shell/src/ui/sidebar.rs
+msgid "Snooze"
+msgstr "Zurückstellen"
+
+#: crates/shell/src/ui/sidebar.rs
+msgid "Close Workspace…"
+msgstr "Arbeitsbereich schließen …"
+
+#: crates/shell/src/ui/sidebar.rs
+msgid "Expand Sidebar"
+msgstr "Seitenleiste ausklappen"
+
+#: crates/shell/src/ui/sidebar.rs
+msgid "Collapse Sidebar"
+msgstr "Seitenleiste einklappen"
+
+#: crates/shell/src/ui/sidebar.rs
+msgid "Apps"
+msgstr "Apps"
+
+#: crates/shell/src/ui/sidebar.rs
+msgid "Help"
+msgstr "Hilfe"
+
+#: crates/shell/src/ui/switcher.rs
+msgid "Switch Workspace"
+msgstr "Arbeitsbereich wechseln"
