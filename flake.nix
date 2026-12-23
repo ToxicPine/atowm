@@ -150,6 +150,7 @@
         };
       }) // lib.optionalAttrs (system == "aarch64-darwin") {
         inherit (desktopFor pkgs) wawona-desktop wawona-app;
+        desktop = self.packages.${system}.nested.fullscreen;
         macos-vm = (import nixpkgs {
           inherit system;
           config.allowUnfreePredicate = package: lib.getName package == "tart";

@@ -51,8 +51,13 @@ let
     keybindings = bindings.labels;
   });
   # macOS applications copy to its pasteboard, Wayland ones to Sway.
-  clipboard = lib.optionalString isDarwin "exec ${lib.getExe wawona-app} --clipboard";
-  config = writeText "nested-sway.conf" ''
+  # An application with focus may pass it to another of its windows.
+  macos = lib.optionalString isDarwin ''
+    exec ${lib.getExe wawona-app} --clipboard
+    focus_on_window_activation smart
+  '';
+  # A whole desktop also takes in applications that atowm did not start.
+  configFor = desktop: ''
     include ${atowm}/share/atowm/base.conf
     ${bindings.sway}
     output * bg ${atowm}/share/atowm/mesh.png tile $atowmCanvas
@@ -60,7 +65,8 @@ let
     # Neither warps nor confinement can move the host pointer.
     mouse_warping none
     seat * pointer_constraint disable
-    ${clipboard}
+    ${macos}
+    ${lib.optionalString desktop "exec ${lib.getExe wawona-app} --all"}
     exec ${atowm}/bin/atowm session --config ${settings}
   '';
   # GLib would otherwise wait for launchd to own the session bus.
@@ -81,18 +87,21 @@ let
     '';
     meta.mainProgram = name;
   };
-  session = script (if isDarwin then "atowm-nested-session" else "atowm-nested") ({
+  sessionFor = desktop: script (if isDarwin then "atowm-nested-session" else "atowm-nested") ({
     PATH = "\"${lib.makeBinPath [ compositor atowm dbus swaybg (if isDarwin then foot else kitty) ]}:\${PATH}\"";
-    ATOWM_CONFIG = config;
+    ATOWM_CONFIG = writeText "nested-sway.conf" (configFor desktop);
     ATOWM_NESTED = "1";
     ATOWM_DBUS_CONFIG = busConfig;
     FONTCONFIG_FILE = fonts;
+  } // lib.optionalAttrs desktop {
+    ATOWM_DESKTOP = "1";
   } // lib.optionalAttrs isDarwin {
     XDG_CONFIG_DIRS = foot-config;
     # There is no DRM device. Sway draws with the CPU into shared memory.
     WLR_RENDERER = "pixman";
     GDK_BACKEND = "wayland";
   }) (builtins.readFile ./run.sh);
+  session = sessionFor false;
   desktop = callPackage ./packaging { inherit palette; };
   # macOS has no Wayland display to join, so bring one. Option is Super there,
   # which leaves Command shortcuts to applications.
@@ -104,7 +113,10 @@ let
 in symlinkJoin {
   name = "atowm-nested";
   paths = [ launcher desktop ];
-  passthru = { inherit compositor fonts session; };
+  passthru = { inherit compositor fonts session; } // lib.optionalAttrs isDarwin {
+    # The same session as the whole screen. See docs/macos.md.
+    fullscreen = callPackage ../darwin/desktop { inherit wawona-desktop desktop; session = sessionFor true; };
+  };
   meta = {
     description = "Run the atowm desktop in a window";
     mainProgram = "atowm-nested";
