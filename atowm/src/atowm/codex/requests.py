@@ -52,12 +52,29 @@ def thread_inject_items(**params: Unpack[ThreadInjectItemsParams]) -> dict[str, 
     return {"method": "thread/inject_items", "params": params}
 
 
+class ThreadReadParams(TypedDict):
+    threadId: str
+    includeTurns: NotRequired[bool]
+
+
+def thread_read(**params: Unpack[ThreadReadParams]) -> dict[str, object]:
+    return {"method": "thread/read", "params": params}
+
+
 class ThreadArchiveParams(TypedDict):
     threadId: str
 
 
 def thread_archive(**params: Unpack[ThreadArchiveParams]) -> dict[str, object]:
     return {"method": "thread/archive", "params": params}
+
+
+class ThreadUnarchiveParams(TypedDict):
+    threadId: str
+
+
+def thread_unarchive(**params: Unpack[ThreadUnarchiveParams]) -> dict[str, object]:
+    return {"method": "thread/unarchive", "params": params}
 
 
 class ThreadSetNameParams(TypedDict):

@@ -29,7 +29,7 @@ from atowm.projects import (
     git,
     short_path,
 )
-from atowm.workspaces.action_server import ActionOptions, Skill, archive, skill_hints, stage
+from atowm.workspaces.action_server import ActionOptions, Skill, skill_hints, stage
 
 ROUTING = """folder: the directory or project actually requested, preserving explicit paths. Use an empty
 string when no location is mentioned. Do not invent a directory. Use a project name for a
@@ -214,7 +214,6 @@ type Staged = tuple[Path, str, list[dict[str, str]]]
 class Pending:
     key: str
     request: dict[str, object]
-    abandon: Callable[[], object]
 
 
 class Preparation:
@@ -222,6 +221,7 @@ class Preparation:
 
     target: Target | None = None
     pending: Pending | None = None
+    remote_claim = False
 
     def __init__(
         self, options: ActionOptions, initial: Path = HOME, projects: list[str] | None = None
@@ -254,9 +254,6 @@ class Preparation:
 
     def skills(self, path: Path) -> dict[str, Skill]:
         return skill_hints(path, self.options)
-
-    def archive(self, task: Task, session: str) -> None:
-        archive(Path(task.cwd), session, self.options)
 
     def saved(self, plan: Plan) -> Worktree | None:
         return self.created.get((plan.folder, plan.base)) if plan.base else None
@@ -314,7 +311,12 @@ class Preparation:
         program = ["atowm-take-action", session, json.dumps(skills), json.dumps(asdict(self.options))]
         if self.target:
             uri = replace(self.target, path=str(cwd)).uri
-            resume = ["on-remote", "--cwd", str(cwd), "--", "atowm-action-codex", "resume", session]
+            resume = ["on-remote", "--cwd", str(cwd), "--"]
+            if self.remote_claim:
+                program.insert(1, "--claim")
+                resume.extend(["atowm-take-action", "--resume", session])
+            else:
+                resume.extend(["atowm-action-codex", "resume", session])
             task = Task(uid(), title, uri, str(HOME), resume)
             argv = terminal_command(uri, program)
         else:

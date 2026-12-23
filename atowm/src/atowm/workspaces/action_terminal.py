@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import signal
 import sys
 import tempfile
@@ -16,6 +17,7 @@ from atowm_tools.ipc import request
 
 from atowm.codex.client import app_server, codex_environment
 from atowm.environment import INHERITED
+from atowm.workspaces.action_claim import claim
 from atowm.workspaces.action_server import ActionOptions
 
 # The TUI displays its initial prompt. Keep the private draft out of argv
@@ -258,7 +260,27 @@ async def run(pending: Pending, options: ActionOptions) -> int:
 
 if __name__ == "__main__":
     try:
-        pending = Pending(str(UUID(sys.argv[1])), json.loads(sys.argv[2]))
-        sys.exit(asyncio.run(run(pending, ActionOptions(**json.loads(sys.argv[3])))))
+        args = sys.argv[1:]
+        if args[0] in ("--claim", "--resume"):
+            mode = args.pop(0)
+            session = str(UUID(args[0]))
+            try:
+                first = claim(session)
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                with suppress(OSError, ValueError):
+                    request(dict(op="lock"), timeout=3)
+                    request(
+                        dict(op="attention", value="Could not open the chat. Check the terminal."),
+                        timeout=3,
+                    )
+                raise SystemExit(
+                    f"Could not open the staged chat. Try History again. {error}"
+                ) from error
+            if mode == "--resume" or not first:
+                # History or a delayed second launch must never replay the prompt.
+                command = [*ActionOptions().codex(), "resume", session]
+                os.execvp(command[0], command)
+        pending = Pending(str(UUID(args[0])), json.loads(args[1]))
+        sys.exit(asyncio.run(run(pending, ActionOptions(**json.loads(args[2])))))
     except (asyncio.CancelledError, KeyboardInterrupt):
         sys.exit(130)

@@ -64,9 +64,19 @@ during submission, a notification appears and the form unlocks. Press
 The host can return the saved chat without creating another checkout.
 
 Editing the draft or changing targets makes the next **Start** a new
-request. When you edit, switch targets or close the form, the desktop
-tries to archive any abandoned chat. A disconnected host may keep an
-unstarted chat or worktree. Only the workspace terminal starts a model turn.
+request. You can close the form even if the connection is down. The
+remote host handles cleanup without a message from the desktop.
+
+The first terminal to open a staged chat claims it. After 24 hours,
+each call to `atowm-action-host` checks at most one expired, unclaimed
+chat. The host archives it only if Codex reports no turns. There is no
+background timer, so an idle host keeps the chat until a later call.
+Cleanup leaves the Git worktree and branch in place.
+
+A delayed launch can restore a chat that the host archived this way.
+Opening it from History also claims and restores it, without sending the
+prompt. If History opens first, the delayed terminal just resumes the
+chat. Update both the desktop and host to enable this behavior.
 
 ## If a project won't open
 

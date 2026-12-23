@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import secrets
 from dataclasses import asdict, replace
-from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -13,7 +12,7 @@ from uuid import UUID
 from atowm_viewer import Target
 from atowm_viewer.client import RequestError, exchange
 
-from atowm.model import Task, remote_project
+from atowm.model import remote_project
 from atowm.projects import RemoteBranch, Worktree, WorktreeBase
 from atowm.schema import check
 from atowm.workspaces.action import DraftError, Location, Pending, Plan, Preparation, Staged
@@ -106,10 +105,6 @@ class RemotePreparation(Preparation):
             name: Skill(s["description"], absolute(s["path"])) for name, s in reply["skills"].items()
         }
 
-    def archive(self, task: Task, session: str) -> None:
-        assert task.remote
-        self.call("archive", path=task.remote.path, session=session)
-
     def stage(self, plan: Plan, picked: dict[str, Path] | None) -> Staged:
         tree = self.saved(plan)
         request: dict[str, object] = dict(
@@ -119,9 +114,9 @@ class RemotePreparation(Preparation):
         )
         if self.pending is None or self.pending.request != request:
             key = secrets.token_hex(16)
-            self.pending = Pending(key, request, partial(self.call, "abandon", key=key))
+            self.pending = Pending(key, request)
         try:
-            reply = self.call("prepare", key=self.pending.key, **request)
+            reply = self.call("prepare", key=self.pending.key, claim=True, **request)
         except (OSError, RequestError) as error:
             raise ValueError(f"{str(error).rstrip('.')}. Press Start to retry.") from error
         if reply["status"] == "pending":
@@ -133,10 +128,12 @@ class RemotePreparation(Preparation):
                 self.created[plan.folder, plan.base] = decode_tree(reply["tree"])
             self.pending = None
             raise ValueError(str(reply.get("error", "Remote preparation failed.")))
+        reply.setdefault("claim", False)  # Hosts predating terminal claims.
         check(
             reply,
             dict(
                 status=str,
+                claim=bool,
                 cwd=str,
                 session=str,
                 tree=(dict, type(None)),
@@ -144,6 +141,7 @@ class RemotePreparation(Preparation):
             ),
             "Remote launch",
         )
+        self.remote_claim = reply["claim"]
         session = str(UUID(reply["session"]))
         cwd = absolute(reply["cwd"])
         if plan.base and reply["tree"]:

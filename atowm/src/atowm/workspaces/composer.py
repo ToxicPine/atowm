@@ -50,7 +50,7 @@ from atowm.workspaces.action import (
     parse,
 )
 from atowm.workspaces.action_remote import RemotePreparation
-from atowm.workspaces.action_server import SKILL, Skill
+from atowm.workspaces.action_server import SKILL, Skill, archive
 
 if TYPE_CHECKING:
     from atowm.session.shell import Shell
@@ -161,7 +161,6 @@ class TakeAction(Overlay):
         self.body.add(actions)
         self.focus_order = (self.target, self.address, self.connect_button, self.editor, self.start)
         self.window.connect("destroy", lambda *_: self.preview.cancel())
-        self.window.connect("destroy", self.abandon)
         self.window.connect_after("set-focus", lambda *_: self.update_hints())
         self.editor.connect(
             "notify::has-focus", lambda *_: set_class(pane, "current-field", self.editor.has_focus())
@@ -196,7 +195,7 @@ class TakeAction(Overlay):
         if not key:
             return
         self.preview.invalidate()
-        self.abandon()
+        self.reset_submission()
         self.home_request = None
         self.home = None
         self.plan = None
@@ -226,11 +225,10 @@ class TakeAction(Overlay):
         self.update_hints()
         future.add_done_callback(lambda result: GLib.idle_add(self.home_ready, result))
 
-    def abandon(self, *_: object) -> None:
+    def reset_submission(self) -> None:
         self.submitted = False
-        if not self.busy and (pending := self.preparation.pending):
+        if self.preparation.pending:
             self.preparation.pending = None
-            self.ui.pool.submit(pending.abandon)
             if self.error_id:
                 self.ui.notifications.remove(self.error_id)
                 self.error_id = 0
@@ -342,7 +340,7 @@ class TakeAction(Overlay):
 
     def changed(self, buffer: Gtk.TextBuffer | None = None) -> None:
         if buffer is not None:
-            self.abandon()
+            self.reset_submission()
         self.preview.compute = self.analysis()
         text = self.text()
         self.plan = None
@@ -663,9 +661,14 @@ class TakeAction(Overlay):
                 self.ui.catalogue.add(task, project=project, remember=bool(remote))
             except OSError as error:
                 # Catalogue.add rolled back. No terminal has been launched.
-                cleanup = self.ui.pool.submit(preparation.archive, task, result.session)
+                if task.remote:
+                    # The host expires staged chats that no terminal claims.
+                    raise
+                cleanup = self.ui.pool.submit(
+                    archive, Path(task.cwd), result.session, preparation.options
+                )
                 cleanup.add_done_callback(lambda done: GLib.idle_add(archived, done))
-                if not task.remote and task.project != task.cwd:
+                if task.project != task.cwd:
                     raise ValueError(f"Worktree saved at {short_path(task.cwd)}. {error}") from error
                 raise
 

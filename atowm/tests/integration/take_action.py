@@ -1,6 +1,7 @@
 """Real Sway, Kitty, private Codex app-server and TUI with a local Responses fixture."""
 
 import json
+import os
 import shutil
 import subprocess
 import threading
@@ -11,6 +12,7 @@ from unittest.mock import patch
 from atowm.autocomplete import Autocomplete
 from atowm.codex.client import Server, SignedOut
 from atowm.environment import Environment
+from atowm.model import terminal_command
 from atowm.reading import Absent, Ready
 from atowm.session import sway
 from atowm.session.shell import Shell
@@ -438,6 +440,13 @@ try:
     assert "action-host" in shell.notifications.feed.history[remote.error_id].body
     assert remote.start.is_sensitive() and not runs
     (tree,) = (guest / ".atowm/worktrees").iterdir()
+    # A much later Start can receive the same receipt after host cleanup.
+    pending = guest / ".codex/atowm-staged/pending"
+    guest_archive = guest / ".codex/archived_sessions"
+    (delayed,) = pending.iterdir()
+    os.utime(delayed, (0, 0))
+    assert remote.preparation.is_dir(repo)
+    assert any(guest_archive.glob(f"*{delayed.name}.jsonl"))
     with guest_config.open("a") as file:
         file.write(f'[projects."{tree}"]\ntrust_level = "trusted"\n')
     keys("-k", "Return")
@@ -450,6 +459,7 @@ try:
     assert submissions() == [first] * 4
     assert list((guest / ".atowm/worktrees").iterdir()) == [tree]
     pump(lambda: ssh_task.outcome == "complete", "Remote turn did not finish", timeout=25)
+    assert not any(pending.iterdir()) and not any(guest_archive.glob(f"*{delayed.name}.jsonl"))
     (turn,) = runs
     assert json.loads(turn)["model"] == "gpt-6-sol"
     assert turn.count((prompt + suggestion).encode()) == 1
@@ -463,6 +473,13 @@ try:
         "resume",
         ssh_task.command[-1],
     ]
+
+    # A user may have run the chat outside atowm. A stale marker alone must
+    # never cause a chat with turns to be archived.
+    delayed.touch()
+    os.utime(delayed, (0, 0))
+    assert remote.preparation.is_dir(repo)
+    assert not delayed.exists() and not any(guest_archive.glob("*.jsonl"))
 
     # History must not add generated checkout IDs to the target picker.
     shell.open_dialog("take-action", None)
@@ -490,12 +507,49 @@ try:
     assert b"Revised task" in turn and b"Original task" not in turn
     original, edit = submissions()
     assert original["key"] != edit["key"]
-    guest_archive = guest / ".codex/archived_sessions"
-    pump(
-        lambda: any("Original task" in p.read_text() for p in guest_archive.glob("*.jsonl")),
-        "Abandoned remote chat was not archived",
-        timeout=20,
+    # No desktop cleanup message, and no expiry within the grace period.
+    assert all(
+        json.loads(line)["op"] not in ("abandon", "archive")
+        for line in requests.read_bytes().splitlines()
     )
+    (unused,) = pending.iterdir()
+    assert not any(guest_archive.glob("*.jsonl"))
+    os.utime(unused, (0, 0))
+    assert picker.preparation.is_dir(repo)
+    (expired,) = guest_archive.glob("*.jsonl")
+    assert "Original task" in expired.read_text()
+
+    # Even if the initial terminal never starts, History can claim the archived
+    # chat. Resuming must not submit the staged request.
+    runs.clear()
+    shell.open_dialog("take-action", None)
+    recovery = shell.prompt
+    assert isinstance(recovery, TakeAction)
+    recovery.target.set_active_id(source)
+    recovery.buffer.set_text("/here History only")
+    pump(lambda: recovery.plan, "No History destination")
+    with patch.object(shell, "spawn") as launch:
+        recovery.submit()
+        pump(lambda: launch.called, "Missing background launch")
+    saved = shell.catalogue.history[0]
+    (unopened,) = pending.iterdir()
+    assert saved.command == [
+        "on-remote",
+        "--cwd",
+        str(repo),
+        "--",
+        "atowm-take-action",
+        "--resume",
+        unopened.name,
+    ]
+    os.utime(unopened, (0, 0))
+    assert recovery.preparation.is_dir(repo)
+    (archived_chat,) = guest_archive.glob(f"*{unopened.name}.jsonl")
+    # The packaged on-remote pins OpenSSH. Use the same loopback transport
+    # as the first launch for the remote part of the saved command.
+    shell.spawn(shell.catalogue.tasks[0], terminal_command(saved.project, saved.command[4:]))
+    pump(lambda: not archived_chat.exists(), "History failed to restore the chat")
+    assert expired.exists() and not runs
 
     # Opening from SSH defaults to that workspace. A late remote result
     # must not redirect /here back to the remote checkout.

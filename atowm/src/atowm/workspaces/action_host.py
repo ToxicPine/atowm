@@ -6,12 +6,12 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
-from uuid import UUID
 
 from atowm_remote import receipts
 
 from atowm.codex.client import Server, SignedOut, run
 from atowm.environment import HOME
+from atowm.workspaces import action_claim
 from atowm.workspaces.action import DraftError, Location, Plan, Preparation, current_location, resolve
 from atowm.workspaces.action_remote import absolute, decode_base, decode_tree
 from atowm.workspaces.action_server import ActionOptions, archive, skill_hints
@@ -33,7 +33,15 @@ def prepare(message: dict[str, Any]) -> receipts.Reply:
         cwd, session, skills = preparation.stage(
             plan, {k: Path(v) for k, v in message["picked"].items()}
         )
+        # Older desktops cannot claim a chat when opening it from History.
         reply: receipts.Reply = dict(status="ok", session=session, cwd=str(cwd), skills=skills)
+        if message.get("claim") is True:
+            try:
+                action_claim.track(session)
+            except OSError:
+                archive(cwd, session, preparation.options)
+                raise
+            reply["claim"] = True
     except (OSError, ValueError) as error:
         reply = dict(status="error", error=failure(error))
     tree = preparation.saved(plan)
@@ -42,6 +50,7 @@ def prepare(message: dict[str, Any]) -> receipts.Reply:
 
 
 def respond(message: dict[str, Any]) -> receipts.Reply:
+    action_claim.collect()
     op = message["op"]
     if op == "prepare":
         # Reserve before Git or Codex can mutate anything. Only the fingerprint
@@ -54,12 +63,6 @@ def respond(message: dict[str, Any]) -> receipts.Reply:
         except (OSError, sqlite3.Error, ValueError) as error:
             # A failed reservation or lookup says nothing about an earlier attempt.
             return dict(status="unavailable", error=str(error))
-    if op == "abandon":
-        # A lost reply may have left an unstarted chat. Never create one to clean it up.
-        saved = receipts.lookup("take-action", "prepare", message["key"])
-        if saved["status"] == "ok":
-            archive(absolute(str(saved["cwd"])), str(UUID(str(saved["session"]))), ActionOptions())
-        return dict(status="ok")
     path = absolute(message["path"]) if message["path"] else HOME
     match op:
         case "home":
@@ -81,9 +84,6 @@ def respond(message: dict[str, Any]) -> receipts.Reply:
         case "skills":
             skills = skill_hints(path, ActionOptions())
             return dict(status="ok", skills={name: asdict(skill) for name, skill in skills.items()})
-        case "archive":
-            archive(path, str(UUID(message["session"])), ActionOptions())
-            return dict(status="ok")
         case _:
             raise ValueError("Unknown Take Action operation")
 
