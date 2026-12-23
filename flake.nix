@@ -134,6 +134,7 @@
         })
       // lib.optionalAttrs pkgs.stdenv.isLinux {
         default = packageFor pkgs;
+        action-host = (packageFor pkgs).actionHost;
         remote = remoteFor pkgs;
         viewer = viewerFor pkgs;
         sway = pkgs.callPackage ./atowm/sway { };

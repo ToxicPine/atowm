@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from uuid import UUID
@@ -60,13 +61,15 @@ def command_choices(used: set[str]) -> dict[str, str]:
     return {word: hint for word, hint in COMMANDS.items() if word not in excluded}
 
 
-def parse(text: str, *, check_paths: bool = True) -> tuple[set[str], str]:
+def parse(
+    text: str, *, check_paths: bool = True, is_dir: Callable[[Path], bool] = Path.is_dir
+) -> tuple[set[str], str]:
     prompt = text.strip()
     used: set[str] = set()
     while match := PREFIX.match(prompt):
         word = match[1]
         if word not in COMMANDS:
-            if check_paths and word != "/" and Path(word).is_dir():
+            if check_paths and word != "/" and is_dir(Path(word)):
                 break
             raise DraftError(f"Unknown command {word}.")
         if word not in command_choices(used):
@@ -133,21 +136,22 @@ class Plan:
     suffix: str
 
 
-def infer(
-    text: str,
-    current: Path,
-    projects: list[str],
-    autocomplete: Autocomplete,
-    previous: Path | None = None,
-) -> Plan:
-    commands, prompt = parse(text)
+@dataclass(frozen=True)
+class Location:
+    folder: str
+    fresh: bool
+    base: str
+
+
+def recommend(
+    text: str, commands: set[str], current: Path, autocomplete: Autocomplete, *, local: Path
+) -> tuple[Location, str]:
     if "/here" in commands:
-        path, detail = current_location(current)
-        return Plan(path, detail, None, prompt, "")
+        return Location("", False, ""), ""
     try:
         result = autocomplete.complete(
             text,
-            current,
+            local,
             instructions=ROUTING,
             fields=dict(folder=str, ambiguous=bool, fresh=bool, base=str),
             context=dict(current=str(current)),
@@ -159,7 +163,27 @@ def infer(
     data = result.fields
     if data["ambiguous"]:
         raise DraftError("Include one project name or a full folder path.")
-    folder = data["folder"].strip()
+    fresh = "/worktree" in commands or (data["fresh"] and "/review" not in commands)
+    return Location(data["folder"].strip(), fresh, data["base"].strip()), result.suffix
+
+
+def infer(
+    text: str,
+    current: Path,
+    projects: list[str],
+    autocomplete: Autocomplete,
+    previous: Path | None = None,
+) -> Plan:
+    commands, prompt = parse(text)
+    location, suffix = recommend(text, commands, current, autocomplete, local=current)
+    path, detail, base = resolve(location, current, projects, previous)
+    return Plan(path, detail, base, prompt, suffix)
+
+
+def resolve(
+    location: Location, current: Path, projects: list[str], previous: Path | None
+) -> tuple[Path, str, WorktreeBase | None]:
+    folder = location.folder
     try:
         path = locate(folder, current, projects)
     except DirectoryError as error:
@@ -174,18 +198,18 @@ def infer(
                 path = directory(current)
         else:
             path = directory(current)
-    if "/worktree" not in commands and (not data["fresh"] or "/review" in commands):
+    if not location.fresh:
         path, detail = current_location(path)
-        return Plan(path, detail, None, prompt, result.suffix)
+        return path, detail, None
     project = Project.inspect(path)
     try:
-        base = project.resolve_base(data["base"].strip(), preserve_subdir=True)
+        base = project.resolve_base(location.base, preserve_subdir=True)
     except ValueError as error:
         raise DraftError(str(error)) from error
     label = base_name(base)
     if isinstance(base, RemoteBranch):
         label = f"latest {label}"
-    return Plan(path, f"New worktree from {label}", base, prompt, result.suffix)
+    return path, f"New worktree from {label}", base
 
 
 @dataclass
@@ -193,6 +217,7 @@ class Prepared:
     task: Task
     session: str
     argv: list[str]
+    skills: list[dict[str, str]]
 
 
 class Preparation:
@@ -265,4 +290,4 @@ class Preparation:
             json.dumps(skills),
             json.dumps(asdict(self.options)),
         ]
-        return Prepared(task, session, launch)
+        return Prepared(task, session, launch, skills)
