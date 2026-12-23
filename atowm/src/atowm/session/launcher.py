@@ -5,12 +5,14 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
-from atowm_common.desktop import command, description, installed, keywords
+from atowm_common import macos
+from atowm_common.desktop import Application, command, description, installed, keywords
 from atowm_viewer.client import RemoteApp
 
 from atowm.reading import Failed, Reading, Unavailable
+from atowm.session import sway
 from atowm.session.applications import LAUNCHER_SIZE, RemoteImage
-from atowm.ui.bindings import Gio, GioUnix, GLib, Gtk
+from atowm.ui.bindings import Gio, GLib, Gtk
 from atowm.ui.picker import Picker
 from atowm.ui.widgets import TextLines, box, clipped_label
 
@@ -18,7 +20,7 @@ if TYPE_CHECKING:
     from atowm.session.shell import Shell
 
 
-type App = GioUnix.DesktopAppInfo | RemoteApp
+type App = Application | RemoteApp
 type Entry = tuple[str, str, App]
 
 
@@ -44,7 +46,7 @@ class LocalApps:
         self.entries.cache_clear()
 
 
-def icon_for(app: GioUnix.DesktopAppInfo) -> Gtk.Image:
+def icon_for(app: Application) -> Gtk.Image:
     icon = app.get_icon()
     if isinstance(icon, Gio.FileIcon) and not icon.get_file().query_exists():
         icon = None
@@ -154,10 +156,16 @@ class Launcher(Picker[App]):
             self.ui.view_remote(self.task, app)
             return
         try:
-            if app.get_commandline():
-                self.ui.spawn(self.task, command(app), cwd=app.get_string("Path"))
-            else:
+            if isinstance(app, macos.Application):
+                # These run once, so go to an open window instead.
+                window = sway.latest(app.get_id(), sway.query("get_tree"))
+                if window:
+                    sway.command(f"[con_id={window['id']}] focus")
+                    return
+            elif not app.get_commandline():
                 # Some D-Bus activatable applications have no Exec line.
                 app.launch([], self.ui.window.get_display().get_app_launch_context())
-        except (GLib.Error, ValueError) as exc:
+                return
+            self.ui.spawn(self.task, command(app), cwd=app.get_string("Path"))
+        except (GLib.Error, OSError, ValueError) as exc:
             self.notify_error(f"Could not launch {app.get_display_name()}", str(exc))

@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 
 from atowm.scopes.native import gesture
 from atowm.scopes.protocol import Request, parse_request
-from atowm.session.placement import Placement
+from atowm.session.placement import CHANNEL, Placement
 from atowm_common.protocol import OutcomeUnknown
 
 
@@ -84,7 +84,7 @@ class Acknowledgements(unittest.TestCase):
             placement = Placement.__new__(Placement)
             placement.fork = True
             placement.result = Future()
-            placement.channel, peer = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+            placement.channel, peer = socket.socketpair(socket.AF_UNIX, CHANNEL)
             with self.subTest(packet=packet), peer, placement.channel, patch("os.killpg") as kill:
                 peer.sendall(packet)
                 peer.shutdown(socket.SHUT_WR)

@@ -7,9 +7,9 @@ dependencies = [
   "atowm-common[desktop]",
   "atowm-viewer",
   "atowm-tools",
-  "netifaces==0.11.0; sys_platform == 'linux'",
-  "pycairo==1.29.0; sys_platform == 'linux'",
-  "PyGObject==3.56.3; sys_platform == 'linux'",
+  "netifaces==0.11.0",
+  "pycairo==1.29.0",
+  "PyGObject==3.56.3",
 ]
 
 [project.optional-dependencies]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -9,7 +10,7 @@ from functools import partial
 
 from atowm.environment import Environment
 from atowm.reading import Failed, Observable, Reading, Ready, State
-from atowm.status import audio, dbus, displays, keyboard, login, network, power, radios
+from atowm.status import audio, dbus, displays, keyboard, login, macos, network, power, radios
 from atowm.status.battery import BatteryMonitor
 from atowm.status.camera import CameraWatch, camera
 from atowm.status.capture import PipeWire, Snapshot, Source, capture_activity, direct_recorder
@@ -20,6 +21,7 @@ from atowm.status.radios import Radio
 from atowm.status.targets import Targets
 from atowm.ui.bindings import GLib
 
+DARWIN = sys.platform == "darwin"
 OBJECTS = "org.freedesktop.DBus.ObjectManager"
 HOTPLUG = ((OBJECTS, "InterfacesAdded"), (OBJECTS, "InterfacesRemoved"))
 
@@ -38,15 +40,19 @@ class SystemState:
         # Slow DDC and service timeouts cannot occupy the shell's action pool.
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="status")
         self.stopped = False
-        self.battery = BatteryMonitor() if battery else None
+        self.battery: macos.BatteryState | BatteryMonitor | None = (
+            (macos.BatteryState() if DARWIN else BatteryMonitor()) if battery else None
+        )
         self.capture = State[frozenset[Source]]()
+        microphone = macos.microphone if DARWIN else audio.microphone
+        switch = macos.camera if DARWIN else partial(camera, environment.state)
         self.controls = {
-            Source.MIC: CaptureControl(Source.MIC, self.pool, report, audio.microphone),
-            Source.CAMERA: CaptureControl(
-                Source.CAMERA, self.pool, report, partial(camera, environment.state)
-            ),
+            Source.MIC: CaptureControl(Source.MIC, self.pool, report, microphone),
+            Source.CAMERA: CaptureControl(Source.CAMERA, self.pool, report, switch),
         }
-        self.recorder = Device[bool](self.pool, report, "screen recorder", direct_recorder)
+        # macOS has no recorders that speak only Wayland protocols.
+        recording = (lambda: False) if DARWIN else direct_recorder
+        self.recorder = Device[bool](self.pool, report, "screen recorder", recording)
 
         def activity() -> dict[Source, Reading[bool]]:
             extra = {source for item in items for source in item.current.sources}
@@ -58,16 +64,20 @@ class SystemState:
             for provider in (self.capture, self.recorder, *items)
         ]
         self.snapshot: Snapshot | None = None
-        self.monitor = PipeWire(lambda state: GLib.idle_add(self.media, state))
+        self.monitor = (macos.Monitor if DARWIN else PipeWire)(
+            lambda state: GLib.idle_add(self.media, state)
+        )
         self.audio = Targets(self.pool, report, self.monitor)
         self.light = Targets(self.pool, report)
-        self.wifi = Radio(self.pool, report, "Wi-Fi", lambda on: radios.wireless(on))
-        self.mobile = Radio(self.pool, report, "Mobile Data", lambda on: radios.mobile(on))
-        self.bluetooth = Radio(self.pool, report, "Bluetooth", lambda on: radios.bluetooth(on))
+        host = macos if DARWIN else radios
+        self.wifi = Radio(self.pool, report, "Wi-Fi", lambda on: host.wireless(on))
+        self.mobile = Radio(self.pool, report, "Mobile Data", lambda on: host.mobile(on))
+        self.bluetooth = Radio(self.pool, report, "Bluetooth", lambda on: host.bluetooth(on))
         self.session = login.SessionActions(self.pool, report, nested=environment.nested)
         self.keyboard = keyboard.Keyboard(self.pool, report, nested=environment.nested)
         self.power = power.PowerProfiles(self.pool, report)
-        self.link = Device[network.Connection](self.pool, report, "network", network.connection)
+        reader = macos.connection if DARWIN else network.connection
+        self.link = Device[network.Connection](self.pool, report, "network", reader)
         self.devices = (
             self.wifi,
             self.mobile,
@@ -144,7 +154,7 @@ class SystemState:
         # A shared invalidation needs only one NetworkManager enumeration.
         # Busy radios already have their own ordering and verification rules.
         both = {self.wifi.refresh, self.mobile.refresh}
-        if both <= pending and not self.wifi.running and not self.mobile.running:
+        if not DARWIN and both <= pending and not self.wifi.running and not self.mobile.running:
             pending -= both
             inventory = self.pool.submit(radios.network_devices)
             self.wifi.refresh_from(inventory, lambda data: radios.wireless(inventory=data))
@@ -212,6 +222,10 @@ class SystemState:
     def media(self, state: Snapshot | None) -> None:
         if self.stopped:
             return
+        if DARWIN:
+            if isinstance(self.battery, macos.BatteryState):
+                self.battery.refresh()
+            self.schedule(self.wifi.refresh, self.link.refresh)
         old, self.snapshot = self.snapshot, state
         if state is None and isinstance(self.capture.current, Failed):
             return

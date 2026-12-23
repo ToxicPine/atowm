@@ -12,7 +12,7 @@ from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import Any, TypeIs, get_args
 
-from atowm_common import DEFAULT_TERMINAL
+from atowm_common import CLOSING_TERMINAL, DEFAULT_TERMINAL
 from atowm_common.protocol import RUN_ACTIONS, InactiveState
 from atowm_viewer import Target
 
@@ -41,8 +41,8 @@ def _parse_remote(uri: str) -> Target | None:
 
 def terminal_command(project: str, command: list[str] | None = None) -> list[str]:
     if remote_project(project):
-        # Kitty owns a local SSH session, even if the guest also offers Kitty.
-        argv = [DEFAULT_TERMINAL, "-o", "close_on_child_death=yes", "atowm-ssh", project]
+        # The terminal owns a local SSH session, even if the guest has its own.
+        argv = [*CLOSING_TERMINAL, "atowm-ssh", project]
         if command:
             argv.extend(["--", *command])
         return argv

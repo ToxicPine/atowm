@@ -608,7 +608,8 @@
         "nixpkgs-unstable": "nixpkgs-unstable",
         "pyproject-build-systems": "pyproject-build-systems",
         "pyproject-nix": "pyproject-nix",
-        "uv2nix": "uv2nix"
+        "uv2nix": "uv2nix",
+        "wawona": "wawona"
       }
     },
     "rust-overlay": {
@@ -668,6 +669,23 @@
       "original": {
         "owner": "pyproject-nix",
         "repo": "uv2nix",
+        "type": "github"
+      }
+    },
+    "wawona": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797984848,
+        "narHash": "sha256-d4UILJAb77yMEiOgZT30jkaZ+qu6GZHcbDple5rQi94=",
+        "owner": "ToxicPine",
+        "repo": "Wawona",
+        "rev": "3c012736884075426c5c2c2c2663b5403fc87c38",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ToxicPine",
+        "ref": "atowm",
+        "repo": "Wawona",
         "type": "github"
       }
     },

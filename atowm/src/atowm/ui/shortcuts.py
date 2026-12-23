@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from typing import TYPE_CHECKING
 
 from atowm_common.gtk import wrap_body
@@ -213,7 +214,11 @@ class Help(Overlay):
             if scroll.get_upper() > scroll.get_page_size():
                 hint.set_hints(("↑↓", "Scroll"), ("PgUp/Dn", "Page"), ("Home/End", "Jump"))
             else:
-                hint.set_note("Super is the Windows or Command key.")
+                hint.set_note(
+                    "Super is the Option key. Command belongs to applications."
+                    if sys.platform == "darwin"
+                    else "Super is the Windows or Command key."
+                )
 
         self.scroll.get_vadjustment().connect("changed", update_hint)
         footer.pack_start(hint, True, True, 0)

@@ -15,7 +15,7 @@ from functools import partial
 from pathlib import Path
 
 from atowm_common import sway
-from atowm_common.desktop import GioUnix, GLib, description, installed, keywords
+from atowm_common.desktop import Application, GLib, description, installed, keywords
 from atowm_common.projects import DirectoryError, check_directory
 from atowm_common.protocol import DISPLAY_ID, OutcomeUnknown
 
@@ -23,7 +23,7 @@ from atowm_remote import receipts
 from atowm_remote.receipts import Reply
 
 
-def application(desktop: str) -> GioUnix.DesktopAppInfo:
+def application(desktop: str) -> Application:
     # Resolve a visible ID here, even if the client previously looked it up.
     for app in installed(False):
         if app.get_id() == desktop:

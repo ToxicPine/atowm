@@ -34,9 +34,9 @@ dependencies = [
     { name = "atowm-common", extra = ["desktop"] },
     { name = "atowm-tools" },
     { name = "atowm-viewer" },
-    { name = "netifaces", marker = "sys_platform == 'linux'" },
-    { name = "pycairo", marker = "sys_platform == 'linux'" },
-    { name = "pygobject", marker = "sys_platform == 'linux'" },
+    { name = "netifaces" },
+    { name = "pycairo" },
+    { name = "pygobject" },
 ]
 
 [package.optional-dependencies]
@@ -54,9 +54,9 @@ requires-dist = [
     { name = "atowm-common", extras = ["desktop"], editable = "common" },
     { name = "atowm-tools", editable = "tools" },
     { name = "atowm-viewer", editable = "viewer" },
-    { name = "netifaces", marker = "sys_platform == 'linux'", specifier = "==0.11.0" },
-    { name = "pycairo", marker = "sys_platform == 'linux'", specifier = "==1.29.0" },
-    { name = "pygobject", marker = "sys_platform == 'linux'", specifier = "==3.56.3" },
+    { name = "netifaces", specifier = "==0.11.0" },
+    { name = "pycairo", specifier = "==1.29.0" },
+    { name = "pygobject", specifier = "==3.56.3" },
     { name = "websockets", marker = "extra == 'take-action'", specifier = "==16.0" },
 ]
 provides-extras = ["take-action"]
@@ -88,11 +88,11 @@ source = { editable = "common" }
 
 [package.optional-dependencies]
 desktop = [
-    { name = "pygobject", marker = "sys_platform == 'linux'" },
+    { name = "pygobject" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pygobject", marker = "sys_platform == 'linux' and extra == 'desktop'", specifier = "==3.56.3" }]
+requires-dist = [{ name = "pygobject", marker = "extra == 'desktop'", specifier = "==3.56.3" }]
 provides-extras = ["desktop"]
 
 [[package]]
@@ -168,14 +168,14 @@ source = { editable = "viewer" }
 dependencies = [
     { name = "atowm-common" },
     { name = "atowm-tools" },
-    { name = "pygobject", marker = "sys_platform == 'linux'" },
+    { name = "pygobject" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "atowm-common", editable = "common" },
     { name = "atowm-tools", editable = "tools" },
-    { name = "pygobject", marker = "sys_platform == 'linux'", specifier = "==3.56.3" },
+    { name = "pygobject", specifier = "==3.56.3" },
 ]
 
 [[package]]

@@ -7,12 +7,13 @@ from typing import TYPE_CHECKING
 
 import cairo
 from atowm_common.colors import rgb
+from atowm_common.desktop import icon as installed_icon
 
 from atowm.session import outputs, sway
 from atowm.session.applications import RemoteImage
 from atowm.session.panes import Pane, window_panes
 from atowm.theme import BAR_HEIGHT, chrome
-from atowm.ui.bindings import Gdk, Gio, GioUnix, Gtk, Layer
+from atowm.ui.bindings import Gdk, Gio, Gtk, Layer
 from atowm.ui.motion import FEEDBACK, Transition, enabled
 from atowm.ui.widgets import box, optical_label
 from atowm.workspaces.rail import WIDTH
@@ -25,17 +26,12 @@ if TYPE_CHECKING:
 def application_icon(app_id: str) -> Gio.Icon:
     # Wayland app IDs normally identify desktop files. Only look up installed
     # entries, never interpret a client-provided ID as an icon file path.
-    names = []
+    names: list[str] = []
     if app_id and "/" not in app_id:
         name = app_id.removesuffix(".desktop")
-        for candidate in dict.fromkeys((name, name.lower())):
-            names.append(candidate)
-            try:
-                entry = GioUnix.DesktopAppInfo.new(candidate + ".desktop")
-            except TypeError:  # PyGObject raises when no desktop file is installed.
-                continue
-            if entry and (icon := entry.get_icon()):
-                return icon
+        if icon := installed_icon(name):
+            return icon
+        names = list(dict.fromkeys((name, name.lower())))
     return Gio.ThemedIcon.new_from_names([*names, "application-x-executable-symbolic"])
 
 

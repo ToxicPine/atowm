@@ -208,6 +208,8 @@ def direct_recorder(proc: str | os.PathLike[str] = "/proc") -> bool:
 class PipeWire:
     """Keep a single subscription and reconnect after a media service restart."""
 
+    command = ("pw-dump", "--monitor", "--no-colors")
+
     def __init__(self, notify: Callable[[Snapshot | None], object]) -> None:
         self.sinks: tuple[Sink, ...] | None = None
         self.generation = 0
@@ -217,11 +219,14 @@ class PipeWire:
         self.thread = threading.Thread(target=self.listen, daemon=True)
         self.thread.start()
 
+    def parse(self, lines: Iterable[str]) -> Iterator[Snapshot]:
+        return changes(lines, self.generation)
+
     def listen(self) -> None:
         while not self.closed.is_set():
             try:
                 with subprocess.Popen(
-                    ["pw-dump", "--monitor", "--no-colors"],
+                    self.command,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL,
                     text=True,
@@ -232,7 +237,7 @@ class PipeWire:
                     try:
                         if self.closed.is_set():
                             return
-                        for state in changes(process.stdout, self.generation):
+                        for state in self.parse(process.stdout):
                             self.sinks = state.sinks
                             self.notify(state)
                     finally:

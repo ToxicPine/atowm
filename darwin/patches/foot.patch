@@ -1,0 +1,56 @@
+Darwin only accepts a terminal size while the client side of the PTY is open.
+--- a/terminal.c	2026-12-22 19:50:47
++++ b/terminal.c	2026-12-22 19:50:47
+@@ -1176,6 +1176,7 @@
+           void (*shutdown_cb)(void *data, int exit_code), void *shutdown_data)
+ {
+     int ptmx = -1;
++    int pts = -1;
+     int flash_fd = -1;
+     int delay_lower_fd = -1;
+     int delay_upper_fd = -1;
+@@ -1227,6 +1228,18 @@
+     if ((app_id_update_fd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK)) < 0)
+     {
+         LOG_ERRNO("failed to create app ID update throttle timer FD");
++        goto close_fds;
++    }
++
++    /*
++     * Darwin only accepts a size once the other side has been opened, and
++     * forgets it when that side closes. Hold it open until the child has.
++     */
++    if (!pty_path &&
++        (grantpt(ptmx) < 0 || unlockpt(ptmx) < 0 ||
++         (pts = open(ptsname(ptmx), O_RDWR | O_NOCTTY | O_CLOEXEC)) < 0))
++    {
++        LOG_ERRNO("failed to open the client side of the PTY");
+         goto close_fds;
+     }
+ 
+@@ -1444,6 +1457,9 @@
+             goto err;
+         }
+ 
++        close(pts);
++        pts = -1;
++
+         reaper_add(term->reaper, term->slave, &fdm_client_terminated, term);
+     }
+ 
+@@ -1486,11 +1502,15 @@
+     return term;
+ 
+ err:
++    if (pts >= 0)
++        close(pts);
+     term->shutdown.in_progress = true;
+     term_destroy(term);
+     return NULL;
+ 
+ close_fds:
++    if (pts >= 0)
++        close(pts);
+     close(ptmx);
+     fdm_del(fdm, flash_fd);
+     fdm_del(fdm, delay_lower_fd);

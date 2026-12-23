@@ -1,7 +1,9 @@
-{ lib, callPackage, stdenvNoCC, makeWrapper, python3, gtk3, gtk-layer-shell
+{ lib, stdenv, callPackage, stdenvNoCC, makeWrapper, python3, gtk3, gtk-layer-shell
 , gobject-introspection, sway-unwrapped, grim, pipewire, wireplumber, systemd, brightnessctl, ddcutil, gitMinimal, iw, util-linux
 , kitty, adwaita-icon-theme, gsettings-desktop-schemas, wrapGAppsHook3
-, openssh, wl-clipboard
+, openssh, wl-clipboard, foot
+# Only macOS has these.
+, atowm-mac ? null, wawona-app ? null
 , pythonSet, codex, withTakeAction ? false }:
 let
   bindings = import ./keybindings.nix { inherit lib; takeAction = withTakeAction; };
@@ -14,9 +16,11 @@ let
     root = ./tests;
     fileset = lib.fileset.difference ./tests (lib.fileset.unions [ ./tests/integration ./tests/keybindings.nix ]);
   };
-  desktopData = lib.makeSearchPath "share" [ kitty adwaita-icon-theme ];
-  tools = [ sway-unwrapped grim pipewire wireplumber systemd brightnessctl ddcutil gitMinimal iw util-linux kitty
-    openssh viewer wl-clipboard ];
+  inherit (stdenv) isDarwin;
+  desktopData = lib.makeSearchPath "share" ([ adwaita-icon-theme ] ++ lib.optional (!isDarwin) kitty);
+  tools = [ sway-unwrapped grim gitMinimal openssh viewer wl-clipboard ]
+    ++ (if isDarwin then [ foot atowm-mac wawona-app ]
+      else [ pipewire wireplumber systemd brightnessctl ddcutil iw util-linux kitty ]);
 in stdenvNoCC.mkDerivation {
   pname = "atowm";
   version = (builtins.fromTOML (builtins.readFile ./pyproject.toml)).project.version;
@@ -65,7 +69,7 @@ in stdenvNoCC.mkDerivation {
   '';
   meta = {
     mainProgram = "atowm";
-    platforms = lib.platforms.linux;
+    platforms = lib.platforms.linux ++ lib.platforms.darwin;
     description = "Task-oriented Sway session with workspace-scoped window control";
   };
 }
