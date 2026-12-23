@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import shlex
 import shutil
 import time
@@ -12,6 +13,7 @@ from atowm_common.projects import check_directory
 
 from atowm.model import Launch, Task, remote_project
 from atowm.projects import short_path
+from atowm.session import sway
 from atowm.ui.bindings import Gdk, Gtk, Pango
 from atowm.ui.overlay import Overlay
 from atowm.ui.picker import Picker
@@ -164,13 +166,49 @@ class History(Picker[Launch]):
         self.run_action("Could not resume workspace", prepare, self.ui.catalogue.add, self.ui.start)
 
 
+def named(windows: list[sway.Node]) -> tuple[str, bool]:
+    """One title and a count keep the sentence to a line or two."""
+    title = " ".join((windows[0].get("name") or "A window").split())
+    if len(title) > 48:
+        title = title[:47].rstrip() + "…"
+    others = len(windows) - 1
+    return (f"{title} and {others} more" if others else title), bool(others)
+
+
+def travellers(ui: Shell, task: Task) -> list[str]:
+    """Closing follows what is on screen, so point out windows away from home."""
+    here = sway.workspace(task)
+    arrived, away = [], []
+    try:
+        for visitor in ui.origins.visitors(sway.query("get_tree")):
+            if visitor.host == here:
+                arrived.append(visitor)
+            elif visitor.origin.task == task.id:
+                away.append(visitor)
+    except (OSError, ValueError) as error:
+        logging.warning("Could not check for windows from other workspaces: %s", error)
+    details = []
+    if arrived:
+        names, _ = named([v.window for v in arrived])
+        places = {ui.origins.label(v.origin) for v in arrived}
+        place = places.pop() if len(places) == 1 else "other workspaces"
+        details.append(f"This includes {names} from {place}.")
+    if away:
+        names, several = named([v.window for v in away])
+        hosts = {v.host for v in away}
+        titles = [t.title for t in ui.catalogue.tasks if hosts == {sway.workspace(t)}]
+        place = titles[0] if titles else "other workspaces" if several else "another workspace"
+        details.append(f"{names} {'stay' if several else 'stays'} open in {place}.")
+    return details
+
+
 class ConfirmClose(Overlay):
     compact = True
 
     def __init__(self, ui: Shell, task: Task) -> None:
         super().__init__(ui, "Close workspace", "atowm-close", ui.clear_prompt)
         self.task = task
-        details = ["Unsaved work may be lost."]
+        details = ["Unsaved work may be lost.", *travellers(ui, task)]
         if task.remote:
             details.append("This also closes remote windows in this workspace.")
         if ui.keys.first("history") and any(e.origin == task.id for e in ui.catalogue.history):

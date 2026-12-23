@@ -11,9 +11,11 @@ from atowm.environment import Environment
 from atowm.keybindings import Keybindings
 from atowm.model import Task
 from atowm.session import sway
+from atowm.session.origins import Origin
 from atowm.session.shell import Shell
 from atowm.settings import Settings
 from atowm.theme import load_theme
+from atowm.workspaces.history import travellers
 from desktop import input_devices, pump
 
 
@@ -140,7 +142,9 @@ def exercise_controller(shell: Shell, drag: Callable[[int, int], None]) -> None:
         return node["layout"], [shape(n) for n in node["nodes"]]
 
     before = shape(sway.subtree(task))
-    sway.command(f"{here} focus, focus parent, focus parent")
+    sway.command(f"{here} focus")
+    sway.command("focus parent; focus parent")
+    assert sway.focus_path(sway.query("get_tree"))[-1]["type"] == "workspace"
     for route in (away, "move container to scratchpad"):
         stays("Controller moved with its workspace", route, reject=True)
         assert shape(sway.subtree(task)) == before, route
@@ -173,6 +177,10 @@ def exercise_controller(shell: Shell, drag: Callable[[int, int], None]) -> None:
     shell.open(task)
     sway.command(f"{here} focus")
     stays("Controller moved to the next monitor", *["move right"] * 4)
+    # Another window can cross, and its tag has to follow without an event.
+    sway.command(f"[con_id={spare}] move absolute position 1900 300")
+    crossed = next(w for w in sway.windows(sway.query("get_tree")) if w["id"] == spare)
+    assert spare not in windows(task) and "atowm_origin" in crossed, "No tag on the next monitor"
     title, body = windows(task)[owner]["deco_rect"], windows(task)[owner]["rect"]
     x, y = body["x"] + 40, body["y"] - title["height"] // 2
     stays(
@@ -199,6 +207,111 @@ def exercise_controller(shell: Shell, drag: Callable[[int, int], None]) -> None:
     print("The controller's window stays until it releases its workspace")
 
 
+def exercise_origin(shell: Shell) -> None:
+    home = shell.current
+    task, owner = controlled(shell)
+    # An app chooses its own environment, and part of it reaches a Sway command.
+    env = {**os.environ, "ATOWM_TASK": f"{task.id} x; exit", "ATOWM_CWD": "/"}
+    with subprocess.Popen(["sleep", "60"], env=env) as app:
+        assert Origin.of_process(app.pid) is None
+        app.kill()
+    shell.change(task, "title", "Desktop guide")
+    visitor = launch(shell, task, owner, "placement-probe", str(Path(task.cwd) / "origin-log"))
+    before = windows(task)[visitor]
+    assert "atowm_origin" not in before
+    move(visitor, home)
+
+    def reads(label: str, *, opened: bool = True, named: bool = True) -> bool:
+        tag = windows(home)[visitor].get("atowm_origin")
+        return bool(tag) and (tag["label"], tag["open"], tag["named"]) == (label, opened, named)
+
+    shell.open(home)
+    pump(lambda: reads("Desktop guide"), "Moved window did not name its workspace")
+    focus = sway.focus_path(sway.query("get_tree"))[-1]["id"]
+    shell.change(task, "title", "Review")
+    pump(lambda: reads("Review"), "Origin kept the old name")
+    title = home.title
+    shell.change(home, "title", "Review")
+    pump(lambda: reads("~ / Review"), "Two workspaces share one origin name")
+    shell.change(home, "title", title)
+    pump(lambda: reads("Review"), "Origin kept its project after the clash ended")
+    # The tag is only a description. Nothing else about the window changes.
+    after = windows(home)[visitor]
+    assert after["name"] == before["name"] and after["pid"] == before["pid"]
+    assert after["deco_rect"]["height"] == before["deco_rect"]["height"]
+    assert sway.focus_path(sway.query("get_tree"))[-1]["id"] == focus
+    assert json.loads(atowm(shell, task, "status"))["title"] == "Review"
+    assert atowm(shell, task, "capture", str(owner)).startswith(b"\x89PNG")
+    assert b"outside" in atowm(shell, task, "capture", str(visitor), reject=True)
+
+    # Sway refits it on every resize, without another word from the shell.
+    # The probe draws its own title when floating, unless told otherwise.
+    sway.command(f"[con_id={visitor}] floating enable, border normal")
+
+    def fits(width: int) -> bool:
+        node = windows(home)[visitor]
+        tag, frame = node["atowm_origin"], node["rect"]
+        end = tag["rect"]["x"] + tag["rect"]["width"]
+        # Inside the frame's one-pixel border.
+        inside = frame["x"] < tag["rect"]["x"] and end == frame["x"] + width - 1
+        return frame["width"] == width and tag["visible"] and inside
+
+    for width, named in ((400, True), (110, False), (400, True)):
+        sway.command(f"[con_id={visitor}] resize set width {width} px height 300 px")
+        pump(lambda: fits(width) and reads("Review", named=named), f"Wrong tag at {width}px")
+
+    shell.action("workspaces")
+    assert shell.guide
+    number = shell.keys.badge(shell.workspaces().index(task) + 1)
+    origins = [o for surface in shell.guide.surfaces.values() for o in surface.origins]
+    # Once on the title and once below the icon.
+    assert [(o.task, o.number.get_text()) for o in origins] == [(task, number)] * 2
+    shell.guide.browse(shell.workspaces().index(task))
+    assert all(o.get_style_context().has_class("cursor") for o in origins)
+    shell.guide.close()
+
+    name = after["name"]
+    assert travellers(shell, task) == [f"{name} stays open in {home.title}."]
+    assert travellers(shell, home) == [f"This includes {name} from Review."]
+    sway.command(f"[con_id={visitor}] floating disable")
+    move(visitor, task)
+    pump(
+        lambda: "atowm_origin" not in windows(task)[visitor], "Tag stayed on after the window went home"
+    )
+    # Sway sends no event for the moves below, so it has to know by itself.
+    local = shell.spawn(home, ["placement-probe", str(Path(home.cwd) / "local-log")])
+    pump(lambda: windows(home), "Local window did not open")
+    (resident,) = windows(home)
+    assert windows(home)[resident]["pid"] == local
+    sway.command(f"[con_id={visitor}] swap container with con_id {resident}")
+    pump(lambda: reads("Review"), "Swapped window did not name its workspace")
+    move(resident, home)
+    sway.command(f"[con_id={visitor}] split v")
+    group = next(n for n in sway.nodes(sway.subtree(home)) if [c["id"] for c in n["nodes"]] == [visitor])
+    for place in (task, home):
+        move(group["id"], place)
+        pump(lambda: visitor in windows(place), "Tab group did not move")
+        tagged = "atowm_origin" in windows(place)[visitor]
+        assert tagged == (place is home), "Tag did not follow a tab group"
+    # Only one workspace shows a sticky window at a time.
+    move(visitor, task)
+    shell.open(task)
+    sway.command(f"[con_id={visitor}] floating enable, sticky enable, border normal")
+    shell.open(home)
+    pump(lambda: visitor in windows(home), "Sticky window stayed behind")
+    pump(lambda: reads("Review", named=False), "Sticky window did not name its workspace")
+    sway.command(f"[con_id={visitor}] sticky disable, floating disable")
+
+    shell.close_workspace(task)
+    pump(lambda: task not in shell.catalogue.tasks, "Workspace did not close")
+    pump(lambda: reads("~", opened=False), "Origin still points to a closed workspace")
+    for pid in {w["pid"] for w in windows(home).values()}:
+        os.kill(pid, signal.SIGTERM)
+    pump(lambda: not windows(home), "Windows left behind")
+    pump(lambda: not shell.origins.folders, "Still watching a closed window's folder")
+    print("Windows name the workspace they came from")
+
+
 load_theme()
 environment = Environment.read()
 sway.use(environment.compositor)
@@ -206,6 +319,7 @@ shell = Shell(environment.runtime, environment, Settings(keys=Keybindings(json.l
 try:
     with input_devices() as drag:
         exercise_moved_application(shell)
+        exercise_origin(shell)
         exercise_controller(shell, drag)
 finally:
     shell.shutdown()

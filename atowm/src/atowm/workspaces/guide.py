@@ -83,6 +83,8 @@ class Guide:
             target = self.targets[self.index]
             assert isinstance(target, Task)
             self.window.identify(target, self.index)
+            for surface in self.surfaces.values():
+                surface.highlight(target)
         for index, badge in enumerate(self.badges, self.offset):
             frame = badge.get_parent() if self.kind == "workspaces" else badge
             assert frame is not None
@@ -97,7 +99,12 @@ class Guide:
             rail = RailBody()
             self.page = rail
             self.window.overlay.add_overlay(rail)
-            self.draw_workspaces(rail, [t for t in page if isinstance(t, Task)])
+            tasks = [t for t in page if isinstance(t, Task)]
+            self.draw_workspaces(rail, tasks)
+            self.window.clear_captions(rail.get_preferred_width()[1])
+            numbers = {task.id: self.ui.keys.badge(n) for n, task in enumerate(tasks, 1)}
+            for surface in self.surfaces.values():
+                surface.number(numbers)
         else:
             canvas = Gtk.Fixed()
             self.page = canvas

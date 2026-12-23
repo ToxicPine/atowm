@@ -1,6 +1,6 @@
 # Desktop shell
 
-From the repository root on Linux, run `nix build ./atowm` or start the shell in an existing Sway session with `nix run ./atowm -- session`. Use [atowm’s Sway build](sway/default.nix) (`nix build .#sway`) for [Super hold and release](sway/hold.patch), [background input](sway/input.c), [keeping controllers in place](sway/controller.c) and [native window control](../docs/controllers.md#native-window-control).
+From the repository root on Linux, run `nix build ./atowm` or start the shell in an existing Sway session with `nix run ./atowm -- session`. Use [atowm’s Sway build](sway/default.nix) (`nix build .#sway`) for [Super hold and release](sway/hold.patch), [background input](sway/input.c), [keeping controllers in place](sway/controller.c), [naming a window’s workspace](sway/origin.c) and [native window control](../docs/controllers.md#native-window-control).
 
 ## Development
 

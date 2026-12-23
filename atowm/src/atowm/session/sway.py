@@ -32,9 +32,13 @@ class Event(TypedDict, total=False):
 
 
 def workspace(task: Task) -> str:
-    if not re.fullmatch("[0-9a-f]{12}", task.id):
+    return workspace_name(task.id)
+
+
+def workspace_name(ident: str) -> str:
+    if not re.fullmatch("[0-9a-f]{12}", ident):
         raise ValueError("Invalid task ID")
-    return "atowm-" + task.id
+    return "atowm-" + ident
 
 
 def switch(task: Task) -> None:

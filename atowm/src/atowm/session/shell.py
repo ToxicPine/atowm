@@ -36,6 +36,7 @@ from atowm.session.desktops import Desktops
 from atowm.session.events import DesktopEvents
 from atowm.session.launcher import Launcher, LocalApps
 from atowm.session.menu import SessionMenu
+from atowm.session.origins import Origins
 from atowm.session.panes import select_tab, tabs
 from atowm.session.placement import Placement
 from atowm.session.ssh import Connections
@@ -155,6 +156,7 @@ class Shell:
             event_path(environment.runtime, display), topics(self.system, self.notifications.feed)
         )
         self.local_apps = LocalApps()
+        self.origins = Origins(self)
         self.ssh = Connections(self.pool, self.location_changed)
         self.activity = Activity(self.pool, self.ssh, self.location_changed)
         self.bars.sync(outputs.monitors(win.get_display()))
@@ -329,6 +331,8 @@ class Shell:
             self.mapped(event["container"])
         elif change == "exit":
             Gtk.main_quit()
+        if change in ("new", "close") or event.get("first"):
+            self.origins.changed()
         if change in ("close", "move", "empty", "new", "title") or event.get("first"):
             for job in self.closing.values():
                 job.changed()
@@ -653,13 +657,19 @@ class Shell:
         return sorted(self.catalogue.tasks, key=order)
 
     def location_changed(self) -> None:
+        self.origins.changed()
         if isinstance(self.prompt, Recovery) or (
             isinstance(self.prompt, (Switcher, History)) and self.prompt.entry.get_text().strip()
         ):
             self.prompt.refresh()
 
+    def watch_worktrees(self) -> None:
+        folders = {task.cwd for task in self.catalogue.tasks if not task.remote}
+        self.activity.worktrees.sync(folders | self.origins.folders)
+
     def sidebar(self, *, changed: bool = False) -> None:
-        self.activity.worktrees.sync({task.cwd for task in self.catalogue.tasks if not task.remote})
+        self.watch_worktrees()
+        self.origins.renamed()
         if isinstance(self.prompt, Switcher):
             self.prompt.refresh()
         elif (
@@ -945,6 +955,7 @@ class Shell:
             item.stop()
         self.activity.stop()
         self.events.close()
+        self.origins.stop()
         self.desktops.stop()
         self.control.close()
         self.pool.shutdown(wait=True)

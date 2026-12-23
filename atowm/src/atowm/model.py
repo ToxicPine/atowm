@@ -31,6 +31,13 @@ def remote_project(uri: str) -> Target | None:
     return _parse_remote(uri)
 
 
+def project_name(project: str) -> str:
+    """The short label above a title. Home has no project."""
+    if remote := remote_project(project):
+        return remote.path or "~"
+    return (Path(project).name or "/") if project else "~"
+
+
 @lru_cache(maxsize=128)
 def _parse_remote(uri: str) -> Target | None:
     try:
@@ -124,6 +131,10 @@ class Task:
     @property
     def remote(self) -> Target | None:
         return remote_project(self.project)
+
+    @property
+    def project_name(self) -> str:
+        return project_name(self.project)
 
     @property
     def is_home(self) -> bool:

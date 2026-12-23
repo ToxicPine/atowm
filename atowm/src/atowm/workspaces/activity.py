@@ -6,12 +6,11 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from math import ceil
-from pathlib import Path
 
 from atowm_viewer import Target
 
 from atowm.environment import HOME
-from atowm.model import Launch, Task, remote_project
+from atowm.model import Launch, Task, project_name, remote_project
 from atowm.reading import Reading, Unavailable
 from atowm.session.ssh import Connections
 from atowm.ui import glyphs
@@ -113,8 +112,7 @@ class WorkspaceRow(TextLines):
         if remote:
             self.project = remote_path(remote, "project", 32)
         else:
-            name = (Path(project).name or "/") if project else "~"
-            self.project = label(name, "project", 32)
+            self.project = label(project_name(project), "project", 32)
             self.project.set_tooltip_text(project or str(HOME))
         self.metadata.pack_start(self.project, True, True, 0)
         self.add(self.metadata)

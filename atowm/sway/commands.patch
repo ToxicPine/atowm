@@ -1,6 +1,6 @@
 --- a/sway/meson.build
 +++ b/sway/meson.build
-@@ -44,6 +44,11 @@
+@@ -44,6 +44,12 @@
  
  	'commands/allow_tearing.c',
  	'commands/assign.c',
@@ -8,19 +8,21 @@
 +	'commands/atowm_controller.c',
 +	'commands/atowm_input.c',
 +	'commands/atowm_layout.c',
++	'commands/atowm_origin.c',
 +	'commands/atowm_placement.c',
  	'commands/bar.c',
  	'commands/bind.c',
  	'commands/border.c',
 --- a/include/sway/commands.h
 +++ b/include/sway/commands.h
-@@ -106,6 +106,13 @@
+@@ -106,6 +106,14 @@
  
  sway_cmd cmd_allow_tearing;
  sway_cmd cmd_assign;
 +sway_cmd cmd_atowm_close;
 +sway_cmd cmd_atowm_controllers;
 +sway_cmd cmd_atowm_input;
++sway_cmd cmd_atowm_origin;
 +sway_cmd cmd_atowm_place;
 +sway_cmd cmd_atowm_reserve;
 +sway_cmd cmd_atowm_resize;
@@ -30,7 +32,15 @@
  sway_cmd cmd_bindgesture;
 --- a/sway/commands.c
 +++ b/sway/commands.c
-@@ -113,6 +113,13 @@
+@@ -43,6 +43,7 @@
+ /* Keep alphabetized */
+ static const struct cmd_handler handlers[] = {
+ 	{ "assign", cmd_assign },
++	{ "atowm_origin", cmd_atowm_origin },
+ 	{ "bar", cmd_bar },
+ 	{ "bindcode", cmd_bindcode },
+ 	{ "bindgesture", cmd_bindgesture },
+@@ -113,6 +114,13 @@
  /* Runtime-only commands. Keep alphabetized */
  static const struct cmd_handler command_handlers[] = {
  	{ "allow_tearing", cmd_allow_tearing },

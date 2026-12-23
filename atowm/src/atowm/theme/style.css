@@ -21,12 +21,12 @@
   font-family: "JetBrains Mono", monospace;
 }
 /* Compact metadata and tracked labels. */
-.count, .topbar .linkName, .muted, .project, .workspaceDetail, .elapsed, .request,
+.count, .topbar .linkName, .muted, .project, .workspaceDetail, .originLine label, .elapsed, .request,
 .workspace .field, #pickerRows .group, #pickerRows .savedTime, #pickerRows .combo,
 .notice .source, .notice .time, .inboxRow .source, .inboxRow .time { font-size: 11px; }
 
 /* Supporting text, device details and keyboard instructions. */
-.layoutCode, .section, .legend label, .guideTitle .taskTitle, .topbar .statusItem label, .topbar .battery label,
+.layoutCode, .section, .legend label, .originTag label, .guideTitle .taskTitle, .topbar .statusItem label, .topbar .battery label,
 .topbar button.keyboard > label, .workspace .position, .workspaceTitle .projectPath, .workspace .keys,
 .workspace .primary label, .actions .secondary label,
 .summary .destination, .workspace .combo, .path, .appDetail, .tileDetail, .levelPicker label, .targetDetail,

@@ -43,6 +43,10 @@ def tabs(tree: sway.Node) -> list[Tab]:
         if deco["width"] >= 48 and deco["height"] >= 20:
             x = parent["rect"]["x"] - output["x"] + deco["x"] + deco["width"]
             y = parent["rect"]["y"] - output["y"] + deco["y"] + deco["height"]
+            origin = child.get("atowm_origin")
+            if origin and deco["width"] - origin["rect"]["width"] >= 48:
+                # Number the title rather than cover where the window came from.
+                x -= origin["rect"]["width"]
             anchor = x, y
         result.append(Tab(child["id"], child.get("name") or "Split", child is active, anchor))
     return result
