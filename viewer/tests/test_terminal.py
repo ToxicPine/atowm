@@ -144,6 +144,26 @@ class Terminal(unittest.TestCase):
             self.assertEqual(attempt.args[0][-3:-1], ["--", "atlas"])
             self.assertEqual(attempt.args[0][0], "ssh")
 
+    def test_background_action_reports_the_retry_prompt_once_without_replaying(self) -> None:
+        with (
+            patch("atowm_viewer.terminal.reports", return_value=nullcontext("/local")),
+            patch("atowm_viewer.terminal.request") as report,
+            patch("atowm_viewer.terminal.choose", side_effect=["a", "retry", "q"]),
+            redirect_stdout(io.StringIO()),
+            patch(
+                "subprocess.run",
+                side_effect=[subprocess.CompletedProcess([], code) for code in (42, 255, 255, 255)],
+            ) as ssh,
+        ):
+            run(
+                Target.parse("ssh://atlas/project"),
+                project_shell=True,
+                program=("atowm-take-action", "id"),
+            )
+        self.assertEqual([c.args[0]["op"] for c in report.call_args_list], ["lock", "attention"])
+        self.assertIn("atlas", report.call_args_list[-1].args[0]["value"])
+        self.assertEqual(sum("for encoded" in c.args[0][-1] for c in ssh.call_args_list), 1)
+
     def test_automatic_retry_warns_once_when_the_first_login_was_offline(self) -> None:
         with (
             patch("atowm_viewer.terminal.choose", side_effect=["a", "retry", "q"]),

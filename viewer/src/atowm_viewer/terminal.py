@@ -18,6 +18,7 @@ from types import FrameType
 from typing import Literal
 
 from atowm_common.projects import DirectoryError, DirectoryIssue
+from atowm_tools.ipc import request
 
 from atowm_viewer import Target, ssh_environment, zmx
 from atowm_viewer.project import ENTER_DIRECTORY
@@ -286,6 +287,12 @@ def interact(login: Login, local: str) -> None:
         status = login.connect(local)
         if status <= 0:
             return
+        if not delay and local and login.program[:1] == ("atowm-take-action",):
+            # This terminal opens in the background. A failed SSH connection
+            # cannot forward the host's attention report for its retry prompt.
+            with suppress(OSError, ValueError):
+                request(dict(op="lock"), timeout=3)
+                request(dict(op="attention", value=f"Check the SSH connection to {host}."), timeout=3)
         if status != 255:
             if not login.project:
                 if not isinstance(login.mode, Persistent):

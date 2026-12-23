@@ -233,6 +233,7 @@ class TakeAction(Overlay):
         else:
             future = self.ui.pool.submit(current_location, self.current)
         self.home_request = future
+        self.update_hints()
         future.add_done_callback(lambda result: GLib.idle_add(self.home_ready, result))
 
     @property
@@ -545,13 +546,16 @@ class TakeAction(Overlay):
         self.page = self.rows.fit(min(190, self.scroll.height_limit(self.window, self.body)))
 
     def update_hints(self) -> None:
+        if self.busy:
+            return
+        if self.pending:
+            self.hints.set_hints(("F5", "Recheck"), ("Esc", "Close"))
+            return
         failed = (
             isinstance(self.preparation, RemotePreparation) and not self.home and not self.home_request
         )
         recheck = (
-            (("F5", "Recheck"),)
-            if failed or self.pending or isinstance(self.access.current, (SignIn, Failed))
-            else ()
+            (("F5", "Recheck"),) if failed or isinstance(self.access.current, (SignIn, Failed)) else ()
         )
         if self.window.get_focus() != self.editor:
             self.hints.set_hints(("Enter", "Activate"), ("Tab", "Move"), *recheck)

@@ -16,6 +16,7 @@ from atowm.session import sway
 from atowm.session.shell import Shell
 from atowm.settings import Settings
 from atowm.theme import load_theme
+from atowm.workspaces.action_remote import RemotePreparation
 from atowm.workspaces.action_server import ActionOptions, stage
 from atowm.workspaces.action_terminal import START
 from atowm.workspaces.composer import TakeAction
@@ -423,6 +424,32 @@ try:
         "resume",
         ssh_task.command[-1],
     ]
+
+    # Opening from SSH defaults to that workspace. A late remote result
+    # must not redirect /here or carry remote skill paths into a local run.
+    ready = threading.Event()
+
+    def delayed_home() -> tuple[Path, str]:
+        ready.wait(5)
+        return tree, "Remote checkout"
+
+    with (
+        patch.object(shell, "recent", [ssh_task]),
+        patch.object(RemotePreparation, "home", side_effect=delayed_home),
+    ):
+        shell.open_dialog("take-action", None)
+    switched = shell.prompt
+    assert isinstance(switched, TakeAction)
+    assert switched.target.get_active_id() == ssh_task.project
+    late = switched.home_request
+    assert late
+    switched.buffer.set_text("/here Review the changes")
+    assert not switched.start.get_sensitive()
+    switched.target.set_active_id("local")
+    ready.set()
+    pump(lambda: late.done() and switched.plan, "Local target did not recover")
+    assert switched.plan and switched.plan.folder == home
+    assert switched.text() == "/here Review the changes" and not switched.picked
 finally:
     finish.set()
     shell.shutdown()
