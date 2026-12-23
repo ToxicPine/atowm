@@ -370,14 +370,9 @@ listview.entries > row { padding: 0; }
 .composer:focus-within { outline: none; border-color: var(--glassLight); }
 .composer-text, .composer-text text { background: none; caret-color: var(--focus); }
 .ghost { opacity: 1; color: var(--textHint); }
-.composer-place { padding: 0; }
-.composer-place label { color: var(--textSecondary); }
-.composer-status, .composer-status:not(.error) { opacity: 1; color: var(--info); }
-.composer-status.error { color: var(--danger); }
 .suggestions list.boxed-list > row { margin: 0; border: none; border-bottom: 1px solid var(--shadow); }
 .suggestions list > row:selected, .suggestions list > row:selected:hover { color: var(--glassHighlight); background: var(--glass); box-shadow: inset 3px 0 var(--info); }
 .picker-section { opacity: 1; color: var(--textSecondary); font-weight: 700; letter-spacing: 1px; }
-.create-status { padding: 12px 14px; color: var(--info); background: var(--surfaceInset); border: 1px solid var(--borderSubtle); }
 list.boxed-list { background: none; box-shadow: none; }
 list.boxed-list > row { margin-bottom: 8px; border: 1px solid var(--border); }
 

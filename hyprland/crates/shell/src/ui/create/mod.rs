@@ -394,10 +394,12 @@ impl Create {
                     self.shell.dismiss();
                 }
             }
-            Err(error) => {
-                self.shell.send(Msg::Problem(tr!("Cannot create a workspace"), format!("{error:#}")));
-            }
+            Err(error) => self.refuse(&error),
         }
+    }
+
+    fn refuse(&self, error: &anyhow::Error) {
+        self.shell.send(Msg::Problem(tr!("Cannot create a workspace"), format!("{error:#}")));
     }
 }
 

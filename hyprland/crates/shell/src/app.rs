@@ -92,7 +92,8 @@ pub enum Msg {
     Create(Box<Task>, Start),
     /// Take Action saved a chat. Its workspace opens in the background.
     Action(Box<Prepared>),
-    CodexReady,
+    /// Codex's sign-in changed while something waits for it, or it is ready.
+    CodexChanged,
     Restore(Box<Launch>),
     /// Open an application in a workspace, perhaps in a folder of its own.
     Launch {
@@ -200,7 +201,7 @@ impl SimpleComponent for App {
             let input = input.clone();
             subscriptions.push(codex.access.subscribe(move |access| {
                 if *access == Access::Ready {
-                    input.emit(Msg::CodexReady);
+                    input.emit(Msg::CodexChanged);
                 }
             }));
         }
@@ -291,7 +292,13 @@ impl SimpleComponent for App {
                 }
             }
             Msg::Action(prepared) => self.session.start_action(*prepared),
-            Msg::CodexReady => self.shell.notifications.remove(self.codex_notice, Reason::Withdrawn),
+            Msg::CodexChanged => match self.shell.codex.as_ref().map(|codex| codex.access.get()) {
+                Some(Access::Ready) => {
+                    self.shell.notifications.remove(self.codex_notice, Reason::Withdrawn);
+                }
+                Some(access @ (Access::SignedOut { .. } | Access::Failed(_))) => self.codex_problem(&access),
+                Some(Access::Checking) | None => {}
+            },
             Msg::Restore(launch) => self.session.restore(&launch),
             Msg::Launch { task, command, folder } => self.session.launch_app(&task, command, folder),
             Msg::LaunchRemote { task, desktop, name } => {
@@ -509,6 +516,8 @@ impl App {
                 self.guide.end();
                 return self.go(None);
             }
+            // The dialog below them stays.
+            "hide-notifications" if self.previews.hide_above() => return,
             _ => {}
         }
         if let Some(number) = action.parse::<usize>().ok().filter(|number| (1..=9).contains(number)) {
@@ -648,22 +657,24 @@ impl App {
             return None;
         };
         let access = codex.access.get();
-        let (title, detail) = match composer::problem(&access) {
-            None => {
-                let current = self.session.current()?;
-                return Some(composer::dialog(&self.shell, current, self.session.catalogue.projects()));
-            }
-            Some(problem) => problem,
-        };
+        if access != Access::Ready {
+            self.codex_problem(&access);
+            return None;
+        }
+        let current = self.session.current()?;
+        Some(composer::dialog(&self.shell, current, self.session.catalogue.projects()))
+    }
+
+    fn codex_problem(&mut self, access: &Access) {
+        let Some((title, detail)) = composer::problem(access) else { return };
         let mut notice = Notice::new(Origin::Shell, title, detail);
-        if access == Access::Checking {
+        if *access == Access::Checking {
             notice.transient = true;
         } else {
             notice.actions = vec![(RECHECK.into(), tr!("Check again"))];
         }
         notice.id = self.codex_notice;
         self.codex_notice = self.shell.notifications.post(notice);
-        None
     }
 
     fn toggle_sidebar(&mut self) {

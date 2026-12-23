@@ -95,18 +95,9 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) 
     gio::spawn_blocking(work).await.expect("looking for folders cannot panic")
 }
 
-async fn describe(folder: PathBuf) -> Result<Place, Problem> {
-    let detail = match git::branch(&folder).await? {
-        None => tr!("Folder"),
-        Some(branch) if branch.is_empty() => tr!("No branch is checked out"),
-        Some(branch) => tr!("On branch {branch}", branch = branch),
-    };
-    Ok(Place { folder, detail })
-}
-
 pub(super) async fn place(folder: &Path) -> Result<Place, Problem> {
     let folder = folder.to_owned();
-    describe(blocking(move || directory(&folder)).await?).await
+    Ok(Place { folder: blocking(move || directory(&folder)).await?, detail: String::new() })
 }
 
 pub(super) async fn resolve(
@@ -124,7 +115,7 @@ pub(super) async fn resolve(
     });
     let folder = folder.await?;
     if !location.fresh {
-        return Ok((describe(folder).await?, None));
+        return Ok((Place { folder, detail: String::new() }, None));
     }
     let Some(repository) = git::inspect(&folder).await? else {
         let folder = short(&folder);

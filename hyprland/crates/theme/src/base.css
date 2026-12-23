@@ -171,13 +171,10 @@ listview.entries > row { padding: 0; }
 .unfolding.unread .source { color: var(--accent-color); }
 .unfolding.urgent .subject { color: var(--error-color); }
 .form { padding: 6px 12px 12px; border-spacing: 12px; }
-.create-status { padding: 0 12px; }
 .composer { border-radius: 12px; }
 .composer:focus-within { outline: 2px solid color-mix(in srgb, var(--accent-color) 50%, transparent); outline-offset: -2px; }
 .composer-text { background: none; }
 .ghost { opacity: var(--dim-opacity); }
-.composer-place { padding: 0 12px; border-spacing: 3px; }
-.composer-status:not(.error) { opacity: var(--dim-opacity); }
 .suggestions { border-radius: 12px; }
 row .target { border-spacing: 6px; }
 .suggestion { padding: 8px 12px; border-spacing: 12px; }

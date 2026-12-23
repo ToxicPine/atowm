@@ -44,7 +44,7 @@ struct Form {
     base: adw::ComboRow,
     refresh: gtk::Button,
     preset: adw::ComboRow,
-    status: gtk::Label,
+    page: Page,
     submit: MainAction,
 }
 
@@ -81,6 +81,11 @@ pub(super) fn page(create: &Rc<Create>, project: String, repository: Repository)
         .tooltip_text(format!("{}  ·  F5", tr!("Look for new branches on the server")))
         .visible(!repository.remotes.is_empty())
         .build();
+    let fields = gtk::Box::builder().orientation(gtk::Orientation::Vertical).css_classes(["form"]).build();
+    let (hints, submit) = (Hints::default(), MainAction::new(&tr!("Create")));
+    let (title, place) = (Task::project_name_of(&project), short_path(&project));
+    let page = Page::new(&create.shell, &title, &place, &fields, &hints, Some(&submit));
+    hints.set(&[("Ctrl+Enter", tr!("Create")), ("Tab", tr!("Move")), ("Esc", tr!("Back"))]);
     let form = Rc::new(Form {
         create: Rc::downgrade(create),
         project,
@@ -90,26 +95,21 @@ pub(super) fn page(create: &Rc<Create>, project: String, repository: Repository)
         presets,
         folder: RefCell::new(git::new_folder()),
         filling: Cell::new(false),
-        fields: gtk::Box::builder().orientation(gtk::Orientation::Vertical).css_classes(["form"]).build(),
+        fields,
         name: adw::EntryRow::builder().title(tr!("Name")).build(),
         checkout: combo(&tr!("Checkout")),
         worktree: combo(&tr!("Worktree")),
         base: combo(&tr!("Base branch")),
         refresh,
         preset: combo(&tr!("Preset")),
-        status: gtk::Label::builder()
-            .wrap(true)
-            .wrap_mode(gtk::pango::WrapMode::WordChar)
-            .xalign(0.0)
-            .css_classes(["caption", "dimmed", "create-status"])
-            .build(),
-        submit: MainAction::new(&tr!("Create")),
+        page,
+        submit,
     });
-    form.build(create)
+    form.build(create, &title)
 }
 
 impl Form {
-    fn build(self: &Rc<Self>, create: &Rc<Create>) -> adw::NavigationPage {
+    fn build(self: &Rc<Self>, create: &Rc<Create>, title: &str) -> adw::NavigationPage {
         self.base.set_enable_search(true);
         self.worktree.set_enable_search(true);
         self.base.add_suffix(&self.refresh);
@@ -119,7 +119,6 @@ impl Form {
             group.add(row);
         }
         self.fields.append(&group);
-        self.fields.append(&self.status);
 
         let names: Vec<String> =
             self.presets.iter().map(|name| name.clone().unwrap_or_else(|| tr!("None"))).collect();
@@ -128,17 +127,12 @@ impl Form {
         self.preset.set_visible(names.len() > 1);
         self.fill(Mode::Current);
 
-        let (hints, title) = (Hints::default(), Task::project_name_of(&self.project));
-        let place = short_path(&self.project);
-        let view = Page::new(&create.shell, &title, &place, &self.fields, &hints, Some(&self.submit)).root;
-        hints.set(&[("Ctrl+Enter", tr!("Create")), ("Tab", tr!("Move")), ("Esc", tr!("Back"))]);
-
         // The widgets hold the form weakly. The page holds it for as long as it is open.
         for row in [&self.checkout, &self.worktree, &self.base] {
             let this = Rc::downgrade(self);
             row.connect_selected_notify(move |_| {
                 if let Some(this) = this.upgrade().filter(|this| !this.filling.get()) {
-                    this.describe();
+                    this.adapt();
                 }
             });
         }
@@ -176,8 +170,8 @@ impl Form {
                 })),
             ));
         }
-        view.add_controller(shortcuts);
-        let page = adw::NavigationPage::new(&view, &title);
+        self.page.root.add_controller(shortcuts);
+        let page = adw::NavigationPage::new(&self.page.root, title);
         let name = self.name.clone();
         page.connect_shown(move |_| {
             name.grab_focus();
@@ -234,32 +228,15 @@ impl Form {
         self.bases.replace(bases);
         drop(repository);
         self.filling.set(false);
-        self.describe();
+        self.adapt();
     }
 
     /// Offer what the chosen checkout needs.
-    fn describe(&self) {
+    fn adapt(&self) {
         let mode = self.mode();
         self.worktree.set_visible(mode == Mode::Existing);
         self.base.set_visible(mode == Mode::New);
         self.submit.set_sensitive(mode != Mode::New || self.chosen().is_some());
-        let repository = self.repository.borrow();
-        self.say(&match mode {
-            Mode::Current if repository.current.is_empty() => tr!("No branch is checked out"),
-            Mode::Current => tr!("On branch {branch}", branch = repository.current),
-            Mode::Existing | Mode::New => String::new(),
-        });
-    }
-
-    fn say(&self, text: &str) {
-        self.status.remove_css_class("error");
-        self.status.set_text(text);
-        self.status.set_visible(!text.is_empty());
-    }
-
-    fn complain(&self, text: &str) {
-        self.say(text);
-        self.status.add_css_class("error");
     }
 
     /// Ask every server for its branches. The lists stay usable in the meantime.
@@ -272,13 +249,16 @@ impl Form {
             return;
         }
         self.refresh.set_sensitive(false);
-        self.say(&trn!("Asking the server…", "Asking {n} servers…", remotes.len()));
+        self.page.working(&trn!("Asking the server…", "Asking {n} servers…", remotes.len()));
         // Closing the page ends the requests with it.
         let this = Rc::downgrade(self);
         let work = glib::spawn_future_local(async move {
             let lists = join_all(remotes.iter().map(|remote| git::list_remote(&root, remote))).await;
             let Some(this) = this.upgrade() else { return };
             this.refresh.set_sensitive(true);
+            if this.fields.get_sensitive() {
+                this.page.working("");
+            }
             let mut problems = Vec::new();
             for (remote, list) in remotes.iter().zip(lists) {
                 match list {
@@ -287,8 +267,8 @@ impl Form {
                 }
             }
             this.fill(this.mode());
-            if !problems.is_empty() {
-                this.complain(&problems.join("\n"));
+            if let Some(create) = this.create.upgrade().filter(|_| !problems.is_empty()) {
+                create.shell.send(Msg::Problem(tr!("Cannot list the branches"), problems.join("\n")));
             }
         });
         let work = Cell::new(Some(work));
@@ -320,7 +300,7 @@ impl Form {
         let preset = self.presets.get(self.preset.selected() as usize).cloned().flatten();
         // Find out before Git makes anything.
         if let Err(error) = create.check(preset.as_deref()) {
-            return self.complain(&format!("{error:#}"));
+            return create.refuse(&error);
         }
         let open = |folder: &str| create.create(&title, &self.project, folder, preset.as_deref());
         let base = match self.mode() {
@@ -336,7 +316,7 @@ impl Form {
         create.busy.set(true);
         self.fields.set_sensitive(false);
         self.submit.set_sensitive(false);
-        self.say(&match &base {
+        self.page.working(&match &base {
             Base::Local(_) => tr!("Creating the worktree…"),
             Base::Remote(_) => tr!("Fetching {branch}…", branch = base.name()),
         });
@@ -350,6 +330,7 @@ impl Form {
             create.busy.set(false);
             this.fields.set_sensitive(true);
             this.submit.set_sensitive(true);
+            this.page.working("");
             match result {
                 Ok(()) => create.create(&title, &this.project, &folder.to_string_lossy(), preset.as_deref()),
                 Err(error) => this.failed(&create, error),
@@ -358,9 +339,9 @@ impl Form {
     }
 
     fn failed(&self, create: &Create, error: Failure) {
-        let reason = error.to_string();
+        create.shell.send(Msg::Problem(tr!("Cannot create the worktree"), error.to_string()));
         if !create.dialog.is_mapped() {
-            return create.shell.send(Msg::Problem(tr!("Cannot create the worktree"), reason));
+            return;
         }
         match error {
             Failure::Missing(base) => {
@@ -385,6 +366,5 @@ impl Form {
             }
             Failure::Other(_) => {}
         }
-        self.complain(&reason);
     }
 }

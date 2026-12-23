@@ -24,6 +24,7 @@ The [desktop guide](../docs/desktop.md), [remote workspaces](../docs/remote.md) 
 - Kitty keeps the [atowm terminal theme](../docs/desktop.md#kitty-and-nushell) in both. Set `programs.atowm.kitty.enable = false;` for Kitty’s own colours.
 - The [clipboard history](../docs/desktop.md#clipboard-history) has no pins. A switch in its title bar pauses it.
 - In the clipboard history and the inbox, pointing at an entry or scrolling to it opens it, as **↑ ↓** do. A click on the open entry copies the clip or runs the message’s default action.
+- New Workspace and Take Action have no summary. Take Action shows where Codex will run in the **Target** row. If it can’t work that out, press **Start** to see why.
 - `prophecy` has the Sway session’s colours, frames, fonts and icons on libadwaita’s dialogs, so it isn’t pixel-identical.
 
 ## In a window
@@ -39,14 +40,15 @@ Dialogs follow the [GNOME guidelines](https://developer.gnome.org/hig/), with on
 | Place | What goes there |
 | --- | --- |
 | Start of the title bar | **Back**, a button that leads somewhere else, such as **Browse**, or the switch for what the dialog shows |
-| End of the title bar | **Close**, and nothing else to press |
+| End of the title bar | **Close**, and nothing else to press. A spinner beside it while the dialog waits for something |
 | Footer | The keys that work now, then the main action |
 
 The footer is the exception. The guidelines put the main action at the end of the title bar. Here it sits beside its key.
 
 - There is at most one main action. It never navigates, and it turns insensitive instead of changing its label.
 - The main action finishes the dialog. In a list, choosing a row does that, so the button is for the whole list, such as **Clear All**. It’s destructive if it removes things: red in `adwaita`, the same blue as the others in `prophecy`. Settings that apply at once have no main action.
-- Labels name things. There are no captions that explain a control or what is about to happen. An error says what to do about it.
+- Labels name things. There are no captions that explain a control or what is about to happen, and no summary below a form. Each row shows its own value.
+- An error is a notification. It says what to do and appears above the dialog, even with Do Not Disturb on. Other notifications wait until the dialog closes.
 - An entry with content opens in place when it’s selected, with its actions below. Nothing previews it elsewhere.
 - A question with two or three answers is a standard alert dialog.
 

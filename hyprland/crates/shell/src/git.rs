@@ -194,15 +194,6 @@ fn explain(error: &anyhow::Error) -> String {
     }
 }
 
-/// The checked out branch, or an empty name if there is none. Nothing for an ordinary folder.
-pub async fn branch(folder: &Path) -> Result<Option<String>> {
-    match git(folder, &["branch", "--show-current"], Some(LOCAL)).await {
-        Ok(branch) => Ok(Some(branch.trim().to_owned())),
-        Err(error) if error.to_string().contains("not a git repository") => Ok(None),
-        Err(error) => Err(error),
-    }
-}
-
 /// Fail if a worktree that atowm made is not on its own branch any more.
 pub async fn verify(worktree: &Path, branch: &str) -> Result<()> {
     let command = ["rev-parse", "--show-toplevel", "--symbolic-full-name", "HEAD"];

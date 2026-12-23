@@ -4,13 +4,16 @@
 //!
 //! - The title bar starts with Back or a button that leads somewhere else, such as Browse. If the
 //!   dialog shows something that can be off, its switch is there instead.
-//! - It ends with Close and nothing else to press.
+//! - It ends with Close and nothing else to press. A spinner beside it stands for work that the
+//!   dialog waits for.
 //! - The footer shows the keys that work. It ends with the main action, which the guidelines would
 //!   put in the title bar, so that the button is beside its key. There is one at most. It never
 //!   navigates, and it turns insensitive instead of changing its label.
 //! - The main action finishes the dialog. In a list, choosing a row does that, so the button is
 //!   for the whole list, such as Clear All. One that removes things has the destructive style. Settings
 //!   that apply at once have none.
+//! - Each row shows its own value. Nothing below a form repeats or explains it, and an error is a
+//!   notification, which appears above the dialog.
 
 use super::monitor_width;
 use crate::shell::Shell;
@@ -75,6 +78,7 @@ pub struct Page {
     pub root: adw::ToolbarView,
     header: adw::HeaderBar,
     lead: gtk::Box,
+    spinner: adw::Spinner,
 }
 
 impl Page {
@@ -102,6 +106,8 @@ impl Page {
         } else {
             header.set_title_widget(Some(&adw::WindowTitle::new(title, detail)));
         }
+        let spinner = adw::Spinner::builder().css_classes(["header-spinner"]).visible(false).build();
+        header.pack_end(&spinner);
         let footer = gtk::Box::builder().css_classes(["toolbar", "dialog-footer"]).build();
         footer.append(&hints.clip);
         match main {
@@ -112,7 +118,7 @@ impl Page {
         root.add_top_bar(&header);
         root.set_content(Some(content));
         root.add_bottom_bar(&footer);
-        Self { root, header, lead }
+        Self { root, header, lead, spinner }
     }
 
     /// Add a button that leads somewhere else.
@@ -137,6 +143,12 @@ impl Page {
     fn lead(&self, widget: &gtk::Widget) {
         self.lead.append(widget);
         self.lead.set_visible(true);
+    }
+
+    /// Show that the dialog waits for something. An empty text ends that.
+    pub fn working(&self, text: &str) {
+        self.spinner.set_visible(!text.is_empty());
+        self.spinner.set_tooltip_text(Some(text).filter(|text| !text.is_empty()));
     }
 
     /// Show a few words beside Close.

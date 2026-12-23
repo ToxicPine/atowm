@@ -1,4 +1,4 @@
-//! Take Action: describe a task for Codex and see where it will run.
+//! Take Action: describe a task for Codex. The target's row says where it will run.
 //!
 //! The draft stays editable while a preview is on its way. An answer for an older draft never
 //! arrives, because every change ends the work that would bring it.
@@ -66,6 +66,8 @@ struct Composer {
     place: RefCell<Place>,
     plan: RefCell<Option<Plan>>,
     skills: RefCell<Option<BTreeMap<String, Skill>>>,
+    /// The server has not answered yet.
+    connecting: Cell<bool>,
     /// Skills chosen from the list, and the files they named then.
     picked: RefCell<BTreeMap<String, PathBuf>>,
     matches: RefCell<Vec<Match>>,
@@ -89,9 +91,7 @@ struct Composer {
     token: gtk::TextTag,
     scroll: gtk::ScrolledWindow,
     list: gtk::ListBox,
-    detail: gtk::Label,
-    path: gtk::Label,
-    status: gtk::Label,
+    page: Page,
     hints: Hints,
     start: MainAction,
 }
@@ -100,8 +100,8 @@ pub fn dialog(shell: &Shell, task: &Task, projects: &[String]) -> adw::Dialog {
     let codex = shell.codex.clone().expect("Take Action is on");
     let (start, hints) = (MainAction::new(&tr!("Start")), Hints::default());
     let fields = gtk::Box::builder().orientation(gtk::Orientation::Vertical).css_classes(["form"]).build();
-    let view = Page::new(shell, &tr!("Take Action"), "", &fields, &hints, Some(&start)).root;
-    let dialog = frame::dialog(shell, &tr!("Take Action"), Width::Regular, &view);
+    let page = Page::new(shell, &tr!("Take Action"), "", &fields, &hints, Some(&start));
+    let dialog = frame::dialog(shell, &tr!("Take Action"), Width::Regular, &page.root);
 
     let known = std::iter::once(&task.project).chain(projects);
     let mut targets: Vec<Target> = Vec::new();
@@ -125,7 +125,6 @@ pub fn dialog(shell: &Shell, task: &Task, projects: &[String]) -> adw::Dialog {
         .build();
     let token = gtk::TextTag::builder().weight(700).build();
     editor.buffer().tag_table().add(&token);
-    let caption = |classes: &[&str]| super::label("", classes);
     let composer = Rc::new(Composer {
         shell: shell.clone(),
         codex,
@@ -137,6 +136,7 @@ pub fn dialog(shell: &Shell, task: &Task, projects: &[String]) -> adw::Dialog {
         place: RefCell::default(),
         plan: RefCell::default(),
         skills: RefCell::default(),
+        connecting: Cell::default(),
         picked: RefCell::default(),
         matches: RefCell::default(),
         hidden: Cell::default(),
@@ -147,14 +147,14 @@ pub fn dialog(shell: &Shell, task: &Task, projects: &[String]) -> adw::Dialog {
         preview: RefCell::default(),
         listing: RefCell::default(),
         fields,
-        target: adw::ComboRow::builder().title(tr!("Target")).build(),
+        target: adw::ComboRow::builder().title(tr!("Target")).use_markup(false).subtitle_lines(2).build(),
         address: adw::EntryRow::builder()
-            .title(tr!("SSH address, such as ssh://me@server/folder"))
+            .title(tr!("ssh:// address"))
             .show_apply_button(true)
             .visible(false)
             .build(),
         editor,
-        ghost: caption(&["ghost"]),
+        ghost: super::label("", &["ghost"]),
         token,
         scroll: gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
@@ -165,15 +165,7 @@ pub fn dialog(shell: &Shell, task: &Task, projects: &[String]) -> adw::Dialog {
             .visible(false)
             .build(),
         list: gtk::ListBox::builder().css_classes(["boxed-list"]).build(),
-        detail: caption(&["heading"]),
-        path: caption(&["caption", "dimmed"]),
-        status: gtk::Label::builder()
-            .wrap(true)
-            .wrap_mode(pango::WrapMode::WordChar)
-            .xalign(0.0)
-            .css_classes(["caption", "composer-status"])
-            .visible(false)
-            .build(),
+        page,
         hints,
         start,
     });
@@ -242,15 +234,6 @@ impl Composer {
         self.fields.append(&frame);
         self.scroll.set_child(Some(&self.list));
         self.fields.append(&self.scroll);
-        let place = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .css_classes(["composer-place"])
-            .build();
-        self.path.set_ellipsize(pango::EllipsizeMode::Middle);
-        for line in [&self.detail, &self.path, &self.status] {
-            place.append(line);
-        }
-        self.fields.append(&place);
 
         // The widgets hold the composer weakly. The dialog holds it for as long as it is open.
         let buffer = self.editor.buffer();
@@ -356,7 +339,7 @@ impl Composer {
     fn add_target(self: &Rc<Self>) {
         let target = match Target::parse(self.address.text().trim()) {
             Ok(target) => target,
-            Err(error) => return self.complain(&error.to_string()),
+            Err(error) => return self.report(tr!("Cannot use this address"), error.to_string()),
         };
         let known = self.hosts.borrow().iter().position(|host| host.target.as_ref() == Some(&target));
         let index = known.unwrap_or_else(|| {
@@ -378,15 +361,14 @@ impl Composer {
         self.listing.take();
         self.picked.borrow_mut().clear();
         self.address.set_visible(chosen.is_none());
-        self.say("");
+        self.connecting.set(chosen.as_ref().is_some_and(|host| host.target.is_some()));
         let Some(host) = chosen else {
             self.place.take();
             self.changed();
             self.address.grab_focus();
             return;
         };
-        let detail = if host.target.is_some() { tr!("Connecting…") } else { String::new() };
-        self.place.replace(Place { folder: host.start.clone(), detail });
+        self.place.replace(Place { folder: host.start.clone(), detail: String::new() });
         self.host.replace(Rc::clone(&host));
         self.changed();
         let this = Rc::downgrade(self);
@@ -400,6 +382,7 @@ impl Composer {
     }
 
     fn opened(self: &Rc<Self>, home: Result<Place, Problem>) {
+        self.connecting.set(false);
         match home {
             Ok(home) => {
                 if self.plan.borrow().is_none() && !self.looking.get() {
@@ -410,11 +393,12 @@ impl Composer {
                 if self.plan.borrow().is_none() && !self.looking.get() {
                     self.changed();
                 }
+                self.show();
             }
             Err(problem) => {
-                self.place.borrow_mut().detail = tr!("Not available");
+                self.place.take();
                 self.show();
-                self.failed(&problem);
+                self.failed(tr!("Cannot use this target"), &problem);
             }
         }
     }
@@ -430,7 +414,6 @@ impl Composer {
         self.hidden.set(false);
         self.highlight();
         if self.available() {
-            self.say("");
             self.look();
         }
         self.suggest();
@@ -481,35 +464,47 @@ impl Composer {
                 let same = *self.place.borrow() == plan.place;
                 self.place.replace(plan.place.clone());
                 self.plan.replace(Some(plan));
-                self.say("");
                 self.show();
                 self.suggest();
                 if requested && same {
                     self.submit();
                 } else if requested {
                     // The user has not seen this place yet.
-                    self.say(&tr!("Check the folder, then start again."));
+                    let detail = tr!("Check the target, then start again.");
+                    self.report(tr!("Codex would run somewhere else"), detail);
                 }
             }
             Err(problem) => {
                 self.show();
-                self.failed(&problem);
+                // Half a request is not a mistake. Starting it asks again.
+                if requested {
+                    self.failed(tr!("Cannot start Codex"), &problem);
+                } else {
+                    self.signed_out(&problem);
+                }
             }
         }
     }
 
-    fn failed(self: &Rc<Self>, problem: &Problem) {
-        if let Problem::SignedOut { home, rejected, started, .. } = problem {
-            self.codex.signed_out(home, *rejected, *started);
-        }
-        match problem {
-            // Half a request is not a mistake.
-            Problem::Draft(text) => self.say(text),
-            other => self.complain(&other.to_string()),
+    fn report(&self, title: String, reason: String) {
+        self.shell.send(Msg::Problem(title, reason));
+    }
+
+    fn failed(&self, title: String, problem: &Problem) {
+        if !self.signed_out(problem) {
+            self.report(title, problem.to_string());
         }
     }
 
+    /// Whether the problem is the sign-in, which has a notification of its own.
+    fn signed_out(&self, problem: &Problem) -> bool {
+        let Problem::SignedOut { home, rejected, started, .. } = problem else { return false };
+        self.codex.signed_out(home, *rejected, *started);
+        !self.ready()
+    }
+
     fn access_changed(self: &Rc<Self>) {
+        self.shell.send(Msg::CodexChanged);
         if self.busy.get() {
             return;
         }
@@ -522,9 +517,6 @@ impl Composer {
             self.skills.take();
             self.listing.take();
             self.changed();
-        }
-        if let Some((title, detail)) = self.codex.access.with(problem) {
-            self.complain(&format!("{title}. {detail}"));
         }
     }
 
@@ -540,7 +532,6 @@ impl Composer {
         }
         let Some(plan) = self.plan.borrow().clone() else {
             self.requested.set(true);
-            self.say(&tr!("Checking the folder…"));
             self.show();
             if !self.looking.get() {
                 self.preview(Duration::ZERO);
@@ -549,7 +540,6 @@ impl Composer {
         };
         self.busy.set(true);
         self.fields.set_sensitive(false);
-        self.say(&tr!("Starting…"));
         self.show();
         // This finishes even if the dialog closes, and then it still opens the workspace.
         let (this, host, picked) =
@@ -578,7 +568,7 @@ impl Composer {
                     self.changed();
                 }
                 self.show();
-                self.failed(&problem);
+                self.failed(tr!("Cannot start Codex"), &problem);
                 self.editor.grab_focus();
             }
             Err(problem) => {
@@ -590,28 +580,27 @@ impl Composer {
 
     // What the user sees.
 
-    fn say(&self, text: &str) {
-        self.status.remove_css_class("error");
-        self.status.set_text(text);
-        self.status.set_visible(!text.is_empty());
-    }
-
-    fn complain(&self, text: &str) {
-        self.say(text);
-        self.status.add_css_class("error");
-    }
-
     fn show(&self) {
         let saved = self.plan.borrow().as_ref().and_then(|plan| self.host.borrow().saved(plan));
         let place = self.place.borrow();
-        let detail = if saved.is_some() { tr!("Saved worktree") } else { place.detail.clone() };
+        let detail = if saved.is_some() { &tr!("Saved worktree") } else { &place.detail };
         let folder = saved.as_ref().unwrap_or(&place.folder).to_string_lossy().into_owned();
-        let asking = self.address.is_visible();
-        self.detail.set_text(&if asking { tr!("Enter an SSH address") } else { detail });
         // `~` stands for the home folder here, not for the one on a server.
         let path = if self.host.borrow().target.is_some() { folder.clone() } else { short_path(&folder) };
-        self.path.set_text(if asking { "" } else { &path });
-        self.path.set_tooltip_text(Some(&folder).filter(|_| !asking).map(String::as_str));
+        let place = if detail.is_empty() { path } else { format!("{path}  ·  {detail}") };
+        self.target.set_subtitle(&place);
+        self.target.set_tooltip_text(Some(folder.as_str()).filter(|folder| !folder.is_empty()));
+        self.page.working(&if self.busy.get() {
+            tr!("Starting…")
+        } else if self.requested.get() {
+            tr!("Checking the folder…")
+        } else if self.connecting.get() {
+            tr!("Connecting…")
+        } else if self.codex.access.with(|access| *access == Access::Checking) {
+            tr!("Still checking your Codex sign-in")
+        } else {
+            String::new()
+        });
         let written = !self.text().trim().is_empty();
         self.start.set_sensitive(self.available() && written && !self.busy.get() && !self.requested.get());
         self.show_hints();
@@ -746,7 +735,7 @@ impl Composer {
                     this.skills.replace(Some(skills));
                     this.suggest();
                 }
-                Err(problem) => this.failed(&problem),
+                Err(problem) => this.failed(tr!("Cannot list the skills"), &problem),
             }
         });
         *self.listing.borrow_mut() = Some(Work(work));

@@ -103,7 +103,7 @@ pub fn explain(problem: &codex::Problem) -> String {
     }
 }
 
-/// A folder that exists, and what is checked out there.
+/// A folder that exists, and the worktree that would be made from it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Place {
     pub folder: PathBuf,

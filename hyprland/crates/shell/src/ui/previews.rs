@@ -14,15 +14,20 @@ use std::{
 };
 
 const REVEAL: u32 = 165;
+/// The most lines of an error.
+const ERROR: i32 = 6;
 
 struct Card {
     id: u32,
     root: gtk::Revealer,
     gauge: gtk::ProgressBar,
+    close: gtk::Button,
     /// Total and remaining time. None waits for the user.
     time: Option<(Duration, Cell<Duration>)>,
     started: Cell<Option<Instant>>,
     timer: RefCell<Option<glib::SourceId>>,
+    /// Stays above the dialog, which it can be about.
+    above: Cell<bool>,
 }
 
 struct Inner {
@@ -30,7 +35,7 @@ struct Inner {
     window: gtk::Window,
     stack: gtk::Box,
     cards: RefCell<Vec<Rc<Card>>>,
-    /// A dialog covers the previews, so their time stands still.
+    /// A dialog covers the previews that came before it, so their time stands still.
     covered: Cell<bool>,
 }
 
@@ -72,8 +77,9 @@ impl Previews {
 
     fn post(&self, id: u32) {
         let Some(notice) = self.feed().find(id) else { return };
-        // Do Not Disturb still lets urgent messages through.
-        if self.feed().quiet.get() && notice.urgency != Urgency::Critical {
+        // Do Not Disturb still lets urgent messages through, and what this session could not do.
+        let urgent = notice.urgency == Urgency::Critical || notice.origin == Origin::Shell;
+        if self.feed().quiet.get() && !urgent {
             return self.feed().expire(id);
         }
         self.drop_card(id);
@@ -88,13 +94,30 @@ impl Previews {
         self.0.stack.prepend(&card.root);
         self.0.cards.borrow_mut().insert(0, Rc::clone(&card));
         self.place();
-        self.0.window.set_visible(!self.0.covered.get());
+        card.above.set(self.0.covered.get() && notice.origin == Origin::Shell);
+        self.reveal();
         // Start the transition after the first frame has the card's size.
         let root = card.root.clone();
         glib::idle_add_local_once(move || root.set_reveal_child(true));
-        if !self.0.covered.get() {
+        if self.shown(&card) {
             self.run(&card);
         }
+    }
+
+    fn shown(&self, card: &Card) -> bool {
+        !self.0.covered.get() || card.above.get()
+    }
+
+    /// Show the cards that no dialog covers. Closing the surface is one frame. A fade would keep
+    /// the compositor busy.
+    fn reveal(&self) {
+        let cards = self.0.cards.borrow();
+        for card in &*cards {
+            card.root.set_visible(self.shown(card));
+            // A dialog keeps the pointer to itself. What is above it goes away by itself.
+            card.close.set_opacity(if self.0.covered.get() { 0.0 } else { 1.0 });
+        }
+        self.0.window.set_visible(cards.iter().any(|card| self.shown(card)));
     }
 
     fn place(&self) {
@@ -142,16 +165,22 @@ impl Previews {
         let time = glib::DateTime::from_unix_local(notice.time).and_then(|time| time.format("%H:%M"));
         first.append(&label(&time.unwrap_or_default(), &["time", "caption", "dimmed", "numeric"]));
         lines.append(&first);
-        // One line each. The inbox has the whole message.
-        let line = |text: &str, classes: &[&str]| {
+        // One line each. The inbox has the whole message. An error can be about an open dialog, which
+        // the inbox would close, so it is whole here.
+        let line = |text: &str, classes: &[&str], most: i32| {
             let label = label(&text.split_whitespace().collect::<Vec<_>>().join(" "), classes);
             // The card decides the width, not its longest line.
             label.set_max_width_chars(1);
+            if most > 1 {
+                label.set_wrap(true);
+                label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+                label.set_lines(most);
+            }
             lines.append(&label);
         };
-        line(&notice.summary, &["subject", "heading"]);
+        line(&notice.summary, &["subject", "heading"], 1);
         if !notice.body.is_empty() {
-            line(&notice.body, &["message"]);
+            line(&notice.body, &["message"], if notice.origin == Origin::Shell { ERROR } else { 1 });
         }
         body.append(&lines);
         let close = gtk::Button::builder()
@@ -178,9 +207,11 @@ impl Previews {
             id: notice.id,
             root,
             gauge,
+            close: close.clone(),
             time: time.map(|time| (time, Cell::new(time))),
             started: Cell::new(None),
             timer: RefCell::default(),
+            above: Cell::default(),
         });
 
         let hide = self.clone();
@@ -207,7 +238,7 @@ impl Previews {
             }
         });
         motion.connect_leave(move |_| {
-            if let Some(card) = second.upgrade() {
+            if let Some(card) = second.upgrade().filter(|card| leave.shown(card)) {
                 leave.run(&card);
             }
         });
@@ -260,23 +291,28 @@ impl Previews {
         let mut cards = self.0.cards.borrow_mut();
         let Some(index) = cards.iter().position(|card| card.id == id) else { return };
         let card = cards.remove(index);
-        let last = cards.is_empty();
         drop(cards);
         self.pause(&card);
-        if last {
-            // Closing the surface is one frame. A fade would keep the compositor busy.
-            self.0.window.set_visible(false);
-        }
+        self.reveal();
         self.0.stack.remove(&card.root);
         // Let the surface shrink back to the cards that remain.
         self.0.window.set_default_size(-1, -1);
     }
 
     pub fn hide(&self) {
-        let ids: Vec<u32> = self.0.cards.borrow().iter().map(|card| card.id).collect();
-        for id in ids {
-            self.expire(id);
-        }
+        self.expire_all(|_| true);
+    }
+
+    /// Hide what a dialog does not cover. Returns whether there was anything.
+    pub fn hide_above(&self) -> bool {
+        self.0.covered.get() && self.expire_all(|card| card.above.get())
+    }
+
+    fn expire_all(&self, which: fn(&Card) -> bool) -> bool {
+        let ids: Vec<u32> =
+            self.0.cards.borrow().iter().filter(|card| which(card)).map(|card| card.id).collect();
+        ids.iter().for_each(|id| self.expire(*id));
+        !ids.is_empty()
     }
 
     pub fn cover(&self, covered: bool) {
@@ -284,7 +320,8 @@ impl Previews {
             return;
         }
         let cards = self.0.cards.borrow().clone();
-        self.0.window.set_visible(!covered && !cards.is_empty());
+        cards.iter().for_each(|card| card.above.set(false));
+        self.reveal();
         for card in cards {
             if covered {
                 self.pause(&card);

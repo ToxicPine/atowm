@@ -68,19 +68,6 @@ msgid "Several folders are named {name}. Give the full path."
 msgstr "Mehrere Ordner heißen {name}. Geben Sie den vollständigen Pfad an."
 
 #: crates/shell/src/action/local.rs
-msgid "Folder"
-msgstr "Ordner"
-
-#: crates/shell/src/action/local.rs crates/shell/src/ui/create/checkout.rs
-msgid "No branch is checked out"
-msgstr "Kein Branch ist ausgecheckt"
-
-#: crates/shell/src/action/local.rs crates/shell/src/ui/create/checkout.rs
-#, rust-format
-msgid "On branch {branch}"
-msgstr "Auf dem Branch {branch}"
-
-#: crates/shell/src/action/local.rs
 #, rust-format
 msgid "{folder} is not in a Git repository."
 msgstr "{folder} liegt nicht in einem Git-Repository."
@@ -690,8 +677,8 @@ msgid "Target"
 msgstr "Ziel"
 
 #: crates/shell/src/ui/composer.rs
-msgid "SSH address, such as ssh://me@server/folder"
-msgstr "SSH-Adresse, etwa ssh://ich@server/ordner"
+msgid "ssh:// address"
+msgstr "ssh://-Adresse"
 
 #: crates/shell/src/ui/composer.rs
 msgid "Task for Codex"
@@ -705,21 +692,21 @@ msgstr "Dieser Computer"
 msgid "Add a server…"
 msgstr "Server hinzufügen …"
 
-#: crates/shell/src/ui/composer.rs crates/shell/src/ui/controls.rs
-msgid "Not available"
-msgstr "Nicht verfügbar"
+#: crates/shell/src/ui/composer.rs
+msgid "Cannot use this address"
+msgstr "Diese Adresse kann nicht verwendet werden"
 
 #: crates/shell/src/ui/composer.rs
-msgid "Check the folder, then start again."
-msgstr "Prüfen Sie den Ordner und starten Sie erneut."
+msgid "Cannot use this target"
+msgstr "Dieses Ziel kann nicht verwendet werden"
 
 #: crates/shell/src/ui/composer.rs
-msgid "Checking the folder…"
-msgstr "Ordner wird geprüft …"
+msgid "Check the target, then start again."
+msgstr "Prüfen Sie das Ziel und starten Sie erneut."
 
 #: crates/shell/src/ui/composer.rs
-msgid "Starting…"
-msgstr "Wird gestartet …"
+msgid "Codex would run somewhere else"
+msgstr "Codex würde woanders laufen"
 
 #: crates/shell/src/ui/composer.rs
 msgid "Cannot start Codex"
@@ -730,8 +717,12 @@ msgid "Saved worktree"
 msgstr "Gespeicherter Worktree"
 
 #: crates/shell/src/ui/composer.rs
-msgid "Enter an SSH address"
-msgstr "Geben Sie eine SSH-Adresse ein"
+msgid "Starting…"
+msgstr "Wird gestartet …"
+
+#: crates/shell/src/ui/composer.rs
+msgid "Checking the folder…"
+msgstr "Ordner wird geprüft …"
 
 #: crates/shell/src/ui/composer.rs crates/shell/src/ui/controls.rs
 #: crates/shell/src/ui/create/checkout.rs
@@ -757,6 +748,10 @@ msgstr "Neue Zeile"
 #: crates/shell/src/ui/composer.rs
 msgid "Describe a task for Codex…"
 msgstr "Beschreiben Sie eine Aufgabe für Codex …"
+
+#: crates/shell/src/ui/composer.rs
+msgid "Cannot list the skills"
+msgstr "Skills können nicht aufgelistet werden"
 
 #: crates/shell/src/ui/confirm.rs
 #, rust-format
@@ -785,6 +780,10 @@ msgstr "Anpassen"
 #: crates/shell/src/ui/controls.rs crates/shell/src/ui/tray.rs
 msgid "Checking…"
 msgstr "Wird geprüft …"
+
+#: crates/shell/src/ui/controls.rs
+msgid "Not available"
+msgstr "Nicht verfügbar"
 
 #: crates/shell/src/ui/controls.rs
 msgid "Wi-Fi"
@@ -852,6 +851,14 @@ msgid "Look for new branches on the server"
 msgstr "Auf dem Server nach neuen Branches suchen"
 
 #: crates/shell/src/ui/create/checkout.rs
+msgid "Create"
+msgstr "Erstellen"
+
+#: crates/shell/src/ui/create/checkout.rs crates/shell/src/ui/tray.rs
+msgid "Back"
+msgstr "Zurück"
+
+#: crates/shell/src/ui/create/checkout.rs
 msgid "Name"
 msgstr "Name"
 
@@ -872,16 +879,8 @@ msgid "Preset"
 msgstr "Vorlage"
 
 #: crates/shell/src/ui/create/checkout.rs
-msgid "Create"
-msgstr "Erstellen"
-
-#: crates/shell/src/ui/create/checkout.rs
 msgid "None"
 msgstr "Keine"
-
-#: crates/shell/src/ui/create/checkout.rs crates/shell/src/ui/tray.rs
-msgid "Back"
-msgstr "Zurück"
 
 #: crates/shell/src/ui/create/checkout.rs
 msgid "Current checkout"
@@ -901,6 +900,10 @@ msgid "Asking the server…"
 msgid_plural "Asking {n} servers…"
 msgstr[0] "Server wird gefragt …"
 msgstr[1] "{n} Server werden gefragt …"
+
+#: crates/shell/src/ui/create/checkout.rs
+msgid "Cannot list the branches"
+msgstr "Branches können nicht aufgelistet werden"
 
 #: crates/shell/src/ui/create/checkout.rs
 msgid "Creating the worktree…"
