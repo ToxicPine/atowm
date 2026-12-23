@@ -95,7 +95,14 @@ let
     };
   in "${src}/${baseNameOf script}";
 in linkFarm "atowm-session-test" {
-  action = desktopFor actionApp "take-action" [] (keys actionApp {}) (withFixtures ./integration/take_action.py) 90;
+  action = desktopFor actionApp "take-action" [
+    (runCommand "take-action-ssh" {} ''
+      mkdir -p $out/bin
+      echo '#!${actionApp.devEnv}/bin/python' > $out/bin/ssh
+      cat ${./integration/action_ssh.py} >> $out/bin/ssh
+      chmod +x $out/bin/ssh
+    '')
+  ] (keys actionApp {}) (withFixtures ./integration/take_action.py) 120;
   audio = check atowm "audio" [ pipewire wireplumber ] defaults "timeout 40 python ${./integration/audio.py}";
   keybindings = desktop "keybindings" [] custom ./integration/keybindings.py 40;
   keyboard = desktop "keyboard" [] defaults (withFixtures ./integration/keyboard.py) 40;

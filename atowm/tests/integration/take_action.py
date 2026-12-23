@@ -1,6 +1,7 @@
 """Real Sway, Kitty, private Codex app-server and TUI with a local Responses fixture."""
 
 import json
+import shutil
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -356,6 +357,72 @@ try:
     shell.notifications.invoke(notice.id, "default")
     pump(lambda: isinstance(access.current, Ready), "Could not recheck from notification", timeout=20)
     assert shell.prompt is None and len(shell.catalogue.tasks) == 3
+
+    # Only SSH is substituted. Use the packaged helper, Codex, terminal and
+    # report forwarding in a separate login home with its own model settings.
+    config.write_text(provider)
+    guest = home / "guest"
+    repo = guest / "projects with spaces/example"
+    shutil.copytree(project, repo)
+    guest_config = guest / ".codex/config.toml"
+    guest_config.parent.mkdir()
+    guest_config.write_text(provider.replace("gpt-6.2-sol", "gpt-6-sol"))
+    uri = "ssh://alex@devbox:2222"
+    shell.catalogue.projects.append(uri + str(repo).replace(" ", "%20"))
+    shell.open_dialog("take-action", None)
+    remote = shell.prompt
+    assert isinstance(remote, TakeAction)
+    remote.target.set_active_id("custom")
+    remote.address.set_text(uri + "/missing")
+    remote.connect_target()
+    pump(lambda: remote.error_id, "Missing remote folder didn't notify")
+    assert not remote.available
+    remote.target.set_active_id("custom")
+    remote.address.set_text(uri)
+    remote.connect_target()
+    remote.buffer.set_text(prompt)
+    pump(lambda: remote.suffix, "No local preview for remote target", timeout=20)
+    assert remote.folder == repo and remote.suffix == suggestion
+    assert str(guest).encode() in previews[-1]
+    keys("-k", "Tab")
+    assert remote.text() == prompt + suggestion
+    keys(" $repo-")
+    pump(lambda: remote.matches, "Missing remote skill", timeout=20)
+    keys("-k", "Tab")
+    assert remote.picked["repo-check"].is_relative_to(repo)
+    pump(lambda: remote.plan, "No remote checkout preview", timeout=20)
+    requests = guest / "requests"
+    assert prompt not in requests.read_text() and not (guest / ".atowm/worktrees").exists()
+    remote.submit()
+    assert not remote.body.is_sensitive() and remote.start.get_label() == "Start"
+    pump(lambda: remote.error_id and not remote.busy, "No lost-reply notification", timeout=25)
+    assert remote.pending, shell.notifications.feed.history[remote.error_id].body
+    assert len(shell.catalogue.tasks) == 3 and not remote.start.get_sensitive()
+    (tree,) = (guest / ".atowm/worktrees").iterdir()
+    with guest_config.open("a") as file:
+        file.write(f'[projects."{tree}"]\ntrust_level = "trusted"\n')
+    keys("-k", "F5")
+    pump(lambda: len(shell.catalogue.tasks) == 4, "Did not recover staged chat", timeout=20)
+    ssh_task = shell.catalogue.tasks[0]
+    assert ssh_task.remote and ssh_task.remote.path == str(tree)
+    assert shell.current is home_task
+    assert [json.loads(line)["op"] for line in requests.read_text().splitlines()][-2:] == [
+        "prepare",
+        "receipt",
+    ]
+    pump(lambda: ssh_task.outcome == "complete", "Remote turn did not finish", timeout=25)
+    assert len(runs) == 2 and json.loads(runs[-1])["model"] == "gpt-6-sol"
+    assert runs[-1].count((prompt + suggestion).encode()) == 1
+    assert b"Verify the repository layout" in runs[-1]
+    assert shell.catalogue.history[0].command == [
+        "on-remote",
+        "--cwd",
+        str(tree),
+        "--",
+        "atowm-action-codex",
+        "resume",
+        ssh_task.command[-1],
+    ]
 finally:
     finish.set()
     shell.shutdown()

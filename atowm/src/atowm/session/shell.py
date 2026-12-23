@@ -542,8 +542,6 @@ class Shell:
                 access = self.codex_access
                 if access is None:
                     raise ValueError("Take Action is off.")
-                if self.current.remote:
-                    raise ValueError("Open a local workspace to use Take Action.")
                 reading = access.current
                 if isinstance(reading, Ready):
                     self.prompt = TakeAction(self)

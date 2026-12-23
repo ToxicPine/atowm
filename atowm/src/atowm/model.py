@@ -323,8 +323,11 @@ class Catalogue:
         self.add(task)
         return task
 
-    def add(self, task: Task, *, register: bool = False) -> None:
+    def add(self, task: Task, *, register: bool = False, remember: bool = False) -> None:
         previous = self.projects
+        history = self.history
+        if remember:
+            self.history = [Launch.from_task(task), *history]
         if register and task.project:
             self.projects = [task.project, *(path for path in previous if path != task.project)]
         self.tasks.insert(0, task)
@@ -333,6 +336,7 @@ class Catalogue:
         except OSError:
             self.tasks.pop(0)
             self.projects = previous
+            self.history = history
             raise
 
     def update_task(self, task: Task, action: str, value: str = "", *, add: Task | None = None) -> bool:
