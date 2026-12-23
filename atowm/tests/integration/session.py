@@ -1530,6 +1530,11 @@ def exercise_subscription() -> None:
     print("Sway reconnect, immediate privacy keys and workspace shortcut ordering passed")
 
 
+def written(path: Path) -> bool:
+    # The shell creates the file before the command writes to it.
+    return path.exists() and path.stat().st_size > 0
+
+
 def claim_control(task: Task) -> None:
     assert task.id not in shell.control.owners
     keys("atowmctl lock", "-k", "Return")
@@ -2564,7 +2569,7 @@ def exercise_background(task: Task, visible: Task) -> None:
         run("type", target, "echo Background > proof")
         run("key", target, "Return")
         proof = Path(task.cwd) / "proof"
-        pump(proof.exists, "No text from hidden terminal")
+        pump(lambda: written(proof), "No text from hidden terminal")
         assert proof.read_text().strip() == "Background"
         assert run("capture", target) != first
         run(
@@ -2650,7 +2655,7 @@ def exercise() -> None:
 
     pump(lambda: len(native()) == 1, "Native terminal did not launch")
     assert native()[0]["app_id"] == "kitty"
-    pump(lambda: (project / "native-cwd").exists(), "Terminal started outside project")
+    pump(lambda: written(project / "native-cwd"), "Terminal started outside project")
     assert (project / "native-cwd").read_text().strip() == other.cwd == str(project)
     claim_control(other)
     shell.open(other)
@@ -2827,7 +2832,7 @@ def exercise() -> None:
     pump(lambda: len(sway.windows(sway.subtree(resumed))) == 1, "Resumed terminal missing")
     assert resumed.id not in shell.control.owners
     proof = project / "sub" / "resume-cwd"
-    pump(proof.exists, "Resumed shell did not start")
+    pump(lambda: written(proof), "Resumed shell did not start")
     assert proof.read_text().strip() == str(project / "sub")
     print("Workspace close, terminal history and fresh terminal launch passed")
 
@@ -4193,7 +4198,7 @@ def exercise_keyboard() -> None:
     )
     keys("pwd > home-cwd", "-k", "Return")
     proof = Path.home() / "home-cwd"
-    pump(proof.exists, "Home terminal did not use the home directory")
+    pump(lambda: written(proof), "Home terminal did not use the home directory")
     assert proof.read_text().strip() == str(Path.home())
     assert len(shell.sections["Active"].onscreen.get_children()) == 1
     assert scratch in Catalogue(environment.state).tasks
@@ -4212,7 +4217,7 @@ def exercise_keyboard() -> None:
     pump(lambda: len(sway.windows(sway.subtree(quick))) == 2, "App launcher failed")
     first, second = sway.windows(sway.subtree(quick))
     keys("atowmctl lock >out 2>err; echo $? >rc", "-k", "Return")
-    pump((Path.home() / "rc").exists, "Lock request never returned")
+    pump(lambda: written(Path.home() / "rc"), "Lock request never returned")
     assert (Path.home() / "rc").read_text().strip() == "1"
     assert not (Path.home() / "out").read_bytes()
     error = (Path.home() / "err").read_text()
@@ -5647,21 +5652,24 @@ try:
         exercise_home()
     with input_devices():
         exercise_cooperative_close()
-    exercise_sections()
-    exercise()
-    exercise_help()
-    exercise_keyboard()
-    exercise_displays()
-    with patch.dict(shell.catalogue.appearance, motion=True):
-        exercise_pickers()
-    exercise_notifications()
-    with patch.dict(shell.catalogue.appearance, motion=False):
-        exercise_live_batches()
-    exercise_app_cache()
-    with patch.dict(shell.catalogue.appearance, motion=True):
-        exercise_remote()
-        exercise_recovery()
-    exercise_presets()
+    # wtype connects a new keyboard for each call. Without another one, clients
+    # lose the only keyboard in between and miss the next keys.
+    with input_devices():
+        exercise_sections()
+        exercise()
+        exercise_help()
+        exercise_keyboard()
+        exercise_displays()
+        with patch.dict(shell.catalogue.appearance, motion=True):
+            exercise_pickers()
+        exercise_notifications()
+        with patch.dict(shell.catalogue.appearance, motion=False):
+            exercise_live_batches()
+        exercise_app_cache()
+        with patch.dict(shell.catalogue.appearance, motion=True):
+            exercise_remote()
+            exercise_recovery()
+        exercise_presets()
 finally:
     provider = shell.items["waterfall"]
     with patch.object(provider, "stop", wraps=provider.stop) as stop:
