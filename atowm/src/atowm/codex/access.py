@@ -1,12 +1,13 @@
 """Session-wide Codex availability. Account reads never start a thread or see a draft."""
 
+import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
 from atowm.codex.client import Server, SignedOut, run
 from atowm.environment import HOME, INHERITED
-from atowm.reading import Absent, Failed, Ready, State
+from atowm.reading import Absent, Checking, Failed, Ready, State
 from atowm.ui.bindings import Gio, GLib
 
 
@@ -22,10 +23,10 @@ class Access(State[bool]):
         self.pool = pool
         self.homes = tuple(dict.fromkeys(homes))
         self.running = self.dirty = self.stopped = False
-        self.rejected = False
+        self.rejected: SignIn | None = None
+        self.changed_at: dict[Path, float] = {}
         self.monitors: list[Gio.FileMonitor] = []
-        default = Path(INHERITED.get("CODEX_HOME") or HOME / ".codex")
-        for folder in {Path(home) if home else default for home in homes}:
+        for folder in {self.folder(home) for home in homes}:
             for name in ("auth.json", "config.toml"):
                 try:
                     monitor = Gio.File.new_for_path(str(folder / name)).monitor_file(
@@ -33,10 +34,14 @@ class Access(State[bool]):
                     )
                 except GLib.Error:
                     continue  # The slow pass also covers keyrings and missed events.
-                monitor.connect("changed", lambda *_: self.changed())
+                monitor.connect("changed", lambda *_, folder=folder: self.changed(folder))
                 self.monitors.append(monitor)
         self.timer = GLib.timeout_add_seconds(60, self.reconcile)
         self.refresh()
+
+    @staticmethod
+    def folder(home: str | None) -> Path:
+        return Path(home or INHERITED.get("CODEX_HOME") or HOME / ".codex")
 
     def check(self) -> SignIn | None:
         for home in self.homes:
@@ -47,15 +52,33 @@ class Access(State[bool]):
         return None
 
     def signed_out(self, error: SignedOut, home: str | None) -> None:
-        # A rejected token can still be present locally. Don't retry a draft
-        # on every reconciliation until credentials change or logout is observed.
-        if self.running:
-            self.dirty = True
-        self.rejected = error.rejected
-        self.publish(SignIn(home=home))
+        stale = error.started < self.changed_at.get(self.folder(home), 0)
+        if error.rejected and stale:
+            # The request used an older login. Check the replacement without
+            # publishing a sign-out against it.
+            self.refresh()
+            return
+        sign_in = SignIn(home=home)
+        if error.rejected:
+            # A rejected token can still be present locally. Don't retry a draft
+            # on every reconciliation until credentials change or logout is observed.
+            self.rejected = sign_in
+        self.publish(sign_in)
+        if stale or self.running:
+            self.refresh()
 
-    def changed(self) -> None:
-        self.rejected = False
+    def changed(self, folder: Path) -> None:
+        self.changed_at[folder] = time.monotonic()
+        if self.rejected and self.folder(self.rejected.home) == folder:
+            self.rejected = None
+        self.refresh()
+
+    def recheck(self) -> None:
+        # A replacement login in a keyring need not produce a file event.
+        self.publish(Checking())
+        self.rejected = None
+        for home in self.homes:
+            self.changed_at[self.folder(home)] = time.monotonic()
         self.refresh()
 
     def reconcile(self) -> bool:
@@ -85,11 +108,9 @@ class Access(State[bool]):
         except (OSError, ValueError) as error:
             self.publish(Failed("Could not check Codex sign-in.", str(error)))
         else:
-            if missing:
-                self.rejected = False
-                self.publish(missing)
-            elif not self.rejected:
-                self.publish(Ready(True))
+            if missing and missing == self.rejected:
+                self.rejected = None
+            self.publish(missing or self.rejected or Ready(True))
 
     def stop(self) -> None:
         self.stopped = True

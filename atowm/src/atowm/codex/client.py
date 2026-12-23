@@ -3,6 +3,7 @@
 import asyncio
 import json
 import shutil
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -14,9 +15,16 @@ from atowm.environment import INHERITED
 
 
 class SignedOut(ValueError):
-    def __init__(self, *, rejected: bool = False) -> None:
-        super().__init__("Sign in to Codex and try again.")
+    def __init__(
+        self,
+        message: str = "Sign in to Codex and try again.",
+        *,
+        rejected: bool = False,
+        started: float | None = None,
+    ) -> None:
+        super().__init__(message)
         self.rejected = rejected
+        self.started = time.monotonic() if started is None else started
 
 
 def unauthorized(error: dict[str, Any]) -> bool:
@@ -77,6 +85,10 @@ async def app_server(cwd: Path, home: str | None = None) -> AsyncIterator["Serve
 class Server:
     def __init__(self, writer: asyncio.StreamWriter, reader: asyncio.StreamReader) -> None:
         self.writer, self.reader = writer, reader
+        self.requires_openai_auth = False
+
+    def login_required(self, error: dict[str, Any]) -> bool:
+        return self.requires_openai_auth and unauthorized(error)
 
     async def send(self, data: str | bytes) -> None:
         raw = data.encode() if isinstance(data, str) else data
@@ -98,18 +110,18 @@ class Server:
         while (reply := await self.receive()).get("id") != ident:
             pass
         if "error" in reply:
-            if unauthorized(reply["error"]):
+            if self.login_required(reply["error"]):
                 raise SignedOut(rejected=True)
             raise ValueError(reply["error"]["message"])
         return reply["result"]
 
     async def require_access(self) -> None:
         account = await self.call(requests.account_read(refreshToken=False))
-        if account.get("requiresOpenaiAuth") is False:
-            return
-        if account.get("requiresOpenaiAuth") is not True:
+        required = account.get("requiresOpenaiAuth")
+        if not isinstance(required, bool):
             raise ValueError("Could not check Codex sign-in.")
-        if not account.get("account"):
+        self.requires_openai_auth = required
+        if required and not account.get("account"):
             raise SignedOut()
 
     async def answer(self, session: str, turn: str) -> str:
@@ -126,7 +138,7 @@ class Server:
             if message.get("method") == "turn/completed" and params["turn"]["id"] == turn:
                 if params["turn"]["status"] != "completed" or not answer:
                     error = params["turn"].get("error") or {}
-                    if unauthorized(error):
+                    if self.login_required(error):
                         raise SignedOut(rejected=True)
                     raise ValueError(error.get("message") or "Codex could not resolve the request")
                 return answer
@@ -148,8 +160,12 @@ def run[T](
             await server.send('{"method":"initialized"}')
             return await operation(server)
 
+    started = time.monotonic()
     try:
         return asyncio.run(request())
+    except SignedOut as error:
+        error.started = started
+        raise
     except FileNotFoundError as error:
         raise ValueError("Install the Codex CLI to continue.") from error
     except TimeoutError as error:

@@ -7,7 +7,9 @@ from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
 from atowm.autocomplete import Autocomplete, Completion
+from atowm.codex.access import Access, SignIn
 from atowm.codex.client import Server, SignedOut
+from atowm.reading import Failed, Ready
 from atowm.ui.bindings import GLib
 from atowm.ui.debounce import Debounced
 
@@ -101,8 +103,45 @@ class TurnErrors(unittest.IsolatedAsyncioTestCase):
         turn = dict(id="u", status="failed", error=error)
         event = dict(method="turn/completed", params=dict(threadId="t", turn=turn))
         with patch.object(server, "receive", AsyncMock(return_value=event)):
+            with patch.object(server, "call", AsyncMock(return_value={"requiresOpenaiAuth": False})):
+                await server.require_access()
+            with self.assertRaisesRegex(ValueError, "Upstream error"):
+                await server.answer("t", "u")
+            account = {"requiresOpenaiAuth": True, "account": {"type": "apiKey"}}
+            with patch.object(server, "call", AsyncMock(return_value=account)):
+                await server.require_access()
             with self.assertRaisesRegex(SignedOut, "Sign in to Codex"):
                 await server.answer("t", "u")
             turn["error"] = dict(message="Too many requests", codexErrorInfo="usageLimitExceeded")
             with self.assertRaisesRegex(ValueError, "Too many requests"):
                 await server.answer("t", "u")
+
+
+class AccountRecovery(unittest.TestCase):
+    def test_rejection_survives_transient_errors_but_not_a_new_login(self) -> None:
+        home = "/preview"
+        with (
+            patch.object(Access, "refresh"),
+            patch.object(GLib, "timeout_add_seconds", return_value=1),
+            patch.object(GLib, "source_remove"),
+        ):
+            access = Access(Mock(), home)
+            logged_in = Future[SignIn | None]()
+            logged_in.set_result(None)
+            failed = Future[SignIn | None]()
+            failed.set_exception(OSError("temporarily unavailable"))
+            rejection = SignedOut(rejected=True)
+            access.signed_out(rejection, home)
+            access.done(failed)
+            self.assertIsInstance(access.current, Failed)
+            access.done(logged_in)
+            self.assertEqual(access.current, SignIn(home=home))
+            access.changed(Path(home))
+            access.done(logged_in)
+            self.assertIsInstance(access.current, Ready)
+            # A late 401 from the old login cannot lock out the new one.
+            access.signed_out(rejection, home)
+            self.assertIsInstance(access.current, Ready)
+            access.done(logged_in)
+            self.assertIsInstance(access.current, Ready)
+            access.stop()

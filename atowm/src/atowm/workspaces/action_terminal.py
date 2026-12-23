@@ -13,7 +13,7 @@ from uuid import UUID
 
 from atowm_tools.ipc import request
 
-from atowm.codex.client import SignedOut, app_server, codex_environment, unauthorized
+from atowm.codex.client import SignedOut, app_server, codex_environment
 from atowm.workspaces.action_server import ActionOptions
 
 # The TUI displays its initial prompt. Keep the private draft out of argv
@@ -121,9 +121,18 @@ async def run(pending: Pending, options: ActionOptions) -> int:
                 async for line in server.reader:
                     message = json.loads(line)
                     # The TUI can stop at its login screen before sending turn/start.
-                    match message.get("result"):
-                        case {"requiresOpenaiAuth": True, "account": None} if (
-                            not pending.sent and not needs_login
+                    result = message.get("result")
+                    if (
+                        isinstance(result, dict)
+                        and "requiresOpenaiAuth" in result
+                        and "account" in result
+                    ):
+                        server.requires_openai_auth = result["requiresOpenaiAuth"] is True
+                        if (
+                            server.requires_openai_auth
+                            and not result.get("account")
+                            and not pending.sent
+                            and not needs_login
                         ):
                             reminder.cancel()
                             needs_login = True
@@ -151,7 +160,7 @@ async def run(pending: Pending, options: ActionOptions) -> int:
                         if "error" in message:
                             events.put_nowait(dict(op="failed"))
                             error = message["error"]
-                            needs_login = unauthorized(error)
+                            needs_login = server.login_required(error)
                             detail = str(SignedOut()) if needs_login else error["message"]
                             events.put_nowait(dict(op="attention", value=detail))
                     await ui.send(line.decode())
@@ -172,7 +181,9 @@ async def run(pending: Pending, options: ActionOptions) -> int:
                                 status, "failed"
                             )
                             events.put_nowait(dict(op=outcome))
-                            if outcome == "failed" and unauthorized(params["turn"].get("error") or {}):
+                            if outcome == "failed" and server.login_required(
+                                params["turn"].get("error") or {}
+                            ):
                                 needs_login = True
                                 events.put_nowait(dict(op="attention", value=str(SignedOut())))
                         case "thread/status/changed" if not needs_login:
