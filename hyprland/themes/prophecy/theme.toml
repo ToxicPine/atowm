@@ -1,0 +1,67 @@
+# The Sway desktop's look: burgundy enamel, steel and glass.
+name = "Prophecy"
+color-scheme = "dark"
+palette = "palette.json"
+painter = "enamel"
+backdrop = true
+
+[metrics]
+bar-height = 30
+sidebar-width = 244
+sidebar-inset = 8
+count-digits = 2
+start-titles = true
+preview-width = 366
+preview-steps = 18
+
+[icons]
+fold = "prophecy-fold-symbolic"
+unfold = "prophecy-unfold-symbolic"
+branch = "prophecy-branch-symbolic"
+server = "prophecy-server-symbolic"
+running = "prophecy-running-symbolic"
+attention = "prophecy-attention-symbolic"
+complete = "prophecy-complete-symbolic"
+stopped = "prophecy-stopped-symbolic"
+failed = "prophecy-failed-symbolic"
+close = "prophecy-close-symbolic"
+notifications = "prophecy-bell-symbolic"
+controls = "prophecy-sliders-symbolic"
+screencast = "prophecy-screen-symbolic"
+microphone = "prophecy-microphone-symbolic"
+wifi = "prophecy-wifi-symbolic"
+bluetooth = "prophecy-bluetooth-symbolic"
+brightness = "prophecy-sun-symbolic"
+volume-high = "prophecy-speaker-symbolic"
+volume-low = "prophecy-speaker-symbolic"
+volume-muted = "prophecy-speaker-muted-symbolic"
+suspend = "prophecy-moon-symbolic"
+snooze = "prophecy-moon-symbolic"
+wake = "prophecy-sun-symbolic"
+log-out = "prophecy-logout-symbolic"
+power-off = "prophecy-power-symbolic"
+notifications-quiet = "prophecy-bell-quiet-symbolic"
+signal-0 = "prophecy-signal-0-symbolic"
+signal-1 = "prophecy-signal-1-symbolic"
+signal-2 = "prophecy-signal-2-symbolic"
+signal-3 = "prophecy-signal-3-symbolic"
+signal-4 = "prophecy-signal-4-symbolic"
+
+[windows]
+gap = 5
+border = 1
+rounding = 0
+shadow = false
+active-border = "enamelEdge"
+inactive-border = "borderSubtle"
+background = "canvas"
+
+[windows.tabs]
+height = 24
+rounding = 0
+font = "DejaVu Sans"
+font-size = 12
+text = "text"
+inactive-text = "textMuted"
+active = "enamelRaised"
+inactive = "surfaceHigh"

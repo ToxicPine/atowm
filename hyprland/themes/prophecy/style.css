@@ -1,0 +1,367 @@
+/* The Sway desktop's look on GTK 4. Every colour is a role of the shared palette.
+   `mesh.png` and `notice*.png` come from the repository's art when the package is built. */
+
+:root {
+  --accent-color: var(--info);
+  --accent-bg-color: var(--accentBright);
+  --accent-fg-color: var(--accentSurface);
+  --destructive-color: var(--danger);
+  --destructive-bg-color: var(--primary);
+  --destructive-fg-color: var(--textStrong);
+  --success-color: var(--success);
+  --warning-color: var(--warning);
+  --error-color: var(--danger);
+  --window-bg-color: var(--canvas);
+  --window-fg-color: var(--text);
+  --view-bg-color: var(--surfaceInset);
+  --view-fg-color: var(--text);
+  --headerbar-bg-color: transparent;
+  --headerbar-fg-color: var(--textStrong);
+  --sidebar-bg-color: var(--enamelShade);
+  --sidebar-fg-color: var(--text);
+  --sidebar-border-color: var(--shadow);
+  --card-bg-color: var(--surfaceInset);
+  --card-fg-color: var(--text);
+  --card-shade-color: var(--border);
+  --dialog-bg-color: var(--surface);
+  --dialog-fg-color: var(--text);
+  --popover-bg-color: var(--surfaceRaised);
+  --popover-fg-color: var(--text);
+  --window-radius: 0px;
+}
+
+* {
+  border-radius: 0;
+  font-family: "DejaVu Sans", sans-serif;
+  font-size: 13px;
+  outline-color: var(--focus);
+}
+.caption, .project, .time, .source, .elapsed, .detail label, .link-name { font-size: 11px; }
+.count, .elapsed, .digit, .clock, .layout-code, .shortcut, .legend label, .key-hints label,
+.source, .time {
+  font-family: "JetBrains Mono", monospace;
+}
+.section-title, .dialog-title, .heading-1 { font-family: Orbitron, "DejaVu Sans", sans-serif; }
+.dimmed { opacity: 1; color: var(--textMuted); }
+
+/* Sidebar. The painter draws the metal, the bands and the console under these widgets. */
+
+.sidebar-body, .sidebar-body .group { background: none; padding: 0; }
+.sidebar-body .section, .sidebar-body .section:hover, .sidebar-body .section:checked {
+  min-height: 26px;
+  margin: 0;
+  padding: 4px 17px 0 8px;
+  background: none;
+  box-shadow: none;
+}
+.sidebar-body .group:first-child .section { margin-top: 5px; }
+.section-title {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--text);
+  text-shadow: 0 1px var(--primaryShadow);
+}
+.section image.fold {
+  min-width: 19px;
+  min-height: 11px;
+  margin-right: 8px;
+  -gtk-icon-size: 12px;
+  opacity: 1;
+  color: var(--accentHighlight);
+  background: linear-gradient(var(--shadow), var(--enamel));
+  border: 1px solid var(--shadow);
+  box-shadow: 0 1px var(--enamelLight);
+}
+.section .count {
+  min-width: 35px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: var(--glassText);
+}
+
+.workspaces > row.workspace, listview.picker > row {
+  margin: 0;
+  background-color: var(--enamelShade);
+  background-image: repeating-linear-gradient(135deg,
+    color-mix(in srgb, var(--shadow) 24%, transparent) 0%,
+    color-mix(in srgb, var(--shadow) 24%, transparent) 12%,
+    color-mix(in srgb, var(--primaryHighlight) 8%, transparent) 12%,
+    color-mix(in srgb, var(--primaryHighlight) 8%, transparent) 22%, transparent 22%, transparent 50%);
+  background-size: 5px 5px;
+  border-bottom: 1px solid var(--shadow);
+  box-shadow: inset 0 1px var(--border), inset 0 -1px var(--enamelDeep);
+}
+.docked .workspaces > row.workspace { border-bottom: 0; box-shadow: inset 0 1px var(--border); }
+.workspaces > row.workspace:hover, listview.picker > row:hover { background-color: var(--surfaceHover); }
+.workspaces > row.workspace.shown, .workspaces > row.workspace.current, listview.picker > row:selected {
+  background-color: var(--glass);
+  background-size: auto;
+  background-image: repeating-linear-gradient(to bottom,
+    color-mix(in srgb, var(--shadow) 16%, transparent) 0,
+    color-mix(in srgb, var(--shadow) 16%, transparent) 1px, transparent 1px, transparent 3px);
+  box-shadow: inset 0 1px var(--glassLight), inset 0 -1px var(--glassEdge);
+}
+.workspaces > row.workspace.shown:not(.current) { background-color: var(--glassDeep); }
+.workspaces > row.workspace.current:hover, listview.picker > row:selected:hover { background-color: var(--glassRaised); }
+.workspace-row { padding: 0; }
+.workspace-row .stripe { min-width: 3px; margin: 6px 0; }
+.shown .stripe {
+  background: var(--output-accent);
+  box-shadow: 1px 0 6px color-mix(in srgb, var(--output-accent) 38%, transparent);
+}
+.workspace-row .workspace-labels { padding: 10px 13px 10px 10px; }
+.workspace-labels > * { min-height: 18px; }
+.workspace-labels .title { padding: 0; }
+.workspace-labels .title, .heading { font-weight: 700; color: var(--text); }
+.shown .title, .current .title, row:selected .title { color: var(--glassHighlight); }
+.shown .dimmed, .current .dimmed, row:selected .dimmed { color: var(--glassText); }
+.workspace-labels .detail image { -gtk-icon-size: 14px; opacity: 1; color: var(--textMuted); }
+.shown .detail image, row:selected .detail image { color: var(--glassText); }
+.status image { -gtk-icon-size: 16px; }
+.status.stopped { opacity: 1; color: var(--textSecondary); }
+.sidebar-body .elapsed {
+  min-width: 29px;
+  padding: 0 3px;
+  background: var(--canvasInset);
+  box-shadow: 0 1px var(--enamelEdge);
+}
+.sidebar-body .current .elapsed { box-shadow: 0 1px var(--glassEdge); }
+.workspace-row .digit { font-size: 20px; margin: 0 13px 0 0; color: var(--text); text-shadow: 0 1px 2px var(--shadow); }
+.workspaces > row.workspace.target { background-color: var(--surfaceHover); box-shadow: inset 3px 0 var(--info), inset 0 1px var(--border); }
+.target .title, .target .digit { color: var(--focus); }
+
+.row-menu > button { margin: 0 7px 7px 0; min-width: 29px; min-height: 27px; background: none; color: var(--glassText); }
+.row-menu > button:hover, .row-menu > button:checked {
+  color: var(--glassHighlight);
+  background: linear-gradient(var(--glassRaised), var(--glassDeep));
+  box-shadow: inset 0 0 0 1px var(--glassLight), 0 0 0 1px var(--shadow);
+}
+
+.sidebar-footer { border: 0; }
+.sidebar-footer .legend { margin: 6px; padding: 10px; border-spacing: 0; }
+.sidebar-footer .legend.notched { padding-right: 20px; }
+.legend label { font-size: 12px; color: var(--glassText); text-shadow: 0 1px var(--glassDeep); }
+.legend .shortcut { color: var(--glassHighlight); }
+.sidebar-footer .legend separator { opacity: 1; min-height: 1px; background: var(--glassEdge); }
+.grip, .grip:hover, .grip:active, .sidebar-edge .grip, .sidebar-edge .grip:hover {
+  margin: 0; padding: 0; min-width: 0; min-height: 0; background: none; box-shadow: none;
+}
+
+/* Top bar */
+
+box.bar { padding: 0 6px; background: none; color: var(--steelText); }
+.bar .links { padding: 0; border-spacing: 12px; }
+.bar .network, .bar .remote { padding: 0 3px; border-spacing: 8px; }
+.bar .network image { color: var(--signalInfo); }
+.bar .remote image { color: var(--signalSuccess); }
+.bar .link-name { font-weight: 600; color: var(--steelText); }
+.bar-button { margin: 3px 0; padding: 0; min-width: 30px; color: var(--textSecondary); }
+.bar-button image, .lamps image { -gtk-icon-size: 18px; }
+.bar-button:hover { background-color: var(--surfaceHover); }
+.bar-button:active { background-color: var(--surfacePressed); }
+.bar .inbox { color: var(--iconMuted); }
+.unread-dot { min-width: 6px; min-height: 6px; border-radius: 99px; background: var(--info); }
+.bar > * + *:not(.inbox) {
+  margin-left: 6px;
+  border-left: 1px solid color-mix(in srgb, var(--reflection) 14%, transparent);
+  padding-left: 6px;
+}
+.bar .live { color: var(--danger); }
+.bar .low { color: var(--warning); }
+.layout-code { font-size: 12px; font-weight: 700; color: var(--glassText); }
+.clock { padding: 0 7px; font-size: 15px; font-weight: bold; letter-spacing: 1px; color: var(--steelText); }
+
+.backdrop { background: var(--canvas) url("mesh.png") repeat; }
+
+/* Dialogs */
+
+dialog > dimming, dialog dimming { background: color-mix(in srgb, var(--scrim) 59%, transparent); }
+floating-sheet > sheet, bottom-sheet > sheet {
+  background:
+    linear-gradient(to right, var(--shadow) 1px, transparent 1px) right center / 7px 100% no-repeat,
+    repeating-linear-gradient(135deg, var(--enamelDeep), var(--enamelEdge) 1px, var(--enamelRaised) 2px,
+      var(--enamel) 4px) right center / 6px 100% no-repeat,
+    repeating-linear-gradient(var(--surfaceRaised), var(--surface) 1px, var(--surface) 2px,
+      var(--surfaceRaised) 4px);
+  border: 1px solid var(--enamelEdge);
+  box-shadow: 0 0 0 1px var(--shadow), 0 12px 35px color-mix(in srgb, var(--scrim) 70%, transparent);
+}
+floating-sheet > sheet, floating-sheet > outline { outline: none; }
+floating-sheet > outline { box-shadow: none; }
+sheet toolbarview, sheet toolbarview > * { background: none; box-shadow: none; }
+sheet headerbar {
+  min-height: 50px;
+  padding: 0 16px 0 10px;
+  background: linear-gradient(var(--enamelDeep), var(--enamel) 18%, var(--enamelRaised) 46%, var(--enamel) 79%, var(--enamelDeep));
+  box-shadow: inset 0 -1px var(--shadow), inset 0 -2px var(--enamelEdge);
+}
+.dialog-title {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--textStrong);
+  text-shadow: 0 2px 1px var(--shadow);
+}
+.dialog-path { font-family: "JetBrains Mono", monospace; font-size: 12px; margin-left: 10px; color: var(--textOnFill); }
+windowcontrols button.close, windowcontrols button.close > image { min-width: 28px; min-height: 28px; padding: 0; margin: 0; background: none; box-shadow: none; }
+windowcontrols button.close > image {
+  color: var(--reflection);
+  border: 1px solid var(--shadow);
+  background: linear-gradient(var(--primaryStrong), var(--primary) 65%, var(--primaryShade));
+  box-shadow: inset 1px 1px color-mix(in srgb, var(--primaryHighlight) 65%, transparent), inset -1px -1px var(--primaryDeep), 0 1px 1px var(--shadow);
+}
+windowcontrols button.close:hover > image { background: var(--primaryBright); }
+windowcontrols button.close:active > image { background: var(--primaryDeep); }
+
+.dialog-footer {
+  margin: 0 22px 16px 16px;
+  padding: 10px 14px;
+  background: var(--glass);
+  box-shadow: inset 0 1px var(--glassLight), inset 0 -1px var(--glassDeep), 0 0 0 1px var(--shadow);
+}
+.key-hints { border-spacing: 24px; }
+.key-hint { border-spacing: 12px; }
+.key-hint label { font-size: 12px; color: var(--glassText); }
+.key-hint .key { padding: 0; background: none; color: var(--glassHighlight); }
+
+button.text-button, button.suggested-action, button.destructive-action, alertdialog button, splitbutton button {
+  min-height: 20px;
+  padding: 9px 15px;
+  color: var(--text);
+  border: 1px solid var(--borderStrong);
+  background: linear-gradient(var(--surfaceTinted), var(--surfaceHigh) 48%, var(--surfaceRaised) 51%, var(--surface));
+}
+button.text-button:hover { border-color: var(--borderHover); }
+button.text-button:active { background: var(--surfacePressed); }
+button.suggested-action, .dialog-footer button {
+  padding: 6px 12px;
+  color: var(--glassDeep);
+  font-weight: 700;
+  border-color: var(--glassDeep);
+  background: linear-gradient(color-mix(in srgb, var(--reflection) 28%, transparent),
+    color-mix(in srgb, var(--reflection) 10%, transparent) 48%, transparent 52%), var(--glassLight);
+  box-shadow: inset 0 1px var(--glassHighlight), inset 0 -1px var(--glassEdge), 0 1px var(--glassDeep);
+}
+button.destructive, button.destructive-action, .destructive {
+  color: var(--textStrong);
+  background: linear-gradient(var(--primaryBright), var(--primaryStrong) 48%, var(--primary) 51%, var(--primaryShade));
+}
+button:focus:focus-visible { outline: none; border-color: var(--focus); box-shadow: 0 0 4px color-mix(in srgb, var(--accentBright) 32%, transparent); }
+
+entry, .picker-search, row.entry, row.combo {
+  background: var(--surfaceInset);
+  border: 1px solid var(--border);
+  box-shadow: inset 0 2px 3px var(--shadow), 0 1px var(--enamel);
+}
+.picker-search { min-height: 38px; margin: 16px 22px 14px 16px; padding: 0 12px; caret-color: var(--focus); }
+.picker-search:focus-within { outline: none; border-color: var(--glassLight); }
+.picker-search image { color: var(--glassText); }
+.picker-pages { margin: 0 22px 16px 16px; background: var(--surfaceInset); box-shadow: 0 0 0 1px var(--shadow); }
+listview.picker { padding: 0; }
+listview.picker > row { padding: 10px 13px; }
+listview.picker > row:selected { box-shadow: inset 3px 0 var(--info), inset 0 1px var(--glassLight), inset 0 -1px var(--glassEdge); }
+listview.picker > row .title { font-weight: 700; }
+.choice { min-height: 0; }
+.choice image { color: var(--glassText); }
+.picker-empty { color: var(--textHint); }
+.picker-page.menu .picker-pages { margin-top: 16px; }
+
+.form { padding: 16px 22px 16px 16px; border-spacing: 16px; }
+.create-status { padding: 12px 14px; color: var(--info); background: var(--surfaceInset); border: 1px solid var(--borderSubtle); }
+list.boxed-list { background: none; box-shadow: none; }
+list.boxed-list > row { margin-bottom: 8px; border: 1px solid var(--border); }
+
+.control-panel { padding: 16px 22px 16px 16px; border-spacing: 12px; }
+.control-panel .tiles { margin: -7px; }
+.control-panel .tiles > flowboxchild { padding: 7px; }
+.control-panel .tile, .control-panel .tile:checked {
+  padding: 9px;
+  color: var(--text);
+  border: 1px solid var(--shadow);
+  background: linear-gradient(var(--enamelShade), var(--surfaceHigh));
+  box-shadow: inset 1px 1px var(--enamelEdge), 0 1px var(--shadow);
+}
+.control-panel .tile:hover, .control-panel .tile:checked:hover { background: var(--surfaceHover); }
+.tile .title { font-weight: normal; }
+.control-panel .tile .detail { opacity: 1; font-size: 12px; color: var(--textSecondary); }
+.tile-icon {
+  -gtk-icon-size: 26px;
+  padding: 9px;
+  color: var(--textSecondary);
+  background: linear-gradient(var(--enamelRaised), var(--enamelShade));
+  box-shadow: inset 1px 1px var(--enamelLight), inset -1px -1px var(--enamelDeep), 0 0 0 1px var(--shadow);
+}
+.tile:checked .tile-icon {
+  color: var(--accentSurface);
+  background: linear-gradient(var(--info), var(--accentBright) 54%, var(--glassEdge));
+  box-shadow: inset 1px 1px var(--glassHighlight), inset -1px -1px var(--glass), 0 0 0 1px var(--shadow);
+}
+.control-panel .level { min-height: 42px; border-spacing: 0; background: var(--surfaceInset); border: 1px solid var(--border); }
+.level .level-icon {
+  -gtk-icon-size: 24px;
+  min-height: 42px;
+  padding: 0 14px;
+  color: var(--glassHighlight);
+  background: var(--accentMuted);
+  box-shadow: inset -1px 0 color-mix(in srgb, var(--glassDeep) 55%, transparent), inset -2px 0 color-mix(in srgb, var(--glassLight) 24%, transparent);
+}
+.level scale { padding: 0; }
+.level scale > trough { min-height: 42px; background: var(--surface); }
+.level scale > trough > highlight { background: var(--accentMuted); min-height: 42px; }
+.level scale > trough > slider { min-width: 2px; min-height: 42px; margin: 0; background: var(--info); box-shadow: none; }
+.level.muted .level-icon, .level.muted scale > trough > highlight { background: var(--accentSurface); }
+.control-panel .level.muted scale { opacity: 1; }
+.level .device > button { min-width: 112px; min-height: 42px; padding: 0 12px 0 14px; color: var(--textSecondary); background: var(--surfaceHigh); box-shadow: inset 1px 0 var(--border); }
+.level .device label { font-size: 12px; }
+
+/* Menus */
+
+popover > contents {
+  padding: 5px;
+  background: linear-gradient(var(--surfaceHigh), var(--surfaceRaised));
+  border: 1px solid var(--enamelEdge);
+  box-shadow: inset 0 1px color-mix(in srgb, var(--reflection) 12%, transparent);
+}
+popover > arrow { background: var(--surfaceHigh); border: 1px solid var(--enamelEdge); }
+popover modelbutton { min-width: 176px; padding: 7px 11px; border-left: 2px solid transparent; }
+popover modelbutton:hover, popover modelbutton:focus {
+  color: var(--glassHighlight);
+  background: linear-gradient(var(--glassRaised), var(--glass));
+  border-left-color: var(--focus);
+}
+tooltip > contents, tooltip { background: var(--surfaceRaised); color: var(--text); }
+
+/* Notification previews */
+
+.preview-stack { padding: 4px 18px 20px 20px; }
+.notice {
+  min-height: 86px;
+  padding: 0;
+  border-spacing: 0;
+  background: var(--surfaceInset) -gtk-scaled(url("notice.png"), url("notice@2x.png")) no-repeat;
+  box-shadow: 0 3px 14px color-mix(in srgb, var(--scrim) 60%, transparent);
+}
+.notice:hover { box-shadow: inset 0 0 0 1px var(--borderHover), 0 3px 14px color-mix(in srgb, var(--scrim) 70%, transparent); }
+.notice .gauge { margin: 7px 0 7px 5px; }
+.notice .gauge > trough, .notice .gauge > trough > progress { min-width: 6px; min-height: 0; margin: 0; background: none; }
+.notice .gauge > trough { min-height: 72px; }
+.notice .gauge > trough > progress {
+  background: repeating-linear-gradient(to top, var(--signalInfo), var(--info) 1px, var(--accent) 3px, var(--shadow) 3px, var(--shadow) 4px);
+}
+.notice.urgent .gauge > trough > progress {
+  background: repeating-linear-gradient(to top, var(--signalWarning), var(--warning) 1px, var(--signalWarning) 3px, var(--shadow) 3px, var(--shadow) 4px);
+}
+.notice .notice-icon { margin: 24px 0 0 21px; }
+.notice .notice-text { margin: 0 0 0 21px; }
+.notice .notice-icon + .notice-text { margin-left: 10px; }
+.notice .source, .notice-row .source { font-weight: bold; letter-spacing: .9px; color: var(--info); }
+.notice .time, .notice-row .time { color: var(--textSecondary); }
+.notice .subject { font-size: 14px; color: var(--textStrong); }
+.notice .message { font-size: 12px; color: var(--textSecondary); }
+.notice.urgent .source { color: var(--warning); }
+.notice .notice-close { min-width: 28px; min-height: 28px; margin: 6px; color: var(--accentHighlight); }
+.notice-row.unread .source { color: var(--info); }
+.notice-row.urgent .subject { color: var(--warning); }

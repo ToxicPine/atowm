@@ -1,0 +1,142 @@
+/* The shell's structure on top of libadwaita. Only use its variables and style classes here,
+   so the user's colour scheme, accent and high contrast setting apply. Themes add the rest. */
+
+window.sidebar, window.sidebar-edge, window.bar, window.previews, window.prompt { background: none; }
+
+/* Sidebar */
+
+.sidebar-body {
+  background-color: var(--sidebar-bg-color);
+  color: var(--sidebar-fg-color);
+}
+.sidebar-body .group { padding-bottom: 6px; }
+.sidebar-body .section {
+  margin: 4px 6px 0;
+  padding: 4px 10px 4px 8px;
+  min-height: 24px;
+  border-radius: 9px;
+}
+.section image.fold { -gtk-icon-size: 12px; margin-right: 6px; opacity: var(--dim-opacity); }
+.section:checked, .section:checked:hover { background-color: transparent; }
+.section:hover, .section:checked:hover { background-color: color-mix(in srgb, currentColor 7%, transparent); }
+.workspaces, .workspaces > row { background-color: transparent; }
+.workspaces { padding: 0; }
+.workspaces > row.workspace {
+  margin: 1px 6px;
+  padding: 0;
+  border-radius: 9px;
+  min-height: 0;
+}
+.workspaces > row.workspace:hover { background-color: color-mix(in srgb, currentColor 7%, transparent); }
+.workspaces > row.workspace.shown { background-color: color-mix(in srgb, currentColor 5%, transparent); }
+.workspaces > row.workspace.current { background-color: color-mix(in srgb, currentColor 10%, transparent); }
+.workspaces > row.workspace.current:hover { background-color: color-mix(in srgb, currentColor 13%, transparent); }
+.workspaces > row.workspace:active { background-color: color-mix(in srgb, currentColor 16%, transparent); }
+.workspaces > row.workspace.target { box-shadow: inset 0 0 0 2px var(--accent-color); }
+.workspace-row { padding: 8px 10px 8px 12px; }
+.workspace-row .stripe {
+  min-width: 3px;
+  margin: 0 7px 0 -8px;
+  border-radius: 99px;
+  background-color: transparent;
+}
+.several-outputs .shown .stripe { background-color: var(--output-accent); }
+.workspace-row .digit { min-width: 22px; margin-left: 8px; color: var(--accent-color); }
+
+/* The menu button replaces nothing, so it only appears where the pointer already is. */
+.row-menu { opacity: 0; }
+.workspace:hover .row-menu, .row-menu:checked { opacity: 1; }
+.row-menu > button { min-width: 24px; min-height: 24px; padding: 0; margin: 0 -4px -2px 0; border-radius: 6px; }
+
+.workspace-labels .metadata, .notice-text .metadata, .notice-row .metadata { border-spacing: 6px; }
+.workspace-labels .title { padding: 1px 0; }
+.workspace-labels .detail { border-spacing: 4px; }
+.workspace-labels .detail image { -gtk-icon-size: 12px; opacity: var(--dim-opacity); }
+.status { border-spacing: 5px; }
+.status.running { color: var(--accent-color); }
+.status.attention { color: var(--warning-color); }
+.status.complete { color: var(--success-color); }
+.status.failed { color: var(--error-color); }
+.status.stopped { opacity: var(--dim-opacity); }
+
+.sidebar-footer { border-top: 1px solid var(--sidebar-border-color); }
+.sidebar-footer .legend { padding: 10px 14px; border-spacing: 5px; }
+.sidebar-footer .legend.notched { padding-right: 48px; }
+.sidebar-footer .legend separator { opacity: 0; }
+.grip { margin: 6px; }
+.sidebar-edge .grip {
+  background-color: var(--sidebar-bg-color);
+  color: var(--sidebar-fg-color);
+  box-shadow: 0 0 0 1px var(--sidebar-border-color);
+}
+.sidebar-edge .grip:hover { background-color: color-mix(in srgb, var(--sidebar-bg-color), currentColor 10%); }
+
+/* Top bar */
+
+box.bar { background-color: var(--sidebar-bg-color); color: var(--sidebar-fg-color); padding: 0 6px; }
+.bar-section { border-spacing: 6px; }
+.links { padding-left: 8px; border-spacing: 16px; }
+.bar-button { margin: 4px 1px; padding: 0 8px; min-height: 0; min-width: 16px; }
+.bar-button box { border-spacing: 6px; }
+.lamps { border-spacing: 0; }
+.lamps > image { padding: 0 8px; }
+.bar .live { color: var(--error-color); }
+.bar .low { color: var(--error-color); }
+.unread-dot {
+  min-width: 7px;
+  min-height: 7px;
+  margin: -1px -2px 0 0;
+  border-radius: 99px;
+  background-color: var(--accent-color);
+}
+.clock { padding: 0 8px; }
+.bar.compact .links { border-spacing: 8px; padding-left: 4px; }
+.bar.compact .bar-button { padding: 0 6px; }
+
+/* Dialogs */
+
+.dialog-footer { padding: 6px 12px 12px; }
+.dialog-footer button { margin-left: 12px; }
+.key-hints { border-spacing: 16px; }
+.key-hint { border-spacing: 6px; }
+.key-hint .key {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+.picker-search { margin: 0 12px 6px; }
+listview.picker { background-color: transparent; padding: 0 6px 6px; }
+listview.picker > row { padding: 8px 10px; margin: 1px 6px; }
+.choice { border-spacing: 12px; min-height: 32px; }
+.picker-empty { padding: 32px 24px; }
+.notice-actions { border-spacing: 6px; margin-top: 6px; }
+.notice-row.unread .source { color: var(--accent-color); }
+.notice-row.urgent .subject { color: var(--error-color); }
+.form { padding: 6px 12px 12px; border-spacing: 12px; }
+.create-status { padding: 0 12px; }
+
+.control-panel { padding: 0 12px 6px; border-spacing: 6px; }
+.control-panel .tiles { margin: 0 -6px 6px; }
+.control-panel .tiles > flowboxchild { padding: 6px; background: none; }
+.control-panel .tile { padding: 9px 18px; min-height: 36px; border-radius: 99px; }
+.control-panel .tile > box { border-spacing: 12px; }
+.control-panel .tile .detail { opacity: 0.8; }
+.control-panel .tile:checked { background-color: var(--accent-bg-color); color: var(--accent-fg-color); }
+.control-panel .tile:checked:hover { background-color: color-mix(in srgb, var(--accent-bg-color), currentColor 10%); }
+.control-panel .level { border-spacing: 6px; min-height: 42px; }
+.control-panel .level.muted scale { opacity: var(--dim-opacity); }
+
+/* Notification previews */
+
+.preview-stack { padding: 12px; border-spacing: 8px; }
+.notice {
+  padding: 10px 8px 12px 14px;
+  border-spacing: 12px;
+  border-radius: 15px;
+  background-color: var(--popover-bg-color);
+  color: var(--popover-fg-color);
+  box-shadow: 0 0 0 1px var(--popover-shade-color), 0 2px 8px var(--shade-color);
+}
+.notice-text { border-spacing: 2px; }
+.notice .notice-close { min-width: 24px; min-height: 24px; padding: 0; }
+.notice.urgent .source { color: var(--error-color); }
