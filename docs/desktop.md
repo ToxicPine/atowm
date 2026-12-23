@@ -41,7 +41,7 @@ For **New worktree**, focus **Base branch** and start typing any part of a name,
 
 Press **F5** to refresh remote branch names. If the project has several remotes, choose one beside the search field first. You can keep searching while Git responds. If the highlighted branch disappears, the search text stays in place. Choose another result to continue.
 
-**Enter** selects the highlighted branch and restores the checkout preview. **Esc** keeps the previous base and cancels any refresh. **Alt+↓** and **Alt+↑** open and close the list. **Tab** and **Shift+Tab** move between fields without accepting a highlighted branch.
+**Enter** selects the highlighted branch and restores the checkout preview. Click **Create** to create the workspace directly from the highlighted branch. **Esc** keeps the previous base and cancels any refresh. **Alt+↓** and **Alt+↑** open and close the list. **Tab** and **Shift+Tab** move between fields without accepting a highlighted branch.
 
 Hold **Ctrl** to see the shortcut for creating directly. **Ctrl+Enter** uses the highlighted result while the list is open and the saved settings elsewhere. **Enter** in the name field also creates the workspace. From the form, click the folder in the title bar or press **Esc** to return to your project search. **×** closes the dialog.
 

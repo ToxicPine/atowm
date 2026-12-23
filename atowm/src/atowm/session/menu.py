@@ -64,7 +64,9 @@ class SessionMenu(Overlay):
         footer.add(KeyHints(("Esc", "Close")))
         self.menu.add(footer)
 
-        self.review = self.confirmation("", ("Unsaved work may be lost.",), "", self.accept, self.back)
+        self.review = self.confirmation(
+            "", ("Unsaved work may be lost.",), "Confirm", self.accept, self.back
+        )
         self.stack.add(self.review)
         self.window.connect("set-focus", lambda _, focus: self.update_hints(focus))
         self.rows.connect("row-selected", lambda *_: self.update_hints(self.window.get_focus()))
@@ -147,7 +149,6 @@ class SessionMenu(Overlay):
             return
         self.pending = action
         self.question.set_text(f"{action.value} and close all apps?")
-        self.confirm.set_label(action.value)
         self.stack.set_visible_child(self.review)
         self.cancel.grab_focus()
         self.close.set_tooltip_text("Close")

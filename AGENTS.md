@@ -43,6 +43,8 @@
   Keep the same line spacing in stacked labels and wrapped text.
 - Match borders, bevels, shadows and transitions across hover, focus, pressed,
   selected and disabled states.
+- Keep action button labels fixed. Show progress and errors separately, and
+  use a toggle for on/off state. Reserve action footers for shortcuts and buttons.
 - Keep keyboard navigation, focus, shortcut hints, dismissal, scrolling and
   pagination consistent across dialogs and lists.
 - Check the running desktop at narrow widths and fractional scales. Resize

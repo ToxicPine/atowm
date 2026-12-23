@@ -156,6 +156,7 @@ def exercise_clipboard() -> None:
     assert detail.get_children()[0].get_allocated_height() == 4 * 22
     keys("-k", "Tab", "-k", "Tab", "-k", "Return")
     assert dialog.chosen.clip.pinned
+    assert dialog.chosen.toggle.get_label() == "Pin" and dialog.chosen.toggle.get_active()
     with held_modifier("ctrl"):
         pump(lambda: "Ctrl+P" in dialog.hints.get_text(), "Pin shortcut stayed hidden")
         assert "Unpin" in dialog.hints.get_text() and "Scroll" in dialog.hints.get_text()
@@ -3815,7 +3816,7 @@ def exercise_keyboard() -> None:
     assert form.window.get_focus() is form.selector.entry
     assert form.selector.options[0] is None
     go = form.selector.go
-    assert go.get_label() == "Open" and form.submit.get_label() == "Create"
+    assert go.get_label() == "Continue" and form.submit.get_label() == "Create"
     assert background(go) == go.get_style_context().lookup_color("glassLight")[1]
     # An exact match jumps ahead of another retained row, including when
     # the exact match itself was selected before filtering.
@@ -3826,6 +3827,7 @@ def exercise_keyboard() -> None:
     selector.entry.set_text("app")
     assert selector.rows.get_selected_row() is selector.rows.get_row_at_index(0)
     assert selector.index == 0 and selector.selected_path() == "/projects/app"
+    assert go.get_label() == "Continue"
     del selector.projects[-2:]
     selector.entry.set_text("")
     form.selector.projects.extend(f"/project/{n}" for n in range(20))
@@ -3901,6 +3903,7 @@ def exercise_keyboard() -> None:
     pump(lambda: form.base_button.get_style_context().has_class("current-field"), "Shift+Tab lost focus")
     send_key(form.window, Gdk.KEY_Return, presses=2)
     assert form.editing and form.window.get_focus() is form.editing.entry
+    assert form.submit.get_label() == "Create"
     keys("-M", "alt", "-k", "Up", "-m", "alt")
     assert not form.editing and form.window.get_focus() is form.base_button
     keys("-k", "Down")
@@ -3908,7 +3911,12 @@ def exercise_keyboard() -> None:
     keys("-M", "shift", "-k", "Tab", "-m", "shift")
     assert not form.editing and form.mode.get_style_context().has_class("current-field")
     assert form.base == "refs/heads/main"
-    keys("-k", "Tab")
+    form.show_branches()
+    with patch.object(form, "launch") as launch:
+        form.submit.clicked()
+        launch.assert_called_once()
+        assert launch.call_args.kwargs["choice"] == "refs/heads/main"
+    assert not form.editing and form.window.get_focus() == form.base_button
     plan = form.status.get_text(), form.detail.get_text()
     release = Event()
 
@@ -4004,7 +4012,7 @@ def exercise_keyboard() -> None:
         try:
             keys("-k", "F5", "-k", "F5")
             pump(lambda: read.called, "Remote branch lookup did not start")
-            assert read.call_count == 1 and "Refreshing…" in remote.hint.get_text()
+            assert read.call_count == 1 and picker.position.get_text() == "Refreshing…"
             keys("-k", "Escape")
             assert not picker.request and remote.window.get_focus() is remote.base_button
             assert remote.base == "refs/heads/main"

@@ -114,6 +114,7 @@ class Controls(Overlay):
         fields.add(levels)
         target = Layer.get_monitor(self.window)
         self.light = Levels(self, audio=False)
+        self.light.picker.set_tooltip_text("Selection lasts until the panel closes.")
         self.audio = Levels(self, audio=True)
         self.brightness = self.light.slider
         self.volume = self.audio.slider
@@ -189,8 +190,6 @@ class Controls(Overlay):
         if page and focus and focus.is_ancestor(page.listing):
             hints.append(("↑↓", "Device"))
         hints.append(("Tab", "Move"))
-        if page == self.light:
-            hints.append(("", "Selection lasts until the panel closes."))
         self.hint.set_hints(*hints)
 
     def tab_order(self) -> Iterable[Gtk.Widget | None]:
