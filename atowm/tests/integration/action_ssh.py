@@ -1,4 +1,4 @@
-"""Loop back SSH into a separate home, dropping one request and one reply."""
+"""Loop back SSH into a separate home with one-shot delivery failures."""
 
 import json
 import os
@@ -18,9 +18,11 @@ if command == "atowm-action-host":
     op = json.loads(data)["op"]
     with (guest / "requests").open("ab") as log:
         log.write(data + b"\n")
-    if op == "prepare" and (guest / "drop-request").exists():
-        (guest / "drop-request").unlink()
-        sys.exit(255)
+    if op == "prepare":
+        for fault, status in (("drop-request", 255), ("no-helper", 127)):
+            if (guest / fault).exists():
+                (guest / fault).unlink()
+                sys.exit(status)
     reply = subprocess.check_output([command], input=data)
     if op == "prepare" and (guest / "drop-reply").exists():
         assert json.loads(reply)["status"] == "ok", reply

@@ -162,7 +162,10 @@ class Terminal(unittest.TestCase):
             )
         self.assertEqual([c.args[0]["op"] for c in report.call_args_list], ["lock", "attention"])
         self.assertIn("atlas", report.call_args_list[-1].args[0]["value"])
-        self.assertEqual(sum("for encoded" in c.args[0][-1] for c in ssh.call_args_list), 1)
+        _, first, second, third = ssh.call_args_list
+        self.assertIn(SAVED_COMMAND, first.args[0][-1])
+        for reconnect in (second, third):
+            self.assertNotIn(SAVED_COMMAND, reconnect.args[0][-1])
 
     def test_automatic_retry_warns_once_when_the_first_login_was_offline(self) -> None:
         with (
@@ -199,7 +202,7 @@ class Terminal(unittest.TestCase):
             report.call_args.args[0], dict(op="attention", value="Check the terminal on atlas.")
         )
         for attempt in ssh.call_args_list[1:3]:
-            self.assertIn("for encoded", attempt.args[0][-1])
+            self.assertIn(SAVED_COMMAND, attempt.args[0][-1])
         self.assertEqual(choose.call_args_list, [call(("R", "Try folder again"), PLAIN)] * 2)
         self.assertIn("Directory not found · /weather", output.getvalue())
         self.assertIn("Directory access denied · /weather", output.getvalue())

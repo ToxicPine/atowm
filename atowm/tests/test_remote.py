@@ -31,11 +31,12 @@ class Remote(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             state = Catalogue(Path(folder))
             task = Task("saved", "lab", uri, str(Path.home()), ["kitty"])
-            state.add(task, project=task.project)
-            restored = Catalogue(Path(folder)).tasks[0]
+            state.add(task, project=task.project, remember=True)
+            saved = Catalogue(Path(folder))
+            restored = saved.tasks[0]
             self.assertEqual(restored.remote, target)
             self.assertFalse(restored.is_home)
-            self.assertEqual(Launch.from_task(restored).recreate().remote, target)
+            self.assertEqual(saved.history[0].recreate().remote, target)
             self.assertIsNone(state.new_home().remote)
 
     def test_remote_history_never_falls_back_to_local_execution(self) -> None:
