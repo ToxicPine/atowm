@@ -106,7 +106,9 @@ class Branch(Detail):
 class WorkspaceRow(TextLines):
     """Project and status share a baseline. Only extra details extend the row."""
 
-    def __init__(self, project: str, title: str, ssh: Connections, *, live: bool = True) -> None:
+    def __init__(
+        self, project: str, title: str, ssh: Connections, *, attention: str = "", live: bool = True
+    ) -> None:
         super().__init__("workspaceRow")
         self.metadata = box(spacing=8)
         remote = remote_project(project)
@@ -122,6 +124,9 @@ class WorkspaceRow(TextLines):
         self.title = label(title, "taskTitle", 42)
         self.headline.pack_start(self.title, True, True, 0)
         self.add(self.headline)
+        # What it is about comes first, then where it is.
+        if attention:
+            self.add(label(attention, "request", 32))
         if remote:
             self.add(Device(remote, ssh, live=live))
 
@@ -221,11 +226,9 @@ class Activity:
         return row
 
     def content(self, task: Task, *, live: bool = True) -> WorkspaceRow:
-        row = WorkspaceRow(task.project, task.title, self.ssh, live=live)
+        row = WorkspaceRow(task.project, task.title, self.ssh, attention=task.attention, live=live)
         if task.attention or task.working or task.outcome:
             row.metadata.add(self.status(task))
         if not task.remote:
             row.add(self.branch(task.cwd, live=live))
-        if task.attention:
-            row.add(label(task.attention, "request", 32))
         return row
