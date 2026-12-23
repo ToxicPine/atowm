@@ -201,26 +201,46 @@ fn failed(shell: &Shell, item: &Item, reason: &str) {
     shell.send(Msg::Problem(title, reason.to_owned()));
 }
 
+/// Whether the pointer is over a button. An open menu takes the pointer, so GTK doesn't mark the button.
+fn pointed(button: &gtk::Button) -> bool {
+    let inside = || {
+        let native = button.native()?;
+        let pointer = button.display().default_seat()?.pointer()?;
+        let (x, y, _) = native.surface()?.device_position(&pointer)?;
+        let (left, top) = native.surface_transform();
+        let point = gtk::graphene::Point::new((x - left) as f32, (y - top) as f32);
+        let point = native.upcast_ref::<gtk::Widget>().compute_point(button, &point)?;
+        Some(button.contains(point.x().into(), point.y().into()))
+    };
+    inside().unwrap_or(false)
+}
+
 /// Open the application's menu below its button. `secondary` is a right click.
 fn open(shell: &Shell, item: &Rc<Item>, button: &gtk::Button, secondary: bool) {
     let Some(menu) = item.menu() else {
         let act = if secondary { Item::context_menu } else { Item::activate };
         return act(item, position(button), super::activation_token());
     };
+    if let Some(loading) = button.last_child().and_downcast::<gtk::PopoverMenu>() {
+        // A second click that was faster than the menu.
+        return loading.emit_by_name::<()>("closed", &[]);
+    }
     let popover = gtk::PopoverMenu::from_model(gio::MenuModel::NONE);
     popover.set_parent(button);
     let actions = gio::SimpleActionGroup::new();
     popover.insert_action_group("tray", Some(&actions));
     button.set_state_flags(gtk::StateFlags::CHECKED, false);
-    let opened = Rc::new(Cell::new(None::<std::time::Instant>));
+    let clicked = std::time::Instant::now();
+    let (opened, useless) = (Cell::new(false), Rc::new(Cell::new(false)));
     let watch = {
         let (shell, item, button) = (shell.clone(), Rc::clone(item), button.downgrade());
-        let (popover, owner, opened) = (popover.downgrade(), Rc::downgrade(&menu), Rc::clone(&opened));
+        let (popover, owner, useless) = (popover.downgrade(), Rc::downgrade(&menu), Rc::clone(&useless));
         let last = RefCell::new(None);
         menu.rows.subscribe(move |rows| {
             let (Some(popover), Some(menu)) = (popover.upgrade(), owner.upgrade()) else { return };
             let rows = match rows {
-                Reading::Ready(rows) if rows.is_empty() && opened.get().is_none() => {
+                Reading::Ready(rows) if rows.is_empty() && !opened.get() => {
+                    useless.set(true);
                     // Some applications export a menu without anything in it.
                     if let Some(button) = button.upgrade().filter(|_| !secondary) {
                         item.activate(position(&button), super::activation_token());
@@ -229,6 +249,7 @@ fn open(shell: &Shell, item: &Rc<Item>, button: &gtk::Button, secondary: bool) {
                 }
                 Reading::Ready(rows) => rows,
                 Reading::Failed(reason) => {
+                    useless.set(true);
                     failed(&shell, &item, reason);
                     return popover.emit_by_name::<()>("closed", &[]);
                 }
@@ -240,8 +261,7 @@ fn open(shell: &Shell, item: &Rc<Item>, button: &gtk::Button, secondary: bool) {
                 popover.set_menu_model(Some(&model(rows)));
                 *last.borrow_mut() = Some(shape);
             }
-            if opened.get().is_none() {
-                opened.set(Some(std::time::Instant::now()));
+            if !opened.replace(true) {
                 // Many applications only fill a submenu after they hear that it opens.
                 for row in rows.iter().filter(|row| row.submenu.as_ref().is_some_and(Vec::is_empty)) {
                     menu.open_submenu(row.id);
@@ -256,11 +276,11 @@ fn open(shell: &Shell, item: &Rc<Item>, button: &gtk::Button, secondary: bool) {
         let Some(state) = state.take() else { return };
         let Some(button) = owner.upgrade() else { return };
         button.unset_state_flags(gtk::StateFlags::CHECKED);
-        // The second click of a double click lands outside the menu and closes it.
+        // The second click of a double click closes the menu.
         let interval = button.settings().gtk_double_click_time().unsigned_abs();
-        let doubled = opened.get().is_some_and(|at| at.elapsed().as_millis() < interval.into());
+        let doubled = !useless.get() && clicked.elapsed().as_millis() < interval.into();
         let only_menu = item.look.with(|look| look.as_ref().is_some_and(|look| look.only_menu));
-        if doubled && !secondary && !only_menu && button.state_flags().contains(gtk::StateFlags::PRELIGHT) {
+        if doubled && !secondary && !only_menu && pointed(&button) {
             item.activate(position(&button), super::activation_token());
         }
         let popover = popover.clone();
