@@ -1,0 +1,724 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body>
+<style>
+#ta-prototype {
+  --ta-steelDeep: #191a20;
+  --ta-steelShade: #27292f;
+  --ta-steel: #3b3d44;
+  --ta-steelLight: #46474e;
+  --ta-steelEdge: #5b5d65;
+  --ta-steelSecondary: #c8cad3;
+  --ta-steelText: #f1f2f4;
+  --ta-enamelDeep: #280b11;
+  --ta-enamelShade: #3c151d;
+  --ta-enamel: #531f2a;
+  --ta-enamelRaised: #722e3c;
+  --ta-enamelEdge: #9e4a5a;
+  --ta-enamelLight: #b86271;
+  --ta-glassDeep: #07292e;
+  --ta-glass: #155159;
+  --ta-glassRaised: #1a5d65;
+  --ta-glassEdge: #3e8089;
+  --ta-glassLight: #70b1bb;
+  --ta-glassText: #a4e4ee;
+  --ta-glassHighlight: #f0fbfc;
+  --ta-canvasInset: #141014;
+  --ta-canvas: #191419;
+  --ta-canvasRaised: #1e191e;
+  --ta-canvasHigh: #231d23;
+  --ta-surfaceInset: #17080e;
+  --ta-surface: #1d0b12;
+  --ta-surfaceRaised: #230f17;
+  --ta-surfaceHigh: #2f1620;
+  --ta-surfaceTinted: #451622;
+  --ta-surfaceHover: #451622;
+  --ta-surfacePressed: #642434;
+  --ta-selection: #82182d;
+  --ta-selectionMuted: #541d2b;
+  --ta-textStrong: #fff6f6;
+  --ta-text: #ffeded;
+  --ta-textSecondary: #ebd0d1;
+  --ta-textMuted: #ddb0b7;
+  --ta-textSubtle: #cd929c;
+  --ta-textHint: #70b1bb;
+  --ta-textOnFill: #f5e7e9;
+  --ta-textOnFillMuted: #ebcfd3;
+  --ta-iconMuted: #afb1b9;
+  --ta-divider: #3c1e2a;
+  --ta-borderSubtle: #541d2b;
+  --ta-border: #642434;
+  --ta-borderStrong: #742b3d;
+  --ta-borderActive: #932035;
+  --ta-borderEmphasis: #ae3b4b;
+  --ta-borderHover: #f37984;
+  --ta-focus: #93f8fe;
+  --ta-primaryShadow: #2f040b;
+  --ta-primaryDeep: #460814;
+  --ta-primaryShade: #5f0f1e;
+  --ta-primary: #82182d;
+  --ta-primaryStrong: #932035;
+  --ta-primaryBright: #ae3b4b;
+  --ta-primaryHighlight: #ff9ea4;
+  --ta-accentSurface: #032526;
+  --ta-accentMuted: #0c5255;
+  --ta-accent: #198489;
+  --ta-accentBright: #5dc3c9;
+  --ta-accentHighlight: #cdfcff;
+  --ta-info: #8df1f7;
+  --ta-success: #ace8c0;
+  --ta-warning: #fecd9e;
+  --ta-danger: #ffb3b7;
+  --ta-signalInfo: #00caca;
+  --ta-signalSuccess: #8ee0ab;
+  --ta-signalRetry: #e5a059;
+  --ta-signalWarning: #e6a324;
+  --ta-signalDanger: #f37984;
+  --ta-shadow: #0c0306;
+  --ta-scrim: #000000;
+  --ta-reflection: #ffffff;
+}
+</style>
+<style>
+#ta-prototype { font: 14px/1.45 var(--font-sans, sans-serif); color: var(--foreground); }
+#ta-prototype *, #ta-prototype *::before, #ta-prototype *::after { box-sizing: border-box; }
+#ta-prototype [hidden] { display: none !important; }
+#ta-prototype .lab { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; margin-bottom: 12px; }
+#ta-prototype .lab label { display: grid; gap: 5px; flex: 1 1 200px; min-width: 0; }
+#ta-prototype .lab select { max-width: 100%; }
+#ta-prototype .lab-select { font: inherit; padding: 7px 9px; background: var(--secondary); color: var(--secondary-foreground); border: 1px solid var(--border); border-radius: var(--radius,5px); min-width: 0; }
+#ta-prototype .lab-button { font: inherit; padding: 6px 10px; background: var(--secondary); color: var(--secondary-foreground); border: 1px solid var(--border); border-radius: var(--radius,5px); cursor: pointer; }
+#ta-prototype .lab-button:hover { background: var(--accent); color: var(--accent-foreground); }
+#ta-prototype .lab-button.main { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+#ta-prototype .lab-buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+#ta-prototype .route { display: flex; gap: 5px; flex-wrap: wrap; margin: 0 0 12px; font-size: 12px; }
+#ta-prototype .route span { padding: 4px 8px; border-radius: var(--radius, 5px); background: var(--secondary); color: var(--secondary-foreground); }
+#ta-prototype .route .now { background: var(--primary); color: var(--primary-foreground); }
+#ta-prototype .route .past::before { content: '✓ '; }
+#ta-prototype .lab-note { margin: 10px 0; font-size: 12px; color: var(--muted-foreground); }
+#ta-prototype .inspection { margin-top: 12px; }
+#ta-prototype .inspection summary { cursor: pointer; font-size: 13px; }
+#ta-prototype .inspection dl { display: grid; grid-template-columns: 130px 1fr; gap: 7px 12px; margin: 12px 0; font-size: 12px; }
+#ta-prototype .inspection dt { color: var(--muted-foreground); }
+#ta-prototype .inspection dd { margin: 0; overflow-wrap: anywhere; }
+#ta-prototype .coverage { display: grid; gap: 5px; margin-top: 10px; }
+#ta-prototype .coverage button { text-align: left; white-space: normal; }
+#ta-prototype .desktop { color-scheme: dark; position: relative; background: var(--ta-canvas); color: var(--ta-text); border: 1px solid var(--ta-border); font: 13px/1.5 'Trebuchet MS', sans-serif; min-height: 650px; isolation: isolate; }
+#ta-prototype .desktop button, #ta-prototype .desktop select, #ta-prototype .desktop input, #ta-prototype .desktop textarea { font: inherit; color: inherit; border-radius: 0; }
+#ta-prototype .desktop button, #ta-prototype .desktop select { cursor: pointer; }
+#ta-prototype .desktop button:focus-visible, #ta-prototype .desktop select:focus-visible, #ta-prototype .desktop input:focus-visible, #ta-prototype .desktop textarea:focus-visible { outline: 2px solid var(--ta-focus); outline-offset: 2px; }
+#ta-prototype .desktop button:disabled { cursor: default; opacity: .5; }
+#ta-prototype .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: linear-gradient(var(--ta-enamelRaised),var(--ta-enamelDeep)); min-height: 32px; padding: 5px 10px; border-bottom: 1px solid var(--ta-enamelEdge); font-size: 11px; }
+#ta-prototype .bar-left, #ta-prototype .bar-right { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+#ta-prototype .bare { padding: 2px 5px; color: var(--ta-text); background: transparent; border: 1px solid transparent; }
+#ta-prototype .bare:hover { background: var(--ta-surfaceHover); border-color: var(--ta-border); }
+#ta-prototype .desktop-content { display: grid; grid-template-columns: 160px minmax(0,1fr); min-height: 616px; }
+#ta-prototype .sidebar { padding: 12px 8px; border-right: 1px solid var(--ta-border); background: var(--ta-surface); }
+#ta-prototype .sidebar-label { font-size: 10px; letter-spacing: 1.2px; color: var(--ta-textMuted); margin: 6px 7px; }
+#ta-prototype .workspace { width: 100%; text-align: left; background: transparent; border: 1px solid transparent; padding: 9px 8px; margin-bottom: 5px; overflow-wrap: anywhere; }
+#ta-prototype .workspace.selected { background: var(--ta-selectionMuted); border-color: var(--ta-borderEmphasis); box-shadow: inset 3px 0 var(--ta-info); }
+#ta-prototype .workspace small { display: block; color: var(--ta-textSecondary); font-size: 11px; }
+#ta-prototype .desk { min-width: 0; padding: 20px 18px; background: radial-gradient(ellipse at 50% 0%,var(--ta-surfaceTinted),var(--ta-canvas) 65%); }
+#ta-prototype .desktop-home { padding: 35px 12px; color: var(--ta-textSecondary); text-align: center; }
+#ta-prototype .desktop-home strong { font-size: 18px; font-weight: 500; display: block; margin-bottom: 7px; color: var(--ta-text); }
+#ta-prototype .desk-action { margin-top: 20px; display: inline-grid; gap: 3px; padding: 11px 18px; background: linear-gradient(var(--ta-glassRaised),var(--ta-glass)); border: 1px solid var(--ta-glassLight); box-shadow: inset 0 1px var(--ta-glassEdge),0 2px 0 var(--ta-shadow); }
+#ta-prototype .desk-action small { font: 11px monospace; color: var(--ta-glassText); }
+#ta-prototype .dialog { width: 100%; max-width: 640px; margin: 16px auto; border: 1px solid var(--ta-enamelEdge); box-shadow: 0 0 0 1px var(--ta-shadow),0 12px 30px color-mix(in srgb,var(--ta-scrim) 70%,transparent); background: var(--ta-surface); }
+#ta-prototype .title { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; min-height: 48px; background: linear-gradient(var(--ta-enamelDeep),var(--ta-enamelRaised) 46%,var(--ta-enamelDeep)); border-bottom: 1px solid var(--ta-enamelEdge); text-transform: uppercase; letter-spacing: 1px; color: var(--ta-textStrong); }
+#ta-prototype .title strong { font-size: 15px; }
+#ta-prototype .close { min-width: 28px; min-height: 28px; border: 1px solid var(--ta-shadow); background: linear-gradient(var(--ta-primaryStrong),var(--ta-primaryShade)); box-shadow: inset 1px 1px var(--ta-primaryHighlight); font-size: 19px !important; line-height: 1; }
+#ta-prototype .fields { padding: 16px; display: grid; gap: 12px; }
+#ta-prototype .field { display: grid; gap: 6px; min-width: 0; }
+#ta-prototype .field > span { font-size: 10px; text-transform: uppercase; letter-spacing: 1px; font-weight: bold; }
+#ta-prototype .target-row { display: flex; gap: 8px; }
+#ta-prototype .target-row select { flex: 1; min-width: 0; }
+#ta-prototype .desktop select, #ta-prototype .desktop input { width: 100%; padding: 8px 10px; min-height: 35px; background: var(--ta-surfaceInset); border: 1px solid var(--ta-border); }
+#ta-prototype .desktop textarea { width: 100%; min-height: 95px; resize: vertical; padding: 10px 12px; background: var(--ta-surfaceInset); border: 1px solid var(--ta-border); line-height: 1.5; }
+#ta-prototype .desktop textarea::placeholder { color: var(--ta-textHint); }
+#ta-prototype .editor-wrap { display: grid; position: relative; }
+#ta-prototype .dialog > .fields + .fields { padding-top: 0; }
+#ta-prototype .ghost-overlay { position: absolute; top: 10px; left: 12px; right: 12px; color: transparent; pointer-events: none; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+#ta-prototype .ghost-overlay span { color: var(--ta-textHint); }
+#ta-prototype .ghost { padding: 0 12px 6px; margin-top: -3px; color: var(--ta-textHint); font-size: 12px; background: var(--ta-surfaceInset); border: 1px solid var(--ta-border); border-top: 0; }
+#ta-prototype .ghost kbd { margin-left: 8px; font-size: 10px; color: var(--ta-textSecondary); }
+#ta-prototype .suggestions { display: grid; border: 1px solid var(--ta-border); background: var(--ta-surfaceInset); }
+#ta-prototype .suggestion { display: flex; gap: 12px; text-align: left; padding: 8px 10px; border: 0; border-bottom: 1px solid var(--ta-divider); background: transparent; }
+#ta-prototype .suggestion[aria-selected=true] { background: var(--ta-glass); color: var(--ta-glassHighlight); }
+#ta-prototype .suggestion span:first-child { min-width: 100px; font-weight: bold; }
+#ta-prototype .suggestion span:last-child { color: var(--ta-textSecondary); }
+#ta-prototype .summary { text-align: left; width: calc(100% - 32px); margin: 0 16px 16px; padding: 12px 14px; border: 1px solid var(--ta-borderSubtle); background: var(--ta-surfaceInset); display: grid; gap: 3px; }
+#ta-prototype button.summary:hover { border-color: var(--ta-glassLight); }
+#ta-prototype .summary strong { color: var(--ta-info); font-size: 13px; }
+#ta-prototype .summary code { color: var(--ta-textSecondary); font: 11px/1.6 monospace; overflow-wrap: anywhere; }
+#ta-prototype .summary .machine-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#ta-prototype .summary .change { font-size: 11px; color: var(--ta-glassText); font-weight: normal; }
+#ta-prototype .feedback { display: grid; gap: 7px; border-left: 3px solid var(--ta-signalRetry); padding: 10px 12px; margin: 0 16px 16px; background: var(--ta-surfaceInset); }
+#ta-prototype .feedback.error { border-color: var(--ta-signalDanger); }
+#ta-prototype .feedback strong { color: var(--ta-warning); font-size: 13px; }
+#ta-prototype .feedback.error strong { color: var(--ta-danger); }
+#ta-prototype .feedback p { margin: 0; color: var(--ta-textSecondary); font-size: 12px; overflow-wrap: anywhere; }
+#ta-prototype .feedback code { font: 11px/1.5 monospace; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ta-info); }
+#ta-prototype .feedback-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+#ta-prototype .secondary { padding: 5px 10px; background: var(--ta-glass); border: 1px solid var(--ta-glassEdge); color: var(--ta-glassHighlight) !important; }
+#ta-prototype .secondary:hover { background: var(--ta-glassRaised); }
+#ta-prototype .footer { display: flex; justify-content: space-between; gap: 10px; align-items: center; margin: 0 16px 16px; padding: 10px 12px; background: var(--ta-glass); box-shadow: inset 0 1px var(--ta-glassLight),inset 0 -1px var(--ta-glassDeep); }
+#ta-prototype .keys { font: 10px/1.8 monospace; color: var(--ta-glassText); display: flex; flex-wrap: wrap; gap: 5px 13px; }
+#ta-prototype .primary { flex-shrink: 0; padding: 6px 12px; background: linear-gradient(var(--ta-glassText),var(--ta-glassLight)); color: var(--ta-glassDeep) !important; font-weight: bold !important; border: 1px solid var(--ta-glassDeep); box-shadow: inset 0 1px var(--ta-glassHighlight),0 1px var(--ta-glassDeep); }
+#ta-prototype .primary:hover { background: var(--ta-accentHighlight); }
+#ta-prototype .notice { max-width: 640px; margin: 12px auto; background: var(--ta-surfaceInset); border: 1px solid var(--ta-border); border-left: 3px solid var(--ta-signalWarning); padding: 12px 14px; display: grid; gap: 7px; }
+#ta-prototype .notice strong { font-size: 13px; }
+#ta-prototype .notice p { font-size: 12px; margin: 0; color: var(--ta-textSecondary); overflow-wrap: anywhere; }
+#ta-prototype .notice code { white-space: pre-wrap; font: 11px monospace; color: var(--ta-info); overflow-wrap: anywhere; }
+#ta-prototype .window { max-width: 640px; margin: 16px auto; border: 1px solid var(--ta-enamelEdge); background: var(--ta-surfaceInset); }
+#ta-prototype .terminal { padding: 16px; font: 12px/1.7 monospace; min-height: 155px; overflow-wrap: anywhere; }
+#ta-prototype .terminal p { margin: 0 0 10px; }
+#ta-prototype .terminal .cyan { color: var(--ta-info); }
+#ta-prototype .terminal .warn { color: var(--ta-warning); }
+#ta-prototype .terminal .green { color: var(--ta-success); }
+#ta-prototype .terminal-actions { padding: 0 16px 16px; display: flex; gap: 8px; flex-wrap: wrap; }
+#ta-prototype .history-row { margin: 12px 16px; padding: 12px; border: 1px solid var(--ta-border); display: grid; gap: 7px; }
+#ta-prototype .history-row code { font: 11px monospace; color: var(--ta-textSecondary); overflow-wrap: anywhere; }
+#ta-prototype .menu { margin: 10px auto; padding: 10px; background: var(--ta-surfaceInset); border: 1px solid var(--ta-border); max-width: 640px; display: grid; gap: 5px; }
+#ta-prototype .menu button { text-align: left; padding: 7px 9px; }
+#ta-prototype .step-hint { color: var(--ta-textMuted); font-size: 11px; padding: 12px 0 0; text-align: center; }
+@media(max-width:620px) {
+  #ta-prototype .desktop-content { grid-template-columns: 1fr; }
+  #ta-prototype .sidebar { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; border-right: 0; border-bottom: 1px solid var(--ta-border); }
+  #ta-prototype .sidebar-label { width: 100%; margin: 2px 5px; }
+  #ta-prototype .workspace { width: auto; flex: 1 1 110px; margin: 0; padding: 5px 8px; }
+  #ta-prototype .desk { padding: 8px; }
+  #ta-prototype .bar { align-items: flex-start; }
+  #ta-prototype .bar-right .clock { display: none; }
+  #ta-prototype .dialog { margin: 8px auto; }
+  #ta-prototype .fields { padding: 12px; }
+  #ta-prototype .summary { width: calc(100% - 24px); margin: 0 12px 12px; }
+  #ta-prototype .feedback, #ta-prototype .footer { margin: 0 12px 12px; }
+  #ta-prototype .suggestion { flex-direction: column; gap: 2px; }
+  #ta-prototype .inspection dl { grid-template-columns: 1fr; gap: 3px; }
+  #ta-prototype .inspection dd { margin-bottom: 7px; }
+  #ta-prototype .desktop { min-height: 710px; }
+}
+</style>
+<div id="ta-prototype">
+  <div class="lab" aria-label="Prototype controls">
+    <label>Layout
+      <select class="lab-select" id="ta-layout"><option value="field">Target field · recommended</option><option value="destination">Destination picker</option></select>
+    </label>
+    <label>Scenario
+      <select class="lab-select" id="ta-scenario"></select>
+    </label>
+    <label>Starting workspace
+      <select class="lab-select" id="ta-origin"><option value="local">Local · ~/src/atowm</option><option value="remote">Remote · devbox /home/alex/src/atowm</option><option value="home">Home · no project</option></select>
+    </label>
+  </div>
+  <div class="lab-buttons">
+    <button type="button" class="lab-button main" data-action="open" id="ta-invoke">Press Super+Shift+A</button>
+    <button type="button" class="lab-button" id="ta-reset">Start from desktop</button>
+    <button type="button" class="lab-button" id="ta-jump">Show affected step</button>
+  </div>
+  <div class="route" id="ta-route" aria-label="Current path"></div>
+  <div class="desktop" id="ta-desktop" aria-label="atowm desktop prototype"></div>
+  <div class="lab-note" id="ta-next" aria-live="polite"></div>
+  <details class="inspection" id="ta-inspection">
+    <summary>Execution boundary &amp; retry behavior</summary>
+    <dl id="ta-boundary"></dl>
+  </details>
+  <details class="inspection">
+    <summary id="ta-coverage-label">Browse paths &amp; error scenarios</summary>
+    <div id="ta-coverage" class="coverage"></div>
+  </details>
+</div>
+<script>
+(() => {
+  'use strict';
+  const root = document.getElementById('ta-prototype');
+  const $ = id => root.querySelector('#ta-' + id);
+  const esc = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+  const scenarios = [];
+  function add(group,id,label,phase,title='',detail='',recovery='recheck',extra={}) {
+    scenarios.push({group,id,label,phase,title,detail,recovery,...extra});
+  }
+  add('Successful paths','remote','Local workspace → remote task','compose');
+  add('Successful paths','local','Local workspace → local task','compose');
+  add('Successful paths','current-remote','Remote workspace → its remote target','compose');
+  add('Successful paths','other-remote','Remote workspace → another remote target','compose');
+  add('Successful paths','remote-local','Remote workspace → local task','compose');
+  add('Successful paths','here','/here → use the selected target’s current folder','compose');
+  add('Successful paths','worktree','/worktree → fresh remote checkout','compose');
+  add('Successful paths','review','/review → remote uncommitted changes','compose');
+  add('Successful paths','plan','/plan → remote task without edits','compose');
+  add('Successful paths','commands','/ commands → select with arrows and Tab','compose');
+  add('Successful paths','skills','Remote $skills → select with arrows and Tab','compose');
+  add('Successful paths','empty-skills','No remote skills → keep typing','compose');
+  add('Successful paths','completion','Generated continuation → accept with Tab','compose');
+  add('Successful paths','no-remotes','No saved remotes → add an SSH target','target');
+  add('Successful paths','custom','New SSH target → explicit host and folder','target');
+  add('Successful paths','switch','Switch targets with a draft → revalidate','compose');
+  add('Successful paths','early-enter','Enter while preview pending → confirm changed destination','preview');
+  add('Successful paths','cancel','Esc while editing → close without a task','compose');
+  add('Successful paths','history','History → resume an existing remote conversation','history');
+  add('Desktop entry & local service','disabled','Take Action disabled','entry','Take Action is off.','Enable programs.atowm.takeAction.enable and restart the session.','enable');
+  add('Desktop entry & local service','checking','Local Codex status still unknown','entry','Still checking Codex sign-in.','Try again shortly. No editor or task has opened.','recheck');
+  add('Desktop entry & local service','local-signout','Local Codex signed out','entry','You’re signed out of Codex.','Sign in on this computer, then recheck.','login',{command:'atowm-action-codex login'});
+  add('Desktop entry & local service','local-missing','Local Codex executable missing','entry','Could not check Codex sign-in.','Install or repair the local Take Action runtime, then recheck.','install');
+  add('Desktop entry & local service','local-config','Local configuration or credentials unreadable','entry','Could not check Codex sign-in.','Permission denied reading the local Codex home. Check its ownership and configuration.','recheck');
+  add('Desktop entry & local service','local-timeout','Local app-server check times out','entry','Could not check Codex sign-in.','The local Codex app-server took too long to respond.','recheck');
+  add('Target & SSH','invalid-target','Malformed SSH address','target','Enter a valid SSH target.','Use ssh://[user@]host[:port][/directory]. The draft is retained.','edit-target');
+  add('Target & SSH','ssh-offline','Host unreachable / DNS / network timeout','target','Cannot connect to devbox.','SSH connection failed. Check the host and network, then recheck.','recheck');
+  add('Target & SSH','ssh-auth','SSH authentication requires attention','target','SSH needs your attention.','Public-key authentication failed. Open a terminal to authenticate; then recheck.','ssh',{command:'ssh alex@devbox'});
+  add('Target & SSH','hostkey','New or changed SSH host key','target','Verify the SSH host key.','SSH refused the connection. Verify the server identity in a terminal before continuing.','ssh',{command:'ssh alex@devbox'});
+  add('Target & SSH','connection-lost','Existing SSH connection drops','target','SSH disconnected.','The draft stays here. The destination will be checked after the connection returns.','recheck');
+  add('Target & SSH','runtime-missing','Remote runtime unavailable','target','Remote Take Action runtime unavailable.','Install the supported remote runtime on devbox, then recheck.','install');
+  add('Target & SSH','runtime-version','Remote protocol version incompatible','target','Update remote Take Action.','The remote runtime is incompatible with this desktop. Update it before starting a task.','install');
+  add('Remote Codex availability','remote-missing','Codex not installed on target','target','Codex is unavailable on devbox.','Install the Codex CLI on the selected host. Local Codex is only used for suggestions.','install');
+  add('Remote Codex availability','remote-signout','Target Codex signed out','target','Sign in to Codex on devbox.','The selected account has no usable Codex login. Your local login is unchanged.','login',{command:'ssh alex@devbox\ncodex login --device-auth'});
+  add('Remote Codex availability','remote-config','Target Codex home/profile unavailable','target','Could not read Codex configuration on devbox.','Check the remote home, configured profile, and permissions.','recheck');
+  add('Remote Codex availability','remote-timeout','Target app-server startup timeout or exit','target','Codex did not respond on devbox.','The remote app-server exited or took too long to respond.','recheck');
+  add('Remote Codex availability','remote-rejected','Target credentials rejected','target','Sign in to Codex again on devbox.','The target rejected its saved credentials. No task was submitted.','login',{command:'ssh alex@devbox\ncodex login --device-auth'});
+  add('Recommendations & input','preview-signout','Local login expires with a remote draft open','preview','Sign in to Codex on this computer.','Suggestions are paused. Your draft and last verified destination remain visible.','login',{command:'atowm-action-codex login'});
+  add('Recommendations & input','preview-timeout','Local inference service unavailable / timeout','preview','Could not check the location.','Local recommendations are unavailable. Retry, or use /here for the verified target folder.','here');
+  add('Recommendations & input','preview-model','Model unavailable or invalid structured response','preview','Could not interpret the request.','Check the local autocomplete model or try again. /here uses the verified target folder.','here');
+  add('Recommendations & input','unknown-command','Unknown slash command','preview','Unknown command /deploy.','Choose a supported command or remove the prefix.','edit');
+  add('Recommendations & input','conflicting-command','Duplicate or conflicting commands','preview','Remove the conflicting command /worktree.','/worktree cannot be combined with /here or /review.','edit');
+  add('Recommendations & input','empty-draft','Empty or incomplete draft','compose','Describe what Codex should do.','Start stays disabled until the draft contains a task.','edit');
+  add('Paths & Git preview','missing-name','Unmatched project name → retain verified folder','preview','Project name has no match.','Keep the last verified folder while the project name is incomplete. Review the displayed destination.','fallback');
+  add('Paths & Git preview','ambiguous-path','Several matching projects','preview','Several folders match atowm.','Include a full remote path. No folder is selected by guessing.','path');
+  add('Paths & Git preview','ambiguous-intent','More than one requested destination','preview','Include one project name or a full folder path.','The draft refers to multiple projects. Choose one destination.','path');
+  add('Paths & Git preview','missing-path','Explicit destination missing','preview','Directory not found.','/home/alex/src/missing does not exist on devbox. Choose an existing folder.','path');
+  add('Paths & Git preview','not-directory','Path points to a file','preview','Path is not a directory.','Choose a remote directory rather than a file.','path');
+  add('Paths & Git preview','denied','Remote directory access denied','preview','Directory access denied.','The remote account cannot enter this directory. Choose an accessible folder or fix permissions.','path');
+  add('Paths & Git preview','wrong-host','Draft requests a different host','preview','Choose the host with Target.','Folder discovery stays on the selected host. Select the other target explicitly.','edit-target');
+  add('Paths & Git preview','not-git','Fresh worktree requested in a plain folder','preview','Choose a Git project.','This destination is not a Git repository. Use /here to work in the folder or choose a repository.','here');
+  add('Paths & Git preview','base-missing','Base branch unavailable','preview','Choose an existing base branch.','The requested branch was not found on devbox. Specify an existing branch.','edit');
+  add('Paths & Git preview','base-ambiguous','Local and tracking branch names overlap','preview','Ambiguous branch origin/main.','Specify refs/heads/origin/main or refs/remotes/origin/main.','edit');
+  add('Paths & Git preview','subdir-missing','Subfolder absent from selected base','preview','Choose a base branch containing this folder.','The requested commit does not contain packages/desktop.','edit');
+  add('Skills','skills-failed','Remote skill discovery fails','compose','Could not load Codex skills on devbox.','The draft is retained. Retry discovery when the target is available.','skills');
+  add('Skills','skill-changed','Chosen skill missing or changed at destination','submit','Select $fix-ci again for this checkout.','The skill path changed after target or checkout selection. Re-select it before starting.','skills');
+  add('Skills','stale-response','Old target’s skill / preview response arrives late','compose','Rechecking the new target.','Ignore late responses from devbox after switching to buildbox. Clear the old target’s completion and skill selection.','stale');
+  add('Confirmation & checkout','destination-changed','Pending preview changes destination after Enter','submit','Destination changed. Review it before starting.','No task was submitted. Press Start again to confirm this destination.','confirm');
+  add('Confirmation & checkout','path-changed','Directory or symlink changes before Start','submit','The destination changed.','Recheck the remote folder and explicitly confirm the new destination.','recheck');
+  add('Confirmation & checkout','branch-changed','Checkout changes before Start','submit','The checkout changed.','The branch changed after preview. Recheck before starting.','recheck');
+  add('Confirmation & checkout','access-lost','Target sign-in expires before creating checkout','submit','Sign in to Codex again on devbox.','No checkout was created. Sign in and explicitly press Start again.','login',{command:'ssh alex@devbox\ncodex login --device-auth'});
+  add('Confirmation & checkout','fetch-network','Fetching base fails: network','submit','Could not fetch origin/main.','Check the network and Git remote. No worktree was created.','retry');
+  add('Confirmation & checkout','fetch-auth','Fetching base fails: Git authentication','submit','Could not fetch origin/main.','Check Git credentials or SSH access on devbox. No worktree was created.','retry');
+  add('Confirmation & checkout','fetch-deleted','Remote base branch was deleted','submit','origin/main was removed.','Choose another base branch before retrying.','edit');
+  add('Confirmation & checkout','fetch-lock','Git ref lock or concurrent Git operation','submit','Could not update the base branch.','Check for another Git operation or a stale lock on devbox.','retry');
+  add('Confirmation & checkout','worktree-failed','Worktree creation fails: disk, permissions, collision','submit','Could not create the worktree.','The target refused the checkout. Check disk space, permissions, and the destination.','retry');
+  add('Confirmation & checkout','worktree-saved','Worktree created; later checkout hook fails','submit','Worktree saved; setup needs attention.','Fix the checkout setup on devbox. Retrying uses this checkout without another fetch or worktree.','retry',{saved:true});
+  add('Staging & persistence','staging-failed','Task staging fails; unstarted chat archived','submit','Could not stage the request on devbox.','The unstarted chat was archived. Your draft is retained; explicitly retry when ready.','retry');
+  add('Staging & persistence','archive-failed','Staging fails and cleanup cannot be confirmed','submit','Could not archive the unstarted Codex chat.','Chat 7b3c… may remain on devbox. It has not been started. Check cleanup before continuing.','cleanup',{saved:true});
+  add('Staging & persistence','save-failed','Local catalogue save fails after remote staging','submit','Could not save the workspace.','The unstarted remote chat was archived. Check local disk space and retry in the saved checkout.','retry',{saved:true});
+  add('Staging & persistence','lost-pending','SSH drops after acceptance; request still pending','submit','Connection lost while preparing the task.','The request may still be running on devbox. Check its status before starting anything else.','receipt',{saved:true,unknown:true});
+  add('Staging & persistence','lost-staged','SSH drops after task staged; recover the same result','submit','Could not confirm the staged request.','Reconnect and retrieve the original result. Do not stage or start the draft again.','receipt',{saved:true,unknown:true});
+  add('Staging & persistence','lost-unknown','Remote request outcome remains unknown','submit','The host cannot confirm this request yet.','Keep the request ID. Check the remote request before retrying; Start remains disabled.','unknown',{saved:true,unknown:true});
+  add('Staging & persistence','screen-gone','Display disappears while accepted work is staging','submit','The display disconnected.','Finish the accepted request once. Save the workspace and report the result when the display returns.','display',{saved:true});
+  add('Terminal & History','launch-failed','Local Kitty / SSH terminal cannot launch','terminal','Could not open the Codex terminal.','The remote chat and workspace are saved. Open the same conversation from History.','resume',{saved:true});
+  add('Terminal & History','trust','Remote Codex asks for trust or permissions','terminal','Codex needs your input on devbox.','Open the workspace to answer the terminal prompt. Do not re-submit the draft.','trust',{saved:true});
+  add('Terminal & History','terminal-signout','First remote turn receives an authentication error','terminal','Sign in to Codex again on devbox.','The conversation is saved. Sign in on devbox, then resume it. The task is not automatically resubmitted.','terminal-login',{saved:true});
+  add('Terminal & History','disconnect-zmx','Terminal disconnects with a persistent session','terminal','SSH disconnected · devbox','Reconnect to the same running Codex session. The staged request will not be sent again.','reconnect',{saved:true});
+  add('Terminal & History','disconnect-plain','Terminal disconnects without session persistence','terminal','SSH disconnected · devbox','The task may have started. Reconnect to a shell, then resume the saved conversation. Do not run the staged request again.','plain',{saved:true});
+  add('Terminal & History','turn-failed','Codex turn fails after starting','terminal','Codex could not complete the task.','The conversation and checkout remain available. Resume to inspect the failure and decide what to do next.','resume',{saved:true});
+  add('Terminal & History','history-offline','History resume while target is offline','history','Cannot connect to devbox.','History keeps the same conversation. Reconnect when the target is available; it never creates a replacement task.','history-reconnect',{saved:true});
+
+  const options = (rows,selected) => rows.map(([id,name]) => `<option value="${esc(id)}" ${id===selected?'selected':''}>${esc(name)}</option>`).join('');
+  const groups = [...new Set(scenarios.map(s=>s.group))];
+  $('scenario').innerHTML = groups.map(group=>`<optgroup label="${esc(group)}">${options(scenarios.filter(s=>s.group===group).map(s=>[s.id,s.label]),'remote')}</optgroup>`).join('');
+  let state;
+  let pendingTimer = 0;
+  let inputTimer = 0;
+  const defaults = {layout:'field',scenario:'remote',origin:'local'};
+  const saved = globalThis.openai?.widgetState?.privateContent;
+  if(saved && ['field','destination'].includes(saved.layout)) $('layout').value = saved.layout;
+  if(saved && scenarios.some(s=>s.id===saved.scenario)) $('scenario').value = saved.scenario;
+  if(saved && ['local','remote','home'].includes(saved.origin)) $('origin').value = saved.origin;
+  const spec = () => scenarios.find(s=>s.id===state.scenario);
+  const remote = () => state.target !== 'local';
+  const host = () => state.target==='buildbox'?'buildbox':state.customHost||'devbox';
+  const targetLabel = () => remote()?`alex@${host()}`:'This computer';
+  const folder = () => state.path || (remote()?'/home/alex/src/atowm':state.origin==='home'?'~':'~/src/atowm');
+  const checkout = () => state.savedTree ? 'Saved worktree' : state.draft.includes('/worktree')?'New worktree from main':state.draft.includes('/review')?'Review uncommitted changes':state.draft.includes('/plan')?'Plan without editing':'Checkout on main';
+  const btn = (text,action,kind='secondary',disabled=false) => `<button type="button" class="${kind}" data-action="${action}" ${disabled?'disabled':''}>${text}</button>`;
+  function remember() {
+    globalThis.openai?.setWidgetState?.({modelContent:{layout:state.layout,scenario:state.scenario,startingWorkspace:state.origin},privateContent:{layout:state.layout,scenario:state.scenario,origin:state.origin}})?.catch(()=>{});
+  }
+  function reset(persist=true) {
+    clearTimeout(pendingTimer); clearTimeout(inputTimer);
+    const scenario = $('scenario').value || defaults.scenario;
+    let origin = $('origin').value;
+    if(['current-remote','other-remote','remote-local'].includes(scenario)) origin='remote';
+    $('origin').value=origin;
+    state={layout:$('layout').value,scenario,origin,phase:'desktop',target:origin==='remote'?'devbox':'local',draft:'',notice:null,feedback:null,armed:true,checked:false,busy:false,blocked:false,menu:false,help:false,picker:false,custom:false,customHost:'',address:'ssh://alex@devbox/home/alex/src/atowm',path:'',suffix:'',matches:[],matchIndex:0,preview:false,savedTree:false,requestId:'',taskCount:0,turns:0,resumes:0,receiptChecks:0,history:false,terminal:false,terminalKind:'',taskTitle:'Fix the flaky sidebar test',route:['desktop'],gateResolved:false};
+    render(); if(persist) remember();
+  }
+  function go(phase) { state.phase=phase; if(!state.route.includes(phase)) state.route.push(phase); }
+  function draftFor(id) {
+    if(id==='here') return '/here Check the build';
+    if(id==='review') return '/review Check the sidebar changes';
+    if(id==='plan') return '/plan Fix the flaky sidebar test';
+    if(['worktree','not-git','base-missing','base-ambiguous','subdir-missing','fetch-network','fetch-auth','fetch-deleted','fetch-lock','worktree-failed','worktree-saved','save-failed','lost-pending','lost-staged','lost-unknown','archive-failed'].includes(id)) return '/worktree In atowm, fix the flaky sidebar test';
+    if(id==='commands') return '/';
+    if(['skills','empty-skills','skills-failed'].includes(id)) return 'Fix the sidebar test $';
+    if(id==='skill-changed') return '$fix-ci Fix the sidebar test';
+    if(id==='unknown-command') return '/deploy Fix the test';
+    if(id==='conflicting-command') return '/here /worktree Fix the test';
+    if(id==='empty-draft') return '';
+    if(id==='missing-path') return 'In /home/alex/src/missing, check the test';
+    if(id==='ambiguous-intent') return 'Fix the tests in atowm and billing';
+    if(id==='wrong-host') return 'Fix the tests on another-host';
+    return 'In atowm, fix the flaky sidebar test';
+  }
+  function useScenarioTarget() {
+    const id=state.scenario;
+    state.target=['local','remote-local'].includes(id)?'local':id==='other-remote'?'buildbox':'devbox';
+    if(id==='no-remotes'||id==='custom'||id==='invalid-target') { state.target='custom'; state.custom=true; }
+    if(id==='stale-response') state.target='buildbox';
+  }
+  function fault(phase) {
+    const s=spec();
+    if(!state.armed||s.phase!==phase||!s.title) return false;
+    state.armed=false;
+    if(s.saved) {state.savedTree=state.draft.includes('/worktree');state.path=state.savedTree?'/home/alex/.atowm/worktrees/ab12cd34ef56':folder();}
+    const error={title:s.title,detail:s.detail,recovery:s.recovery,command:s.command||'',id:s.id};
+    if(phase==='entry') {state.notice=error; state.blocked=true;return true;}
+    if(phase==='terminal'||phase==='history') {
+      state.notice=error;state.terminal=true;state.terminalKind=s.recovery;state.blocked=true;
+      if(!state.taskCount)state.taskCount=1;
+      if(s.id==='turn-failed'||s.id==='terminal-signout'||s.id.startsWith('disconnect'))state.turns=1;
+      return true;
+    }
+    state.feedback=error;
+    state.blocked=!['fallback','confirm','stale'].includes(s.recovery);
+    if(s.recovery==='fallback'){state.checked=true;state.preview=true;}
+    if(s.recovery==='confirm'){state.checked=true;go('review');}
+    if(s.recovery==='stale'){state.suffix='';state.matches=[];state.preview=false;}
+    if(s.unknown){state.uncertain=true;state.busy=false;}
+    if(s.recovery==='display'){state.taskCount=1;state.feedback=null;state.notice=error;state.phase='desktop';state.checked=false;}
+    return true;
+  }
+  function open() {
+    state.menu=false;state.help=false;state.history=false;state.notice=null;
+    if(state.scenario==='disabled'&&!state.gateResolved) return;
+    if(state.uncertain){go('submit');render();return;}
+    if(fault('entry')){render();return;}
+    go('compose');state.checked=true;
+    if(remote()&&fault('target')){render();return;}
+    state.picker=false;
+    render(); if(!state.picker) focusEditor();
+  }
+  function focusEditor(){setTimeout(()=>root.querySelector('[data-editor]')?.focus({preventScroll:true}),30);}
+  function setTarget(value,runCheck=true) {
+    if(state.uncertain)return;
+    clearTimeout(pendingTimer);clearTimeout(inputTimer);
+    state.target=value;state.custom=value==='custom';state.path='';state.feedback=null;state.notice=null;state.suffix='';state.matches=[];state.checked=false;state.preview=false;state.blocked=false;state.pickedSkill='';state.requested=false;state.uncertain=false;
+    go('target');
+    if(state.custom){state.picker=true;render();return;}
+    if(runCheck) checkTarget();else render();
+  }
+  function checkTarget(immediate=false) {
+    state.busy=true;state.blocked=true;state.feedback=null;go('target');render();
+    const done=()=>{
+      state.busy=false;
+      if(fault('target')) {render();return;}
+      state.checked=true;state.blocked=false;state.picker=false;go('compose');
+      if(state.draft.trim()) analyze(true); else render();
+      focusEditor();
+    };
+    if(immediate)done();else pendingTimer=setTimeout(done,650);
+  }
+  function matchTokens() {
+    const text=state.draft;
+    if(/(?:^|\s)\/\w*$/.test(text)) {
+      const prefix=text.match(/\/\w*$/)[0];
+      state.matches=[['/here','Use the current folder and checkout'],['/worktree','Start in a fresh Git checkout'],['/review','Review uncommitted changes'],['/plan','Plan without changing files']].filter(s=>s[0].startsWith(prefix)&&s[0]!==prefix);
+    } else if(/\$[\w-]*$/.test(text)) {
+      const prefix=text.match(/\$[\w-]*$/)[0];
+      state.matches=state.scenario==='empty-skills'?[]:[['$fix-ci',remote()?'Repair CI with the skill on '+host():'Repair CI with the local skill'],['$review','Review changes for regressions'],['$docs','Update project documentation']].filter(s=>s[0].startsWith(prefix)&&s[0]!==prefix);
+    }else state.matches=[];
+    state.matchIndex=0;
+  }
+  function analyze(immediate=false) {
+    clearTimeout(inputTimer);
+    state.suffix='';state.preview=false;matchTokens();
+    if(!state.draft.trim()){state.blocked=true;render();return;}
+    if(state.blocked&&state.feedback){render();return;}
+    state.blocked=false;
+    const done=()=>{
+      if(state.draft.trim()==='/'){render();return;}
+      if(fault('compose')||fault('preview')){render();return;}
+      state.preview=true;state.checked=true;
+      if(!state.draft.includes('/here')&&!state.matches.length)state.suffix=' and rerun the suite';
+      go('review');render();
+      if(state.requested){state.requested=false;state.feedback={title:'Review the destination before starting.',detail:'The location check finished after Enter. Press Start again to confirm this destination.',recovery:'confirm'};render();}
+    };
+    if(immediate)done();else inputTimer=setTimeout(done,550);
+  }
+  function insertMatch(index) {
+    const match=state.matches[index];if(!match)return;
+    state.draft=state.draft.replace(/(?:\/\w*|\$[\w-]*)$/,match[0]+' ');state.matches=[];
+    if(match[0].startsWith('$'))state.pickedSkill=match[0];
+    analyze();focusEditor();
+  }
+  function acceptSuffix(){if(state.suffix){state.draft+=state.suffix;state.suffix='';state.preview=true;render();focusEditor();}}
+  function submit(immediate=false) {
+    if(state.busy||state.blocked||state.uncertain||!state.draft.trim()||!state.checked)return;
+    if(!state.preview){state.requested=true;analyze(true);return;}
+    state.requestId=state.requestId||'req_ab12cd34ef56';
+    state.feedback=null;state.busy=true;go('submit');render();
+    const done=()=>{
+      state.busy=false;
+      if(fault('submit')){render();return;}
+      finishStaging();
+    };
+    if(immediate)done();else pendingTimer=setTimeout(done,800);
+  }
+  function finishStaging() {
+    state.taskCount=1;state.savedTree=state.savedTree||state.draft.includes('/worktree');
+    if(state.savedTree)state.path='/home/alex/.atowm/worktrees/ab12cd34ef56';
+    state.uncertain=false;state.blocked=false;state.feedback=null;state.terminal=false;go('desktop');
+    state.notice={title:'Codex workspace created.',detail:`${targetLabel()} · ${folder()}. The request is ready in its workspace.`,recovery:'open-task'};render();
+  }
+  function openTask() {
+    state.notice=null;state.terminal=true;go('terminal');
+    if(!fault('terminal')){state.turns=Math.max(1,state.turns);state.terminalKind='running';state.blocked=false;}
+    render();
+  }
+  function resume() {
+    state.history=false;state.notice=null;state.feedback=null;state.blocked=false;state.terminal=true;state.resumes++;state.terminalKind='resumed';go('terminal');render();
+  }
+  function action(name) {
+    if(name==='open'){open();return;}
+    if(name==='help'){state.help=!state.help;state.menu=false;render();return;}
+    if(name==='menu'){state.menu=!state.menu;state.help=false;render();return;}
+    if(name==='close'){
+      clearTimeout(pendingTimer);clearTimeout(inputTimer);state.phase='desktop';state.picker=false;
+      if(state.uncertain){state.notice={title:'Remote preparation is unconfirmed.',detail:'Your draft and request ID are retained. Reopen Take Action to check the original request.',recovery:'open-pending'};}
+      else {state.feedback=null;state.draft='';state.matches=[];state.suffix='';state.blocked=false;}
+      render();return;
+    }
+    if(name==='open-recovery-terminal') {
+      const error=state.feedback||state.notice;
+      state.external={error,done:false};render();return;
+    }
+    if(name==='run-recovery-command'){state.external.done=true;render();return;}
+    if(name==='return-from-terminal'){state.external=null;render();return;}
+    if(name==='dismiss'){state.notice=null;render();return;}
+    if(name==='sample'){state.draft=draftFor(state.scenario);analyze();focusEditor();return;}
+    if(name==='target'){state.picker=!state.picker;render();return;}
+    if(name==='connect') {
+      const field=root.querySelector('[data-address]');if(field)state.address=field.value;
+      try {
+        const address=new URL(state.address);
+        if(address.protocol!=='ssh:'||!address.hostname||address.password||address.search||address.hash||address.port==='0'||!/^ssh:\/\/([\w.-]+@)?([\w.-]+|\[[0-9a-fA-F:]+\])(:[0-9]+)?(\/.*)?$/.test(state.address))throw new Error();
+        state.customHost=address.hostname;state.path=decodeURIComponent(address.pathname)||'~';state.custom=false;state.target='custom-host';state.armed=state.scenario!=='invalid-target'&&state.armed;checkTarget();
+      }catch{state.feedback={title:'Enter a valid SSH target.',detail:'Use ssh://[user@]host[:port][/directory].',recovery:'edit-target'};state.blocked=true;render();}return;
+    }
+    if(name==='submit'){submit();return;}
+    if(name==='complete'){acceptSuffix();return;}
+    if(name==='history') {
+      state.history=true;state.terminal=false;state.notice=null;go('history');
+      if(state.scenario==='history'||state.scenario==='history-offline'){state.taskCount=1;state.target='devbox';state.draft=draftFor('remote');}
+      if(state.scenario==='history-offline')fault('history');render();return;
+    }
+    if(name==='resume'){resume();return;}
+    if(name==='open-task'){openTask();return;}
+    if(name==='home'){state.terminal=false;state.history=false;state.phase='desktop';render();return;}
+    if(name==='finish'){state.terminalKind='complete';state.notice={title:'Codex completed the task.',detail:`${targetLabel()} · ${folder()}`,recovery:'history'};render();return;}
+    if(name==='recover') {recover();return;}
+    if(name==='recheck'){state.feedback=null;state.notice=null;state.blocked=false;if(state.phase==='desktop')open();else checkTarget();return;}
+    if(name.startsWith('match:')){insertMatch(Number(name.split(':')[1]));return;}
+    if(name.startsWith('workspace:')) {
+      const origin=name.split(':')[1];state.origin=origin;$('origin').value=origin;state.phase='desktop';state.terminal=false;state.history=false;state.target=origin==='remote'?'devbox':'local';state.path='';render();return;
+    }
+  }
+  function recover() {
+    const err=state.feedback||state.notice;if(!err)return;
+    const recovery=err.recovery;
+    if(recovery==='open-pending'){open();return;}
+    if(recovery==='open-task'){openTask();return;}
+    if(recovery==='history'){action('history');return;}
+    if(recovery==='resume'){state.notice=null;action('history');return;}
+    if(recovery==='confirm'||recovery==='fallback'){state.feedback=null;state.blocked=false;render();return;}
+    if(recovery==='enable'){state.gateResolved=true;state.notice=null;state.blocked=false;render();return;}
+    if(recovery==='edit-target'){state.picker=true;state.custom=true;state.feedback=null;state.blocked=true;render();return;}
+    if(recovery==='edit'||recovery==='path') {state.feedback=null;state.blocked=false;state.preview=false;render();focusEditor();return;}
+    if(recovery==='here') {state.draft='/here '+state.draft.replace(/^\/\w+\s*/,'');state.feedback=null;state.blocked=false;analyze(true);focusEditor();return;}
+    if(recovery==='skills'){state.feedback=null;state.blocked=false;state.draft='Fix the sidebar test $';state.pickedSkill='';matchTokens();render();focusEditor();return;}
+    if(recovery==='stale'){state.feedback=null;state.blocked=false;checkTarget();return;}
+    if(recovery==='receipt'||recovery==='unknown') {
+      state.receiptChecks++;
+      if(recovery==='unknown') {
+        state.feedback={...err,title:'The request is still unconfirmed.',detail:'Start remains disabled. No second worktree, chat, or turn has been created. Keep this request open and check again.'};render();return;
+      }
+      if(state.scenario==='lost-pending'&&state.receiptChecks===1) {state.feedback={...err,title:'The original request is still preparing.',detail:'Reconnected to devbox. Check again to retrieve the same request result.'};render();return;}
+      finishStaging();return;
+    }
+    if(recovery==='cleanup') {state.feedback={title:'Unstarted chat archived.',detail:'The remote cleanup is now confirmed. Retry in the saved checkout.',recovery:'retry'};state.blocked=false;render();return;}
+    if(recovery==='retry') {state.feedback=null;state.blocked=false;state.preview=true;state.checked=true;render();return;}
+    if(recovery==='display') {state.notice={title:'Codex workspace saved.',detail:'The accepted request finished once. Open the saved workspace when ready.',recovery:'open-task'};state.blocked=false;render();return;}
+    if(recovery==='trust') {state.notice=null;state.terminalKind='running';state.blocked=false;state.turns=Math.max(1,state.turns);render();return;}
+    if(recovery==='terminal-login') {state.notice={title:'Remote sign-in complete.',detail:'Resume the saved conversation. The initial request will not be replayed.',recovery:'resume'};state.terminalKind='signed-in';state.blocked=false;render();return;}
+    if(recovery==='reconnect') {state.notice=null;state.terminalKind='reattached';state.blocked=false;state.resumes++;render();return;}
+    if(recovery==='plain') {state.notice=null;state.terminalKind='shell';state.blocked=false;render();return;}
+    if(recovery==='history-reconnect') {state.notice=null;state.blocked=false;render();return;}
+    if(['login','ssh','install','recheck'].includes(recovery)) {
+      const desktop=state.phase==='desktop';
+      state.notice=null;state.feedback=null;state.blocked=false;state.gateResolved=true;
+      if(desktop){render();}
+      else checkTarget();return;
+    }
+  }
+  const recoverLabels={recheck:'Recheck',login:'Recheck',ssh:'Recheck',install:'Recheck','edit-target':'Edit target',edit:'Edit request',path:'Edit request',here:'Use /here',skills:'Choose skill again',stale:'Recheck',fallback:'Keep this folder',confirm:'Review destination',retry:'Recheck',receipt:'Check request',unknown:'Check request',cleanup:'Check cleanup',display:'Restore display',resume:'Open History',trust:'Answer terminal prompt','terminal-login':'Recheck',reconnect:'Reconnect',plain:'Reconnect to shell','history-reconnect':'Reconnect',enable:'Enable & restart (simulation)','open-task':'Open workspace','open-pending':'Check request',history:'Open History'};
+  function feedbackMarkup(error,notice=false) {
+    if(!error)return '';
+    const terminalAction=['login','ssh','install','terminal-login'].includes(error.recovery)?btn('Open terminal','open-recovery-terminal'):'';
+    const content=`<strong>${esc(error.title)}</strong><p>${esc(error.detail)}</p>${error.command?`<code>${esc(error.command)}</code>`:''}<div class="feedback-actions">${terminalAction}${btn(esc(recoverLabels[error.recovery]||'Recheck'),'recover')}${notice?btn('Dismiss','dismiss','bare'):''}</div>`;
+    return `<div class="${notice?'notice':'feedback '+(['fallback','confirm','stale','receipt','unknown'].includes(error.recovery)?'':'error')}" role="${notice?'status':'alert'}">${content}</div>`;
+  }
+  function targetSelect() {
+    const known=state.scenario==='no-remotes'?[['local','This computer']]:[['local','This computer'],['devbox','alex@devbox'],['buildbox','alex@buildbox · port 2222']];
+    if(state.target==='custom-host')known.push(['custom-host',targetLabel()]);
+    known.push(['custom','Add SSH target…']);
+    return `<label class="field"><span>Target</span><div class="target-row"><select data-target aria-label="Execution target" ${state.busy||state.uncertain?'disabled':''}>${options(known,state.target)}</select></div></label>`;
+  }
+  function targetPanel() {
+    return `<div class="fields">${targetSelect()}${state.custom?`<label class="field"><span>SSH address</span><input data-address aria-label="SSH address" spellcheck="false" value="${esc(state.scenario==='invalid-target'&&state.armed?'devbox:bad':state.address)}" placeholder="ssh://user@host/path"></label>${btn('Connect','connect')}`:''}</div>`;
+  }
+  function composerMarkup() {
+    const picker=state.picker;
+    const heading=picker&&state.layout==='destination'?'Choose destination':'Take Action';
+    const targets=(state.layout==='field'||picker)?targetPanel():'';
+    const summary=state.layout==='destination'?`<button class="summary" type="button" data-action="target" ${state.busy||state.uncertain?'disabled':''}><span class="machine-line"><strong>${esc(targetLabel())}</strong><span class="change">Change…</span></span><strong>${esc(checkout())}</strong><code>${esc(folder())}</code></button>`:`<div class="summary"><strong>${esc(state.busy?'Checking '+targetLabel()+'…':state.uncertain?'Checking original request…':checkout())}</strong><code>${esc((remote()?targetLabel()+' · ':'')+folder())}</code></div>`;
+    const matches=state.matches.length?`<div class="suggestions" role="listbox" aria-label="Command and skill matches">${state.matches.map((m,i)=>`<button class="suggestion" type="button" role="option" aria-selected="${i===state.matchIndex}" data-action="match:${i}"><span>${esc(m[0])}</span><span>${esc(m[1])}</span></button>`).join('')}</div>`:'';
+    const disabled=state.busy||state.blocked||state.uncertain||!state.checked||!state.draft.trim();
+    const editor=`<div class="fields"><div class="editor-wrap"><textarea data-editor aria-label="Request for Codex" placeholder="Describe a task for Codex…" ${state.busy||state.uncertain?'disabled':''}>${esc(state.draft)}</textarea>${state.suffix?`<div class="ghost-overlay" aria-hidden="true">${esc(state.draft)}<span>${esc(state.suffix)}</span></div>`:''}</div>${matches}${!state.draft?`<div>${btn('Use example request','sample','bare')}</div>`:''}</div>`;
+    let foot=state.busy?'Preparing…':state.blocked||state.uncertain?(state.uncertain?'F5 Check request　 Esc Close':'F5 Recheck　 Shift+Enter New line　 Esc Close'):state.matches.length?'↑↓ Select　 Enter/Tab Insert　 Esc Back':state.suffix?'Tab Complete　 Shift+Enter New line　 Esc Close':'Enter Start　 Shift+Enter New line　 Esc Close';
+    const busyText=state.busy?`<div class="feedback" role="status"><strong>${state.phase==='submit'?'Preparing on '+esc(targetLabel())+'…':'Checking '+esc(targetLabel())+'…'}</strong><p>${state.phase==='submit'?'Creating or reusing the checkout and staging the request once.':'Reading remote availability and the destination. Your draft stays here.'}</p></div>`:'';
+    return `<section class="dialog" role="dialog" aria-label="${heading}"><div class="title"><strong>${heading}</strong>${btn('×','close','close',state.busy&&state.phase==='submit')}</div>${targets}${!picker||state.layout==='field'?editor:''}${!picker||state.layout==='field'?summary:''}${state.feedback?feedbackMarkup(state.feedback):busyText}<div class="footer"><div class="keys">${state.busy?'':foot}</div>${picker&&state.layout==='destination'?btn('Use target','use-target','primary',state.busy||state.blocked):btn('Start','submit','primary',disabled)}</div></section>`;
+  }
+  function terminalMarkup() {
+    const kind=state.terminalKind;
+    let body=`<p class="cyan">Codex · ${esc(targetLabel())}</p><p>${esc(folder())}</p>`;
+    let actions='';
+    if(['running','resumed','reattached'].includes(kind)) {
+      body+=`<p>${kind==='resumed'?'Resumed the saved conversation.':kind==='reattached'?'Reattached to the existing session.':'Starting the staged request.'}</p><p>› ${esc(state.draft||draftFor('remote'))}</p><p class="cyan">Working…</p>`;actions=btn('Complete task','finish')+btn('Back to desktop','home');
+    } else if(kind==='complete') {body+='<p class="green">Task complete.</p><p>The conversation and checkout are saved in History.</p>';actions=btn('Open History','history');}
+    else if(kind==='trust') {body+='<p class="warn">Do you trust this directory?</p><p>Codex is waiting for your answer before the first turn.</p>';actions=btn('Trust & continue','recover');}
+    else if(kind==='terminal-login') {body+='<p class="warn">Authentication failed. Sign in on this host.</p><p>The conversation is saved. No automatic resubmission.</p>';actions=btn('Complete remote sign-in','recover');}
+    else if(kind==='signed-in') {body+='<p class="green">Remote sign-in complete.</p><p>Resume the saved conversation.</p>';actions=btn('Open History','history');}
+    else if(kind==='reconnect'||kind==='plain') {body+='<p class="warn">SSH disconnected.</p><p>Enter Retry now　 A Keep retrying　 Q Close</p>';actions=btn(kind==='reconnect'?'Reconnect':'Reconnect to shell','recover');}
+    else if(kind==='shell') {body+='<p>alex@devbox:~$</p><p>The first request may have started. Resume the saved conversation to inspect its state.</p>';actions=btn('Resume conversation','resume');}
+    else if(kind==='resume') {body+='<p class="warn">The conversation is saved.</p><p>Open History to continue without staging the request again.</p>';actions=btn('Open History','history');}
+    return `<section class="window" aria-label="Codex remote terminal"><div class="title"><strong>${kind==='shell'?'SSH':'Codex'} · ${esc(targetLabel())}</strong>${btn('×','home','close')}</div><div class="terminal">${body}</div><div class="terminal-actions">${actions}</div></section>`;
+  }
+  function recoveryTerminalMarkup() {
+    const e=state.external.error;
+    const command=e.command||(e.recovery==='terminal-login'?'ssh alex@devbox\ncodex login --device-auth':'ssh alex@devbox\n# Install or repair the target runtime');
+    const local=!command.startsWith('ssh');
+    const result=e.recovery==='ssh'?'SSH authentication and host verification complete.':e.recovery==='install'?'Runtime repaired on the selected target.':'Successfully logged in to Codex.';
+    return `<section class="window" aria-label="Recovery terminal"><div class="title"><strong>Terminal · ${local?'this computer':'SSH'}</strong>${btn('×','return-from-terminal','close')}</div><div class="terminal"><p class="cyan">${local?'alex@desktop':'alex@desktop → devbox'}</p><p><code>${esc(command).replace(/\n/g,'<br>')}</code></p>${state.external.done?`<p class="green">${result}</p><p>Return to Take Action and choose Recheck. The draft has not been submitted.</p>`:'<p class="warn">Simulated terminal — no real commands or sign-in.</p>'}</div><div class="terminal-actions">${state.external.done?btn('Back to Take Action','return-from-terminal'):btn('Run shown command (simulation)','run-recovery-command')}</div></section>`;
+  }
+  function historyMarkup() {
+    return `<section class="dialog" aria-label="History"><div class="title"><strong>History</strong>${btn('×','home','close')}</div>${state.taskCount?`<div class="history-row"><strong>${esc(state.taskTitle)}</strong><code>${esc(targetLabel())} · ${esc(folder())}</code><code>Conversation 7b3c… · ${esc(state.savedTree?'Saved worktree':'Existing checkout')}</code><div>${btn('Resume','resume','primary',state.blocked)}</div></div>`:'<div class="fields">No Take Action conversations yet.</div>'}<div class="footer"><div class="keys">Enter Resume　 Esc Close</div></div></section>`;
+  }
+  function nextText() {
+    if(state.scenario==='disabled'&&!state.gateResolved)return 'Take Action is disabled: no shortcut, help entry, or menu action. Choose another scenario to exercise the flow.';
+    if(state.external)return 'Complete the simulated terminal step, then return to Take Action and Recheck. Local and remote sign-ins remain separate.';
+    if(state.feedback||state.notice) return 'Use the recovery action shown in the desktop, or switch scenarios. Recheck simulates a repaired cause; no host, login, or filesystem is changed.';
+    if(state.phase==='desktop')return state.taskCount?'Open the created workspace or History. Switching to it never sends the initial request twice.':'Use Press Super+Shift+A above, or the keyboard shortcut while this preview has focus. The starting workspace determines the initial target.';
+    if(state.history)return 'Resume opens the same saved conversation on the same target. It does not create another worktree or send the original task again.';
+    if(state.terminal)return 'This is the remote Codex session. Return to the desktop or complete the simulated task.';
+    if(state.picker)return 'Choose a known remote or Add SSH target. The draft survives a target change; old target responses are discarded.';
+    if(!state.draft)return 'Choose a target, type a request, or use the example. Tab accepts a faint continuation; / and $ open command and target-specific skill matches.';
+    return 'Review the target, folder, and checkout, then Start. Recommendations are local; filesystem and task operations run on the chosen target.';
+  }
+  function render() {
+    const disabled=state.scenario==='disabled'&&!state.gateResolved;
+    const currentName=state.origin==='remote'?'atowm · devbox':state.origin==='home'?'Home':'atowm · local';
+    const stage=['desktop','target','compose','review','submit','terminal','history'];
+    const labels={desktop:'Desktop',target:'Target',compose:'Draft',review:'Destination',submit:'Prepare',terminal:'Codex',history:'History'};
+    $('route').innerHTML=stage.map(p=>`<span class="${p===state.phase?'now':state.route.includes(p)?'past':''}">${labels[p]}</span>`).join('');
+    const menu=state.menu?`<div class="menu">${!disabled?btn('Take Action　 Super+Shift+A','open','bare'):''}${btn('History','history','bare')}${btn('Keyboard shortcuts','help','bare')}</div>`:'';
+    const help=state.help?`<div class="menu"><strong>Keyboard shortcuts</strong>${!disabled?btn('Super+Shift+A　 Take Action','open','bare'):''}<span>Super+N　 New workspace</span><span>Super+H　 History</span>${btn('Close','help','bare')}</div>`:'';
+    let content;
+    if(state.external)content=recoveryTerminalMarkup();
+    else if(state.history)content=historyMarkup();
+    else if(state.terminal)content=terminalMarkup();
+    else if(state.phase==='desktop')content=`<div class="desktop-home"><strong>${esc(currentName)}</strong><div>${state.origin==='remote'?'alex@devbox · /home/alex/src/atowm':state.origin==='home'?'No project selected':'~/src/atowm'}</div>${disabled?'<div class="step-hint">Take Action is disabled in this session.</div>':''}${state.taskCount?`<div style="margin-top:20px">${btn('Open Codex workspace','open-task')}</div>`:''}</div>`;
+    else content=composerMarkup();
+    $('desktop').innerHTML=`<div class="bar"><div class="bar-left"><span>atowm</span><span>${esc(currentName)}</span></div><div class="bar-right">${btn('History','history','bare')}${btn('Shortcuts','help','bare')}<span class="clock">14:32</span></div></div><div class="desktop-content"><aside class="sidebar"><div class="sidebar-label">WORKSPACES</div><button class="workspace ${state.origin==='home'?'selected':''}" data-action="workspace:home">Home<small>This computer</small></button><button class="workspace ${state.origin==='local'?'selected':''}" data-action="workspace:local">atowm<small>~/src/atowm</small></button>${state.scenario!=='no-remotes'?`<button class="workspace ${state.origin==='remote'?'selected':''}" data-action="workspace:remote">atowm<small>alex@devbox</small></button>`:''}${state.taskCount?`<div class="sidebar-label">${state.terminalKind==='complete'?'ACTIVE':'WORKING'}</div><button class="workspace" data-action="open-task">${esc(state.taskTitle)}<small>${esc(targetLabel())}</small></button>`:''}</aside><main class="desk">${menu}${help}${state.notice&&!state.external?feedbackMarkup(state.notice,true):''}${content}</main></div>`;
+    $('invoke').disabled=disabled;
+    $('next').textContent=nextText();
+    const completionService=state.draft.includes('/here')?'Bypassed by /here':'Local Codex app-server · this computer';
+    const pairs=[['Recommendations',completionService],['Paths & Git',remote()?`${host()} filesystem and Git; never local path checks`:'This computer’s filesystem and Git'],['Skills & task',remote()?`${host()} Codex app-server, credentials, home and configuration`:'Local Codex app-server, credentials, home and configuration'],['Destination',`${targetLabel()} · ${folder()}`],['Request',state.requestId||'No request submitted'],['Saved workspaces',String(state.taskCount)],['Initial turns sent',String(state.turns)],['Resume / reattach',String(state.resumes)],['Recovery rule',state.uncertain?'Query the existing request. Block Start until the outcome is known.':state.savedTree?'Reuse the saved checkout; resume saved conversations without replaying the draft.':'No automatic task resubmission. A changed destination requires explicit confirmation.']];
+    $('boundary').innerHTML=pairs.map(([a,b])=>`<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('');
+  }
+  function jump() {
+    reset(false); const s=spec();
+    if(s.phase==='entry'){if(s.id==='disabled'){state.notice={title:s.title,detail:s.detail,recovery:s.recovery};render();}else open();return;}
+    useScenarioTarget();state.draft=draftFor(s.id);state.checked=true;state.preview=true;state.route=['desktop','target','compose'];go('compose');
+    if(s.phase==='history'){state.taskCount=1;state.history=true;go('history');fault('history');render();return;}
+    if(s.phase==='target'){
+      if(s.id==='invalid-target')state.address='devbox:bad';
+      state.picker=true;go('target');
+      if(s.title)fault('target');render();return;
+    }
+    if(s.phase==='terminal'){state.taskCount=1;state.requestId='req_ab12cd34ef56';state.route.push('review','submit');state.terminal=true;go('terminal');fault('terminal');render();return;}
+    if(s.phase==='submit'){state.requestId='req_ab12cd34ef56';state.route.push('review');go('submit');fault('submit');render();return;}
+    if(s.id==='switch'){state.target='buildbox';state.path='/home/alex/projects/atowm';}
+    if(s.id==='early-enter'){state.preview=false;state.feedback={title:'Destination changed. Review it before starting.',detail:'Enter was pressed while the preview was pending. Start again to confirm this destination.',recovery:'confirm'};go('review');render();return;}
+    matchTokens();if(!fault('compose')&&!fault('preview')){state.suffix=state.matches.length||state.draft.startsWith('/here')||!state.draft?'':' and rerun the suite';if(!state.matches.length&&state.draft)go('review');}
+    if(s.id==='empty-draft')state.blocked=true;
+    render();focusEditor();
+  }
+  root.addEventListener('click',event=>{
+    const button=event.target.closest('[data-action]');if(!button||button.disabled)return;
+    const name=button.dataset.action;
+    if(name==='use-target'){state.picker=false;checkTarget();}else action(name);
+  });
+  root.addEventListener('change',event=>{
+    if(event.target.matches('[data-target]')){setTarget(event.target.value);remember();}
+  });
+  root.addEventListener('input',event=>{
+    if(event.target.matches('[data-address]'))state.address=event.target.value;
+    if(!event.target.matches('[data-editor]'))return;
+    state.draft=event.target.value;state.feedback=null;state.blocked=!state.checked;state.preview=false;state.suffix='';state.requested=false;
+    // Update only when the debounce settles: do not replace the focused editor on every key.
+    clearTimeout(inputTimer);
+    inputTimer=setTimeout(()=>{const editor=root.querySelector('[data-editor]');const start=editor?.selectionStart;const end=editor?.selectionEnd;analyze(true);const replacement=root.querySelector('[data-editor]');if(replacement){replacement.focus({preventScroll:true});if(start!==undefined)replacement.setSelectionRange(start,end);}},500);
+  });
+  root.addEventListener('keydown',event=>{
+    if((event.metaKey||event.ctrlKey)&&event.shiftKey&&event.key.toLowerCase()==='a'){event.preventDefault();open();return;}
+    if(event.key==='F5'){event.preventDefault();if(state.uncertain)recover();else action('recheck');return;}
+    if(event.key==='Escape') {
+      if(state.matches.length){state.matches=[];render();focusEditor();}
+      else if(state.picker){state.picker=false;render();focusEditor();}
+      else if(!state.busy){action('close');}event.preventDefault();return;
+    }
+    if(!event.target.matches('[data-editor]')||event.shiftKey||event.ctrlKey||event.metaKey)return;
+    if(state.matches.length&&(event.key==='ArrowDown'||event.key==='ArrowUp')){event.preventDefault();state.matchIndex=(state.matchIndex+(event.key==='ArrowDown'?1:-1)+state.matches.length)%state.matches.length;render();focusEditor();return;}
+    if(event.key==='Tab'&&state.matches.length){event.preventDefault();insertMatch(state.matchIndex);return;}
+    if(event.key==='Tab'&&state.suffix){event.preventDefault();acceptSuffix();return;}
+    if(event.key==='Enter'){event.preventDefault();if(state.matches.length)insertMatch(state.matchIndex);else {clearTimeout(inputTimer);submit();}}
+  });
+  $('layout').addEventListener('change',()=>{state.layout=$('layout').value;render();remember();});
+  $('scenario').addEventListener('change',()=>reset());
+  $('origin').addEventListener('change',()=>reset());
+  $('reset').addEventListener('click',()=>reset());
+  $('jump').addEventListener('click',()=>{jump();remember();});
+  $('coverage-label').textContent=`Browse all ${scenarios.length} paths & error scenarios`;
+  $('coverage').innerHTML=groups.map(group=>`<details><summary>${esc(group)}</summary><div class="coverage">${scenarios.filter(s=>s.group===group).map(s=>`<button type="button" class="lab-button" data-scenario="${s.id}">${esc(s.label)}</button>`).join('')}</div></details>`).join('');
+  $('coverage').addEventListener('click',event=>{const b=event.target.closest('[data-scenario]');if(b){$('scenario').value=b.dataset.scenario;jump();remember();}});
+  globalThis.addEventListener('openai:set_globals',event=>{
+    const p=event.detail?.globals?.widgetState?.privateContent;
+    if(!p)return;
+    if(['field','destination'].includes(p.layout))$('layout').value=p.layout;
+    if(scenarios.some(s=>s.id===p.scenario))$('scenario').value=p.scenario;
+    if(['local','remote','home'].includes(p.origin))$('origin').value=p.origin;
+    reset(false);
+  });
+  // Expose the simulator for local, deterministic UI checks. No network calls exist.
+  root.simulator={scenarios,get state(){return state;},reset,jump,action,recover,setTarget,checkTarget,analyze,submit,render};
+  reset(false);
+})();
+</script>
+
+</body></html>
