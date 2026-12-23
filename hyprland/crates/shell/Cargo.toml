@@ -1,0 +1,28 @@
+[package]
+name = "atowm-shell"
+description = "The atowm desktop shell for Hyprland"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+adw.workspace = true
+anyhow.workspace = true
+atowm-core.workspace = true
+atowm-hypr.workspace = true
+atowm-i18n.workspace = true
+atowm-services.workspace = true
+atowm-theme.workspace = true
+futures-channel.workspace = true
+futures-util.workspace = true
+gio-unix.workspace = true
+gtk.workspace = true
+gtk4-layer-shell.workspace = true
+relm4.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true
