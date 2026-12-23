@@ -155,11 +155,29 @@ shell = Shell(env.runtime, env, Settings(autocomplete=options, take_action=actio
 try:
     home_task = shell.current
     shell.catalogue.projects.append(str(project))
-    keys("-M", "logo", "-M", "shift", "-k", "a", "-m", "shift", "-m", "logo")
+    assert shell.codex_access is not None
+    access = shell.codex_access
+    # Only the action home has a provider. No dialog or new probe on a blocked shortcut.
+    pump(lambda: isinstance(access.current, Absent), "Missing sign-in state", timeout=20)
+    shortcut = ("-M", "logo", "-M", "shift", "-k", "a", "-m", "shift", "-m", "logo")
+    with patch.object(access, "refresh") as refresh, patch.object(Autocomplete, "complete") as complete:
+        keys(*shortcut)
+        pump(lambda: shell.codex_notice, "Missing sign-in notification")
+        notice = shell.notifications.feed.history[shell.codex_notice]
+        assert "signed out of Codex" in notice.title
+        assert f"CODEX_HOME={preview} atowm-action-codex login" in notice.body
+        keys(*shortcut)
+        assert shell.prompt is None and shell.codex_notice == notice.id
+        refresh.assert_not_called()
+        complete.assert_not_called()
+    (preview / "config.toml").write_text(preview_config)
+    pump(lambda: isinstance(access.current, Ready), "Sign-in missed before opening", timeout=20)
+    assert shell.prompt is None and notice.id not in shell.notifications.feed.history
+    keys(*shortcut)
     assert isinstance(shell.prompt, TakeAction)
     dialog = shell.prompt
-    # Only the action home has a provider. The empty preview home requires login.
-    pump(lambda: isinstance(dialog.access.current, Absent), "Missing sign-in prompt", timeout=20)
+    (preview / "config.toml").unlink()
+    pump(lambda: isinstance(access.current, Absent), "Missing sign-out in dialog", timeout=20)
     assert f"CODEX_HOME={preview} atowm-action-codex login" in (dialog.start.get_tooltip_text() or "")
     assert dialog.path.get_text() == "~"
     assert dialog.hints.get_text().startswith("F5")
@@ -300,7 +318,7 @@ try:
         here.buffer.set_text("Check the build")
         here.submit()
         pump(lambda: here.error_id, "Missing sign-out during pending preview")
-        assert "Sign in to Codex" in shell.notifications.feed.history[here.error_id].body
+        assert "signed out of Codex" in shell.notifications.feed.history[here.error_id].body
         assert not here.start.get_sensitive() and here.text() == "Check the build"
     here.buffer.set_text("")
     (preview / "config.toml").write_text(preview_config)
@@ -331,11 +349,13 @@ try:
     pump(lambda: here.access.rejected is not None, "Terminal rejection was not shared")
     assert "Sign in to Codex" in launched.attention
     shell.open_dialog("take-action", None)
-    blocked = shell.prompt
-    assert isinstance(blocked, TakeAction)
-    blocked.buffer.set_text("Do not send another draft")
-    assert not blocked.preview.latest and not blocked.start.get_sensitive()
-    assert f"CODEX_HOME={codex}" in (blocked.start.get_tooltip_text() or "")
+    assert shell.prompt is None
+    notice = shell.notifications.feed.history[shell.codex_notice]
+    assert f"CODEX_HOME={codex}" in notice.body
+    # A keyring login need not touch auth.json. Recheck is explicit and never launches a task.
+    shell.notifications.invoke(notice.id, "default")
+    pump(lambda: isinstance(access.current, Ready), "Could not recheck from notification", timeout=20)
+    assert shell.prompt is None and len(shell.catalogue.tasks) == 3
 finally:
     finish.set()
     shell.shutdown()

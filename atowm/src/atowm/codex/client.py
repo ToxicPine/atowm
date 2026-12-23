@@ -6,6 +6,7 @@ import shutil
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
+from functools import cache
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -39,6 +40,7 @@ def unauthorized(error: dict[str, Any]) -> bool:
     return "401 Unauthorized" in error.get("message", "")
 
 
+@cache
 def codex_executable() -> str:
     # Packaged sessions provide the pinned CLI under a dedicated name. Keep
     # a portable command in History and support running from a source checkout.

@@ -53,13 +53,11 @@ The controller can [capture, type and click in background windows](controllers.m
 
 Set `programs.atowm.takeAction.enable = true;` in NixOS, rebuild and restart the session. The base desktop leaves Take Action off. The [workstation](workstation.md) enables it by default. Set the option to `false` to remove the shortcut, its help entry and the Codex runtime from atowm. This leaves independently installed Codex tools alone.
 
-Press **Super+Shift+A** in a local workspace and describe a task for Codex. Try “In atowm, fix the flaky sidebar test in a new worktree from main.” Use **Shift+Enter** for another line.
+Press **Super+Shift+A** in a local workspace. The desktop tracks Codex sign-in in the background. If you’re signed out, the editor stays closed and a notification shows the login command. On a packaged desktop, run `atowm-action-codex login`, setting `CODEX_HOME` as shown if needed. Press the shortcut again after signing in. If a keyring change goes unnoticed, choose **Recheck** in the notification inbox.
 
-While Codex sign-in is being checked or unavailable, you can edit the draft. Suggestions pause and **Start** and **Enter** stay disabled, including for `/here`. The summary keeps the last verified folder and checkout visible.
+Describe a task in the editor. Try “In atowm, fix the flaky sidebar test in a new worktree from main.” Use **Shift+Enter** for another line.
 
-Hover over the disabled **Start** button to see the sign-in status. If you’re signed out, run the command in the tooltip in a terminal. On a packaged desktop this is `atowm-action-codex login`, with `CODEX_HOME` set if needed. Press **F5** to recheck if the desktop hasn’t picked up your login, for example when using a keyring.
-
-If sign-in expires during submission or the terminal’s first turn, a notification tells you to sign in again. Suggestions and submission pause across the session. Take Action never resubmits the task automatically.
+If you lose access while editing, your draft and the last verified destination stay visible. Suggestions pause and **Start** and **Enter** stay disabled, including for `/here`. Hover over **Start** for details or press **F5** to recheck. If sign-in expires during submission or the terminal’s first turn, a notification tells you to sign in again. Take Action never resubmits the task automatically.
 
 Once Codex is available, Take Action sends the draft and current path to the autocomplete model through a private Codex app-server after a short pause. This happens **before you press Enter**, including when you sign back in with a draft open. The summary shows the folder and checkout that Enter will use. **Tab** accepts a suggested continuation. Unaccepted text stays out of the request.
 

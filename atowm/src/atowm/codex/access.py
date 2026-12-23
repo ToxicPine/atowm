@@ -1,11 +1,12 @@
 """Session-wide Codex availability. Account reads never start a thread or see a draft."""
 
+import shlex
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-from atowm.codex.client import Server, SignedOut, run
+from atowm.codex.client import Server, SignedOut, codex_executable, run
 from atowm.environment import HOME, INHERITED
 from atowm.reading import Absent, Checking, Failed, Ready, State
 from atowm.ui.bindings import Gio, GLib
@@ -13,8 +14,13 @@ from atowm.ui.bindings import Gio, GLib
 
 @dataclass(frozen=True)
 class SignIn(Absent):
-    message: str = "Sign in to Codex to use Take Action."
+    message: str = "You’re signed out of Codex."
     home: str | None = None
+
+    @property
+    def command(self) -> str:
+        prefix = f"CODEX_HOME={shlex.quote(self.home)} " if self.home else ""
+        return f"{prefix}{codex_executable()} login"
 
 
 class Access(State[bool]):

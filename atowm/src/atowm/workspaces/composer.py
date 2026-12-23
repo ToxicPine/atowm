@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import shlex
 from concurrent.futures import Future
 from dataclasses import replace
 from html import escape
@@ -14,7 +13,7 @@ import cairo
 from atowm_common.projects import DirectoryError
 
 from atowm.codex.access import SignIn
-from atowm.codex.client import SignedOut, codex_executable
+from atowm.codex.client import SignedOut
 from atowm.projects import short_path
 from atowm.reading import Failed, Reading, Ready
 from atowm.theme import COLORS
@@ -143,8 +142,7 @@ class TakeAction(Overlay):
         if self.busy or self.closing:
             return
         if isinstance(reading, SignIn):
-            prefix = f"CODEX_HOME={shlex.quote(reading.home)} " if reading.home else ""
-            tip = f"{reading.message}\nRun {prefix}{codex_executable()} login"
+            tip = f"{reading.message}\nRun {reading.command}"
         elif isinstance(reading, Failed):
             tip = f"{reading.message}\n{reading.detail}".strip()
         elif isinstance(reading, Ready):
