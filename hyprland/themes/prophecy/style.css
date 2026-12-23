@@ -240,6 +240,8 @@ sheet headerbar {
   color: var(--textStrong);
   text-shadow: 0 2px 1px var(--shadow);
 }
+.header-lead { margin-right: 6px; }
+.header-lead switch { margin-left: 0; }
 .dialog-path { font-family: "JetBrains Mono", monospace; font-size: 12px; margin-left: 10px; color: var(--textOnFill); }
 windowcontrols button.close, windowcontrols button.close > image { min-width: 28px; min-height: 28px; padding: 0; margin: 0; background: none; box-shadow: none; }
 windowcontrols button.close > image {
@@ -284,6 +286,16 @@ button.destructive, button.destructive-action, .destructive {
   color: var(--textStrong);
   background: linear-gradient(var(--primaryBright), var(--primaryStrong) 48%, var(--primary) 51%, var(--primaryShade));
 }
+switch { padding: 2px; border: 1px solid var(--borderStrong); background: var(--surfaceInset); box-shadow: inset 0 1px 2px var(--shadow); }
+switch:checked { border-color: var(--glassLight); background: var(--accentMuted); }
+switch > slider {
+  min-width: 18px;
+  min-height: 16px;
+  background: linear-gradient(var(--borderHover), var(--borderStrong));
+  box-shadow: 0 0 0 1px var(--shadow);
+}
+switch:checked > slider { background: linear-gradient(var(--glassHighlight), var(--glassLight)); }
+switch:focus:focus-visible { outline: none; border-color: var(--focus); }
 button:focus:focus-visible { outline: none; border-color: var(--focus); box-shadow: 0 0 4px color-mix(in srgb, var(--accentBright) 32%, transparent); }
 
 entry, .picker-search, row.entry, row.combo {

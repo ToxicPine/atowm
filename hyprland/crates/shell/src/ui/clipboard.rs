@@ -1,7 +1,7 @@
 //! Earlier copies, to copy again.
 
 use super::{
-    frame::Width,
+    frame::{MainAction, Width},
     label,
     picker::{self, Choice, Options, Picker},
 };
@@ -25,7 +25,9 @@ pub fn dialog(shell: &Shell) -> Option<adw::Dialog> {
     }
     let (source, shown) = (shell.clone(), Rc::new(RefCell::new(Vec::<Rc<Clip>>::new())));
     let found = Rc::clone(&shown);
-    let picker = Picker::new(
+    let clear = MainAction::for_list(&tr!("Clear All"));
+    clear.set_tooltip_text(Some("Ctrl+Shift+Del"));
+    let picker = Picker::with_action(
         shell,
         Options {
             title: tr!("Clipboard"),
@@ -34,17 +36,17 @@ pub fn dialog(shell: &Shell) -> Option<adw::Dialog> {
             hints: vec![
                 ("↑↓", tr!("Select")),
                 ("Enter", tr!("Copy")),
-                ("Ctrl+P", tr!("Pin")),
                 ("Delete", tr!("Remove")),
                 ("Esc", tr!("Close")),
             ],
             sections: false,
             list: Box::new(move |query| {
                 let clips = source.clipboard.board.get().clips.into_iter();
-                *found.borrow_mut() = clips.filter(|clip| clip.matches(query, &tags(clip))).collect();
+                *found.borrow_mut() = clips.filter(|clip| clip.matches(query, &kind(clip))).collect();
                 found.borrow().iter().map(|clip| choice(&source, clip)).collect()
             }),
         },
+        Some(&clear),
     );
 
     let preview = gtk::Box::builder().css_classes(["picker-preview", "card"]).visible(false).build();
@@ -61,48 +63,27 @@ pub fn dialog(shell: &Shell) -> Option<adw::Dialog> {
         }
     });
 
-    let pause = gtk::ToggleButton::builder()
-        .icon_name(shell.theme.icon(Icon::Pause))
-        .tooltip_text(format!("{}  ·  Ctrl+Shift+P", tr!("Pause")))
-        .active(shell.clipboard.board.with(|board| board.paused))
-        .build();
+    let record = gtk::Switch::builder().active(!shell.clipboard.board.with(|board| board.paused)).build();
     let clipboard = shell.clipboard.clone();
-    pause.connect_toggled(move |button| {
-        if clipboard.board.with(|board| board.paused) != button.is_active() {
-            clipboard.pause();
-        }
-    });
-    let clear = gtk::Button::builder()
-        .label(tr!("Clear All"))
-        .tooltip_text(format!("{}  ·  Ctrl+Shift+Del", tr!("Clear All")))
-        .build();
+    record.connect_active_notify(move |switch| clipboard.pause(!switch.is_active()));
+    picker.page.switch(&record, &tr!("Save new copies"), "Ctrl+Shift+P");
     let (sender, root) = (shell.clone(), picker.root.downgrade());
     clear.connect_clicked(move |_| {
         if let Some(root) = root.upgrade() {
             confirm(&sender).present(Some(&root));
         }
     });
-    picker.view_action(&pause);
-    picker.view_action(&clear);
 
     let keys = gtk::EventControllerKey::new();
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-    let (sender, view) = (shell.clone(), Rc::downgrade(&picker));
-    let (pause2, clear2) = (pause.clone(), clear.clone());
+    let (switch, button) = (record.downgrade(), clear.downgrade());
     keys.connect_key_pressed(move |_, key, _, modifiers| {
-        let shift = modifiers.contains(gdk::ModifierType::SHIFT_MASK);
-        if !modifiers.contains(gdk::ModifierType::CONTROL_MASK) {
+        if !modifiers.contains(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK) {
             return glib::Propagation::Proceed;
         }
-        match key {
-            gdk::Key::P if shift => pause2.set_active(!pause2.is_active()),
-            gdk::Key::Delete | gdk::Key::KP_Delete if shift => clear2.emit_clicked(),
-            gdk::Key::p => {
-                let index = view.upgrade().and_then(|picker| picker.index());
-                if let Some(clip) = index.and_then(|index| shown.borrow().get(index as usize).cloned()) {
-                    sender.clipboard.pin(clip.id);
-                }
-            }
+        match (key, switch.upgrade(), button.upgrade()) {
+            (gdk::Key::P, Some(switch), _) => switch.set_active(!switch.is_active()),
+            (gdk::Key::Delete | gdk::Key::KP_Delete, _, Some(button)) => button.emit_clicked(),
             _ => return glib::Propagation::Proceed,
         }
         glib::Propagation::Stop
@@ -119,15 +100,12 @@ pub fn dialog(shell: &Shell) -> Option<adw::Dialog> {
             tr!("No matching copies")
         });
         picker.refresh();
-        picker
-            .tell(&if board.paused { tr!("Paused. New copies are not saved.") } else { String::new() }, None);
     });
     Some(picker.dialog(shell, Width::Regular, vec![watch]))
 }
 
 fn confirm(shell: &Shell) -> adw::AlertDialog {
-    let detail = tr!("This removes every entry, including pinned ones.");
-    let dialog = adw::AlertDialog::new(Some(&tr!("Clear the clipboard history?")), Some(&detail));
+    let dialog = adw::AlertDialog::new(Some(&tr!("Clear the clipboard history?")), None);
     dialog.add_responses(&[("cancel", &tr!("Cancel")), ("clear", &tr!("Clear All"))]);
     dialog.set_response_appearance("clear", adw::ResponseAppearance::Destructive);
     dialog.set_default_response(Some("cancel"));
@@ -144,12 +122,6 @@ fn kind(clip: &Clip) -> String {
         Kind::Text => tr!("Text"),
         Kind::Image => tr!("Image"),
     }
-}
-
-/// Words that find an entry apart from its text.
-fn tags(clip: &Clip) -> String {
-    let pinned = if clip.pinned { tr!("Pinned") } else { String::new() };
-    format!("{} {pinned}", kind(clip))
 }
 
 fn age(clip: &Clip) -> String {
@@ -177,10 +149,8 @@ fn choice(shell: &Shell, clip: &Rc<Clip>) -> Choice {
                 Kind::Text => Icon::Text,
                 Kind::Image => Icon::Image,
             };
-            let end = drawn.icon(Icon::Pin);
-            end.set_visible(shown.pinned);
             let detail = format!("{} · {}", kind(&shown), age(&shown));
-            picker::row_with(&drawn.icon(icon), &name, &detail, &end)
+            picker::row(&drawn.icon(icon), &name, &detail, "")
         }),
         choose: Rc::new(move |_| {
             sender.clipboard.restore(&chosen);

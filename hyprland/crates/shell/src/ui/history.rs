@@ -15,11 +15,7 @@ pub fn dialog(shell: &Shell, history: &[Launch]) -> adw::Dialog {
     let source = shell.clone();
     let entries: Vec<(String, Rc<Launch>)> =
         history.iter().map(|launch| (launch.haystack(), Rc::new(launch.clone()))).collect();
-    let empty = if entries.is_empty() {
-        tr!("No saved workspaces yet. Controllers save one with “atowm remember”.")
-    } else {
-        tr!("No matching workspaces")
-    };
+    let empty = if entries.is_empty() { tr!("No saved workspaces") } else { tr!("No matching workspaces") };
     let picker = Picker::new(
         shell,
         Options {

@@ -237,40 +237,29 @@ impl Form {
         self.describe();
     }
 
-    /// Say what Create does.
+    /// Offer what the chosen checkout needs.
     fn describe(&self) {
-        let (mode, base) = (self.mode(), self.chosen());
+        let mode = self.mode();
         self.worktree.set_visible(mode == Mode::Existing);
         self.base.set_visible(mode == Mode::New);
-        self.submit.set_sensitive(mode != Mode::New || base.is_some());
+        self.submit.set_sensitive(mode != Mode::New || self.chosen().is_some());
         let repository = self.repository.borrow();
-        let folder = self.folder.borrow();
-        let (branch, folder) = (git::own_branch(&folder), short(&folder));
-        self.say(&match (mode, base) {
-            (Mode::Current, _) if repository.current.is_empty() => tr!("No branch is checked out"),
-            (Mode::Current, _) => tr!("On branch {branch}", branch = repository.current),
-            (Mode::Existing, _) => tr!("Opens the worktree as it is"),
-            (Mode::New, None) => tr!("Choose a base branch"),
-            (Mode::New, Some(Base::Local(_))) => {
-                tr!("Creates branch {branch} in {folder}", branch = branch, folder = folder)
-            }
-            (Mode::New, Some(base)) => tr!(
-                "Fetches the latest {base} and creates branch {branch} in {folder}",
-                base = base.name(),
-                branch = branch,
-                folder = folder
-            ),
+        self.say(&match mode {
+            Mode::Current if repository.current.is_empty() => tr!("No branch is checked out"),
+            Mode::Current => tr!("On branch {branch}", branch = repository.current),
+            Mode::Existing | Mode::New => String::new(),
         });
     }
 
     fn say(&self, text: &str) {
         self.status.remove_css_class("error");
         self.status.set_text(text);
+        self.status.set_visible(!text.is_empty());
     }
 
     fn complain(&self, text: &str) {
+        self.say(text);
         self.status.add_css_class("error");
-        self.status.set_text(text);
     }
 
     /// Ask every server for its branches. The lists stay usable in the meantime.

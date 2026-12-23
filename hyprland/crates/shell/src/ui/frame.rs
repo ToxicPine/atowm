@@ -2,13 +2,14 @@
 //!
 //! Dialogs follow the GNOME guidelines, with one exception for the keyboard:
 //!
-//! - The title bar starts with Back, then what acts on the whole view, such as Browse or Clear All.
+//! - The title bar starts with Back or a button that leads somewhere else, such as Browse. If the
+//!   dialog shows something that can be off, its switch is there instead.
 //! - It ends with Close and nothing else to press.
 //! - The footer shows the keys that work. It ends with the main action, which the guidelines would
 //!   put in the title bar, so that the button is beside its key. There is one at most. It never
 //!   navigates, and it turns insensitive instead of changing its label.
-//! - A list has no main action, because choosing a row is what it is for. Neither have settings
-//!   that apply at once.
+//! - The main action finishes the dialog. In a list, choosing a row does that, so the button is
+//!   for the whole list, such as Clear All, and has no accent. Settings that apply at once have none.
 
 use super::monitor_width;
 use crate::shell::Shell;
@@ -53,6 +54,11 @@ impl MainAction {
         let classes = ["suggested-action"];
         Self(gtk::Button::builder().label(label).css_classes(classes).receives_default(true).build())
     }
+
+    /// For a whole list, where choosing a row is what finishes the dialog.
+    pub fn for_list(label: &str) -> Self {
+        Self(gtk::Button::with_label(label))
+    }
 }
 
 impl std::ops::Deref for MainAction {
@@ -67,6 +73,7 @@ impl std::ops::Deref for MainAction {
 pub struct Page {
     pub root: adw::ToolbarView,
     header: adw::HeaderBar,
+    lead: gtk::Box,
 }
 
 impl Page {
@@ -79,6 +86,9 @@ impl Page {
         main: Option<&MainAction>,
     ) -> Self {
         let header = adw::HeaderBar::new();
+        // Before a title that also stands at the start.
+        let lead = gtk::Box::builder().css_classes(["header-lead"]).visible(false).build();
+        header.pack_start(&lead);
         if shell.theme.metrics.start_titles {
             header.set_title_widget(Some(&gtk::Box::new(gtk::Orientation::Horizontal, 0)));
             // Titles are short, and Pango would cut one with letter spacing.
@@ -101,12 +111,29 @@ impl Page {
         root.add_top_bar(&header);
         root.set_content(Some(content));
         root.add_bottom_bar(&footer);
-        Self { root, header }
+        Self { root, header, lead }
     }
 
-    /// Add something that acts on the whole view.
-    pub fn view_action(&self, button: &impl IsA<gtk::Button>) {
-        self.header.pack_start(button.as_ref());
+    /// Add a button that leads somewhere else.
+    pub fn navigation(&self, button: &impl IsA<gtk::Button>) {
+        self.lead(button.as_ref().upcast_ref());
+    }
+
+    /// Add the switch for what the dialog shows. `text` is what it does while it is on.
+    pub fn switch(&self, switch: &gtk::Switch, text: &str, key: &str) {
+        switch.set_valign(gtk::Align::Center);
+        switch.set_tooltip_text(Some(&if key.is_empty() {
+            text.into()
+        } else {
+            format!("{text}  ·  {key}")
+        }));
+        switch.update_property(&[gtk::accessible::Property::Label(text)]);
+        self.lead(switch.upcast_ref());
+    }
+
+    fn lead(&self, widget: &gtk::Widget) {
+        self.lead.append(widget);
+        self.lead.set_visible(true);
     }
 
     /// Show a few words beside Close.

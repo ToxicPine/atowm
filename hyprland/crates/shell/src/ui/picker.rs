@@ -2,7 +2,7 @@
 //!
 //! Only the rows on screen exist as widgets, so a long history opens as fast as a short menu.
 
-use super::frame::{self, Hints, Width};
+use super::frame::{self, Hints, MainAction, Width};
 use crate::shell::Shell;
 use adw::prelude::*;
 use atowm_services::Subscription;
@@ -48,7 +48,7 @@ pub struct Options {
 pub struct Picker {
     title: String,
     pub root: adw::ToolbarView,
-    page: frame::Page,
+    pub page: frame::Page,
     pub search: Option<gtk::SearchEntry>,
     pub scroll: gtk::ScrolledWindow,
     model: gio::ListStore,
@@ -56,6 +56,8 @@ pub struct Picker {
     view: gtk::ListView,
     pages: gtk::Stack,
     empty: gtk::Label,
+    /// What the empty list says when there is no notice.
+    nothing: RefCell<String>,
     /// Something to know about the list, such as that it is still growing.
     notice: gtk::Label,
     counter: gtk::Label,
@@ -70,6 +72,11 @@ fn choice(object: Option<glib::Object>) -> Option<glib::BoxedAnyObject> {
 
 impl Picker {
     pub fn new(shell: &Shell, options: Options) -> Rc<Self> {
+        Self::with_action(shell, options, None)
+    }
+
+    /// `main` acts on the whole list.
+    pub fn with_action(shell: &Shell, options: Options, main: Option<&MainAction>) -> Rc<Self> {
         let model = gio::ListStore::new::<glib::BoxedAnyObject>();
         // The list is in order already. This only tells GTK where a section starts.
         let sections = gtk::CustomSorter::new(|a, b| {
@@ -147,7 +154,7 @@ impl Picker {
         content.append(&notice);
         content.append(&pages);
         let hints = Hints::default();
-        let page = frame::Page::new(shell, &options.title, "", &content, &hints, None);
+        let page = frame::Page::new(shell, &options.title, "", &content, &hints, main);
         hints.set(&options.hints);
         let root = page.root.clone();
         root.add_css_class("picker-page");
@@ -166,6 +173,7 @@ impl Picker {
             view,
             pages,
             empty,
+            nothing: RefCell::new(options.empty),
             notice,
             counter,
             list,
@@ -274,11 +282,6 @@ impl Picker {
         }
     }
 
-    /// Add something that acts on the whole list to the title bar.
-    pub fn view_action(&self, button: &impl IsA<gtk::Button>) {
-        self.page.view_action(button);
-    }
-
     /// Add something below the list.
     pub fn append(&self, widget: &impl IsA<gtk::Widget>) {
         self.content.append(widget);
@@ -288,10 +291,6 @@ impl Picker {
     pub fn on_select(&self, run: impl Fn(u32) + 'static) {
         run(self.selection.selected());
         *self.selected.borrow_mut() = Some(Box::new(run));
-    }
-
-    pub fn index(&self) -> Option<u32> {
-        Some(self.selection.selected()).filter(|index| *index < self.model.n_items())
     }
 
     /// Follow the selection, and say where in a searchable list it is.
@@ -306,16 +305,17 @@ impl Picker {
 
     /// Show a message above the list, or in its place while it is empty. `detail` is a tooltip.
     pub fn tell(&self, text: &str, detail: Option<&str>) {
-        let rows = self.model.n_items() > 0;
+        let (rows, nothing) = (self.model.n_items() > 0, self.nothing.borrow());
         self.notice.set_text(text);
         self.notice.set_visible(rows && !text.is_empty());
         self.notice.set_tooltip_text(detail);
-        self.empty.set_text(text);
+        self.empty.set_text(if text.is_empty() { &nothing } else { text });
         self.empty.set_tooltip_text(detail);
     }
 
     /// What to say while the list is empty.
     pub fn when_empty(&self, text: &str) {
+        self.nothing.replace(text.to_owned());
         self.empty.set_text(text);
     }
 

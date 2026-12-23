@@ -53,7 +53,7 @@ fn tone(phase: Phase) -> &'static str {
 
 fn describe(status: &Status) -> String {
     let mut detail = match status.step {
-        _ if status.phase == Phase::Offline => tr!("Run waterfall serve to start it"),
+        _ if status.phase == Phase::Offline => name(status.phase),
         Some(Step::Start) => tr!("Start sharing with control"),
         Some(Step::Stop) => tr!("Stop sharing"),
         Some(Step::SignIn) => tr!("Sign in with ChatGPT"),

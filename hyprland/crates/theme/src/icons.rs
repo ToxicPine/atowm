@@ -31,7 +31,6 @@ icons! {
     Branch = "",
     Server = "network-server-symbolic",
     // Actions.
-    Pin = "view-pin-symbolic",
     Snooze = "alarm-symbolic",
     Wake = "weather-clear-symbolic",
     Acknowledge = "object-select-symbolic",
@@ -41,7 +40,6 @@ icons! {
     Fold = "pan-end-symbolic",
     Unfold = "pan-down-symbolic",
     Search = "system-search-symbolic",
-    Pause = "media-playback-pause-symbolic",
     Next = "go-next-symbolic",
     Up = "go-up-symbolic",
     Refresh = "view-refresh-symbolic",
@@ -84,6 +82,7 @@ icons! {
     // Places to open.
     Home = "user-home-symbolic",
     Folder = "folder-symbolic",
+    Browse = "folder-open-symbolic",
     Terminal = "utilities-terminal-symbolic",
     Application = "application-x-executable-symbolic",
     Display = "computer-symbolic",

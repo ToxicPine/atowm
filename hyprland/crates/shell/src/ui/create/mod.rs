@@ -118,8 +118,8 @@ impl Create {
             self.dialog.set_focus(Some(search));
         }
         let browse = gtk::Button::builder()
-            .label(tr!("Browse"))
-            .tooltip_text(format!("{}  ·  Ctrl+O", tr!("Look through your folders")))
+            .icon_name(self.shell.theme.icon(Icon::Browse))
+            .tooltip_text(format!("{}  ·  Ctrl+O", tr!("Browse")))
             .build();
         let this = Rc::downgrade(self);
         browse.connect_clicked(move |_| {
@@ -127,7 +127,7 @@ impl Create {
                 this.go_to(&home());
             }
         });
-        picker.view_action(&browse);
+        picker.page.navigation(&browse);
         let shortcuts = gtk::ShortcutController::new();
         shortcuts.set_propagation_phase(gtk::PropagationPhase::Capture);
         shortcuts.add_shortcut(gtk::Shortcut::new(

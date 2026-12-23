@@ -1,7 +1,7 @@
 //! Past notifications.
 
 use super::{
-    frame::Width,
+    frame::{MainAction, Width},
     label,
     picker::{self, Choice, Options, Picker},
 };
@@ -9,13 +9,13 @@ use crate::{app::Msg, shell::Shell};
 use adw::prelude::*;
 use atowm_i18n::tr;
 use atowm_services::notifications::{Notice, Origin, Reason, Urgency};
-use atowm_theme::Icon;
 use gtk::glib;
 use std::rc::Rc;
 
 pub fn dialog(shell: &Shell) -> adw::Dialog {
     let source = shell.clone();
-    let picker = Picker::new(
+    let clear = MainAction::for_list(&tr!("Clear All"));
+    let picker = Picker::with_action(
         shell,
         Options {
             title: tr!("Notifications"),
@@ -36,21 +36,16 @@ pub fn dialog(shell: &Shell) -> adw::Dialog {
                 found.map(|notice| choice(&source, notice)).collect()
             }),
         },
+        Some(&clear),
     );
     // A list measures its rows before they wrap, so leave room for a few messages.
     picker.scroll.set_min_content_height(260);
-    let quiet = gtk::ToggleButton::builder()
-        .icon_name(shell.theme.icon(Icon::NotificationsQuiet))
-        .tooltip_text(tr!("Do Not Disturb"))
-        .active(shell.notifications.quiet.get())
-        .build();
+    let show = gtk::Switch::builder().active(!shell.notifications.quiet.get()).build();
     let state = shell.notifications.quiet.clone();
-    quiet.connect_toggled(move |button| state.set(button.is_active()));
-    picker.view_action(&quiet);
-    let clear = gtk::Button::builder().label(tr!("Clear All")).build();
+    show.connect_active_notify(move |switch| state.set(!switch.is_active()));
+    picker.page.switch(&show, &tr!("Show new notifications"), "");
     let feed = shell.notifications.clone();
     clear.connect_clicked(move |_| feed.clear());
-    picker.view_action(&clear);
 
     let refresh = picker.refresher();
     let watch = shell.notifications.history.subscribe(move |history: &Vec<Rc<Notice>>| {

@@ -126,11 +126,11 @@ impl Scan {
         let text = if left > 0 {
             tr!("Looking for windows…")
         } else if let [(server, _)] = problems.as_slice() {
-            tr!("Cannot check {server}. Point here to see why.", server = server.host())
+            tr!("Cannot check {server}", server = server.host())
         } else if !problems.is_empty() {
             trn!("Cannot check {n} server", "Cannot check {n} servers", problems.len())
         } else if servers == 0 {
-            tr!("No SSH servers yet. Create a workspace with an SSH project first.")
+            tr!("No SSH servers")
         } else if self.found.borrow().is_empty() {
             tr!("No windows to recover")
         } else if picker.query().is_empty() {
@@ -165,10 +165,6 @@ impl Scan {
 
     fn choice(self: &Rc<Self>, window: Rc<RemoteSession>) -> Choice {
         let (shell, chosen) = (self.shell.clone(), Rc::clone(&window));
-        let place = match self.homes.get(&window.target) {
-            Some(title) => tr!("Opens in {workspace}", workspace = title),
-            None => tr!("Opens in a new workspace"),
-        };
         let folder = if window.target.path.is_empty() { "~".to_owned() } else { window.target.path.clone() };
         let drawn = self.shell.clone();
         Choice {
@@ -176,7 +172,7 @@ impl Scan {
             section: self.section(&window.target),
             draw: Rc::new(move || {
                 let image = pictures::window(&drawn, "", Some(&window), PICTURE);
-                picker::row(&image, &window.name, &format!("{folder} · {place}"), &window.session[..8])
+                picker::row(&image, &window.name, &folder, &window.session[..8])
             }),
             choose: Rc::new(move |_| {
                 shell.send(Msg::Recover(Box::new((*chosen).clone())));

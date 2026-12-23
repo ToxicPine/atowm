@@ -22,6 +22,7 @@ The [desktop guide](../docs/desktop.md), [remote workspaces](../docs/remote.md) 
 
 - `adwaita` keeps its own plain desktop until you set a [wallpaper](../docs/desktop.md#wallpaper). `prophecy` has the mesh. Changes to the personal wallpaper file apply when you save it.
 - Kitty keeps the [atowm terminal theme](../docs/desktop.md#kitty-and-nushell) in both. Set `programs.atowm.kitty.enable = false;` for Kitty’s own colours.
+- The [clipboard history](../docs/desktop.md#clipboard-history) has no pins. A switch in its title bar pauses it.
 - `prophecy` has the Sway session’s colours, frames, fonts and icons on libadwaita’s dialogs, so it isn’t pixel-identical.
 
 ## In a window
@@ -36,14 +37,15 @@ Dialogs follow the [GNOME guidelines](https://developer.gnome.org/hig/), with on
 
 | Place | What goes there |
 | --- | --- |
-| Start of the title bar | **Back**, then actions on the whole view, such as **Browse** or **Clear All** |
+| Start of the title bar | **Back**, a button that leads somewhere else, such as **Browse**, or the switch for what the dialog shows |
 | End of the title bar | **Close**, and nothing else to press |
 | Footer | The keys that work now, then the main action |
 
 The footer is the exception. The guidelines put the main action at the end of the title bar. Here it sits beside its key.
 
-- There is at most one main action. It finishes the dialog and never navigates. It turns insensitive instead of changing its label.
-- A list has no main action, because choosing a row is what it is for. Settings that apply at once have none either.
+- There is at most one main action. It never navigates, and it turns insensitive instead of changing its label.
+- The main action finishes the dialog. In a list, choosing a row does that, so the button is for the whole list, such as **Clear All**, and has no accent. Settings that apply at once have no main action.
+- Labels name things. There are no captions that explain a control or what is about to happen. An error says what to do about it.
 - A question with two or three answers is a standard alert dialog.
 
 Build dialogs with [`frame::Page`](crates/shell/src/ui/frame.rs). It has one slot for each of these places and no other way to add a button.

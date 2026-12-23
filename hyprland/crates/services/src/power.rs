@@ -43,8 +43,6 @@ impl Profile {
 pub struct Profiles {
     pub active: Profile,
     pub available: Vec<Profile>,
-    /// The hardware is limiting the performance profile.
-    pub degraded: bool,
 }
 
 #[derive(Clone, Default)]
@@ -101,10 +99,5 @@ fn read(proxy: &gio::DBusProxy) -> Reading<Profiles> {
         .iter()
         .filter_map(|entry| Profile::parse(entry.get("Profile")?.str()?))
         .collect();
-    Reading::Ready(Profiles {
-        active,
-        available,
-        degraded: bus::property::<String>(proxy, "PerformanceDegraded")
-            .is_some_and(|reason| !reason.is_empty()),
-    })
+    Reading::Ready(Profiles { active, available })
 }

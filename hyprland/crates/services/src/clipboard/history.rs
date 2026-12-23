@@ -30,7 +30,6 @@ pub struct Clip {
     pub title: String,
     /// The width and height of a picture.
     pub size: (u32, u32),
-    pub pinned: bool,
     pub copied: Instant,
     /// Lowercase text to search.
     search: String,
@@ -39,7 +38,7 @@ pub struct Clip {
 /// An entry's content never changes.
 impl PartialEq for Clip {
     fn eq(&self, other: &Self) -> bool {
-        (self.id, self.pinned, self.copied) == (other.id, other.pinned, other.copied)
+        (self.id, self.copied) == (other.id, other.copied)
     }
 }
 
@@ -52,7 +51,6 @@ impl Clip {
             data: glib::Bytes::from_owned(data),
             title,
             size,
-            pinned: false,
             copied,
             search,
         };
@@ -134,8 +132,8 @@ impl History {
         Self { policy, clips: Vec::new(), paused: false, since: None, next: 1 }
     }
 
-    pub fn pause(&mut self) {
-        self.paused = !self.paused;
+    pub fn pause(&mut self, paused: bool) {
+        self.paused = paused;
         self.since = Some(Instant::now());
     }
 
@@ -150,11 +148,11 @@ impl History {
 
     pub fn prune(&mut self, now: Instant) {
         let lifetime = self.lifetime();
-        self.clips.retain(|clip| clip.pinned || now.saturating_duration_since(clip.copied) < lifetime);
+        self.clips.retain(|clip| now.saturating_duration_since(clip.copied) < lifetime);
     }
 
     pub fn next_expiry(&self) -> Option<Instant> {
-        self.clips.iter().filter(|clip| !clip.pinned).map(|clip| clip.copied + self.lifetime()).min()
+        self.clips.iter().map(|clip| clip.copied + self.lifetime()).min()
     }
 
     /// Keep a copy, in the place of the oldest ones if there is no room.
@@ -168,15 +166,15 @@ impl History {
             if old.copied > clip.copied {
                 return;
             }
-            clip.pinned = old.pinned;
         }
         let fits = |clips: &[Rc<Clip>]| {
             let size: usize = clips.iter().map(|clip| clip.data.len()).sum();
             clips.len() < self.policy.limit && size + clip.data.len() <= self.policy.max_bytes
         };
         while !fits(&clips) {
-            let Some(oldest) = clips.iter().rposition(|clip| !clip.pinned) else { return };
-            clips.remove(oldest);
+            if clips.pop().is_none() {
+                return;
+            }
         }
         clip.id = self.next;
         self.next += 1;
@@ -189,21 +187,13 @@ impl History {
         self.clips = clips;
     }
 
-    fn edit(&mut self, id: u64, change: impl FnOnce(&mut Clip)) {
-        let mut clips = self.clips.clone();
-        if let Some(clip) = clips.iter_mut().find(|clip| clip.id == id) {
-            change(Rc::make_mut(clip));
-            self.replace(clips);
-        }
-    }
-
-    pub fn pin(&mut self, id: u64) {
-        self.edit(id, |clip| clip.pinned = !clip.pinned);
-    }
-
     /// Count an entry as copied now.
     pub fn touch(&mut self, id: u64) {
-        self.edit(id, |clip| clip.copied = Instant::now());
+        let mut clips = self.clips.clone();
+        if let Some(clip) = clips.iter_mut().find(|clip| clip.id == id) {
+            Rc::make_mut(clip).copied = Instant::now();
+            self.replace(clips);
+        }
     }
 }
 
@@ -216,23 +206,20 @@ mod tests {
     }
 
     #[test]
-    fn makes_room_without_touching_pinned_entries() {
+    fn makes_room_for_new_copies() {
         let start = Instant::now();
         let at = |seconds: u64| start + Duration::from_secs(seconds);
         let mut history = History::new(Policy { limit: 2, max_bytes: 10, minutes: 1, ..Policy::default() });
         let titles = |history: &History| history.clips.iter().map(|it| it.title.clone()).collect::<Vec<_>>();
         history.add(clip("one", at(0)));
-        let first = history.clips[0].id;
-        history.pin(first);
         history.add(clip("two", at(1)));
         history.add(clip("three", at(2)));
-        assert_eq!(titles(&history), ["three", "one"]);
-        // It cannot fit beside the pinned entry.
+        assert_eq!(titles(&history), ["three", "two"]);
+        // It never fits, so nothing has to go.
         history.add(clip("much too long", at(3)));
-        assert_eq!(titles(&history), ["three", "one"]);
-        history.add(clip("one", at(4)));
-        assert!(history.clips[0].pinned && history.clips.len() == 2);
-        history.pin(history.clips[0].id);
+        assert_eq!(titles(&history), ["three", "two"]);
+        history.add(clip("two", at(4)));
+        assert_eq!(titles(&history), ["two", "three"]);
         assert_eq!(history.next_expiry(), Some(at(62)));
         history.prune(at(64));
         assert!(history.clips.is_empty());

@@ -459,7 +459,6 @@ msgstr[0] "{n} ungelesene Benachrichtigung"
 msgstr[1] "{n} ungelesene Benachrichtigungen"
 
 #: crates/shell/src/ui/bar.rs crates/shell/src/ui/controls.rs
-#: crates/shell/src/ui/inbox.rs
 msgid "Do Not Disturb"
 msgstr "Nicht stören"
 
@@ -557,6 +556,10 @@ msgstr "%d. %b  %H:%M"
 msgid "%A, %d %B %Y · %Z"
 msgstr "%A, %d. %B %Y · %Z"
 
+#: crates/shell/src/ui/clipboard.rs crates/shell/src/ui/inbox.rs
+msgid "Clear All"
+msgstr "Alle löschen"
+
 #: crates/shell/src/ui/clipboard.rs
 msgid "Clipboard"
 msgstr "Zwischenablage"
@@ -582,10 +585,6 @@ msgstr "Auswählen"
 msgid "Copy"
 msgstr "Kopieren"
 
-#: crates/shell/src/ui/clipboard.rs crates/shell/src/ui/sidebar.rs
-msgid "Pin"
-msgstr "Anheften"
-
 #: crates/shell/src/ui/clipboard.rs crates/shell/src/ui/inbox.rs
 msgid "Remove"
 msgstr "Entfernen"
@@ -601,24 +600,12 @@ msgid "Close"
 msgstr "Schließen"
 
 #: crates/shell/src/ui/clipboard.rs
-msgid "Pause"
-msgstr "Anhalten"
-
-#: crates/shell/src/ui/clipboard.rs crates/shell/src/ui/inbox.rs
-msgid "Clear All"
-msgstr "Alle löschen"
+msgid "Save new copies"
+msgstr "Neue Kopien speichern"
 
 #: crates/shell/src/ui/clipboard.rs
 msgid "No matching copies"
 msgstr "Keine passenden Einträge"
-
-#: crates/shell/src/ui/clipboard.rs
-msgid "Paused. New copies are not saved."
-msgstr "Angehalten. Neue Kopien werden nicht gespeichert."
-
-#: crates/shell/src/ui/clipboard.rs
-msgid "This removes every entry, including pinned ones."
-msgstr "Alle Einträge werden entfernt, auch angeheftete."
 
 #: crates/shell/src/ui/clipboard.rs
 msgid "Clear the clipboard history?"
@@ -643,10 +630,6 @@ msgstr "Text"
 #: crates/shell/src/ui/clipboard.rs
 msgid "Image"
 msgstr "Bild"
-
-#: crates/shell/src/ui/clipboard.rs crates/shell/src/ui/labels.rs
-msgid "Pinned"
-msgstr "Angeheftet"
 
 #: crates/shell/src/ui/clipboard.rs
 #, rust-format
@@ -774,10 +757,6 @@ msgstr "Neue Zeile"
 #: crates/shell/src/ui/composer.rs
 msgid "Describe a task for Codex…"
 msgstr "Beschreiben Sie eine Aufgabe für Codex …"
-
-#: crates/shell/src/ui/confirm.rs
-msgid "It has no open windows."
-msgstr "Er hat keine offenen Fenster."
 
 #: crates/shell/src/ui/confirm.rs
 #, rust-format
@@ -917,26 +896,6 @@ msgid "New worktree"
 msgstr "Neuer Worktree"
 
 #: crates/shell/src/ui/create/checkout.rs
-msgid "Opens the worktree as it is"
-msgstr "Öffnet den Worktree unverändert"
-
-#: crates/shell/src/ui/create/checkout.rs
-msgid "Choose a base branch"
-msgstr "Basis-Branch auswählen"
-
-#: crates/shell/src/ui/create/checkout.rs
-#, rust-format
-msgid "Creates branch {branch} in {folder}"
-msgstr "Erstellt den Branch {branch} in {folder}"
-
-#: crates/shell/src/ui/create/checkout.rs
-#, rust-format
-msgid "Fetches the latest {base} and creates branch {branch} in {folder}"
-msgstr ""
-"Holt den neuesten Stand von {base} und erstellt den Branch {branch} in "
-"{folder}"
-
-#: crates/shell/src/ui/create/checkout.rs
 #, rust-format
 msgid "Asking the server…"
 msgid_plural "Asking {n} servers…"
@@ -989,10 +948,6 @@ msgstr "Keine passenden Ordner"
 #: crates/shell/src/ui/create/mod.rs
 msgid "Browse"
 msgstr "Durchsuchen"
-
-#: crates/shell/src/ui/create/mod.rs
-msgid "Look through your folders"
-msgstr "Ihre Ordner durchsuchen"
 
 #: crates/shell/src/ui/create/mod.rs
 msgid "Look inside"
@@ -1244,10 +1199,8 @@ msgid "Keyboard shortcuts"
 msgstr "Tastenkürzel"
 
 #: crates/shell/src/ui/history.rs
-msgid "No saved workspaces yet. Controllers save one with “atowm remember”."
-msgstr ""
-"Noch keine gespeicherten Arbeitsbereiche. Steuerprogramme speichern einen "
-"mit „atowm remember“."
+msgid "No saved workspaces"
+msgstr "Keine gespeicherten Arbeitsbereiche"
 
 #: crates/shell/src/ui/history.rs crates/shell/src/ui/switcher.rs
 msgid "No matching workspaces"
@@ -1274,6 +1227,10 @@ msgid "No notifications"
 msgstr "Keine Benachrichtigungen"
 
 #: crates/shell/src/ui/inbox.rs
+msgid "Show new notifications"
+msgstr "Neue Benachrichtigungen anzeigen"
+
+#: crates/shell/src/ui/inbox.rs
 msgid "Application"
 msgstr "Anwendung"
 
@@ -1288,6 +1245,10 @@ msgstr "Fügen Sie in den Hyprland-Eingabeeinstellungen eine weitere hinzu."
 #: crates/shell/src/ui/keyboard.rs crates/shell/src/ui/power.rs
 msgid "Apply"
 msgstr "Anwenden"
+
+#: crates/shell/src/ui/labels.rs
+msgid "Pinned"
+msgstr "Angeheftet"
 
 #: crates/shell/src/ui/labels.rs
 msgid "Active"
@@ -1360,22 +1321,6 @@ msgid "Power Saver"
 msgstr "Energiesparen"
 
 #: crates/shell/src/ui/power.rs
-msgid "Limited by the hardware at the moment"
-msgstr "Derzeit von der Hardware begrenzt"
-
-#: crates/shell/src/ui/power.rs
-msgid "Uses more power"
-msgstr "Verbraucht mehr Energie"
-
-#: crates/shell/src/ui/power.rs
-msgid "Suits everyday work"
-msgstr "Für alltägliche Arbeiten"
-
-#: crates/shell/src/ui/power.rs
-msgid "Extends battery life"
-msgstr "Verlängert die Akkulaufzeit"
-
-#: crates/shell/src/ui/power.rs
 msgid "Power modes are unavailable"
 msgstr "Energiemodi sind nicht verfügbar"
 
@@ -1405,10 +1350,8 @@ msgstr "Fenster werden gesucht …"
 
 #: crates/shell/src/ui/recover.rs
 #, rust-format
-msgid "Cannot check {server}. Point here to see why."
-msgstr ""
-"{server} kann nicht geprüft werden. Zeigen Sie hierher, um den Grund zu "
-"sehen."
+msgid "Cannot check {server}"
+msgstr "{server} lässt sich nicht prüfen"
 
 #: crates/shell/src/ui/recover.rs
 #, rust-format
@@ -1418,10 +1361,8 @@ msgstr[0] "{n} Server kann nicht geprüft werden"
 msgstr[1] "{n} Server können nicht geprüft werden"
 
 #: crates/shell/src/ui/recover.rs
-msgid "No SSH servers yet. Create a workspace with an SSH project first."
-msgstr ""
-"Noch keine SSH-Server. Erstellen Sie zuerst einen Arbeitsbereich mit einem "
-"SSH-Projekt."
+msgid "No SSH servers"
+msgstr "Keine SSH-Server"
 
 #: crates/shell/src/ui/recover.rs
 msgid "No windows to recover"
@@ -1439,15 +1380,6 @@ msgstr "Dieses Projekt"
 #, rust-format
 msgid "Other Projects on {server}"
 msgstr "Andere Projekte auf {server}"
-
-#: crates/shell/src/ui/recover.rs
-#, rust-format
-msgid "Opens in {workspace}"
-msgstr "Öffnet sich in {workspace}"
-
-#: crates/shell/src/ui/recover.rs
-msgid "Opens in a new workspace"
-msgstr "Öffnet sich in einem neuen Arbeitsbereich"
 
 #: crates/shell/src/ui/session_menu.rs
 msgid "Power and Session"
@@ -1484,6 +1416,10 @@ msgstr "Aktionen für den Arbeitsbereich"
 #: crates/shell/src/ui/sidebar.rs
 msgid "Unpin"
 msgstr "Lösen"
+
+#: crates/shell/src/ui/sidebar.rs
+msgid "Pin"
+msgstr "Anheften"
 
 #: crates/shell/src/ui/sidebar.rs
 msgid "Dismiss Attention"
@@ -1552,10 +1488,6 @@ msgstr "Blockiert"
 #: crates/shell/src/ui/skydive.rs
 msgid "Unavailable"
 msgstr "Nicht verfügbar"
-
-#: crates/shell/src/ui/skydive.rs
-msgid "Run waterfall serve to start it"
-msgstr "Starten Sie es mit waterfall serve"
 
 #: crates/shell/src/ui/skydive.rs
 msgid "Start sharing with control"

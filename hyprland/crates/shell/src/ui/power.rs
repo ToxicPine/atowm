@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{app::Msg, shell::Shell};
 use atowm_i18n::tr;
-use atowm_services::power::{Profile, Profiles};
+use atowm_services::power::Profile;
 use atowm_theme::Icon;
 use gtk::glib;
 use std::rc::Rc;
@@ -16,15 +16,6 @@ fn name(profile: Profile) -> String {
         Profile::Performance => tr!("Performance"),
         Profile::Balanced => tr!("Balanced"),
         Profile::PowerSaver => tr!("Power Saver"),
-    }
-}
-
-fn detail(profile: Profile, profiles: &Profiles) -> String {
-    match profile {
-        Profile::Performance if profiles.degraded => tr!("Limited by the hardware at the moment"),
-        Profile::Performance => tr!("Uses more power"),
-        Profile::Balanced => tr!("Suits everyday work"),
-        Profile::PowerSaver => tr!("Extends battery life"),
     }
 }
 
@@ -51,7 +42,7 @@ pub fn dialog(shell: &Shell) -> Option<adw::Dialog> {
             hints: vec![("↑↓", tr!("Select")), ("Enter", tr!("Apply")), ("Esc", tr!("Close"))],
             sections: false,
             list: Box::new(move |_| {
-                order.iter().map(|profile| choice(&source, *profile, &profiles)).collect()
+                order.iter().map(|profile| choice(&source, *profile, *profile == active)).collect()
             }),
         },
     );
@@ -59,15 +50,14 @@ pub fn dialog(shell: &Shell) -> Option<adw::Dialog> {
     Some(picker.dialog(shell, Width::Compact, Vec::new()))
 }
 
-fn choice(shell: &Shell, profile: Profile, profiles: &Profiles) -> Choice {
+fn choice(shell: &Shell, profile: Profile, active: bool) -> Choice {
     let (drawn, sender) = (shell.clone(), shell.clone());
-    let (detail, active) = (detail(profile, profiles), profiles.active == profile);
     Choice {
         name: name(profile),
         section: String::new(),
         draw: Rc::new(move || {
             let image = gtk::Image::from_icon_name(profile.icon());
-            let row = picker::row(&image, &name(profile), &detail, "");
+            let row = picker::row(&image, &name(profile), "", "");
             if active {
                 use gtk::prelude::*;
                 let line = row.downcast_ref::<gtk::Box>().expect("a row is a box");

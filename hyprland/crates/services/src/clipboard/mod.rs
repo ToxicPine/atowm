@@ -91,16 +91,12 @@ impl Clipboard {
         self.change(|history| history.touch(clip.id));
     }
 
-    pub fn pin(&self, id: u64) {
-        self.change(|history| history.pin(id));
-    }
-
     pub fn delete(&self, id: u64) {
         self.change(|history| history.clips.retain(|clip| clip.id != id));
     }
 
-    pub fn pause(&self) {
-        self.change(History::pause);
+    pub fn pause(&self, paused: bool) {
+        self.change(|history| history.pause(paused));
     }
 
     pub fn clear(&self) {
