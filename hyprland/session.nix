@@ -1,15 +1,15 @@
 # The compositor's configuration, in Hyprland's Lua. Shortcuts come from the shared catalogue.
-{ lib, labels, shell, extraConfig ? "" }:
+{ lib, labels, plugin, shell, prepare ? "", nested ? false, extraConfig ? "" }:
 let
   toLua = lib.generators.toLua { multiline = false; };
   event = name: "hl.dsp.event(${toLua "atowm ${name}"})";
   bind = options: dispatch: { inherit dispatch options; };
   once = bind { };
   repeat = bind { repeating = true; };
-  resize = x: y: repeat "hl.dsp.window.resize(${toLua { inherit x y; relative = true; }})";
+  # The layout plugin does these itself. The function looks it up when the key is pressed.
+  layout = words: "function() return hl.plugin.atowm.run(${toLua words}) end";
   directions = lib.genAttrs [ "Left" "Right" "Up" "Down" ] lib.toLower;
 
-  # Actions that this session does not have yet are missing here, so their keys stay free.
   actions = {
     new = once (event "new");
     home = once (event "home");
@@ -18,6 +18,7 @@ let
     vertical = once (event "vertical");
     tab = once (event "tab");
     launcher = once (event "apps");
+    takeAction = once (event "take-action");
     switch = once (event "switch");
     back = once (event "back");
     history = once (event "history");
@@ -28,6 +29,9 @@ let
     nextPage = once (event "0");
     previousTab = repeat (event "previous-tab");
     nextTab = repeat (event "next-tab");
+    panes = once (event "panes");
+    tabs = once (event "tabs");
+    recover = once (event "recover");
     sidebar = once (event "sidebar");
     inbox = once (event "inbox");
     hideNotifications = once (event "hide-notifications");
@@ -35,23 +39,37 @@ let
     keyboard = once (event "keyboard");
     power = once (event "power");
     microphone = once (event "microphone");
+    clipboard = once (event "clipboard");
+    tray = once (event "tray");
+    camera = once (event "camera");
     session = once (event "session");
     help = once (event "help");
-    closeWindow = once "hl.dsp.window.close()";
+    closeWindow = once (layout "kill");
     fullscreen = once "hl.dsp.window.fullscreen()";
     floating = once "hl.dsp.window.float({ action = \"toggle\" })";
-    tabbed = once "hl.dsp.group.toggle()";
-    split = once "hl.dsp.layout(\"togglesplit\")";
-    resizeLeft = resize (-40) 0;
-    resizeRight = resize 40 0;
-    resizeUp = resize 0 (-40);
-    resizeDown = resize 0 40;
+    tabbed = once (layout "layout tabbed");
+    stacking = once (layout "layout stacking");
+    split = once (layout "layout toggle split");
+    focusParent = repeat (layout "focus parent");
+    focusChild = repeat (layout "focus child");
+    resizeLeft = repeat (layout "resize shrink width");
+    resizeRight = repeat (layout "resize grow width");
+    resizeUp = repeat (layout "resize shrink height");
+    resizeDown = repeat (layout "resize grow height");
   } // lib.listToAttrs (map (n: lib.nameValuePair "workspace${n}" (once (event n)))
     (map toString (lib.range 1 9)))
   // lib.concatMapAttrs (name: direction: {
-    "focus${name}" = repeat "hl.dsp.focus(${toLua { inherit direction; }})";
-    "move${name}" = repeat "hl.dsp.window.move(${toLua { inherit direction; }})";
-  }) directions;
+    "focus${name}" = repeat (layout "focus ${direction}");
+    "move${name}" = repeat (layout "move ${direction}");
+  }) directions
+  // lib.optionalAttrs nested {
+    session = once "hl.dsp.exit()";
+    nestedFullscreen = once (layout "host fullscreen");
+  };
+
+  # A crash must not leave the desktop without its bars. The compositor runs this shell, so once
+  # the parent is gone there is nothing left to restart for.
+  start = "${prepare}until ${shell}; do kill -0 $PPID || exit; sleep 1; done";
 
   names = {
     Super = "SUPER"; Alt = "ALT"; Ctrl = "CTRL"; Shift = "SHIFT";
@@ -75,9 +93,9 @@ let
     options = { long_press = true; non_consuming = true; ignore_mods = true; };
   });
 in ''
+  hl.plugin.load(${toLua plugin})
   hl.config({
-    general = { layout = "dwindle" },
-    dwindle = { preserve_split = true },
+    general = { layout = "atowm" },
     input = { follow_mouse = 0 },
     misc = {
       disable_hyprland_logo = true,
@@ -89,13 +107,13 @@ in ''
     xwayland = { enabled = false },
   })
   -- Dialogs dim the desktop themselves, and the bars never move.
-  hl.layer_rule({ match = { namespace = "^(bar|sidebar|sidebar-edge|backdrop|prompt|previews)$" }, no_anim = true })
+  hl.layer_rule({ match = { namespace = "^(wallpaper|backdrop|bar|sidebar|sidebar-edge|prompt|previews|guide)$" }, no_anim = true })
   -- Some applications restore a maximized window, which would cover the tiles beside it.
   hl.window_rule({ match = { class = ".*" }, suppress_event = "maximize" })
   hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
   hl.bind("SUPER + mouse:272", hl.dsp.window.drag(), { mouse = true })
   hl.bind("SUPER + mouse:273", hl.dsp.window.resize(), { mouse = true })
   ${lib.concatStringsSep "\n" (shortcuts ++ super)}
-  hl.on("hyprland.start", function() hl.exec_cmd(${toLua shell}) end)
+  hl.on("hyprland.start", function() hl.exec_cmd(${toLua start}) end)
   ${extraConfig}
 ''

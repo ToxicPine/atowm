@@ -141,7 +141,12 @@
         remote = remoteFor pkgs;
         viewer = viewerFor pkgs;
         hyprland = hyprlandFor pkgs;
+        hyprland-plugin = pkgs.callPackage ./hyprland/plugin/package.nix { };
         sway = pkgs.callPackage ./atowm/sway { };
+        nested-hyprland = pkgs.callPackage ./hyprland/nested/package.nix {
+          inherit (self.packages.${system}) palette;
+          shell = self.packages.${system}.hyprland;
+        };
         nested = pkgs.callPackage ./nested/package.nix {
           inherit (self.packages.${system}) sway palette;
           atowm = self.packages.${system}.default;

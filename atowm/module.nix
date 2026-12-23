@@ -49,7 +49,7 @@ let
       type = lib.types.nullOr (lib.types.enum [ "fill" "fit" "stretch" "center" "tile" ]);
       default = defaults.mode;
       defaultText = lib.literalExpression (if defaults ? outputs then "config.programs.atowm.wallpaper.mode" else "null");
-      description = "Sway image scaling. Null tiles the bundled mesh and fills the display for other images.";
+      description = "Image scaling. Null tiles the bundled mesh and fills the display for other images.";
     };
     color = lib.mkOption {
       type = lib.types.nullOr (lib.types.strMatching "#[0-9a-fA-F]{6}");
@@ -116,7 +116,7 @@ in {
       outputs = lib.mkOption {
         type = lib.types.attrsOf (lib.types.submodule { options = wallpaperOptions cfg.wallpaper; });
         default = { };
-        description = "Wallpaper overrides by Sway output name or identifier. Omitted fields inherit the session settings.";
+        description = "Wallpaper overrides by output name or identifier. Omitted fields inherit the session settings.";
       };
     };
     sidebar = {
@@ -139,7 +139,7 @@ in {
     polkitAgent.enable = lib.mkOption {
       type = lib.types.bool;
       default = true;
-      description = "Start a graphical polkit authentication agent with Sway. Disable this if another agent handles authentication.";
+      description = "Start a graphical polkit authentication agent with the session. Disable this if another agent handles authentication.";
     };
     topBar = {
       keyboard.enable = lib.mkOption {

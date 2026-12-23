@@ -6,6 +6,7 @@ let
   theme = pkgs.runCommand "waterfall-gtk4.css" { } ''
     cat ${gtkTheme}/share/atowm/gtk4.css ${./theme.css} > "$out"
   '';
+  shortcuts = import ./shortcuts.nix;
 in {
   options.programs.atowm.waterfall.enable =
     lib.mkEnableOption "Waterfall Skydive sharing, status and shortcuts";
@@ -19,7 +20,18 @@ in {
       exec ${waterfall}/bin/waterfall serve
       ${lib.concatStringsSep "\n" (lib.mapAttrsToList (chord: spec:
         "bindsym ${lib.optionalString (spec.locked or false) "--locked "}--no-repeat ${chord} exec ${waterfall}/bin/${spec.command}"
-      ) (import ./shortcuts.nix))}
+      ) shortcuts)}
+    '';
+    programs.atowm.hyprland.extraConfig = let
+      toLua = lib.generators.toLua { multiline = false; };
+      chord = lib.replaceStrings [ "Mod4" "Shift" "+" ] [ "SUPER" "SHIFT" " + " ];
+      run = command: "hl.dsp.exec_cmd(${toLua "${waterfall}/bin/${command}"})";
+    in lib.mkBefore ''
+      hl.window_rule({ match = { class = "^io[.]github[.]ToxicPine[.]Waterfall$" }, float = true })
+      hl.on("hyprland.start", function() hl.exec_cmd(${toLua "${waterfall}/bin/waterfall serve"}) end)
+      ${lib.concatStringsSep "\n" (lib.mapAttrsToList (keys: spec:
+        "hl.bind(${toLua (chord keys)}, ${run spec.command}, ${toLua { locked = spec.locked or false; }})"
+      ) shortcuts)}
     '';
   };
 }

@@ -1,6 +1,6 @@
 { lib, rustPlatform, callPackage, pkg-config, gettext, wrapGAppsHook4
 , gtk4, gtk4-layer-shell, libadwaita, libpulseaudio, adwaita-icon-theme
-, gitMinimal, kitty, pythonSet }:
+, ddcutil, gitMinimal, kitty, pipewire, pythonSet }:
 let
   # Drawn from the shared palette, so the Prophecy theme cannot drift from the Sway desktop.
   palette = callPackage ../common/palette.nix { };
@@ -35,7 +35,7 @@ in rustPlatform.buildRustPackage {
   preFixup = ''
     gappsWrapperArgs+=(
       --suffix XDG_DATA_DIRS : "$out/share:${adwaita-icon-theme}/share"
-      --suffix PATH : "${lib.makeBinPath [ gitMinimal kitty viewer tools ]}"
+      --suffix PATH : "${lib.makeBinPath [ ddcutil gitMinimal kitty pipewire viewer tools ]}"
     )
   '';
   meta = {

@@ -17,6 +17,11 @@ let
       launcher = [ "Super+U" "Alt+F2" ]; history = null; guideHold = null;
       microphone = "XF86AudioMicMute"; help = "Super+Ctrl+Alt+PageUp";
     };
+    clipboard.enable = true;
+    wallpaper = {
+      color = "#102030";
+      outputs."DP-1" = { image = ../atowm/src/atowm/theme/art/mesh.png; mode = "center"; };
+    };
     hyprland = {
       enable = true;
       theme = "prophecy";
@@ -28,7 +33,7 @@ let
   names = host: map (session: session.name) host.programs.atowm.login.sessions;
   # Cargo builds outside Nix use this copy.
   bundled = builtins.fromJSON (builtins.readFile ./crates/core/keybindings.json);
-  catalogue = import ../atowm/keybindings.nix { inherit lib; session = true; tray = false; };
+  catalogue = import ../atowm/keybindings.nix { inherit lib; session = true; };
 in
 assert bundled == catalogue.labels;
 assert sessionOf plain == null && !plain.programs.hyprland.enable;
@@ -41,7 +46,12 @@ pkgs.runCommand "atowm-hyprland-session-check" {
   for lua in ${(sessionOf default).lua} ${(sessionOf custom).lua}; do
     Hyprland --verify-config --config "$lua"
   done
-  jq -e '.appearance == { theme: "prophecy", colorScheme: "dark" }' ${(sessionOf custom).settings}
+  jq -e '.appearance == { theme: "prophecy", colorScheme: "dark" }
+    and .keybindings.clipboard == [ "Super+Shift+V" ]
+    # The default picture belongs to the theme, unless something else about it changed.
+    and .wallpaper.default.color == "#102030"
+    and .wallpaper.outputs."DP-1".mode == "center"' ${(sessionOf custom).settings}
+  jq -e '.wallpaper == { default: null, outputs: {} }' ${(sessionOf default).settings}
   for theme in adwaita prophecy; do
     test -f "${packages.hyprland}/share/atowm/themes/$theme/theme.toml"
   done
