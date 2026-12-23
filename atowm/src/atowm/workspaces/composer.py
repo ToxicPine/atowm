@@ -57,7 +57,6 @@ class TakeAction(Overlay):
         super().__init__(ui, "Take Action", "atowm-action", ui.clear_prompt)
         assert ui.codex_access is not None
         self.access = ui.codex_access
-        self.login = f"{codex_executable()} login"
         self.current = Path(ui.current.cwd)
         self.folder = self.current
         branch = ui.activity.worktrees.branch(ui.current.cwd)
@@ -120,7 +119,7 @@ class TakeAction(Overlay):
         actions = box(spacing=8, style="actions")
         self.hints = KeyHints(clip=True)
         actions.pack_start(self.hints, True, True, 0)
-        self.start = button("Start", self.submit, "Start in a new workspace  ·  Enter", "primary")
+        self.start = button("Start", self.submit, style="primary")
         self.start.set_sensitive(False)
         actions.add(self.start)
         self.body.add(actions)
@@ -143,6 +142,16 @@ class TakeAction(Overlay):
     def access_changed(self, reading: Reading[bool]) -> None:
         if self.busy or self.closing:
             return
+        if isinstance(reading, SignIn):
+            prefix = f"CODEX_HOME={shlex.quote(reading.home)} " if reading.home else ""
+            tip = f"{reading.message}\nRun {prefix}{codex_executable()} login"
+        elif isinstance(reading, Failed):
+            tip = f"{reading.message}\n{reading.detail}".strip()
+        elif isinstance(reading, Ready):
+            tip = "Start in a new workspace  ·  Enter"
+        else:
+            tip = "Checking Codex sign-in…"
+        self.start.set_tooltip_text(tip)
         if isinstance(reading, Ready):
             if self.error_id:
                 self.ui.notifications.remove(self.error_id)
@@ -156,7 +165,6 @@ class TakeAction(Overlay):
         if self.plan and self.preparation.saved(self.plan):
             # Retry the checkout already created, even if the original base has moved.
             self.plan = replace(self.plan, suffix="")
-            self.start.set_label("Retry")
             self.start.set_sensitive(self.available)
             self.show_location()
             self.suggest()
@@ -210,7 +218,6 @@ class TakeAction(Overlay):
         text = self.text()
         self.plan = None
         self.requested = False
-        self.start.set_label("Start")
         self.start.set_sensitive(self.available and bool(text.strip()))
         self.dismissed = False
         self.highlight(text)
@@ -282,7 +289,6 @@ class TakeAction(Overlay):
                 self.changed()
             return
         requested, self.requested = self.requested, False
-        self.start.set_label("Start")
         self.start.set_sensitive(True)
         try:
             plan = result.result()
@@ -299,14 +305,10 @@ class TakeAction(Overlay):
         self.plan = plan
         self.folder, self.detail = plan.folder, plan.detail
         self.show_location()
-        changed = previous != self.destination
-        # Enter may have arrived before the latest inference. Never start in
-        # a different folder or checkout until the user has seen the change.
-        if requested and changed:
-            self.start.set_label("Confirm")
         if not self.matches:
             self.suggest()
-        if requested and not changed:
+        # A changed destination always needs another explicit submission.
+        if requested and previous == self.destination:
             self.submit()
 
     def suggest(self, *_: object) -> None:
@@ -388,22 +390,19 @@ class TakeAction(Overlay):
         self.page = self.rows.fit(min(190, self.scroll.height_limit(self.window, self.body)))
 
     def update_hints(self) -> None:
-        reading = self.access.current
-        if isinstance(reading, SignIn):
-            prefix = f"CODEX_HOME={shlex.quote(reading.home)} " if reading.home else ""
-            self.hints.set_hints(("F5", "Recheck"), ("", f"Run {prefix}{self.login}"))
-        elif isinstance(reading, Failed):
-            self.hints.set_hints(("F5", "Recheck"), ("", f"{reading.message} {reading.detail}".strip()))
-        elif not isinstance(reading, Ready):
-            self.hints.set_note("Checking Codex sign-in…")
-        elif self.window.get_focus() != self.editor:
-            self.hints.set_hints(("Enter", "Activate"), ("Tab", "Move"))
+        recheck = (("F5", "Recheck"),) if isinstance(self.access.current, (SignIn, Failed)) else ()
+        if self.window.get_focus() != self.editor:
+            self.hints.set_hints(("Enter", "Activate"), ("Tab", "Move"), *recheck)
         elif self.matches:
             self.hints.set_hints(("↑↓", "Select"), ("Enter/Tab", "Insert"), ("Esc", "Back"))
         else:
-            first = ("Tab", "Complete") if self.suffix else ("Enter", self.start.get_label() or "Start")
+            actions = recheck
+            if self.suffix:
+                actions = (("Tab", "Complete"),)
+            elif self.available and not self.requested:
+                actions = (("Enter", "Start"),)
             self.hints.set_hints(
-                first,
+                *actions,
                 ("Shift+Enter", "New line"),
                 ("Esc", "Close"),
                 shift=(("Shift+Enter", "New line"),),
@@ -467,7 +466,6 @@ class TakeAction(Overlay):
         if not self.available or (self.plan and self.preparation.saved(self.plan)):
             self.access_changed(self.access.current)
         else:
-            self.start.set_label("Start")
             self.plan = None
             self.preview.schedule(self.text())
         self.update_hints()
@@ -480,13 +478,11 @@ class TakeAction(Overlay):
         plan = self.plan
         if not plan:
             self.requested = True
-            self.start.set_label("Checking…")
             self.start.set_sensitive(False)
             self.update_hints()
             self.preview.flush(text)
             return
         self.preview.cancel()
-        self.start.set_label("Starting…")
 
         picked = self.picked.copy()
 

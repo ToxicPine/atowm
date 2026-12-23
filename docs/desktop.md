@@ -57,7 +57,7 @@ Press **Super+Shift+A** in a local workspace and describe a task for Codex. Try 
 
 While Codex sign-in is being checked or unavailable, you can edit the draft. Suggestions pause and **Start** and **Enter** stay disabled, including for `/here`. The summary keeps the last verified folder and checkout visible.
 
-If you’re signed out, run the command beside **Start** in a terminal. On a packaged desktop this is `atowm-action-codex login`, with `CODEX_HOME` set if needed. Hover over a shortened command to see the full text. Press **F5** to recheck if the desktop hasn’t picked up your login, for example when using a keyring.
+Hover over the disabled **Start** button to see the sign-in status. If you’re signed out, run the command in the tooltip in a terminal. On a packaged desktop this is `atowm-action-codex login`, with `CODEX_HOME` set if needed. Press **F5** to recheck if the desktop hasn’t picked up your login, for example when using a keyring.
 
 If sign-in expires during submission or the terminal’s first turn, a notification tells you to sign in again. Suggestions and submission pause across the session. Take Action never resubmits the task automatically.
 

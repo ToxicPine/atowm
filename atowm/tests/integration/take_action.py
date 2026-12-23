@@ -160,9 +160,15 @@ try:
     dialog = shell.prompt
     # Only the action home has a provider. The empty preview home requires login.
     pump(lambda: isinstance(dialog.access.current, Absent), "Missing sign-in prompt", timeout=20)
-    assert f"CODEX_HOME={preview} atowm-action-codex login" in dialog.hints.get_text()
+    assert f"CODEX_HOME={preview} atowm-action-codex login" in (dialog.start.get_tooltip_text() or "")
     assert dialog.path.get_text() == "~"
     assert dialog.hints.get_text().startswith("F5")
+    assert "CODEX_HOME" not in dialog.hints.get_text()
+    with patch.object(dialog.access, "check", side_effect=OSError("Account check failed")):
+        dialog.access.recheck()
+        assert "Checking" not in dialog.hints.get_text()
+        pump(lambda: "Account check failed" in (dialog.start.get_tooltip_text() or ""), "Missing error")
+        assert "Codex" not in dialog.hints.get_text() and not dialog.start.get_sensitive()
     keys("-k", "Tab")
     assert dialog.window.get_focus() == dialog.close
     with patch.object(dialog.access, "recheck", wraps=dialog.access.recheck) as recheck:
@@ -197,7 +203,9 @@ try:
     # visible before we can create a checkout or send the request.
     dialog.buffer.insert_at_cursor(prompt)
     dialog.submit()
-    pump(lambda: dialog.start.get_label() == "Confirm", "Unseen destination", timeout=20)
+    assert dialog.start.get_label() == "Start" and not dialog.start.get_sensitive()
+    pump(lambda: dialog.plan and dialog.start.get_sensitive(), "Unseen destination", timeout=20)
+    assert dialog.start.get_label() == "Start"
     assert json.loads(previews[-1])["reasoning"]["effort"] == "medium"
     assert dialog.path.get_text() == "~/src/example"
     assert "New worktree from main" in dialog.status.get_text()
@@ -212,7 +220,7 @@ try:
     pump(lambda: dialog.error_id and not dialog.busy, "Missing sign-out notification", timeout=20)
     notice = shell.notifications.feed.history[dialog.error_id]
     assert "Sign in to Codex" in notice.body and "401" not in notice.body
-    assert f"CODEX_HOME={codex}" in dialog.hints.get_text()
+    assert f"CODEX_HOME={codex}" in (dialog.start.get_tooltip_text() or "")
     assert dialog.path.get_text() == "~/src/example"
     assert dialog.status.get_text() == "New worktree from main"
     assert dialog.text() == draft and not dialog.start.get_sensitive() and not dialog.suffix
@@ -243,7 +251,7 @@ try:
     assert "~/.atowm/worktrees/abcdef123456" in shell.notifications.feed.history[dialog.error_id].body
     keys("-k", "F5")
     pump(lambda: dialog.start.get_sensitive(), "Sign-in did not restore retry", timeout=20)
-    assert dialog.start.get_label() == "Retry" and len(previews) == before
+    assert dialog.start.get_label() == "Start" and len(previews) == before
     # Fail the catalogue write after staging. Retrying must leave one active
     # chat and start exactly one turn in the original worktree.
     with patch.object(shell.catalogue, "file", home):
@@ -254,7 +262,7 @@ try:
             timeout=20,
         )
     assert not runs and shell.catalogue.tasks == [home_task]
-    assert dialog.start.get_label() == "Retry"
+    assert dialog.start.get_label() == "Start"
     assert dialog.path.get_text() == "~/.atowm/worktrees/abcdef123456"
     keys("-k", "Return")
     pump(lambda: len(shell.catalogue.tasks) == 2, "Workspace did not open", timeout=20)
@@ -327,7 +335,7 @@ try:
     assert isinstance(blocked, TakeAction)
     blocked.buffer.set_text("Do not send another draft")
     assert not blocked.preview.latest and not blocked.start.get_sensitive()
-    assert f"CODEX_HOME={codex}" in blocked.hints.get_text()
+    assert f"CODEX_HOME={codex}" in (blocked.start.get_tooltip_text() or "")
 finally:
     finish.set()
     shell.shutdown()
