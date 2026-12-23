@@ -391,9 +391,9 @@ class TakeAction(Overlay):
         reading = self.access.current
         if isinstance(reading, SignIn):
             prefix = f"CODEX_HOME={shlex.quote(reading.home)} " if reading.home else ""
-            self.hints.set_hints(("", f"Run {prefix}{self.login}"), ("F5", "Recheck"))
+            self.hints.set_hints(("F5", "Recheck"), ("", f"Run {prefix}{self.login}"))
         elif isinstance(reading, Failed):
-            self.hints.set_hints(("", f"{reading.message} {reading.detail}".strip()), ("F5", "Recheck"))
+            self.hints.set_hints(("F5", "Recheck"), ("", f"{reading.message} {reading.detail}".strip()))
         elif not isinstance(reading, Ready):
             self.hints.set_note("Checking Codex sign-in…")
         elif self.window.get_focus() != self.editor:
@@ -431,11 +431,13 @@ class TakeAction(Overlay):
             self.editor.grab_focus()
 
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
-        if win.get_focus() == self.editor and not event.state & (SHORTCUTS | SHIFT):
-            key = navigation_key(event.keyval)
-            if key == Gdk.KEY_F5 and not self.available:
+        key = navigation_key(event.keyval)
+        modifiers = event.state & (SHORTCUTS | SHIFT)
+        if key == Gdk.KEY_F5 and not modifiers and not self.available:
+            if not self.repeated and isinstance(self.access.current, (SignIn, Failed)):
                 self.access.recheck()
-                return True
+            return True
+        if win.get_focus() == self.editor and not modifiers:
             if self.matches:
                 if key == Gdk.KEY_Escape:
                     self.dismissed = True
@@ -514,7 +516,7 @@ class TakeAction(Overlay):
 
         def launch(result: Prepared) -> None:
             self.ui.sidebar()
-            self.ui.spawn(result.task, result.argv)
+            self.ui.spawn(result.task, result.argv, take_action=True)
 
         def recover(error: Exception) -> None:
             if isinstance(error, SignedOut):

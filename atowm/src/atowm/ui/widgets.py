@@ -177,7 +177,8 @@ class KeyHints(Gtk.Label):
             layout.set_markup(markup, -1)
             if layout.get_pixel_size()[0] > self.available:
                 tooltip = layout.get_text()
-                while pairs and bindings[0][0] and layout.get_pixel_size()[0] > self.available:
+                # A trailing note can ellipsize while preceding shortcuts stay visible.
+                while pairs and bindings[-1][0] and layout.get_pixel_size()[0] > self.available:
                     pairs.pop()
                     markup = "\u2003\u2003".join(pairs)
                     layout.set_markup(markup, -1)

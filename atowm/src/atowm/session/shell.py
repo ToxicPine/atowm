@@ -765,6 +765,7 @@ class Shell:
         cwd: str | None = None,
         placement: Placement | None = None,
         viewer: RemoteSession | None = None,
+        take_action: bool = False,
     ) -> int | None:
         if task.id in self.closing:
             return None
@@ -773,7 +774,7 @@ class Shell:
         if viewer and viewer.session in self.viewers:
             return None
         cwd = cwd or task.cwd
-        variables = self.control.grant(task)
+        variables = self.control.grant(task, take_action=take_action)
         try:
             env = {**self.environment.applications, **variables, "PWD": cwd}
             if remote:

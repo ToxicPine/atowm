@@ -5,6 +5,7 @@ import json
 import signal
 import sys
 import tempfile
+import time
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,7 +14,7 @@ from uuid import UUID
 
 from atowm_tools.ipc import request
 
-from atowm.codex.client import SignedOut, app_server, codex_environment
+from atowm.codex.client import app_server, codex_environment
 from atowm.workspaces.action_server import ActionOptions
 
 # The TUI displays its initial prompt. Keep the private draft out of argv
@@ -99,11 +100,19 @@ async def run(pending: Pending, options: ActionOptions) -> int:
     async def connected(ui: ServerConnection) -> None:
         nonlocal working
         attachment = Attachment(pending)
+        started = time.monotonic()
+
+        def sign_in(*, rejected: bool) -> None:
+            events.put_nowait(dict(op="codex-sign-in", rejected=rejected, started=started))
+
         async with app_server(cwd, options.codexHome) as server:
 
             async def forward() -> None:
+                nonlocal started
                 async for data in ui:
                     message = json.loads(data)
+                    if message.get("method") == "turn/start":
+                        started = time.monotonic()
                     try:
                         changed = attachment.outgoing(message)
                     except ValueError as error:
@@ -136,7 +145,7 @@ async def run(pending: Pending, options: ActionOptions) -> int:
                         ):
                             reminder.cancel()
                             needs_login = True
-                            events.put_nowait(dict(op="attention", value=str(SignedOut())))
+                            sign_in(rejected=False)
                     if attachment.switched(message) and attachment.session != session:
                         assert attachment.session
                         session = attachment.session
@@ -161,8 +170,10 @@ async def run(pending: Pending, options: ActionOptions) -> int:
                             events.put_nowait(dict(op="failed"))
                             error = message["error"]
                             needs_login = server.login_required(error)
-                            detail = str(SignedOut()) if needs_login else error["message"]
-                            events.put_nowait(dict(op="attention", value=detail))
+                            if needs_login:
+                                sign_in(rejected=True)
+                            else:
+                                events.put_nowait(dict(op="attention", value=error["message"]))
                     await ui.send(line.decode())
                     params = message.get("params", {})
                     if params.get("threadId") != session:
@@ -185,7 +196,7 @@ async def run(pending: Pending, options: ActionOptions) -> int:
                                 params["turn"].get("error") or {}
                             ):
                                 needs_login = True
-                                events.put_nowait(dict(op="attention", value=str(SignedOut())))
+                                sign_in(rejected=True)
                         case "thread/status/changed" if not needs_login:
                             if params["status"].get("activeFlags"):
                                 events.put_nowait(dict(op="attention", value="Codex needs your input."))

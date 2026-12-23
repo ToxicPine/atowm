@@ -55,6 +55,9 @@ suggestion = " and rerun the suite"
 class Responses(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         request = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path == "/reject/responses":
+            self.send_error(401, "Unauthorized")
+            return
         if json.loads(request)["model"] == "gpt-6.2-astra":
             previews.append(request)
             folder = "example" if prompt.encode() in request else ""
@@ -159,6 +162,14 @@ try:
     pump(lambda: isinstance(dialog.access.current, Absent), "Missing sign-in prompt", timeout=20)
     assert f"CODEX_HOME={preview} atowm-action-codex login" in dialog.hints.get_text()
     assert dialog.path.get_text() == "~"
+    assert dialog.hints.get_text().startswith("F5")
+    keys("-k", "Tab")
+    assert dialog.window.get_focus() == dialog.close
+    with patch.object(dialog.access, "recheck", wraps=dialog.access.recheck) as recheck:
+        keys("-k", "F5")
+        recheck.assert_called_once()
+    pump(lambda: isinstance(dialog.access.current, Absent), "Recheck did not finish", timeout=20)
+    keys("-k", "Tab")
     with (
         patch.object(Autocomplete, "complete") as complete,
         patch.object(dialog.preparation, "prepare") as prepare,
@@ -296,6 +307,27 @@ try:
     launched, argv = spawn.call_args.args
     assert len(shell.catalogue.tasks) == 3 and launched in shell.catalogue.tasks
     assert launched.cwd == home_task.cwd and launched.command[-1] in argv
+
+    # The local account check passes, but the terminal’s first turn gets a 401.
+    # A new dialog must pick up that rejection before it sends another draft.
+    (codex / "auth.json").write_text(json.dumps({"OPENAI_API_KEY": "fixture"}))
+    config.write_text(
+        provider.replace("/v1", "/reject").replace(
+            "[model_providers.fixture]",
+            "[model_providers.fixture]\nrequires_openai_auth = true\nstream_max_retries = 0",
+        )
+        + f'[projects."{home}"]\ntrust_level = "trusted"\n'
+    )
+    shell.spawn(*spawn.call_args.args, **spawn.call_args.kwargs)
+    pump(lambda: launched.outcome == "failed", "Terminal did not receive the 401", timeout=25)
+    pump(lambda: here.access.rejected is not None, "Terminal rejection was not shared")
+    assert "Sign in to Codex" in launched.attention
+    shell.open_dialog("take-action", None)
+    blocked = shell.prompt
+    assert isinstance(blocked, TakeAction)
+    blocked.buffer.set_text("Do not send another draft")
+    assert not blocked.preview.latest and not blocked.start.get_sensitive()
+    assert f"CODEX_HOME={codex}" in blocked.hints.get_text()
 finally:
     finish.set()
     shell.shutdown()
