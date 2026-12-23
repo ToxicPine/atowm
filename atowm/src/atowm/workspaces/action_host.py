@@ -30,10 +30,10 @@ def prepare(message: dict[str, Any]) -> receipts.Reply:
     if plan.base and message["tree"]:
         preparation.created[plan.folder, plan.base] = decode_tree(message["tree"])
     try:
-        result = preparation.prepare(plan, {k: Path(v) for k, v in message["picked"].items()})
-        reply: receipts.Reply = dict(
-            status="ok", session=result.session, cwd=result.task.cwd, skills=result.skills
+        cwd, session, skills = preparation.stage(
+            plan, {k: Path(v) for k, v in message["picked"].items()}
         )
+        reply: receipts.Reply = dict(status="ok", session=session, cwd=str(cwd), skills=skills)
     except (OSError, ValueError) as error:
         reply = dict(status="error", error=failure(error))
     tree = preparation.saved(plan)

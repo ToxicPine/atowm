@@ -1,21 +1,22 @@
-"""Interpret a draft without changing the filesystem. Only prepare() creates a checkout."""
+"""Interpret a draft without changing the filesystem. Only staging creates a checkout."""
 
 from __future__ import annotations
 
 import json
 import re
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from uuid import UUID
 
 from atowm_common import DEFAULT_TERMINAL
 from atowm_common.projects import DirectoryError, DirectoryIssue
+from atowm_viewer import Target
 
 from atowm.autocomplete import Autocomplete
 from atowm.codex.client import Server, SignedOut, run
 from atowm.environment import HOME
-from atowm.model import Task, uid
+from atowm.model import Task, terminal_command, uid
 from atowm.projects import (
     NotRepository,
     Project,
@@ -28,7 +29,7 @@ from atowm.projects import (
     git,
     short_path,
 )
-from atowm.workspaces.action_server import ActionOptions, stage
+from atowm.workspaces.action_server import ActionOptions, Skill, archive, skill_hints, stage
 
 ROUTING = """folder: the directory or project actually requested, preserving explicit paths. Use an empty
 string when no location is mentioned. Do not invent a directory. Use a project name for a
@@ -167,19 +168,6 @@ def recommend(
     return Location(data["folder"].strip(), fresh, data["base"].strip()), result.suffix
 
 
-def infer(
-    text: str,
-    current: Path,
-    projects: list[str],
-    autocomplete: Autocomplete,
-    previous: Path | None = None,
-) -> Plan:
-    commands, prompt = parse(text)
-    location, suffix = recommend(text, commands, current, autocomplete, local=current)
-    path, detail, base = resolve(location, current, projects, previous)
-    return Plan(path, detail, base, prompt, suffix)
-
-
 def resolve(
     location: Location, current: Path, projects: list[str], previous: Path | None
 ) -> tuple[Path, str, WorktreeBase | None]:
@@ -217,20 +205,56 @@ class Prepared:
     task: Task
     session: str
     argv: list[str]
-    skills: list[dict[str, str]]
+
+
+type Staged = tuple[Path, str, list[dict[str, str]]]
 
 
 class Preparation:
     """Retain only checkouts created by this composer, never adopt another workspace's tree."""
 
-    def __init__(self, options: ActionOptions) -> None:
+    target: Target | None = None
+    pending: str | None = None
+
+    def __init__(
+        self, options: ActionOptions, initial: Path = HOME, projects: list[str] | None = None
+    ) -> None:
         self.options = options
+        self.initial = initial
+        self.projects = projects or []
         self.created: dict[tuple[Path, WorktreeBase], Worktree] = {}
+
+    def home(self) -> tuple[Path, str]:
+        return current_location(self.initial)
+
+    def is_dir(self, path: Path) -> bool:
+        return path.is_dir()
+
+    def resolve(
+        self, location: Location, current: Path, previous: Path
+    ) -> tuple[Path, str, WorktreeBase | None]:
+        return resolve(location, current, self.projects, previous)
+
+    def infer(
+        self, text: str, current: Path, autocomplete: Autocomplete, previous: Path | None = None
+    ) -> Plan:
+        commands, prompt = parse(text, is_dir=self.is_dir)
+        location, suffix = recommend(
+            text, commands, current, autocomplete, local=HOME if self.target else current
+        )
+        path, detail, base = self.resolve(location, current, previous or current)
+        return Plan(path, detail, base, prompt, suffix)
+
+    def skills(self, path: Path) -> dict[str, Skill]:
+        return skill_hints(path, self.options)
+
+    def archive(self, task: Task, session: str) -> None:
+        archive(Path(task.cwd), session, self.options)
 
     def saved(self, plan: Plan) -> Worktree | None:
         return self.created.get((plan.folder, plan.base)) if plan.base else None
 
-    def prepare(self, plan: Plan, picked: dict[str, Path] | None = None) -> Prepared:
+    def stage(self, plan: Plan, picked: dict[str, Path] | None) -> Staged:
         folder = plan.folder
         tree = self.saved(plan)
         if tree is None and directory(folder) != folder:
@@ -247,7 +271,6 @@ class Preparation:
                     self.created[folder, plan.base] = error.tree
                     raise
                 self.created[folder, plan.base] = tree
-            task_id = tree.task_id
             # Repository skills move with the checkout. Global skills stay put.
             if picked:
                 root = tree.source_root
@@ -255,10 +278,8 @@ class Preparation:
                     name: tree.path / path.relative_to(root) if path.is_relative_to(root) else path
                     for name, path in picked.items()
                 }
-        else:
-            if current_location(folder)[1] != plan.detail:
-                raise ValueError("The checkout changed. Check the location and try again.")
-            task_id = uid()
+        elif current_location(folder)[1] != plan.detail:
+            raise ValueError("The checkout changed. Check the location and try again.")
         try:
             cwd = tree.cwd() if tree else folder
             thread, skills = stage(cwd, plan.prompt, self.options, picked)
@@ -277,17 +298,27 @@ class Preparation:
             if tree:
                 raise ValueError(f"Worktree saved at {short_path(str(tree.path))}. {error}") from error
             raise
-        command = self.options.resume(session)
-        task = Task(task_id, " ".join(plan.prompt.split())[:72], str(folder), str(cwd), command)
-        # History only resumes. The initial turn is exclusive to this first launch.
-        launch = [
-            DEFAULT_TERMINAL,
-            "--class",
-            "atowm-action",
-            "--",
-            "atowm-take-action",
-            session,
-            json.dumps(skills),
-            json.dumps(asdict(self.options)),
-        ]
-        return Prepared(task, session, launch, skills)
+        return cwd, session, skills
+
+    def prepare(self, plan: Plan, picked: dict[str, Path] | None = None) -> Prepared:
+        cwd, session, skills = self.stage(plan, picked)
+        title = " ".join(plan.prompt.split())[:72]
+        # Only the desktop builds commands. History always resumes the chat.
+        program = ["atowm-take-action", session, json.dumps(skills), json.dumps(asdict(self.options))]
+        if self.target:
+            uri = replace(self.target, path=str(cwd)).uri
+            resume = ["on-remote", "--cwd", str(cwd), "--", "atowm-action-codex", "resume", session]
+            task = Task(uid(), title, uri, str(HOME), resume)
+            argv = terminal_command(uri, program)
+        else:
+            tree = self.saved(plan)
+            task = Task(
+                tree.task_id if tree else uid(),
+                title,
+                str(plan.folder),
+                str(cwd),
+                self.options.resume(session),
+            )
+            argv = [DEFAULT_TERMINAL, "--", *program]
+        argv[1:1] = ["--class", "atowm-action"]
+        return Prepared(task, session, argv)

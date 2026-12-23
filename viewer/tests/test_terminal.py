@@ -178,7 +178,8 @@ class Terminal(unittest.TestCase):
 
     def test_directory_failure_offers_project_retry_without_reconnecting_automatically(self) -> None:
         with (
-            patch("atowm_viewer.terminal.reports", return_value=nullcontext("")),
+            patch("atowm_viewer.terminal.reports", return_value=nullcontext("/local")),
+            patch("atowm_viewer.terminal.request") as report,
             patch("atowm_viewer.terminal.choose", side_effect=["r", "enter"]) as choose,
             redirect_stdout(io.StringIO()) as output,
             patch(
@@ -189,7 +190,14 @@ class Terminal(unittest.TestCase):
                 ],
             ) as ssh,
         ):
-            run(Target.parse("ssh://atlas/weather"), project_shell=True, program=("resume",))
+            run(
+                Target.parse("ssh://atlas/weather"),
+                project_shell=True,
+                program=("atowm-take-action", "id"),
+            )
+        self.assertEqual(
+            report.call_args.args[0], dict(op="attention", value="Check the terminal on atlas.")
+        )
         for attempt in ssh.call_args_list[1:3]:
             self.assertIn("for encoded", attempt.args[0][-1])
         self.assertEqual(choose.call_args_list, [call(("R", "Try folder again"), PLAIN)] * 2)

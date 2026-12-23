@@ -20,6 +20,7 @@ from atowm.workspaces.action_remote import RemotePreparation
 from atowm.workspaces.action_server import ActionOptions, stage
 from atowm.workspaces.action_terminal import START
 from atowm.workspaces.composer import TakeAction
+from atowm_viewer import Target
 from desktop import keys, pump
 
 home = Path.home()
@@ -410,6 +411,11 @@ try:
     pump(lambda: remote.error_id and not remote.busy, "No lost-reply notification", timeout=25)
     assert remote.pending, shell.notifications.feed.history[remote.error_id].body
     assert len(shell.catalogue.tasks) == 3 and not remote.start.get_sensitive()
+    # A missing helper while reconnecting cannot disprove the earlier launch.
+    with patch.object(Target, "ssh_args", return_value=["sh", "-c", "exit 127"]):
+        remote.submit()
+        pump(lambda: not remote.busy, "Failed receipt lookup did not finish")
+        assert remote.pending and not remote.start.get_sensitive()
     (tree,) = (guest / ".atowm/worktrees").iterdir()
     with guest_config.open("a") as file:
         file.write(f'[projects."{tree}"]\ntrust_level = "trusted"\n')

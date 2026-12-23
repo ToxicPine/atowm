@@ -48,18 +48,20 @@ starts in the remote home directory.
 
 Your local autocomplete model receives the draft and the selected path.
 Before **Start**, the host checks the inferred location, Git refs and skills.
-Project lookup uses saved folders for the same SSH login and port. The
-request goes to the host when you press **Start**. The host uses its own
-Codex configuration and sign-in for the chat and terminal. Your desktop
-stays on the current workspace. Open the new one from the sidebar or a
-notification if Codex needs input.
+Project lookup uses saved folders for the same SSH login and port. If
+several folders match, the form asks for the full path.
+
+Press **Start** to send the task to the host. It uses its own Codex
+configuration and sign-in for the chat and terminal. A new worktree keeps
+the source repository in **Target**. History resumes the chat in the
+worktree. Your desktop stays on the current workspace. Open the new one
+from the sidebar or a notification if Codex needs input.
 
 If a target check fails, fix the connection, folder or sign-in and press
 **F5** to recheck. If SSH drops during submission, keep the form open and
 press **F5** to check the original request. This looks up the saved result
 without repeating the checkout or staging another chat. If the host cannot
 confirm what happened, inspect the host before starting a new request.
-History resumes the existing remote conversation.
 
 ## If a project won't open
 
