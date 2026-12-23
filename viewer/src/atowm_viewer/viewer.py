@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+from functools import partial
 from typing import TYPE_CHECKING
 
 import gi
@@ -12,6 +13,7 @@ from atowm_common.cli import fail
 from atowm_viewer import Target, client
 from atowm_viewer.client import CloseResult, DisplayPending, Lookup, Tunnel
 from atowm_viewer.lifecycle import CloseError, CloseRequest, Lifecycle
+from atowm_viewer.menus import Menus, menus
 from atowm_viewer.reports import reports
 from atowm_viewer.status import Pause, notify, style
 
@@ -34,8 +36,15 @@ FINAL_CHECK_MS = 45_000
 
 class Viewer:
     def __init__(
-        self, target: Target, session: str, name: str, desktop: str | None, local: str = ""
+        self,
+        target: Target,
+        session: str,
+        name: str,
+        desktop: str | None,
+        local: str = "",
+        menus: Menus | None = None,
     ) -> None:
+        self.menus = menus or Menus(None)
         self.local = local
         self.target, self.session, self.name = target, session, name
         self.last_frame = 0.0
@@ -185,6 +194,8 @@ class Viewer:
         if not self.online:
             self.state.live()
             self.schedule_resize()
+            if self.tunnel.menus:
+                self.menus.offer(partial(client.menus, self.target, self.session, self.control))
             self.sync()
 
     def schedule_resize(self, *_: object) -> None:
@@ -237,6 +248,7 @@ class Viewer:
     def disconnected(self, *_: object) -> None:
         if not self.tunnel:
             return
+        self.menus.offer(None)
         self.tunnel.stop()
         self.tunnel = None
         self.last_frame = 0.0
@@ -367,7 +379,7 @@ class Viewer:
 def view(target: Target, session: str, name: str, desktop: str | None) -> None:
     if Gdk.Display.get_default() is None:
         fail("No graphical display available")
-    with reports() as local:
-        viewer = Viewer(target, session, name, desktop, local)
+    with reports() as local, menus() as offered:
+        viewer = Viewer(target, session, name, desktop, local, offered)
         viewer.window.connect("destroy", lambda *_: Gtk.main_quit())
         Gtk.main()

@@ -4,7 +4,7 @@
 > [!WARNING]
 > atowm is highly experimental. Expect bugs and breaking changes.
 
-atowm is a task-oriented window manager for NixOS, built on Sway. Each workspace
+atowm is a task-oriented window manager for NixOS and macOS, built on Sway. Each workspace
 can report the status of the work being done therein, such as when a task
 finishes or needs your input.
 
@@ -21,7 +21,8 @@ The brushed steel, burgundy panels and cyan highlights are inspired by 2Advanced
 Prophecy v4.
 
 [Try it in a window](#try-it-in-a-window) · [Install on NixOS](#install) ·
-[Desktop guide](docs/desktop.md) · [Remote workspaces](docs/remote.md)
+[Use it on a Mac](docs/macos.md) · [Desktop guide](docs/desktop.md) ·
+[Remote workspaces](docs/remote.md)
 
 You start on an empty Home workspace. Press `Super+Return` for a terminal, then
 `Super+D` to pick a browser from the app launcher. Sway tiles the two windows
@@ -94,7 +95,8 @@ can share a workspace locally or over SSH.
 
 ## Try it in a window
 
-On a Linux Wayland desktop with Nix, run this from the repository root.
+On a Linux Wayland desktop or an Apple silicon Mac with Nix, run this from the
+repository root.
 
 ```sh
 nix run .#nested
@@ -166,7 +168,8 @@ extract pixels from the private Zstd tracks.
 
 ## Development
 
-Run `nix develop` from the repository root and `nix flake check` on Linux. The
+Run `nix develop` from the repository root and `nix flake check` on Linux. For
+macOS, build in the [disposable guest](docs/macos.md#develop-in-a-disposable-mac). The
 [uv workspace](pyproject.toml) shares a lockfile across the
 [desktop](atowm/README.md), [CLI](tools/README.md), [remote host](remote),
 [VNC viewer](viewer),

@@ -2,6 +2,7 @@
 
 Run `nix run .#nested` or `nix run ./nested` from the repository root on a Linux Wayland desktop.
 To start fullscreen, run `nix run .#nested -- --fullscreen` or, after installation, `atowm-nested --fullscreen`.
+On an Apple silicon Mac, `nix run .#nested` opens the same desktop natively. See the [macOS guide](../docs/macos.md).
 
 ## Install on NixOS
 

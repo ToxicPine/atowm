@@ -65,7 +65,7 @@
       remoteFor = pkgs: pkgs.callPackage ./remote/package.nix {
         pythonSet = workspaceFor pkgs;
         # The pinned 26.05 package set doesn't include zmx yet.
-        zmx = pkgs.zmx or inputs.nixpkgs-unstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.zmx;
+        zmx = pkgs.zmx or (pkgs.callPackage ({ stdenv }: inputs.nixpkgs-unstable.legacyPackages.${stdenv.hostPlatform.system}.zmx) { });
       };
       agentNames = [ "codex" "opencode" "claude-code" "antigravity" ];
       cliFor = pkgs: name: let
@@ -143,6 +143,7 @@
         '';
         default = packageFor desktop;
         viewer = viewerFor desktop;
+        remote = remoteFor desktop;
         sway = desktop.callPackage ./atowm/sway { };
         nested = desktop.callPackage ./nested/package.nix {
           inherit (self.packages.${system}) sway palette;
@@ -156,7 +157,6 @@
           config.allowUnfreePredicate = package: lib.getName package == "tart";
         }).callPackage ./darwin/vm { };
       } // lib.optionalAttrs pkgs.stdenv.isLinux {
-        remote = remoteFor pkgs;
         plymouth = pkgs.callPackage ./plymouth-theme/theme.nix { };
         greeter = pkgs.callPackage ./greeter/package.nix {
           sessions = [{ name = "atowm"; command = [ "/run/current-system/sw/bin/atowm-session" ]; }];

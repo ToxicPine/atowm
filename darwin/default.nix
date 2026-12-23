@@ -144,5 +144,25 @@ in {
   atowm-mac = callPackage ./helper/package.nix { };
   foot-config = callPackage ./foot.nix { palette = callPackage ../common/palette.nix { }; };
 
+  # The display server for macOS remotes. Its libraries know the BSDs.
+  aml = port pkgs.aml (_: { });
+  neatvnc = port (pkgs.neatvnc.override { inherit (self) aml libdrm; ffmpeg = null; libgbm = null; }) (old: {
+    buildInputs = without [ ] old.buildInputs ++ [ compat ];
+    mesonFlags = [ "-Dtests=false" "-Dh264=disabled" "-Dgbm=disabled" ];
+    doCheck = false;
+  });
+  wayvnc = port (pkgs.wayvnc.override { inherit wayland; inherit (self) aml neatvnc libdrm; libgbm = null; pam = null; }) (old: {
+    buildInputs = without [ ] old.buildInputs ++ [ compat ];
+    # Darwin cannot write to shm_open's memory, which it would use otherwise.
+    NIX_CFLAGS_COMPILE = "-DHAVE_MEMFD -DHAVE_MEMFD_CREATE";
+    # Darwin's own strlcpy is a macro.
+    postPatch = (old.postPatch or "") + ''
+      echo '#include <string.h>' > include/strlcpy.h
+      sed -i "/strlcpy.c/d" meson.build
+    '';
+    mesonFlags = [ "-Dtests=false" "-Dpam=disabled" "-Dscreencopy-dmabuf=disabled" ];
+    doCheck = false;
+  });
+
   gtk-vnc = port (pkgs.gtk-vnc.override { inherit (self) gtk3; }) (_: { });
 })

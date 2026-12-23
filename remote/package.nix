@@ -1,7 +1,11 @@
-{ lib, stdenvNoCC, makeWrapper, gobject-introspection, glib, wrapGAppsHook3
+{ lib, stdenv, stdenvNoCC, makeWrapper, gobject-introspection, glib, wrapGAppsHook3
 , gtk3, librsvg, adwaita-icon-theme, gsettings-desktop-schemas
-, sway-unwrapped, systemd, wayvnc, neatvnc, socat, dbus, xwayland, kitty, mesa, zmx, pythonSet }:
+, sway-unwrapped, systemd, wayvnc, neatvnc, socat, dbus, xwayland, kitty, mesa, zmx
+# Only macOS has these.
+, atowm-mac ? null, wawona-app ? null
+, pythonSet }:
 let
+  inherit (stdenv) isDarwin;
   env = pythonSet.mkVirtualEnv "atowm-remote-env" { atowm-remote = [ ]; atowm-tools = [ ]; };
   # Neat VNC 1.0.4 otherwise redraws the entire desktop after a 1x1 idle probe.
   server = wayvnc.override {
@@ -9,7 +13,9 @@ let
       patches = (old.patches or [ ]) ++ lib.optional (old.version == "1.0.4") ./neatvnc-layout.patch;
     });
   };
-  tools = [ sway-unwrapped systemd server socat dbus xwayland kitty ];
+  tools = [ sway-unwrapped server socat ]
+    ++ (if isDarwin then [ atowm-mac wawona-app ] else [ systemd dbus xwayland kitty ]);
+  data = [ adwaita-icon-theme ] ++ lib.optional (!isDarwin) kitty;
 in stdenvNoCC.mkDerivation {
   pname = "atowm-remote";
   version = (builtins.fromTOML (builtins.readFile ./pyproject.toml)).project.version;
@@ -32,16 +38,16 @@ in stdenvNoCC.mkDerivation {
     HOME="$TMPDIR" XDG_RUNTIME_DIR="$TMPDIR" PATH="$out/bin" zmx --version
   '';
   preFixup = ''
-    for command in atowm-remote atowm-remote-host; do
+    for command in atowm-remote atowm-remote-host${lib.optionalString isDarwin " atowm-remote-display"}; do
       makeWrapper ${env}/bin/$command "$out/bin/$command" \
-        "''${gappsWrapperArgs[@]}" --suffix XDG_DATA_DIRS : "${lib.makeSearchPath "share" [ kitty adwaita-icon-theme ]}" \
-        --set ATOWM_HEADLESS_EGL "${mesa}/share/glvnd/egl_vendor.d/50_mesa.json" \
+        "''${gappsWrapperArgs[@]}" --suffix XDG_DATA_DIRS : "${lib.makeSearchPath "share" data}" \
+        ${lib.optionalString (!isDarwin) "--set ATOWM_HEADLESS_EGL ${mesa}/share/glvnd/egl_vendor.d/50_mesa.json"} \
         --prefix PATH : "$out/bin:${lib.makeBinPath tools}"
     done
   '';
   meta = {
     mainProgram = "atowm-remote";
-    platforms = lib.platforms.linux;
+    platforms = lib.platforms.linux ++ lib.platforms.darwin;
     description = "SSH workspace helper and headless application host";
   };
 }
