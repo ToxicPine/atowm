@@ -89,7 +89,7 @@
       sim.recover();key('Enter');assert(sim.state.resumes===1&&sim.state.terminal&&sim.state.turns===0,'failed launch recovery');
     }
     select('history-offline',variant);const offlineId=sim.state.active.id;
-    get('.terminal-actions [data-action="recover"]').click();
+    get('#ta-recovery [data-action="recover"]').click();
     assert(sim.state.active.id===offlineId&&sim.state.resumes===1&&sim.state.turns===1&&sim.state.terminalKind==='resumed','offline replay');
     select('history',variant);
     get('#ta-origin').value='local';get('#ta-reset').click();assert(sim.state.phase==='desktop'&&!sim.state.taskCount,'desktop reset');
@@ -109,6 +109,49 @@
     assert(command().includes('/.atowm/worktrees/')&&get('.hist-row').textContent.includes('atowm/ab12cd34ef56'),'worktree not saved');
     select('local',variant);sim.submit(true);sim.action('history');
     assert(command().startsWith('kitty -- atowm-action-codex resume')&&!sim.state.launch.ssh,'local launch misrouted');
+  }
+  for(const variant of ['field','destination']) {
+    for(const scenarioName of ['attention','local-attention','remote','local']) {
+      select(scenarioName,variant);
+      const form=get('.dialog'),summary=get('.summary').textContent,foot=get('.footer').textContent;
+      const size=form.getBoundingClientRect();
+      const originalTimeout=window.setTimeout;
+      let finish;
+      try {
+        window.setTimeout=(fn,ms)=>{if(ms===1400){finish=fn;return 0;}return originalTimeout(fn,ms);};
+        get('[data-action="submit"]').click();
+        assert(sim.state.busy&&form.inert&&get('.dialog')===form,'Start replaced the form');
+        assert(form.querySelectorAll('button:enabled,input:enabled,textarea:enabled,select:enabled').length===0,'interactive frozen form');
+        assert(!form.textContent.includes('Preparing')&&get('.footer').textContent===foot&&get('.summary').textContent===summary,'progress changed frozen summary or shortcuts');
+        assert(form.getBoundingClientRect().height===size.height&&form.getBoundingClientRect().top===size.top,'dialog moved');
+        sim.action('close');sim.action('history');sim.submit(true);assert(sim.state.busy&&!sim.state.taskCount,'duplicate Start');
+      } finally {window.setTimeout=originalTimeout;}
+      finish();
+      assert(!get('.dialog')&&!get('.window')&&sim.state.phase==='desktop'&&sim.state.turns===1&&sim.state.taskCount===1,'unexpected focus change on launch');
+      if(scenarioName.includes('attention')) {
+        const entry=sim.state.launch;
+        assert(get('.preview')&&get('.preview').textContent.includes('Codex needs your input.'),'attention missing');
+        get('.preview').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
+        assert(!get('.preview')&&!sim.state.terminal&&sim.state.message,'hiding preview dismissed message or switched desktops');
+        get('.bell').click();assert(get('.inbox')&&!sim.state.terminal,'notification switched without user choice');
+        key('Escape');assert(!sim.state.terminal&&!sim.state.inbox,'closing inbox switched workspace');
+        get('#ta-inbox').click();
+        const filter=get('[data-inbox-search]');filter.value='missing';filter.dispatchEvent(new Event('input',{bubbles:true}));
+        assert(!get('.activate'),'unmatched notification actionable');
+        const searchAgain=get('[data-inbox-search]');searchAgain.value='codex sidebar';searchAgain.dispatchEvent(new Event('input',{bubbles:true}));
+        key('Enter');
+        assert(sim.state.terminal&&sim.state.active===entry&&sim.state.turns===1&&!get('.window')&&!get('.inbox'),'wrong switch or repeated turn');
+        assert(get('.rail-row.active').textContent.includes(entry.title),'switched sidebar missing');
+      } else {
+        assert(!get('.preview')&&!get('.notice'),'routine launch announced');
+        get('.rail').click();get('.group.working').click();get('[data-action="open-task"]').click();
+        assert(sim.state.active===sim.state.launch&&sim.state.terminal&&sim.state.turns===1,'working group routing');
+      }
+    }
+    select('attention',variant);sim.submit(true);get('.preview').click();key('Delete');
+    assert(!get('.activate')&&get('.hist-empty').textContent==='No notifications'&&!sim.state.terminal,'Delete switched workspace');
+    select('staging-failed',variant);const draft=sim.state.draft;
+    assert(get('.preview')&&!get('.dialog .feedback')&&!get('.dialog').inert&&get('[data-editor]').value===draft,'failure changed draft or stayed frozen');
   }
   const overflow=[];
   for(const variant of ['field','destination'])for(const s of sim.scenarios) {
