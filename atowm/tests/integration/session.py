@@ -66,7 +66,7 @@ from atowm_common.projects import DirectoryError, DirectoryIssue
 from atowm_remote.server import catalogue as remote_catalogue
 from atowm_viewer import Target
 from atowm_viewer.client import Rejected, RemoteApp, RemoteMenu, RemoteSession, RequestError, Scan
-from desktop import check_dividers, input_devices, keys, pump
+from desktop import check_dividers, input_devices, keys, pump, scroll_down
 
 from atowm import integrations
 
@@ -2113,17 +2113,6 @@ def hold(key: str, *sequence: str) -> None:
         pump(lambda: device.poll() is not None, "Guide keys timed out")
         assert device.wait() == 0
     pump(lambda: shell.guide is None, "Guide remained after release")
-
-
-def scroll_down(widget: Gtk.Widget) -> None:
-    window = widget.get_window()
-    pointer = widget.get_display().get_default_seat().get_pointer()
-    assert window and pointer
-    wheel = Gdk.Event.new(Gdk.EventType.SCROLL)
-    wheel.scroll.window = window
-    wheel.scroll.direction = Gdk.ScrollDirection.DOWN
-    wheel.set_device(pointer)
-    widget.event(wheel)
 
 
 @contextmanager

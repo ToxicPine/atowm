@@ -1,5 +1,5 @@
 # Resolve once, before either Sway or the shell sees a shortcut.
-{ lib, overrides ? {}, session ? false, clipboard ? false, takeAction ? false, waterfall ? false
+{ lib, overrides ? {}, session ? false, clipboard ? false, takeAction ? false, tray ? true, waterfall ? false
 , extendActions ? _: {}, alternatives ? _: [], option ? "programs.atowm.keybindings" }:
 let
   bind = keys: command: { inherit keys command; };
@@ -27,6 +27,7 @@ let
     sidebar = action "Super+B" "sidebar";
     inbox = action "Super+I" "inbox";
     controls = action "Super+C" "controls";
+    tray = (action "Super+Y" "tray") // { enabled = tray; };
     keyboard = action "Super+Ctrl+Space" "keyboard";
     power = action "Super+Shift+B" "power";
     microphone = action "Super+M" "microphone";

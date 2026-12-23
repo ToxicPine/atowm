@@ -13,6 +13,7 @@ let
     overrides = cfg.keybindings;
     clipboard = cfg.clipboard.enable;
     takeAction = cfg.takeAction.enable;
+    tray = cfg.topBar.tray.enable;
     waterfall = cfg.waterfall.enable;
     session = true;
   };
@@ -161,6 +162,19 @@ in {
           description = "Show the system battery when present and enable UPower by default.";
         };
         showPercentage = lib.mkEnableOption "the charge percentage beside the battery icon";
+      };
+      tray = {
+        enable = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = "Show the status icons of running applications in the top bar.";
+        };
+        maxIcons = lib.mkOption {
+          type = lib.types.nullOr lib.types.ints.unsigned;
+          default = null;
+          example = 5;
+          description = "Most icons to show before the rest move into the tray menu. Null shows as many as fit.";
+        };
       };
     };
     takeAction = {

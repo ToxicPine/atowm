@@ -93,7 +93,7 @@ button.grip, button.grip:hover, button.grip:active {
  * the 7px inset of a 16px symbol in a 30px button. A 24px icon already
  * has 4px on each side, so give adjacent labels the same inset. */
 .topbar { padding: 0 6px; }
-.topbar separator {
+.topbar > separator, .topbar .links > separator {
   min-width: 1px;
   margin: 6px;
   background: alpha(@reflection, .14);
@@ -135,7 +135,11 @@ button.grip, button.grip:hover, button.grip:active {
 .topbar .indicators button.live:disabled { opacity: 1; }
 .topbar button.keyboard > label { color: @steelText; font-weight: 700; }
 .layoutCode, .actionMenu menuitem .layoutCode { color: @glassText; font-weight: 700; min-width: 21px; }
-.topbar button.keyboard:checked { background: @selection; }
+.topbar button.keyboard:checked, .topbar button.trayItem:checked { background: @selection; }
+/* The button is also the parent of its menu, where icons and ticks match the text. */
+.topbar .trayItem > overlay image, .topbar .trayItem > .glyph { color: @textSecondary; }
+/* Separate a tinted emblem from the tinted icon under it. */
+.topbar .trayItem > overlay .emblem, .actionMenu .emblem { color: @info; }
 .topbar .battery image { color: @textSecondary; }
 .topbar .battery label { font-weight: 700; }
 .topbar .battery.low image, .topbar .battery.low label { color: @warning; }
@@ -147,7 +151,7 @@ button.grip, button.grip:hover, button.grip:active {
 }
 
 /* On narrow bars, take space from dividers and preserve the 30px targets. */
-.topbar.compact separator { margin: 6px 1px; }
+.topbar.compact > separator, .topbar.compact .links > separator { margin: 6px 1px; }
 .topbar.compact .links > box { padding: 0; }
 
 /* With tracking on the spaces, GTK requests 48px even in single-line mode. */

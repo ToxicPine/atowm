@@ -192,6 +192,30 @@ Hover over a disabled microphone or camera control to see why it’s unavailable
 
 With per-user PipeWire, the NixOS module runs camera discovery separately for all sessions. Disabling it survives restarts and logins. Apps that open video devices directly can still use them.
 
+## Tray icons
+
+Apps that run in the background, such as chat, sync and VPN clients, can show an icon at the left of the top bar’s controls. New icons appear on the left, so the other controls stay in place. If the bar runs out of space, the newest icons move into the **⌄** menu.
+
+- **Click** or **right-click** — Open the app’s menu. If it has none, a click activates the app and a right-click asks it to show its own.
+- **Double-click** — Activate the app, which usually opens its window. Some apps offer only a menu.
+- **Middle-click** or **scroll** — Send the app’s secondary action or a scroll step, such as changing the volume.
+
+In the **⌄** menu, highlight an app to open its menu. Selecting an app without a menu activates it.
+
+Press **Super+Y** to list every tray app on the focused monitor, including those with an icon in the bar. Use **↑ ↓** to browse, **→** or **Enter** to open an app’s menu, **←** to go back and **Esc** to close. Pressing the shortcut again also closes the list. It works over fullscreen windows. To change it, set [`tray`](keybindings.md#names).
+
+After you activate an app or choose an item from its menu, its window comes to the front if the app asks for focus within three seconds. An app that needs attention can switch to a different icon. Text that an app would show beside its icon, such as a network speed, appears in the tooltip. Icons disappear when an app exits or reports that it’s idle.
+
+Icons follow the same order as in GNOME: the app’s own icon folder, then the icon theme, then an image from the app. atowm prefers a symbolic version from the folder or theme and tints it to match the bar. Other icons keep their colors. If an app’s icon file is slow to load, the next best icon appears until it’s ready.
+
+Apps need StatusNotifierItem support, which most toolkits include. Icons from the older X11 tray don’t appear. If another tray such as Waybar is already running, it keeps the icons until it exits. A nested desktop shares the host’s tray in the same way.
+
+Under `programs.atowm.topBar.tray`, set `maxIcons` to limit the icons in the bar. The rest move into the **⌄** menu, and `0` moves them all. By default, the bar shows as many as fit. Set `enable = false;` to hide the icons and leave the tray to another program.
+
+```nix
+programs.atowm.topBar.tray.maxIcons = 5;
+```
+
 ## Keyboard input
 
 Click the layout code in the top bar to choose a keyboard layout. **Super+Ctrl+Space** opens the picker on the focused monitor. The checkmark shows the active layout. Use **↑ ↓** to browse, **Enter** or **Space** to switch, and **Esc** to cancel. The picker closes immediately. If Sway rejects the change or fails to confirm it, a notification explains what went wrong.

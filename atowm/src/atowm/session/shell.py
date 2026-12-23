@@ -135,6 +135,7 @@ class Shell:
             self.device_error,
             environment,
             battery=settings.bar.battery_enabled,
+            tray=settings.bar.tray_enabled,
             items=tuple(self.items.values()),
             resumed=lambda: self.bars.refresh_clocks(),
         )
@@ -318,6 +319,8 @@ class Shell:
             self.desktops.focused(current["id"])
         elif "current" in event or change in ("reload", "unspecified"):
             self.desktops.refresh()
+        elif change == "urgent" and "container" in event:
+            self.raise_from_tray(event["container"])
         elif change == "new" and "container" in event:
             self.mapped(event["container"])
         elif change == "exit":
@@ -325,6 +328,15 @@ class Shell:
         if change in ("close", "move", "empty", "new", "title") or event.get("first"):
             for job in self.closing.values():
                 job.changed()
+
+    def raise_from_tray(self, node: sway.Node) -> None:
+        # Sway only marks a window that asks for focus. Finish the user's own request.
+        tray = self.system.tray
+        if tray and node.get("urgent") and tray.raises(node.get("pid", 0)):
+            try:
+                sway.command(f"[con_id={node['id']}] focus")
+            except (OSError, ValueError) as error:
+                self.notifications.error("Could not focus window", str(error))
 
     def mapped(self, node: sway.Node, tree: sway.Node | None = None) -> None:
         pending = self.pending.pop(node.get("pid", -1), None)
@@ -459,7 +471,7 @@ class Shell:
                 self.guide.release()
             return
         if action == "super-hold":
-            if self.prompt or self.help or self.guide:
+            if self.prompt or self.help or self.guide or self.bars.tray_open:
                 return
             action = "workspaces"
         if step := WORKSPACE_STEPS.get(action):
@@ -478,6 +490,10 @@ class Shell:
                 return
         if action.startswith("guide-"):
             return
+        if self.bars.tray_open:
+            self.bars.close_tray()
+            if action == "tray":
+                return
         if action == "hide-notifications":
             if isinstance(self.prompt, Inbox):
                 self.prompt.dismiss()
@@ -593,6 +609,9 @@ class Shell:
                 for index, target in enumerate(group):
                     if target.selected:
                         return select_tab(tree, group[(index + step) % len(group)])
+            case "tray":
+                if reason := self.bars.open_tray(self.focused_monitor):
+                    self.notifications.error("No tray icons", reason, transient=True)
             case "terminal" | "tab" | "horizontal" | "vertical":
                 self.open_terminal(action)
             case _:

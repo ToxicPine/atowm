@@ -224,6 +224,13 @@ class MenuAction:
     destructive: bool
 
 
+class ActionList(Gtk.Menu):
+    def __init__(self) -> None:
+        super().__init__()
+        self.set_reserve_toggle_size(False)
+        self.get_style_context().add_class("actionMenu")
+
+
 class ActionMenu(Gtk.MenuButton):
     """GTK flips or slides the menu at screen edges.
 
@@ -251,10 +258,8 @@ class ActionMenu(Gtk.MenuButton):
 
     @cached_property
     def menu(self) -> Gtk.Menu:
-        menu = Gtk.Menu()
+        menu = ActionList()
         menu.set_valign(Gtk.Align.START)
-        menu.set_reserve_toggle_size(False)
-        menu.get_style_context().add_class("actionMenu")
         for action in self.actions:
             if action.destructive and menu.get_children():
                 menu.append(Gtk.SeparatorMenuItem(visible=True))

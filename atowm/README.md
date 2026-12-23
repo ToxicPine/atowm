@@ -10,6 +10,7 @@ Keep the [uv workspace](../pyproject.toml) together. Run `nix develop` at the ro
 - [Session](src/atowm/session) owns Sway IPC, outputs and focus.
 - [Workspaces](src/atowm/workspaces) renders the [task catalogue](src/atowm/model.py), project picker and history.
 - [UI](src/atowm/ui) provides shared controls and motion. [Theme](src/atowm/theme) holds GTK styles and artwork.
+- [Tray](src/atowm/tray) hosts application status icons and draws their exported menus.
 - [Scopes](src/atowm/scopes) enforces [controller permissions](../docs/controllers.md).
 
 To add a top-bar integration, implement [StatusItem](src/atowm/status/item.py) and [register it](src/atowm/integrations/__init__.py). Publish updates on the GTK thread. One provider serves all monitors. See the [Waterfall module](../skydive/module.nix) for activation and key bindings.

@@ -39,7 +39,11 @@ def wait(condition: Callable[[], bool], message: str) -> None:
 def exercise() -> None:
     errors: list[str] = []
     model = SystemState(
-        lambda title, detail: errors.append(detail), environment, battery=False, resumed=lambda: None
+        lambda title, detail: errors.append(detail),
+        environment,
+        battery=False,
+        tray=False,
+        resumed=lambda: None,
     )
     mic = model.controls[Source.MIC]
     try:

@@ -19,6 +19,7 @@ let
     new = null;
     inbox = null;
     history = null;
+    tray = null;
     guideHold = null;
   };
   swayConfig = app: bindings: writeText "test-sway.conf" ''
@@ -100,4 +101,5 @@ in linkFarm "atowm-session-test" {
   keyboard = desktop "keyboard" [] defaults (withFixtures ./integration/keyboard.py) 40;
   remote = desktop "remote-session" [ remote viewer ] defaults ./integration/remote.py 50;
   session = desktop "desktop-session" [ viewer ] defaults (withFixtures ./integration/session.py) 180;
+  tray = desktop "tray" [] defaults (withFixtures ./integration/tray.py) 60;
 }

@@ -46,6 +46,7 @@ _FILE: Shape = {
         "keyboard": {"enable": bool},
         "clock": {"enable": bool, "showDate": bool},
         "battery": {"enable": bool, "showPercentage": bool},
+        "tray": {"enable": bool, "maxIcons": (int, type(None))},
     },
     "statusItems": [str],
     "workspacePresets": {str: {"local": [_WINDOW], "remote": [_WINDOW]}},
