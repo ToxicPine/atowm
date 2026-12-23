@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import secrets
-import time
 from dataclasses import asdict, replace
 from functools import partial
 from pathlib import Path
@@ -12,7 +11,7 @@ from typing import Any
 from uuid import UUID
 
 from atowm_viewer import Target
-from atowm_viewer.client import Disconnected, RequestError, exchange
+from atowm_viewer.client import RequestError, exchange
 
 from atowm.model import Task, remote_project
 from atowm.projects import RemoteBranch, Worktree, WorktreeBase
@@ -57,12 +56,12 @@ class RemotePreparation(Preparation):
             if (t := remote_project(uri)) and t.endpoint == target.endpoint and t.path
         ]
 
-    def call(self, op: str, *, timeout: int = 40, **data: object) -> dict[str, Any]:
+    def call(self, op: str, **data: object) -> dict[str, Any]:
         payload = json.dumps(dict(op=op, **data), default=str).encode()
         raw = exchange(
             self.target.ssh_args(control=self.control, command="atowm-action-host"),
             payload,
-            timeout=timeout,
+            timeout=150 if op == "prepare" else 40,
             missing=f"Install the atowm action-host package on {self.target.destination}.",
         )
         try:
@@ -111,19 +110,6 @@ class RemotePreparation(Preparation):
         assert task.remote
         self.call("archive", path=task.remote.path, session=session)
 
-    def deliver(self, pending: Pending) -> dict[str, Any]:
-        # Only staging is deduplicated. Never replay the terminal command.
-        send = partial(self.call, "prepare", key=pending.key, **pending.request)
-        timeout = 150
-        deadline = time.monotonic() + timeout
-        try:
-            return send(timeout=timeout)
-        except Disconnected:
-            remaining = int(deadline - time.monotonic())
-            if remaining <= 0:
-                raise
-            return send(timeout=remaining)
-
     def stage(self, plan: Plan, picked: dict[str, Path] | None) -> Staged:
         tree = self.saved(plan)
         request: dict[str, object] = dict(
@@ -135,7 +121,7 @@ class RemotePreparation(Preparation):
             key = secrets.token_hex(16)
             self.pending = Pending(key, request, partial(self.call, "abandon", key=key))
         try:
-            reply = self.deliver(self.pending)
+            reply = self.call("prepare", key=self.pending.key, **request)
         except (OSError, RequestError) as error:
             raise ValueError(f"{str(error).rstrip('.')}. Press Start to retry.") from error
         if reply["status"] == "pending":

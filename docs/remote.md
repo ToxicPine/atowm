@@ -58,16 +58,15 @@ worktree. Your desktop stays on the current workspace. Open the new one
 from the sidebar or a notification if Codex needs input.
 
 If a target check fails, fix the connection, folder or sign-in and select
-the target again. If SSH disconnects while staging, the desktop tries once
-more within the original timeout. Both attempts use the same request ID.
+the target again. Each press of **Start** sends one request. If SSH drops
+during submission, a notification appears and the form unlocks. Press
+**Start** again with the unchanged draft to reuse the same request ID.
 The host can return the saved chat without creating another checkout.
 
-If the desktop still can’t confirm the result, a notification appears and
-the form unlocks. Press **Start** again with the unchanged draft to retry
-the same request. Editing the draft or changing targets makes the next
-**Start** a new request. Closing the form stops retries. The desktop tries
-to archive any abandoned chat. A disconnected host may keep an unstarted
-chat or worktree. Only the workspace terminal starts a model turn.
+Editing the draft or changing targets makes the next **Start** a new
+request. When you edit, switch targets or close the form, the desktop
+tries to archive any abandoned chat. A disconnected host may keep an
+unstarted chat or worktree. Only the workspace terminal starts a model turn.
 
 ## If a project won't open
 

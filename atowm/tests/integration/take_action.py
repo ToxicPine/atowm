@@ -417,12 +417,16 @@ try:
     remote.submit()
     assert not remote.body.is_sensitive() and remote.start.get_label() == "Start"
     pump(lambda: remote.error_id and not remote.busy, "No lost-request notification", timeout=25)
-    assert not (guest / "drop-reply").exists()
+    assert (guest / "drop-reply").exists() and not (guest / ".atowm/worktrees").exists()
     assert remote.start.is_sensitive() and remote.editor.is_sensitive() and remote.target.is_sensitive()
     assert "F5" not in remote.hints.get_text() and len(shell.catalogue.tasks) == 3
     with patch.object(remote.preparation, "prepare") as prepare:
         keys("-k", "F5")
         prepare.assert_not_called()
+    # Only an explicit Start can send the request again. This time the reply is lost.
+    remote.submit()
+    pump(lambda: not remote.busy, "Lost reply did not unlock the draft", timeout=25)
+    assert remote.error_id and remote.start.is_sensitive() and not (guest / "drop-reply").exists()
     # A missing helper while reconnecting cannot disprove the earlier delivery.
     with patch.object(Target, "ssh_args", return_value=["sh", "-c", "exit 127"]):
         remote.submit()
@@ -468,20 +472,18 @@ try:
     picker.target.set_active_id(source)
     picker.buffer.set_text("/here Original task")
     pump(lambda: picker.plan, "No remote source folder", timeout=20)
-    (guest / "drop-request").touch()
     (guest / "drop-reply").touch()
     picker.submit()
     pump(lambda: picker.error_id and not picker.busy, "Missing disconnect", timeout=25)
     picker.buffer.set_text("/here Revised task")
-    (guest / "drop-reply").touch()
     picker.submit()
     pump(lambda: len(shell.catalogue.tasks) == 5, "Revised task did not launch", timeout=25)
     revised = shell.catalogue.tasks[0]
     pump(lambda: revised.outcome == "complete", "Revised turn did not finish", timeout=25)
     assert len(runs) == 3 and b"Revised task" in runs[-1] and b"Original task" not in runs[-1]
     messages = [json.loads(line) for line in requests.read_bytes().splitlines()]
-    original, retry, edit, recovered = [m for m in messages if m["op"] == "prepare"][3:]
-    assert original == retry and edit == recovered and original["key"] != edit["key"]
+    original, edit = [m for m in messages if m["op"] == "prepare"][3:]
+    assert original["key"] != edit["key"]
     guest_archive = guest / ".codex/archived_sessions"
     pump(
         lambda: any("Original task" in p.read_text() for p in guest_archive.glob("*.jsonl")),
