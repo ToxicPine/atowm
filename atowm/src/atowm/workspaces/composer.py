@@ -88,13 +88,7 @@ class TakeAction(Overlay):
         self.dismissed = False
 
         fields = box(True, 12, "fields")
-        catalogue = ui.catalogue
-        known = [
-            ui.current.project,
-            *self.projects,
-            *(t.project for t in catalogue.tasks),
-            *(h.project for h in catalogue.history),
-        ]
+        known = [ui.current.project, *self.projects]
         self.targets = {t.uri: t for uri in known if (t := remote_project(uri))}
         self.target = picker(
             [
@@ -693,7 +687,11 @@ class TakeAction(Overlay):
         def register(result: Prepared) -> None:
             task = result.task
             try:
-                self.ui.catalogue.add(task, register=True, remember=bool(task.remote))
+                # Register the source repository. The workspace and History
+                # still point at the exact checkout the chat was staged in.
+                remote = task.remote
+                project = replace(remote, path=str(plan.folder)).uri if remote else task.project
+                self.ui.catalogue.add(task, project=project, remember=bool(remote))
             except OSError as error:
                 # Catalogue.add rolled back. No terminal has been launched.
                 if isinstance(preparation, RemotePreparation):

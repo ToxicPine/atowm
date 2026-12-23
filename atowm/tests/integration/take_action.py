@@ -369,7 +369,10 @@ try:
     guest_config.parent.mkdir()
     guest_config.write_text(provider.replace("gpt-6.2-sol", "gpt-6-sol"))
     uri = "ssh://alex@devbox:2222"
-    shell.catalogue.projects.append(uri + str(repo).replace(" ", "%20"))
+    source = uri + str(repo).replace(" ", "%20")
+    duplicate = guest / "old/example"
+    duplicate.mkdir(parents=True)
+    shell.catalogue.projects.extend([source, uri + str(duplicate)])
     shell.open_dialog("take-action", None)
     remote = shell.prompt
     assert isinstance(remote, TakeAction)
@@ -381,6 +384,14 @@ try:
     remote.target.set_active_id("custom")
     remote.address.set_text(uri)
     remote.connect_target()
+    remote.buffer.set_text(prompt + ".")
+    pump(
+        lambda: "Several folders match" in remote.status.get_text(),
+        "Missing inline correction",
+        timeout=20,
+    )
+    assert not remote.error_id and not remote.plan
+    duplicate.rmdir()
     remote.buffer.set_text(prompt)
     pump(lambda: remote.suffix, "No local preview for remote target", timeout=20)
     assert remote.folder == repo and remote.suffix == suggestion
@@ -406,6 +417,7 @@ try:
     pump(lambda: len(shell.catalogue.tasks) == 4, "Did not recover staged chat", timeout=20)
     ssh_task = shell.catalogue.tasks[0]
     assert ssh_task.remote and ssh_task.remote.path == str(tree)
+    assert shell.catalogue.projects[0] == source and ssh_task.project not in shell.catalogue.projects
     assert shell.current is home_task
     assert [json.loads(line)["op"] for line in requests.read_text().splitlines()][-2:] == [
         "prepare",
@@ -424,6 +436,14 @@ try:
         "resume",
         ssh_task.command[-1],
     ]
+
+    # History must not add generated checkout IDs to the target picker.
+    shell.open_dialog("take-action", None)
+    picker = shell.prompt
+    assert isinstance(picker, TakeAction)
+    assert source in picker.targets and ssh_task.project not in picker.targets
+    picker.dismiss()
+    pump(lambda: shell.prompt is None, "Picker did not close")
 
     # Opening from SSH defaults to that workspace. A late remote result
     # must not redirect /here or carry remote skill paths into a local run.

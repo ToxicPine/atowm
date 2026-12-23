@@ -292,7 +292,12 @@ def interact(login: Login, local: str) -> None:
             # cannot forward the host's attention report for its retry prompt.
             with suppress(OSError, ValueError):
                 request(dict(op="lock"), timeout=3)
-                request(dict(op="attention", value=f"Check the SSH connection to {host}."), timeout=3)
+                detail = (
+                    f"Check the SSH connection to {host}."
+                    if status == 255
+                    else f"Check the terminal on {host}."
+                )
+                request(dict(op="attention", value=detail), timeout=3)
         if status != 255:
             if not login.project:
                 if not isinstance(login.mode, Persistent):

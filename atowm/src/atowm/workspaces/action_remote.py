@@ -80,6 +80,8 @@ class RemotePreparation(Preparation):
             raise OSError("Invalid Take Action response. Check the remote installation.") from error
         if not isinstance(reply, dict) or "status" not in reply:
             raise OSError("Incompatible remote Take Action helper.")
+        if op == "resolve" and reply["status"] == "draft":
+            raise DraftError(str(reply["error"]))
         if reply["status"] == "unavailable":
             raise OSError(str(reply.get("error", "Remote receipt unavailable.")))
         if reply["status"] == "error" and op not in ("prepare", "receipt"):

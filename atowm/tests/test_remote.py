@@ -31,7 +31,7 @@ class Remote(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             state = Catalogue(Path(folder))
             task = Task("saved", "lab", uri, str(Path.home()), ["kitty"])
-            state.add(task, register=True)
+            state.add(task, project=task.project)
             restored = Catalogue(Path(folder)).tasks[0]
             self.assertEqual(restored.remote, target)
             self.assertFalse(restored.is_home)

@@ -157,7 +157,7 @@ class History(unittest.TestCase):
             catalogue.save()
             with patch("atowm.model.os.replace", side_effect=OSError("Disk full")):
                 with self.assertRaises(OSError):
-                    catalogue.add(Task("new", "Title", d, d, ["kitty"]), register=True)
+                    catalogue.add(Task("new", "Title", d, d, ["kitty"]), project=d)
             self.assertEqual(catalogue.projects, ["/existing"])
             self.assertFalse(catalogue.tasks)
             self.assertEqual(list(Path(d).iterdir()), [catalogue.file])

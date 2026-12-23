@@ -12,7 +12,7 @@ from atowm_remote import receipts
 
 from atowm.codex.client import Server, SignedOut, run
 from atowm.environment import HOME
-from atowm.workspaces.action import Location, Plan, Preparation, current_location, resolve
+from atowm.workspaces.action import DraftError, Location, Plan, Preparation, current_location, resolve
 from atowm.workspaces.action_remote import absolute, decode_base, decode_tree
 from atowm.workspaces.action_server import ActionOptions, archive, skill_hints
 
@@ -86,6 +86,8 @@ def respond(message: dict[str, Any]) -> receipts.Reply:
 if __name__ == "__main__":
     try:
         reply = respond(json.load(sys.stdin))
+    except DraftError as error:
+        reply = dict(status="draft", error=str(error))
     except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as error:
         reply = dict(status="error", error=failure(error))
     print(json.dumps(reply, default=str))
