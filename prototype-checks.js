@@ -23,7 +23,7 @@
   for(const variant of ['field','destination']) {
     select('remote',variant);
     sim.submit(true);
-    assert(sim.state.taskCount===1&&sim.state.turns===0,'staging started a turn');
+    assert(sim.state.taskCount===1&&sim.state.turns===1,'background workspace did not launch once');
     sim.action('open-task');
     assert(sim.state.turns===1,'initial launch did not start');
     sim.action('history');sim.action('resume');sim.action('home');sim.action('open-task');
@@ -41,7 +41,7 @@
     select('lost-pending',variant);
     const draft=sim.state.draft;
     sim.recover();assert(sim.state.uncertain&&sim.state.taskCount===0,'pending request launched');
-    sim.recover();assert(sim.state.taskCount===1&&sim.state.turns===0,'receipt duplicated or started task');
+    sim.recover();assert(sim.state.taskCount===1&&sim.state.turns===1,'receipt did not launch exactly once');
     assert(sim.state.draft===draft,'receipt lost draft');
     select('lost-unknown',variant);sim.recover();sim.recover();sim.submit(true);
     assert(sim.state.taskCount===0&&sim.state.turns===0&&sim.state.uncertain,'unknown request unsafe retry');
@@ -55,6 +55,60 @@
     const draft2=sim.state.draft;
     sim.action('open-recovery-terminal');sim.action('run-recovery-command');sim.action('return-from-terminal');
     assert(sim.state.draft===draft2&&sim.state.taskCount===0,'sign-in resubmitted or lost draft');
+  }
+  const get=q=>root.querySelector(q);
+  const key=(key,options={})=>document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...options}));
+  function search(value){
+    const field=get('[data-search]');field.value=value;field.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  const command=()=>get('.hist-text code:last-child')?.textContent;
+  for(const variant of ['field','destination']){
+    select('history',variant);
+    assert(get('.position').textContent==='1/6'&&command().includes('codex resume'),'missing proposed entry');
+    get('#ta-jump').click();
+    assert(get('.position').textContent==='1/5'&&command().startsWith('kitty -- atowm-action-codex'),'current History');
+    key('ArrowUp');assert(get('.position').textContent==='5/5'&&get('.hist-list').scrollTop>0,'arrow wrapping and scroll');
+    key('ArrowDown');assert(get('.hist-list').scrollTop===0,'first item reveal');
+    key('PageDown');assert(get('.position').textContent==='5/5','page down');
+    key('Home');key('ArrowDown');
+    assert(command()==='on-remote --cwd /home/alex/src/atowm -- nvim build.log','SSH argv');
+    key('Tab');assert(document.activeElement===get('[data-action="resume"]'),'resume focus');
+    key('Tab');assert(document.activeElement===get('.hist .x'),'close focus');
+    key('Tab',{shiftKey:true});assert(document.activeElement===get('[data-action="resume"]'),'backward tab');
+    key('ArrowDown');assert(document.activeElement===get('[data-search]')&&command().endsWith('release.md'),'keyboard selection');
+    search('STAGING api');assert(command().includes('journalctl'),'host search');
+    search('atowm/a97f46');assert(command().startsWith('kitty'),'branch search');
+    search('no such workspace');assert(get('[data-action="resume"]').disabled&&!command(),'no matches enabled');
+    key('Enter');assert(sim.state.history&&!sim.state.resumes,'empty selection activated');
+    search('devbox');assert(get('.position').textContent==='1/1','devbox fixture');
+    key('Enter');assert(sim.state.active.ssh==='ssh alex@devbox'&&sim.state.active.command.endsWith('build.log')&&sim.state.turns===0,'saved editor launched Codex');
+    get('#ta-history').click();key('Escape');assert(sim.state.terminal&&!sim.state.history,'Esc lost prior workspace');
+    select('history-empty',variant);assert(get('.hist-empty').textContent==='No workspace history yet'&&get('[data-action="resume"]').disabled,'empty history');
+    for(const s of sim.scenarios.filter(s=>s.failure)){
+      select(s.id,variant);assert(sim.state.notice&&sim.state.history&&!sim.state.resumes,'failed launch dismissed history');
+      sim.recover();key('Enter');assert(sim.state.resumes===1&&sim.state.terminal&&sim.state.turns===0,'failed launch recovery');
+    }
+    select('history-offline',variant);const offlineId=sim.state.active.id;
+    get('.terminal-actions [data-action="recover"]').click();
+    assert(sim.state.active.id===offlineId&&sim.state.resumes===1&&sim.state.turns===1&&sim.state.terminalKind==='resumed','offline replay');
+    select('history',variant);
+    get('#ta-origin').value='local';get('#ta-reset').click();assert(sim.state.phase==='desktop'&&!sim.state.taskCount,'desktop reset');
+    get('#ta-invoke').click();assert(get('[data-editor]')&&sim.state.target==='local','desktop shortcut');
+    sim.setTarget('buildbox',false);sim.checkTarget(true);
+    const editor=get('[data-editor]');editor.value='Inspect the lint failures';editor.dispatchEvent(new Event('input',{bubbles:true}));sim.analyze(true);
+    sim.submit(true);const task=sim.state.launch;
+    assert(task.ssh==='ssh -p 2222 alex@buildbox'&&task.title==='Inspect the lint failures','target identity');
+    get('#ta-history').click();assert(command()===task.command&&get('.hist-row strong').textContent===task.title,'saved task missing');
+    search('buildbox lint');assert(get('.position').textContent==='1/1','remote command search');
+    key('Escape');get('#ta-invoke').click();assert(sim.state.target==='local','origin changed after background Start');
+    key('r',{metaKey:true});assert(sim.state.history&&command()===task.command,'Super+R or mutated launch');
+    get('[data-index="1"]').click();assert(sim.state.history&&command().startsWith('kitty'),'single click resumed');
+    get('[data-index="0"]').click();get('[data-index="0"]').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
+    assert(sim.state.terminal&&sim.state.active===task&&sim.state.turns===1&&sim.state.resumes===1,'double-click replayed or changed host');
+    select('worktree',variant);sim.submit(true);sim.action('history');
+    assert(command().includes('/.atowm/worktrees/')&&get('.hist-row').textContent.includes('atowm/ab12cd34ef56'),'worktree not saved');
+    select('local',variant);sim.submit(true);sim.action('history');
+    assert(command().startsWith('kitty -- atowm-action-codex resume')&&!sim.state.launch.ssh,'local launch misrouted');
   }
   const overflow=[];
   for(const variant of ['field','destination'])for(const s of sim.scenarios) {
