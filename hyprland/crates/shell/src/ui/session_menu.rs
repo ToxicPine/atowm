@@ -2,7 +2,7 @@
 
 use super::{
     frame::Width,
-    picker::{self, Choice, Options, Picker},
+    picker::{self, Choice, Options, Picker, Shape},
 };
 use crate::{app::Msg, shell::Shell};
 use atowm_i18n::tr;
@@ -20,6 +20,7 @@ pub fn dialog(shell: &Shell) -> adw::Dialog {
             empty: String::new(),
             hints: vec![("↑↓", tr!("Select")), ("Enter", tr!("Confirm")), ("Esc", tr!("Close"))],
             sections: false,
+            entries: false,
             list: Box::new(move |_| {
                 let can = |action| source.login.available.with(|list| list.contains(&action));
                 let choice = |icon, title, make: fn() -> Msg| choice(&source, icon, title, make);
@@ -47,7 +48,7 @@ fn choice(shell: &Shell, icon: Icon, title: String, make: fn() -> Msg) -> Choice
     Choice {
         name,
         section: String::new(),
-        draw: Rc::new(move || picker::row(&drawn.icon(icon), &title, "", "")),
+        shape: Shape::Line(Rc::new(move || picker::row(&drawn.icon(icon), &title, "", ""))),
         choose: Rc::new(move |_| {
             sender.dismiss();
             sender.send(make());

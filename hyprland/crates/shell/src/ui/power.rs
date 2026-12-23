@@ -2,7 +2,7 @@
 
 use super::{
     frame::Width,
-    picker::{self, Choice, Options, Picker},
+    picker::{self, Choice, Options, Picker, Shape},
 };
 use crate::{app::Msg, shell::Shell};
 use atowm_i18n::tr;
@@ -41,6 +41,7 @@ pub fn dialog(shell: &Shell) -> Option<adw::Dialog> {
             empty: String::new(),
             hints: vec![("↑↓", tr!("Select")), ("Enter", tr!("Apply")), ("Esc", tr!("Close"))],
             sections: false,
+            entries: false,
             list: Box::new(move |_| {
                 order.iter().map(|profile| choice(&source, *profile, *profile == active)).collect()
             }),
@@ -55,7 +56,7 @@ fn choice(shell: &Shell, profile: Profile, active: bool) -> Choice {
     Choice {
         name: name(profile),
         section: String::new(),
-        draw: Rc::new(move || {
+        shape: Shape::Line(Rc::new(move || {
             let image = gtk::Image::from_icon_name(profile.icon());
             let row = picker::row(&image, &name(profile), "", "");
             if active {
@@ -64,7 +65,7 @@ fn choice(shell: &Shell, profile: Profile, active: bool) -> Choice {
                 line.append(&drawn.icon(Icon::Complete));
             }
             row
-        }),
+        })),
         choose: Rc::new(move |_| {
             let shell = sender.clone();
             glib::spawn_future_local(async move {

@@ -29,6 +29,7 @@ pub mod skydive;
 pub mod switcher;
 pub mod targets;
 pub mod tray;
+mod unfolding;
 
 use crate::shell::Shell;
 use adw::prelude::*;

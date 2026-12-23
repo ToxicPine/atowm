@@ -586,6 +586,11 @@ msgid "Copy"
 msgstr "Kopieren"
 
 #: crates/shell/src/ui/clipboard.rs crates/shell/src/ui/inbox.rs
+msgid "Actions"
+msgstr "Aktionen"
+
+#: crates/shell/src/ui/clipboard.rs crates/shell/src/ui/inbox.rs
+#: crates/shell/src/ui/unfolding.rs
 msgid "Remove"
 msgstr "Entfernen"
 
@@ -640,11 +645,6 @@ msgstr "vor {n} s"
 #, rust-format
 msgid "{n}m ago"
 msgstr "vor {n} min"
-
-#: crates/shell/src/ui/clipboard.rs
-#, rust-format
-msgid "Image, {width} × {height}"
-msgstr "Bild, {width} × {height}"
 
 #: crates/shell/src/ui/clock.rs
 #, rust-format
@@ -1307,6 +1307,10 @@ msgstr "Auf dem Server · {detail}"
 #: crates/shell/src/ui/launcher.rs
 msgid "The server is not connected yet. Try again shortly."
 msgstr "Der Server ist noch nicht verbunden. Versuchen Sie es gleich erneut."
+
+#: crates/shell/src/ui/picker.rs
+msgid "Scroll"
+msgstr "Scrollen"
 
 #: crates/shell/src/ui/power.rs
 msgid "Performance"

@@ -2,7 +2,7 @@
 
 use super::{
     frame::Width,
-    picker::{self, Choice, Options, Picker},
+    picker::{self, Choice, Options, Picker, Shape},
     pictures,
 };
 use crate::{app::Msg, apps::App, server::explain, shell::Shell};
@@ -49,6 +49,7 @@ pub fn dialog(shell: &Shell) -> Option<adw::Dialog> {
             empty: tr!("No matching applications"),
             hints: vec![("↑↓", tr!("Select")), ("Enter", tr!("Open")), ("Esc", tr!("Close"))],
             sections: false,
+            entries: false,
             list: Box::new(move |query| {
                 let query = query.to_lowercase();
                 let on_server = target.is_some();
@@ -97,7 +98,7 @@ impl Place {
         Choice {
             name: app.name.clone(),
             section: String::new(),
-            draw: Rc::new(move || {
+            shape: Shape::Line(Rc::new(move || {
                 let image = match &app.icon {
                     Some(icon) => gtk::Image::from_gicon(icon),
                     None => drawn.icon(Icon::Application),
@@ -108,7 +109,7 @@ impl Place {
                     false => app.description.clone(),
                 };
                 picker::row(&image, &app.name, &detail, "")
-            }),
+            })),
             choose: Rc::new(move |_| {
                 match chosen.command() {
                     Some(command) => {
@@ -132,14 +133,14 @@ impl Place {
         Choice {
             name: app.name.clone(),
             section: String::new(),
-            draw: Rc::new(move || {
+            shape: Shape::Line(Rc::new(move || {
                 let image = drawn.icon(Icon::Display);
                 image.set_pixel_size(PICTURE);
                 if let (Some(server), Some(key)) = (&server, &app.icon) {
                     pictures::follow(&image, server, key, PICTURE);
                 }
                 picker::row(&image, &app.name, &tr!("On the server · {detail}", detail = app.detail), "")
-            }),
+            })),
             choose: Rc::new(move |_| {
                 let reason = match link.as_ref().map(|server| server.menu.get()) {
                     Some(Menu::Ready(_)) => None,

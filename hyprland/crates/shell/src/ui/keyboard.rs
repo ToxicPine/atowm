@@ -2,7 +2,7 @@
 
 use super::{
     frame::Width,
-    picker::{self, Choice, Options, Picker},
+    picker::{self, Choice, Options, Picker, Shape},
 };
 use crate::{app::Msg, shell::Shell};
 use atowm_hypr::Keyboard;
@@ -34,6 +34,7 @@ pub fn dialog(shell: &Shell, keyboards: &[Keyboard]) -> Option<adw::Dialog> {
             empty: String::new(),
             hints: vec![("↑↓", tr!("Select")), ("Enter", tr!("Apply")), ("Esc", tr!("Close"))],
             sections: false,
+            entries: false,
             list: Box::new(move |_| {
                 let codes = codes.iter().enumerate();
                 codes
@@ -55,14 +56,14 @@ fn choice(shell: &Shell, index: usize, code: &str, detail: &str, active: bool) -
     Choice {
         name: name.clone(),
         section: String::new(),
-        draw: Rc::new(move || {
+        shape: Shape::Line(Rc::new(move || {
             let row = picker::row(&drawn.icon(Icon::Keyboard), &name, &detail, "");
             if active {
                 let line = row.downcast_ref::<gtk::Box>().expect("a row is a box");
                 line.append(&drawn.icon(Icon::Complete));
             }
             row
-        }),
+        })),
         choose: Rc::new(move |_| {
             sender.send(Msg::Layout(index));
             sender.dismiss();

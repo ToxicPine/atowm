@@ -2,29 +2,22 @@
 
 use super::{
     frame::{MainAction, Width},
-    label,
-    picker::{self, Choice, Options, Picker},
+    picker::{Choice, Options, Picker, Shape},
+    unfolding::{self, Entry},
 };
 use crate::shell::Shell;
 use adw::prelude::*;
 use atowm_i18n::tr;
 use atowm_services::clipboard::{Clip, Kind};
-use atowm_theme::Icon;
 use gtk::{gdk, glib};
-use std::{cell::RefCell, rc::Rc};
-
-const PREVIEW_LINES: i32 = 4;
-const PREVIEW_HEIGHT: i32 = 112;
-/// Enough for the lines of a preview, without laying out a whole log.
-const PREVIEW_TEXT: usize = 1024;
+use std::rc::Rc;
 
 /// None if the history is off.
 pub fn dialog(shell: &Shell) -> Option<adw::Dialog> {
     if !shell.clipboard.works() {
         return None;
     }
-    let (source, shown) = (shell.clone(), Rc::new(RefCell::new(Vec::<Rc<Clip>>::new())));
-    let found = Rc::clone(&shown);
+    let source = shell.clone();
     let clear = MainAction::for_list(&tr!("Clear All"));
     clear.set_tooltip_text(Some("Ctrl+Shift+Del"));
     let picker = Picker::with_action(
@@ -36,32 +29,22 @@ pub fn dialog(shell: &Shell) -> Option<adw::Dialog> {
             hints: vec![
                 ("↑↓", tr!("Select")),
                 ("Enter", tr!("Copy")),
+                ("Tab", tr!("Actions")),
                 ("Delete", tr!("Remove")),
                 ("Esc", tr!("Close")),
             ],
             sections: false,
+            entries: true,
             list: Box::new(move |query| {
                 let clips = source.clipboard.board.get().clips.into_iter();
-                *found.borrow_mut() = clips.filter(|clip| clip.matches(query, &kind(clip))).collect();
-                found.borrow().iter().map(|clip| choice(&source, clip)).collect()
+                clips
+                    .filter(|clip| clip.matches(query, &kind(clip)))
+                    .map(|clip| choice(&source, clip))
+                    .collect()
             }),
         },
         Some(&clear),
     );
-
-    let preview = gtk::Box::builder().css_classes(["picker-preview", "card"]).visible(false).build();
-    picker.append(&preview);
-    let clips = Rc::clone(&shown);
-    picker.on_select(move |index| {
-        while let Some(child) = preview.first_child() {
-            preview.remove(&child);
-        }
-        let content = clips.borrow().get(index as usize).and_then(|clip| content(clip));
-        preview.set_visible(content.is_some());
-        if let Some(content) = content {
-            preview.append(&content);
-        }
-    });
 
     let record = gtk::Switch::builder().active(!shell.clipboard.board.with(|board| board.paused)).build();
     let clipboard = shell.clipboard.clone();
@@ -131,27 +114,29 @@ fn age(clip: &Clip) -> String {
     }
 }
 
-fn choice(shell: &Shell, clip: &Rc<Clip>) -> Choice {
+fn choice(shell: &Shell, clip: Rc<Clip>) -> Choice {
     let title = match clip.kind {
-        Kind::Image => tr!("Image, {width} × {height}", width = clip.size.0, height = clip.size.1),
+        Kind::Image => format!("{} × {}", clip.size.0, clip.size.1),
         _ => clip.title.trim().to_owned(),
     };
-    let (drawn, shown, name) = (shell.clone(), Rc::clone(clip), title.clone());
-    let (sender, chosen) = (shell.clone(), Rc::clone(clip));
+    let (sender, chosen) = (shell.clone(), Rc::clone(&clip));
     let (clipboard, id) = (shell.clipboard.clone(), clip.id);
     Choice {
-        name: title,
+        name: format!("{}, {title}", kind(&clip)),
         section: String::new(),
-        draw: Rc::new(move || {
-            let icon = match shown.kind {
-                Kind::Link => Icon::Link,
-                Kind::Code => Icon::Terminal,
-                Kind::Text => Icon::Text,
-                Kind::Image => Icon::Image,
-            };
-            let detail = format!("{} · {}", kind(&shown), age(&shown));
-            picker::row(&drawn.icon(icon), &name, &detail, "")
-        }),
+        shape: Shape::Entry(Rc::new(Entry {
+            key: id,
+            data: Rc::<Clip>::clone(&clip),
+            source: kind(&clip),
+            time: age(&clip),
+            title,
+            more: rest(&clip).is_some(),
+            classes: if clip.kind == Kind::Code { vec!["code"] } else { Vec::new() },
+            content: Box::new(move |clipped| content(&clip, clipped)),
+            main: Some(tr!("Copy")),
+            actions: Vec::new(),
+            opened: None,
+        })),
         choose: Rc::new(move |_| {
             sender.clipboard.restore(&chosen);
             sender.dismiss();
@@ -160,28 +145,17 @@ fn choice(shell: &Shell, clip: &Rc<Clip>) -> Choice {
     }
 }
 
-/// What a row does not show already.
-fn content(clip: &Clip) -> Option<gtk::Widget> {
+/// The lines after the first.
+fn rest(clip: &Clip) -> Option<&str> {
+    let (_, rest) = clip.text().trim_end().split_once('\n')?;
+    Some(rest)
+}
+
+/// What the title does not show already.
+fn content(clip: &Clip, clipped: bool) -> Option<gtk::Widget> {
     if clip.kind == Kind::Image {
-        let texture = gdk::Texture::from_bytes(&clip.data).ok()?;
-        let picture = gtk::Picture::for_paintable(&texture);
-        picture.set_content_fit(gtk::ContentFit::ScaleDown);
-        picture.set_halign(gtk::Align::Start);
-        let clamp = adw::Clamp::builder().orientation(gtk::Orientation::Vertical).child(&picture).build();
-        clamp.set_maximum_size(PREVIEW_HEIGHT);
-        clamp.set_tightening_threshold(PREVIEW_HEIGHT);
-        return Some(clamp.upcast());
+        return Some(unfolding::picture(&clip.data, clip.size));
     }
-    let text = clip.text().trim_end();
-    if text.lines().count() < 2 && text.chars().count() < 60 {
-        return None;
-    }
-    let end = text.char_indices().nth(PREVIEW_TEXT).map_or(text.len(), |(at, _)| at);
-    let body =
-        label(&text[..end], if clip.kind == Kind::Code { &["monospace", "caption"] } else { &["caption"] });
-    body.set_wrap(true);
-    body.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-    body.set_lines(PREVIEW_LINES);
-    body.set_hexpand(true);
-    Some(body.upcast())
+    let text = if clipped { clip.text().trim_end() } else { rest(clip)? };
+    Some(unfolding::text(text))
 }

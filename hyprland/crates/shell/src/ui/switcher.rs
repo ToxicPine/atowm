@@ -3,7 +3,7 @@
 use super::{
     frame::Width,
     labels,
-    picker::{self, Choice, Options, Picker},
+    picker::{self, Choice, Options, Picker, Shape},
 };
 use crate::{app::Msg, shell::Shell};
 use adw::prelude::*;
@@ -20,6 +20,7 @@ pub fn dialog(shell: &Shell) -> adw::Dialog {
             empty: tr!("No matching workspaces"),
             hints: vec![("↑↓", tr!("Select")), ("Enter", tr!("Open")), ("Esc", tr!("Close"))],
             sections: false,
+            entries: false,
             list: Box::new(move |query| {
                 let entries = source.view.with(|view| view.entries.clone());
                 entries
@@ -49,7 +50,7 @@ fn choice(shell: &Shell, entry: Rc<crate::session::Entry>) -> Choice {
     Choice {
         name: format!("{}, {}", entry.task.project_name(), entry.task.title),
         section: String::new(),
-        draw: Rc::new(move || labels::listed(&drawn, &entry).upcast()),
+        shape: Shape::Line(Rc::new(move || labels::listed(&drawn, &entry).upcast())),
         choose: Rc::new(move |_| {
             sender.send(Msg::Open(id.clone()));
             sender.dismiss();

@@ -2,35 +2,71 @@
 //!
 //! Only the rows on screen exist as widgets, so a long history opens as fast as a short menu.
 
-use super::frame::{self, Hints, MainAction, Width};
+use super::{
+    frame::{self, Hints, MainAction, Width},
+    unfolding::{self, Entry, Row},
+};
 use crate::shell::Shell;
 use adw::prelude::*;
+use atowm_i18n::tr;
 use atowm_services::Subscription;
 use gtk::{gdk, gio, glib};
 use std::{
     cell::{Cell, RefCell},
+    collections::HashMap,
     rc::{Rc, Weak},
+    time::{Duration, Instant},
 };
 
 /// How far a list can make its open dialog grow.
 const GROWN: i32 = 320;
+/// How far the pointer has to go before it opens another entry. Opening one moves the others.
+const REACH: f64 = 16.0;
 
-/// One row. `draw` runs when it scrolls into view.
+/// What a row looks like.
+#[derive(Clone)]
+pub enum Shape {
+    /// Makes the widget when the row scrolls into view.
+    Line(Rc<dyn Fn() -> gtk::Widget>),
+    /// The selected one opens in place.
+    Entry(Rc<Entry>),
+}
+
+/// One row.
 pub struct Choice {
     pub name: String,
     /// The heading above this row and those after it with the same one. Often empty.
     pub section: String,
-    pub draw: Rc<dyn Fn() -> gtk::Widget>,
+    pub shape: Shape,
     pub choose: Rc<dyn Fn(gdk::ModifierType)>,
     /// What Delete does to it.
     pub remove: Option<Rc<dyn Fn()>>,
 }
 
+impl Choice {
+    /// Nothing about the row has to change.
+    fn is_same(&self, other: &Self) -> bool {
+        matches!((&self.shape, &other.shape), (Shape::Entry(one), Shape::Entry(other)) if one.is_same(other))
+    }
+
+    fn key(&self) -> Option<u64> {
+        match &self.shape {
+            Shape::Line(_) => None,
+            Shape::Entry(entry) => Some(entry.key),
+        }
+    }
+}
+
 /// Lists the choices for a search.
 type List = Box<dyn Fn(&str) -> Vec<Choice>>;
 
-/// Hears which choice is selected.
-type Follower = Box<dyn Fn(u32)>;
+/// The entries on screen.
+#[derive(Default)]
+struct Entries {
+    rows: RefCell<HashMap<gtk::ListItem, Rc<Row>>>,
+    /// The list itself is changing, so nothing should move.
+    still: Cell<bool>,
+}
 
 pub struct Options {
     pub title: String,
@@ -41,6 +77,8 @@ pub struct Options {
     pub hints: Vec<(&'static str, String)>,
     /// Show the headings of the choices.
     pub sections: bool,
+    /// The rows are entries that open in place.
+    pub entries: bool,
     pub list: List,
 }
 
@@ -62,12 +100,75 @@ pub struct Picker {
     notice: gtk::Label,
     counter: gtk::Label,
     list: List,
-    content: gtk::Box,
-    selected: RefCell<Option<Follower>>,
+    /// None if the rows are plain lines.
+    entries: Option<Rc<Entries>>,
+    hints: Hints,
+    keys: Vec<(&'static str, String)>,
+    /// Where the pointer was last, and where it was when an entry was selected.
+    pointer: Cell<Option<(f64, f64)>>,
+    reached: Cell<Option<(f64, f64)>>,
+    /// The wheel moved the entries under a resting pointer.
+    wheel: Cell<bool>,
+    /// Keep the selected entry in view until it has opened.
+    follow: Cell<bool>,
+    settled: Cell<Option<Instant>>,
 }
 
 fn choice(object: Option<glib::Object>) -> Option<glib::BoxedAnyObject> {
     object?.downcast().ok()
+}
+
+fn factory(shell: &Shell, view: &gtk::ListView, entries: Option<&Rc<Entries>>) -> gtk::SignalListItemFactory {
+    let factory = gtk::SignalListItemFactory::new();
+    let as_item = |item: &glib::Object| item.downcast_ref::<gtk::ListItem>().expect("a list item").clone();
+    // The width of the list, or the most it can get while the dialog has none.
+    let (view, widest) = (view.downgrade(), Width::Regular.on(shell));
+    let width = move || view.upgrade().map(|view| view.width()).filter(|width| *width > 0).unwrap_or(widest);
+    if let Some(entries) = entries {
+        let (entries, width) = (Rc::downgrade(entries), width.clone());
+        factory.connect_setup(move |_, item| {
+            let item = as_item(item);
+            item.set_focusable(false);
+            item.set_activatable(false);
+            let (entries, width) = (entries.clone(), width.clone());
+            item.connect_selected_notify(move |item| {
+                let Some(entries) = entries.upgrade() else { return };
+                let row = entries.rows.borrow().get(item).cloned();
+                if let Some(row) = row {
+                    row.open(item.is_selected(), !entries.still.get(), width());
+                }
+            });
+        });
+    }
+    let (shell, shown) = (shell.clone(), entries.map(Rc::downgrade));
+    factory.connect_bind(move |_, item| {
+        let item = as_item(item);
+        let Some(object) = choice(item.item()) else { return };
+        let choice = object.borrow::<Choice>();
+        item.set_accessible_label(&choice.name);
+        match &choice.shape {
+            Shape::Line(draw) => item.set_child(Some(&draw())),
+            Shape::Entry(entry) => {
+                let choose = Rc::clone(&choice.choose);
+                let choose = Rc::new(move || choose(gdk::ModifierType::empty()));
+                let row = Row::new(&shell, Rc::clone(entry), choose, choice.remove.clone());
+                row.open(item.is_selected(), false, width());
+                item.set_child(Some(&row.root));
+                if let Some(entries) = shown.as_ref().and_then(Weak::upgrade) {
+                    entries.rows.borrow_mut().insert(item, Rc::new(row));
+                }
+            }
+        }
+    });
+    let shown = entries.map(Rc::downgrade);
+    factory.connect_unbind(move |_, item| {
+        let item = as_item(item);
+        item.set_child(gtk::Widget::NONE);
+        if let Some(entries) = shown.as_ref().and_then(Weak::upgrade) {
+            entries.rows.borrow_mut().remove(&item);
+        }
+    });
+    factory
 }
 
 impl Picker {
@@ -87,24 +188,19 @@ impl Picker {
         });
         let sorted = gtk::SortListModel::builder().model(&model).section_sorter(&sections).build();
         let selection = gtk::SingleSelection::builder().model(&sorted).autoselect(true).build();
-        let factory = gtk::SignalListItemFactory::new();
-        factory.connect_bind(|_, item| {
-            let item = item.downcast_ref::<gtk::ListItem>().expect("a list item");
-            if let Some(object) = choice(item.item()) {
-                let choice = object.borrow::<Choice>();
-                item.set_child(Some(&(choice.draw)()));
-                item.set_accessible_label(&choice.name);
-            }
-        });
-        factory.connect_unbind(|_, item| {
-            item.downcast_ref::<gtk::ListItem>().expect("a list item").set_child(gtk::Widget::NONE);
-        });
+        let entries = options.entries.then(Rc::<Entries>::default);
         let view = gtk::ListView::builder()
             .model(&selection)
-            .factory(&factory)
-            .single_click_activate(true)
+            // GTK also selects the row that comes to be under the pointer when others change their size.
+            .single_click_activate(entries.is_none())
             .css_classes(["picker", "navigation-sidebar"])
             .build();
+        if entries.is_some() {
+            view.add_css_class("entries");
+            // Otherwise a row that scrolls gets no more than its smallest height.
+            view.set_vscroll_policy(gtk::ScrollablePolicy::Natural);
+        }
+        view.set_factory(Some(&factory(shell, &view, entries.as_ref())));
         if options.sections {
             let headers = gtk::SignalListItemFactory::new();
             headers.connect_bind(|_, header| {
@@ -177,8 +273,14 @@ impl Picker {
             notice,
             counter,
             list,
-            content,
-            selected: RefCell::default(),
+            entries,
+            hints,
+            keys: options.hints,
+            pointer: Cell::default(),
+            reached: Cell::default(),
+            wheel: Cell::default(),
+            follow: Cell::default(),
+            settled: Cell::default(),
         });
         picker.connect(shell);
         picker.refresh();
@@ -221,16 +323,19 @@ impl Picker {
         // A row that appears under a resting pointer must not take the selection.
         self.view.set_can_target(false);
         let motion = gtk::EventControllerMotion::new();
-        let (this, rest) = (Rc::downgrade(self), Cell::new(None));
+        let this = Rc::downgrade(self);
         motion.connect_motion(move |motion, _, _| {
             // The position on the surface. The one in the list changes as the dialog opens.
             let Some(position) = motion.current_event().and_then(|event| event.position()) else { return };
-            let moved = rest.replace(Some(position)).is_some_and(|last| last != position);
-            if let (true, Some(this)) = (moved, this.upgrade()) {
+            let Some(this) = this.upgrade() else { return };
+            if this.pointer.replace(Some(position)).is_some_and(|last| last != position) {
                 this.view.set_can_target(true);
             }
         });
         self.root.add_controller(motion);
+        if self.entries.is_some() {
+            self.open_entries();
+        }
         let this = Rc::downgrade(self);
         self.selection.connect_selected_notify(move |_| {
             if let Some(this) = this.upgrade() {
@@ -256,48 +361,165 @@ impl Picker {
         }
     }
 
+    /// Open the entry that the pointer or the wheel reaches.
+    fn open_entries(self: &Rc<Self>) {
+        let motion = gtk::EventControllerMotion::new();
+        let this = Rc::downgrade(self);
+        motion.connect_motion(move |motion, _, y| {
+            let position = motion.current_event().and_then(|event| event.position());
+            if let (Some(this), Some(position)) = (this.upgrade(), position) {
+                this.point(position, y);
+            }
+        });
+        self.view.add_controller(motion);
+        let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+        wheel.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let this = Rc::downgrade(self);
+        wheel.connect_scroll(move |_, _, _| {
+            if let Some(this) = this.upgrade() {
+                this.view.set_can_target(true);
+                this.wheel.set(true);
+                this.follow.set(false);
+            }
+            glib::Propagation::Proceed
+        });
+        self.scroll.add_controller(wheel);
+        let this = Rc::downgrade(self);
+        self.selection.connect_selected_notify(move |_| {
+            if let Some(this) = this.upgrade() {
+                this.settle();
+            }
+        });
+    }
+
+    fn point(&self, position: (f64, f64), y: f64) {
+        let wheel = self.wheel.take();
+        // GTK also reports a resting pointer when the rows below it move.
+        let moved = self.pointer.get() != Some(position);
+        let reached = self.reached.get().is_none_or(|(x, y)| (x - position.0).hypot(y - position.1) >= REACH);
+        if !(wheel || moved && reached) {
+            return;
+        }
+        let Some(entries) = &self.entries else { return };
+        let below = entries.rows.borrow().iter().find_map(|(item, row)| {
+            let bounds = row.root.compute_bounds(&self.view)?;
+            (f64::from(bounds.y())..f64::from(bounds.y() + bounds.height()))
+                .contains(&y)
+                .then(|| item.position())
+        });
+        if let Some(index) = below.filter(|index| *index != self.selection.selected()) {
+            self.reached.set(Some(position));
+            self.follow.set(!wheel);
+            self.selection.set_selected(index);
+        }
+    }
+
+    /// Follow an entry while it opens.
+    fn settle(self: &Rc<Self>) {
+        let end = Instant::now() + Duration::from_millis(u64::from(unfolding::TIME) + 50);
+        if self.settled.replace(Some(end)).is_some() {
+            return;
+        }
+        let this = Rc::downgrade(self);
+        self.view.add_tick_callback(move |view, _| {
+            let Some(this) = this.upgrade() else { return glib::ControlFlow::Break };
+            this.grow();
+            let index = this.selection.selected();
+            if this.follow.get() && index < this.model.n_items() {
+                view.scroll_to(index, gtk::ListScrollFlags::empty(), None);
+            }
+            if this.settled.get().is_some_and(|end| Instant::now() < end) {
+                return glib::ControlFlow::Continue;
+            }
+            this.settled.set(None);
+            this.hint();
+            glib::ControlFlow::Break
+        });
+    }
+
+    /// Show the keys that the open entry has.
+    fn hint(&self) {
+        let Some(row) = self.opened() else { return };
+        let mut keys = self.keys.clone();
+        keys.retain(|(key, _)| *key != "Enter" || row.acts());
+        if row.overflow().is_some() {
+            keys.insert(1, ("Ctrl+↑↓", tr!("Scroll")));
+        }
+        self.hints.set(&keys);
+    }
+
+    /// The entry that is open.
+    fn opened(&self) -> Option<Rc<Row>> {
+        let rows = self.entries.as_ref()?.rows.borrow();
+        rows.iter().find_map(|(item, row)| item.is_selected().then(|| Rc::clone(row)))
+    }
+
     pub fn query(&self) -> String {
         self.search.as_ref().map(|entry| entry.text().trim().to_owned()).unwrap_or_default()
     }
 
     /// List the choices again, and keep the selection where it was.
-    pub fn refresh(&self) {
-        let position = self.selection.selected();
-        let choices: Vec<_> = (self.list)(&self.query()).into_iter().map(glib::BoxedAnyObject::new).collect();
+    pub fn refresh(self: &Rc<Self>) {
+        let key = self.selected().and_then(|it| it.borrow::<Choice>().key());
+        let choices = (self.list)(&self.query());
+        let same = choices.iter().position(|choice| key.is_some() && choice.key() == key);
+        let position = same.map_or(self.selection.selected(), |index| index as u32);
         let count = choices.len() as u32;
-        self.model.splice(0, self.model.n_items(), &choices);
+        let old: Vec<_> = self.model.iter::<glib::BoxedAnyObject>().flatten().collect();
+        // Rows that stay keep their focus.
+        let is_kept = |(old, new): &(&glib::BoxedAnyObject, &Choice)| old.borrow::<Choice>().is_same(new);
+        let start = old.iter().zip(&choices).take_while(is_kept).count();
+        let end = old[start..].iter().rev().zip(choices[start..].iter().rev()).take_while(is_kept).count();
+        let changed = (old.len() - start - end) as u32;
+        let new: Vec<_> = choices
+            .into_iter()
+            .take(count as usize - end)
+            .skip(start)
+            .map(glib::BoxedAnyObject::new)
+            .collect();
+        let had_focus = self.view.focus_child().is_some();
+        self.keep_still(true);
+        self.model.splice(start as u32, changed, &new);
         self.pages.set_visible_child_name(if count == 0 { "empty" } else { "list" });
         self.grow();
-        if position != gtk::INVALID_LIST_POSITION && count > 0 {
+        let moved = start + end == 0 || self.selection.selected() != position;
+        if position != gtk::INVALID_LIST_POSITION && count > 0 && moved {
             self.select(position.min(count - 1));
         }
+        if had_focus && self.view.focus_child().is_none() {
+            self.focus_search();
+        }
+        self.keep_still(false);
         self.count();
+        if self.entries.is_some() {
+            self.settle();
+        }
+    }
+
+    fn focus_search(&self) {
+        if let Some(search) = &self.search {
+            search.grab_focus();
+            search.set_position(-1);
+        }
+    }
+
+    fn keep_still(&self, still: bool) {
+        if let Some(entries) = &self.entries {
+            entries.still.set(still);
+        }
     }
 
     /// An open dialog only makes room for a larger minimum, so ask for one when more rows arrive.
     fn grow(&self) {
-        let (_, height, _, _) = self.view.measure(gtk::Orientation::Vertical, -1);
+        let width = if self.view.width() > 0 { self.view.width() } else { -1 };
+        let (_, height, _, _) = self.view.measure(gtk::Orientation::Vertical, width);
         if self.root.is_mapped() && height > self.scroll.min_content_height() {
             self.scroll.set_min_content_height(height.min(GROWN));
         }
     }
 
-    /// Add something below the list.
-    pub fn append(&self, widget: &impl IsA<gtk::Widget>) {
-        self.content.append(widget);
-    }
-
-    /// Call this whenever another choice, or the same one again, is selected.
-    pub fn on_select(&self, run: impl Fn(u32) + 'static) {
-        run(self.selection.selected());
-        *self.selected.borrow_mut() = Some(Box::new(run));
-    }
-
-    /// Follow the selection, and say where in a searchable list it is.
+    /// Say where in a searchable list the selection is.
     fn count(&self) {
-        if let Some(run) = self.selected.borrow().as_ref() {
-            run(self.selection.selected());
-        }
         let (now, all) = (self.selection.selected(), self.model.n_items());
         let shown = self.search.is_some() && all > 0 && now < all;
         self.counter.set_text(&if shown { format!("{}/{all}", now + 1) } else { String::new() });
@@ -356,6 +578,9 @@ impl Picker {
             // The entry's own text widget has the focus.
             entry.focus_child().is_some()
         });
+        if let Some(done) = self.entry_key(key, modifiers) {
+            return done;
+        }
         let to = match key {
             gdk::Key::Up | gdk::Key::KP_Up => now - 1,
             gdk::Key::Down | gdk::Key::KP_Down => now + 1,
@@ -381,9 +606,40 @@ impl Picker {
         };
         if last >= 0 {
             self.view.set_can_target(false);
+            self.reached.set(self.pointer.get());
+            self.follow.set(true);
+            // The button that had the focus closes with its entry.
+            if self.view.focus_child().is_some() {
+                self.focus_search();
+            }
             self.select(to.clamp(0, last) as u32);
         }
         glib::Propagation::Stop
+    }
+
+    /// The keys that only an open entry has.
+    fn entry_key(&self, key: gdk::Key, modifiers: gdk::ModifierType) -> Option<glib::Propagation> {
+        let row = self.opened()?;
+        if modifiers.contains(gdk::ModifierType::CONTROL_MASK) {
+            let (text, step) = (row.overflow(), f64::from(unfolding::LINE));
+            let (page, all) = text.as_ref().map_or((0.0, 0.0), |text| (text.page_size(), text.upper()));
+            let by = match key {
+                gdk::Key::Up | gdk::Key::KP_Up => -step,
+                gdk::Key::Down | gdk::Key::KP_Down => step,
+                gdk::Key::Page_Up | gdk::Key::KP_Page_Up => -page,
+                gdk::Key::Page_Down | gdk::Key::KP_Page_Down => page,
+                gdk::Key::Home | gdk::Key::KP_Home => -all,
+                gdk::Key::End | gdk::Key::KP_End => all,
+                _ => return None,
+            };
+            // They never select another entry, even if there is nothing to scroll.
+            if let Some(text) = text {
+                text.set_value(text.value() + by);
+            }
+            return Some(glib::Propagation::Stop);
+        }
+        let leaving = key == gdk::Key::Tab && self.view.focus_child().is_none();
+        (leaving && row.focus()).then_some(glib::Propagation::Stop)
     }
 }
 

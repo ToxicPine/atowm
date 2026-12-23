@@ -4,7 +4,7 @@ mod checkout;
 
 use super::{
     frame::{self, Width},
-    picker::{self, Choice, Options, Picker},
+    picker::{self, Choice, Options, Picker, Shape},
 };
 use crate::{
     app::Msg,
@@ -101,6 +101,7 @@ impl Create {
                 empty: tr!("No matching folders"),
                 hints,
                 sections: false,
+                entries: false,
                 list: Box::new(move |query| this.upgrade().map(|this| this.list(query)).unwrap_or_default()),
             },
         );
@@ -184,10 +185,10 @@ impl Create {
         Choice {
             name: tr!("Home"),
             section: String::new(),
-            draw: Rc::new(move || {
+            shape: Shape::Line(Rc::new(move || {
                 let preset = drawn.settings.default_preset(false).unwrap_or_default();
                 picker::row(&drawn.icon(Icon::Home), &tr!("Home"), "~", preset)
-            }),
+            })),
             choose: Rc::new(move |modifiers| {
                 let empty = modifiers.contains(gdk::ModifierType::SHIFT_MASK);
                 shell.shortcut(if empty { "empty-home" } else { "home" });
@@ -201,7 +202,7 @@ impl Create {
         let (this, shell) = (Rc::downgrade(self), self.shell.clone());
         let mut choice = self.place(path.to_string_lossy().into_owned());
         let title = Task::project_name_of(&path.to_string_lossy());
-        choice.draw = Rc::new(move || {
+        choice.shape = Shape::Line(Rc::new(move || {
             let button = gtk::Button::builder()
                 .icon_name(shell.theme.icon(Icon::Next))
                 .css_classes(["flat", "circular"])
@@ -216,7 +217,7 @@ impl Create {
                 }
             });
             picker::row_with(&shell.icon(Icon::Folder), &title, "", &button)
-        });
+        }));
         choice
     }
 
@@ -225,10 +226,10 @@ impl Create {
         Choice {
             name: tr!("Up to {folder}", folder = short(&parent)),
             section: String::new(),
-            draw: Rc::new({
+            shape: Shape::Line(Rc::new({
                 let title = tr!("Up to {folder}", folder = short(&parent));
                 move || picker::row(&shell.icon(Icon::Up), &title, "", "")
-            }),
+            })),
             choose: Rc::new(move |_| {
                 if let Some(this) = this.upgrade() {
                     this.go_to(&parent);
@@ -248,10 +249,10 @@ impl Create {
         Choice {
             name: format!("{title}, {detail}"),
             section: String::new(),
-            draw: Rc::new(move || {
+            shape: Shape::Line(Rc::new(move || {
                 let preset = shell.settings.default_preset(remote.is_some()).unwrap_or_default();
                 picker::row(&shell.icon(icon), &title, &detail, preset)
-            }),
+            })),
             choose: Rc::new(move |modifiers| {
                 if let Some(this) = this.upgrade() {
                     this.choose(&place, modifiers);

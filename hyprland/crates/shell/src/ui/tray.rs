@@ -2,7 +2,7 @@
 
 use super::{
     frame::Width,
-    picker::{self, Choice, Options, Picker},
+    picker::{self, Choice, Options, Picker, Shape},
     set_class,
 };
 use crate::{app::Msg, shell::Shell};
@@ -491,13 +491,13 @@ impl List {
         Choice {
             name: item.title(),
             section: String::new(),
-            draw: Rc::new(move || {
+            shape: Shape::Line(Rc::new(move || {
                 let look = shown.look.get();
                 let (title, tip) = look.map(|look| (look.title, look.tooltip)).unwrap_or_default();
                 let detail = tip.lines().find(|line| *line != title).unwrap_or_default().to_owned();
                 let end = if shown.has_menu() { drawn.icon(Icon::Next) } else { gtk::Image::new() };
                 picker::row_with(&icon(&drawn, &shown, 24), &title, &detail, &end)
-            }),
+            })),
             choose: Rc::new(move |_| {
                 let Some(menu) = item.menu() else {
                     item.activate((0, 0), super::activation_token());
@@ -524,14 +524,14 @@ impl List {
         Choice {
             name: row.label,
             section: String::new(),
-            draw: Rc::new(move || {
+            shape: Shape::Line(Rc::new(move || {
                 let end = match toggle {
                     Some(Toggle::Check(true) | Toggle::Radio(true)) => drawn.icon(Icon::Complete),
                     _ if nested => drawn.icon(Icon::Next),
                     _ => gtk::Image::new(),
                 };
                 picker::row_with(&gtk::Box::default(), &title, "", &end)
-            }),
+            })),
             choose: Rc::new(move |_| {
                 let mut place = this.place.borrow_mut();
                 let Some(place) = place.as_mut() else { return };
@@ -571,6 +571,7 @@ pub fn dialog(shell: &Shell) -> adw::Dialog {
                 ("Esc", tr!("Close")),
             ],
             sections: false,
+            entries: false,
             list: Box::new(move |_| owner.choices(&source)),
         },
     );

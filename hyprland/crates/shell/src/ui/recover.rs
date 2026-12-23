@@ -2,7 +2,7 @@
 
 use super::{
     frame::Width,
-    picker::{self, Choice, Options, Picker},
+    picker::{self, Choice, Options, Picker, Shape},
     pictures,
 };
 use crate::{app::Msg, session::Session, shell::Shell};
@@ -58,6 +58,7 @@ pub fn dialog(shell: &Shell, session: &Session) -> adw::Dialog {
             empty: String::new(),
             hints: vec![("↑↓", tr!("Select")), ("Enter", tr!("Recover")), ("Esc", tr!("Close"))],
             sections: true,
+            entries: false,
             list: Box::new(move |query| source.list(query)),
         },
     );
@@ -170,10 +171,10 @@ impl Scan {
         Choice {
             name: window.name.clone(),
             section: self.section(&window.target),
-            draw: Rc::new(move || {
+            shape: Shape::Line(Rc::new(move || {
                 let image = pictures::window(&drawn, "", Some(&window), PICTURE);
                 picker::row(&image, &window.name, &folder, &window.session[..8])
-            }),
+            })),
             choose: Rc::new(move |_| {
                 shell.send(Msg::Recover(Box::new((*chosen).clone())));
                 shell.dismiss();

@@ -27,7 +27,7 @@ pub enum Width {
 }
 
 impl Width {
-    fn on(self, shell: &Shell) -> i32 {
+    pub fn on(self, shell: &Shell) -> i32 {
         let name = shell.view.with(|view| view.focused_output().map(|output| output.name.clone()));
         let monitors = gdk::Display::default().expect("GTK has started").monitors();
         let monitor = monitors
@@ -116,7 +116,9 @@ impl Page {
 
     /// Add a button that leads somewhere else.
     pub fn navigation(&self, button: &impl IsA<gtk::Button>) {
-        self.lead(button.as_ref().upcast_ref());
+        let button = button.as_ref();
+        button.set_valign(gtk::Align::Center);
+        self.lead(button.upcast_ref());
     }
 
     /// Add the switch for what the dialog shows. `text` is what it does while it is on.

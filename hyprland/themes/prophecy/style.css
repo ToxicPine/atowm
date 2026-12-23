@@ -242,6 +242,17 @@ sheet headerbar {
 }
 .header-lead { margin-right: 6px; }
 .header-lead switch { margin-left: 0; }
+.header-lead button {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  color: var(--glassHighlight);
+  border: 1px solid var(--shadow);
+  background: linear-gradient(var(--glassLight), var(--glassRaised) 48%, var(--glass) 51%, var(--glassDeep));
+  box-shadow: inset 1px 1px color-mix(in srgb, var(--glassHighlight) 45%, transparent), inset -1px -1px var(--glassEdge), 0 1px 1px var(--shadow);
+}
+.header-lead button:hover { color: var(--reflection); background: var(--glassLight); }
+.header-lead button:active { background: var(--glassDeep); }
 .dialog-path { font-family: "JetBrains Mono", monospace; font-size: 12px; margin-left: 10px; color: var(--textOnFill); }
 windowcontrols button.close, windowcontrols button.close > image { min-width: 28px; min-height: 28px; padding: 0; margin: 0; background: none; box-shadow: none; }
 windowcontrols button.close > image {
@@ -307,11 +318,48 @@ entry, .picker-search, row.entry, row.combo {
 .picker-search:focus-within { outline: none; border-color: var(--glassLight); }
 .picker-search image { color: var(--glassText); }
 .picker-pages { margin: 0 22px 16px 16px; background: var(--surfaceInset); box-shadow: 0 0 0 1px var(--shadow); }
-.picker-preview { margin: 0 22px 16px 16px; }
 listview.picker { padding: 0; }
 listview.picker > row { padding: 10px 13px; }
 listview.picker > row:selected { box-shadow: inset 3px 0 var(--info), inset 0 1px var(--glassLight), inset 0 -1px var(--glassEdge); }
 listview.picker > row .title { font-weight: 700; }
+listview.entries > row { padding: 0; }
+.unfolding.unread:not(.open) { box-shadow: inset 2px 0 var(--primaryHighlight); }
+.unfolding .headline { padding: 10px 14px; border-spacing: 4px; }
+.unfolding.open.has-content .headline { padding-bottom: 2px; }
+.unfolding .headline > * { min-height: 18px; }
+.unfolding .subject { color: var(--textStrong); }
+.unfolding .content { margin: 0 4px 0 14px; }
+.unfolding picture { border-radius: 0; }
+.unfolding .message { margin-right: 10px; color: var(--glassText); }
+.unfolding.code .subject, .unfolding.code .message { font-family: "JetBrains Mono", monospace; font-size: 12px; font-weight: normal; color: var(--textStrong); }
+.unfolding.open .subject { color: var(--glassHighlight); }
+.unfolding .source { text-transform: uppercase; font-weight: bold; letter-spacing: .7px; color: var(--info); }
+.unfolding .time { color: var(--textMuted); }
+.unfolding.open .time { color: var(--glassText); }
+.unfolding.urgent .source { color: var(--warning); }
+.unfolding.urgent .subject { color: var(--textStrong); }
+.unfolded { border-spacing: 10px; }
+/* The stripe of the selected row stays in sight. */
+.unfolded-actions { min-height: 40px; margin-left: 3px; padding: 0 5px 0 11px; background: color-mix(in srgb, var(--shadow) 20%, transparent); border-top: 1px solid var(--glassEdge); }
+.unfolded-actions .choices { border-spacing: 1px; }
+.unfolded-actions button, .unfolded-actions button.dismiss {
+  min-width: 0;
+  min-height: 38px;
+  margin: 0;
+  padding: 0 11px;
+  font-size: 12px;
+  font-weight: bold;
+  color: var(--glassText);
+  text-shadow: 0 1px var(--glassDeep);
+  border: 1px solid transparent;
+  background: none;
+  box-shadow: none;
+}
+.unfolded-actions button.dismiss { min-width: 28px; min-height: 28px; padding: 0; color: var(--glassHighlight); }
+.unfolded-actions button.main, .unfolded-actions button:hover, .unfolded-actions button:focus { color: var(--glassHighlight); }
+.unfolded-actions button:hover { background: var(--glassRaised); border-color: var(--glassLight); }
+.unfolded-actions button:focus:focus-visible { background: var(--glassDeep); border-color: var(--focus); }
+.unfolded-actions button:active { background: var(--glassDeep); }
 .choice { min-height: 0; }
 .choice image { color: var(--glassText); }
 .picker-empty { color: var(--textHint); }
@@ -418,11 +466,9 @@ tooltip > contents, tooltip { background: var(--surfaceRaised); color: var(--tex
 .notice .notice-icon { margin: 24px 0 0 21px; }
 .notice .notice-text { margin: 0 0 0 21px; }
 .notice .notice-icon + .notice-text { margin-left: 10px; }
-.notice .source, .notice-row .source { text-transform: uppercase; font-weight: bold; letter-spacing: .9px; color: var(--info); }
-.notice .time, .notice-row .time { color: var(--textSecondary); }
+.notice .source { text-transform: uppercase; font-weight: bold; letter-spacing: .9px; color: var(--info); }
+.notice .time { color: var(--textSecondary); }
 .notice .subject { font-size: 14px; color: var(--textStrong); }
 .notice .message { font-size: 12px; color: var(--textSecondary); }
 .notice.urgent .source { color: var(--warning); }
 .notice .notice-close { min-width: 28px; min-height: 28px; margin: 6px; color: var(--accentHighlight); }
-.notice-row.unread .source { color: var(--info); }
-.notice-row.urgent .subject { color: var(--warning); }

@@ -3,7 +3,7 @@
 use super::{
     frame::Width,
     labels,
-    picker::{self, Choice, Options, Picker},
+    picker::{self, Choice, Options, Picker, Shape},
 };
 use crate::{app::Msg, shell::Shell};
 use adw::prelude::*;
@@ -24,6 +24,7 @@ pub fn dialog(shell: &Shell, history: &[Launch]) -> adw::Dialog {
             empty,
             hints: vec![("↑↓", tr!("Select")), ("Enter", tr!("Restore")), ("Esc", tr!("Close"))],
             sections: false,
+            entries: false,
             list: Box::new(move |query| {
                 let found = entries.iter().filter(|(haystack, _)| picker::matches(haystack, query));
                 found.map(|(_, launch)| choice(&source, Rc::clone(launch))).collect()
@@ -38,7 +39,7 @@ fn choice(shell: &Shell, launch: Rc<Launch>) -> Choice {
     Choice {
         name: launch.title.clone(),
         section: String::new(),
-        draw: Rc::new(move || labels::saved(&drawn, &launch).upcast()),
+        shape: Shape::Line(Rc::new(move || labels::saved(&drawn, &launch).upcast())),
         choose: Rc::new(move |_| {
             sender.send(Msg::Restore(Box::new((*chosen).clone())));
             sender.dismiss();
