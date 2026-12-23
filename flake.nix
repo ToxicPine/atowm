@@ -79,6 +79,7 @@
         };
       viewerFor = build ./viewer/package.nix;
       toolsFor = build ./tools/package.nix;
+      hyprlandFor = build ./hyprland/package.nix;
       kittyThemeFor = build ./kitty-theme/package.nix;
       nushellThemeFor = build ./nushell-theme/package.nix;
     in {
@@ -88,10 +89,12 @@
         atowm-tools = toolsFor final;
         atowm-remote = remoteFor final;
         atowm-viewer = viewerFor final;
+        atowm-hyprland = hyprlandFor final;
       };
       nixosModules = {
         wm.imports = [
           (import ./atowm/module.nix { inherit packageFor; })
+          (import ./hyprland/module.nix { packageFor = hyprlandFor; })
           self.nixosModules.kitty
           (import ./coding-harness/module.nix { inherit agentNames cliFor agentFor; })
           ./skydive/module.nix
@@ -137,6 +140,7 @@
         action-host = (packageFor pkgs).actionHost;
         remote = remoteFor pkgs;
         viewer = viewerFor pkgs;
+        hyprland = hyprlandFor pkgs;
         sway = pkgs.callPackage ./atowm/sway { };
         nested = pkgs.callPackage ./nested/package.nix {
           inherit (self.packages.${system}) sway palette;
@@ -182,7 +186,7 @@
           inherit (packages) opencode claude-code antigravity;
         };
       } // lib.optionalAttrs pkgs.stdenv.isLinux {
-        inherit (packages) default remote viewer;
+        inherit (packages) default remote viewer hyprland;
         # The Codex daemon reads managed preferences outside the Darwin build sandbox.
         codex = pkgs.callPackage ./coding-harness/codex/check.nix { client = packages.codex; };
         types = pkgs.callPackage ./check-python.nix {
@@ -197,6 +201,7 @@
           inherit (packages) sway remote viewer;
         };
         login = import ./greeter/check.nix moduleArgs;
+        hyprland-session = import ./hyprland/check.nix (moduleArgs // { inherit packages; });
         sway-rewind = import ./sway-rewind/check.nix (moduleArgs // { inherit packages; });
         modules = import ./check-modules.nix (moduleArgs // { inherit packages; });
       });
@@ -224,6 +229,10 @@
         waterfall = pkgs.mkShell {
           inputsFrom = [ self.packages.${system}.waterfall ];
           packages = [ pkgs.clippy pkgs.rustfmt ];
+        };
+        hyprland = pkgs.mkShell {
+          inputsFrom = [ self.packages.${system}.hyprland ];
+          packages = [ pkgs.clippy pkgs.rustfmt pkgs.hyprland pkgs.shellcheck ];
         };
       });
     };

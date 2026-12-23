@@ -25,11 +25,14 @@ in {
       default = lib.optional wm {
         name = "atowm";
         command = [ "/run/current-system/sw/bin/atowm-session" ];
+      } ++ lib.optional (config.programs.atowm.hyprland.enable or false) {
+        name = "atowm (Hyprland)";
+        command = [ "/run/current-system/sw/bin/atowm-hyprland-session" ];
       } ++ lib.optional (config.programs.sway.enable && config.programs.sway.package != null) {
         name = "Sway";
         command = [ (lib.getExe config.programs.sway.package) ];
       };
-      defaultText = lib.literalMD "atowm and Sway when enabled";
+      defaultText = lib.literalMD "atowm, atowm on Hyprland, and Sway when enabled";
       description = "Ordered Wayland login commands. The first session is selected initially.";
     };
   };
