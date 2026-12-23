@@ -157,7 +157,7 @@ try:
     dialog = shell.prompt
     # Only the action home has a provider. The empty preview home requires login.
     pump(lambda: isinstance(dialog.access.current, Absent), "Missing sign-in prompt", timeout=20)
-    assert f"CODEX_HOME={preview}" in dialog.hints.get_text()
+    assert f"CODEX_HOME={preview} atowm-action-codex login" in dialog.hints.get_text()
     assert dialog.path.get_text() == "~"
     with (
         patch.object(Autocomplete, "complete") as complete,
@@ -219,12 +219,23 @@ try:
     pump(lambda: dialog.matches, "Missing destination skill", timeout=20)
     keys("-k", "Return")
     assert dialog.text().endswith("$repo-check ")
-    # Fail the catalogue write after staging. Retrying must leave one active
-    # chat and start exactly one turn in the original worktree.
+    # A sign-out during staging must retain the checkout we already created.
     with (
         patch("atowm.workspaces.action.uid", return_value="abcdef123456"),
-        patch.object(shell.catalogue, "file", home),
+        patch("atowm.workspaces.action.stage", side_effect=SignedOut(rejected=True)),
     ):
+        keys("-k", "Return")
+        pump(lambda: dialog.error_id and not dialog.busy, "Missing sign-out after checkout", timeout=20)
+    assert dialog.path.get_text() == "~/.atowm/worktrees/abcdef123456", dialog.path.get_text()
+    assert not dialog.start.get_sensitive() and not dialog.suffix
+    before = len(previews)
+    assert "~/.atowm/worktrees/abcdef123456" in shell.notifications.feed.history[dialog.error_id].body
+    keys("-k", "F5")
+    pump(lambda: dialog.start.get_sensitive(), "Sign-in did not restore retry", timeout=20)
+    assert dialog.start.get_label() == "Retry" and len(previews) == before
+    # Fail the catalogue write after staging. Retrying must leave one active
+    # chat and start exactly one turn in the original worktree.
+    with patch.object(shell.catalogue, "file", home):
         keys("-k", "Return")
         pump(
             lambda: any(prompt in p.read_text() for p in archived.glob("*.jsonl")),

@@ -55,7 +55,9 @@ Set `programs.atowm.takeAction.enable = true;` in NixOS, rebuild and restart the
 
 Press **Super+Shift+A** in a local workspace and describe a task for Codex. Try “In atowm, fix the flaky sidebar test in a new worktree from main.” Use **Shift+Enter** for another line.
 
-While Codex sign-in is being checked or unavailable, you can edit the draft. Suggestions pause and **Start** and **Enter** stay disabled, including for `/here`. The summary keeps the last verified folder and checkout visible. If you’re signed out, run the command beside **Start** in a terminal. If sign-in expires during submission, a notification tells you to sign in again. Take Action never resubmits the task automatically.
+While Codex sign-in is being checked or unavailable, you can edit the draft. Suggestions pause and **Start** and **Enter** stay disabled, including for `/here`. The summary keeps the last verified folder and checkout visible.
+
+If you’re signed out, run the command beside **Start** in a terminal. On a packaged desktop this is `atowm-action-codex login`, with `CODEX_HOME` set if needed. Press **F5** to recheck if the desktop hasn’t picked up your login, for example when using a keyring. If sign-in expires during submission, a notification tells you to sign in again. Take Action never resubmits the task automatically.
 
 Once Codex is available, Take Action sends the draft and current path to the autocomplete model through a private Codex app-server after a short pause. This happens **before you press Enter**, including when you sign back in with a draft open. The summary shows the folder and checkout that Enter will use. **Tab** accepts a suggested continuation. Unaccepted text stays out of the request.
 

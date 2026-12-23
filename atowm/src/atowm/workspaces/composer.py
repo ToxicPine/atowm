@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import shlex
 from concurrent.futures import Future
+from dataclasses import replace
 from html import escape
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -13,7 +14,7 @@ import cairo
 from atowm_common.projects import DirectoryError
 
 from atowm.codex.access import SignIn
-from atowm.codex.client import SignedOut
+from atowm.codex.client import SignedOut, codex_executable
 from atowm.projects import short_path
 from atowm.reading import Failed, Reading, Ready
 from atowm.theme import COLORS
@@ -56,6 +57,7 @@ class TakeAction(Overlay):
         super().__init__(ui, "Take Action", "atowm-action", ui.clear_prompt)
         assert ui.codex_access is not None
         self.access = ui.codex_access
+        self.login = f"{codex_executable()} login"
         self.current = Path(ui.current.cwd)
         self.folder = self.current
         branch = ui.activity.worktrees.branch(ui.current.cwd)
@@ -151,6 +153,14 @@ class TakeAction(Overlay):
             self.skills.clear()
             if self.requested:
                 super().notify_error("Could not start Codex", reading.message)
+        if self.plan and self.preparation.saved(self.plan):
+            # Retry the checkout already created, even if the original base has moved.
+            self.plan = replace(self.plan, suffix="")
+            self.start.set_label("Retry")
+            self.start.set_sensitive(self.available)
+            self.show_location()
+            self.suggest()
+            return
         self.changed()
 
     def home_ready(self, result: Future[tuple[Path, str]]) -> None:
@@ -265,6 +275,11 @@ class TakeAction(Overlay):
             return
         if isinstance(error := result.exception(), SignedOut):
             self.access.signed_out(error, self.ui.autocomplete.codexHome)
+            if self.available:
+                # A login change overtook the preview. Don't replay Enter.
+                if self.requested:
+                    super().notify_error("Could not start Codex", "Codex sign-in changed. Try again.")
+                self.changed()
             return
         requested, self.requested = self.requested, False
         self.start.set_label("Start")
@@ -376,9 +391,9 @@ class TakeAction(Overlay):
         reading = self.access.current
         if isinstance(reading, SignIn):
             prefix = f"CODEX_HOME={shlex.quote(reading.home)} " if reading.home else ""
-            self.hints.set_note(f"Run {prefix}codex login to sign in.")
+            self.hints.set_hints(("", f"Run {prefix}{self.login}"), ("F5", "Recheck"))
         elif isinstance(reading, Failed):
-            self.hints.set_note(f"{reading.message} {reading.detail}".strip())
+            self.hints.set_hints(("", f"{reading.message} {reading.detail}".strip()), ("F5", "Recheck"))
         elif not isinstance(reading, Ready):
             self.hints.set_note("Checking Codex sign-in…")
         elif self.window.get_focus() != self.editor:
@@ -418,6 +433,9 @@ class TakeAction(Overlay):
     def key(self, win: Gtk.Window, event: Gdk.EventKey) -> bool:
         if win.get_focus() == self.editor and not event.state & (SHORTCUTS | SHIFT):
             key = navigation_key(event.keyval)
+            if key == Gdk.KEY_F5 and not self.available:
+                self.access.recheck()
+                return True
             if self.matches:
                 if key == Gdk.KEY_Escape:
                     self.dismissed = True
@@ -444,11 +462,8 @@ class TakeAction(Overlay):
 
     def notify_error(self, title: str, detail: str) -> None:
         # A completed checkout is independent of later changes to its base.
-        if not self.available:
-            self.changed()
-        elif self.plan and self.preparation.saved(self.plan):
-            self.start.set_label("Retry")
-            self.show_location()
+        if not self.available or (self.plan and self.preparation.saved(self.plan)):
+            self.access_changed(self.access.current)
         else:
             self.start.set_label("Start")
             self.plan = None

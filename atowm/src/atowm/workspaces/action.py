@@ -238,7 +238,15 @@ class Preparation:
             cwd = tree.cwd() if tree else folder
             thread, skills = stage(cwd, plan.prompt, self.options, picked)
             session = str(UUID(thread))
-        except (DirectoryError, SignedOut):
+        except SignedOut as error:
+            if tree:
+                raise SignedOut(
+                    f"{error} Worktree saved at {short_path(str(tree.path))}.",
+                    rejected=error.rejected,
+                    started=error.started,
+                ) from error
+            raise
+        except DirectoryError:
             raise
         except (OSError, ValueError) as error:
             if tree:
