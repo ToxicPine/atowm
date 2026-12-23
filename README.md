@@ -147,6 +147,7 @@ Set `programs.atowm.kitty.enable = false;` to keep your own terminal styling.
 
 | NixOS option (off by default)     | Effect                                                                               |
 | --------------------------------- | ------------------------------------------------------------------------------------ |
+| `programs.atowm.hyprland.enable`  | [A second session on Hyprland with the GNOME look and other themes](hyprland/README.md) |
 | `programs.atowm.plymouth.enable`  | [Boot splash and disk unlock theme](docs/login.md)                                   |
 | `programs.atowm.login.enable`     | [Graphical login with greetd and PAM](docs/login.md)                                 |
 | `programs.atowm.nushell.enable`   | [Nushell as the default shell with its own theme](docs/desktop.md#kitty-and-nushell) |
@@ -171,10 +172,11 @@ Run `nix develop` from the repository root and `nix flake check` on Linux. The
 [desktop](atowm/README.md), [CLI](tools/README.md), [remote host](remote),
 [VNC viewer](viewer),
 [common library](common/src/atowm_common) and the [Kitty](kitty-theme) and
-[Nushell](nushell-theme) theme generators.
+[Nushell](nushell-theme) theme generators. The
+[Hyprland session](hyprland/README.md) is a separate Rust workspace.
 
 Build components separately with `nix build .#remote`, `nix build .#viewer`,
-`nix build .#tools`, `nix build .#gtk4-theme`,
+`nix build .#tools`, `nix build .#hyprland`, `nix build .#gtk4-theme`,
 `nix build .#kitty-theme`, `nix build .#nushell-theme` or
 `nix build .#waterfall`. [Waterfall](skydive/README.md) lives in `skydive/`.
 

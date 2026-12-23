@@ -16,7 +16,7 @@ Rebuild and reboot to see the splash. Plymouth uses its native two-step plugin f
 
 ## Sign in
 
-Enter your username, press **Enter** and follow the prompts. **Esc** cancels authentication. **F2** cycles sessions before you sign in. The first session is the default. With atowm enabled you can choose atowm or plain Sway. Restart and power off require a second press and follow the host's power policy.
+Enter your username, press **Enter** and follow the prompts. **Esc** cancels authentication. **F2** cycles sessions before you sign in. The first session is the default. With atowm enabled you can choose atowm or plain Sway. Enabling the [Hyprland session](../hyprland/README.md) adds **atowm (Hyprland)**. Restart and power off require a second press and follow the host's power policy.
 
 A failed sign-in shows a six-second notification in the upper right. Click it to dismiss, or press **Enter** to retry with the selected username. Login notifications stay in the greeter and never enter desktop history.
 
