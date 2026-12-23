@@ -113,6 +113,7 @@
 }
 .workspace-row .workspace-labels { padding: 10px 13px 10px 10px; }
 .workspace-labels > * { min-height: 18px; }
+.workspace-labels { border-spacing: 0 4px; }
 .workspace-labels .title { padding: 0; }
 .workspace-labels .title, .heading { font-weight: 700; color: var(--text); }
 .shown .title, .current .title, row:selected .title { color: var(--glassHighlight); }
@@ -128,9 +129,37 @@
   box-shadow: 0 1px var(--enamelEdge);
 }
 .sidebar-body .current .elapsed { box-shadow: 0 1px var(--glassEdge); }
-.workspace-row .digit { font-size: 20px; margin: 0 13px 0 0; color: var(--text); text-shadow: 0 1px 2px var(--shadow); }
+.workspaces .digit {
+  font-size: 20px;
+  padding: 18px 13px 8px 59px;
+  border-radius: 0;
+  color: var(--text);
+  text-shadow: 0 1px 2px var(--shadow);
+  background: radial-gradient(farthest-side at bottom right, color-mix(in srgb, var(--shadow) 56%, transparent), transparent);
+}
 .workspaces > row.workspace.target { background-color: var(--surfaceHover); box-shadow: inset 3px 0 var(--info), inset 0 1px var(--border); }
 .target .title, .target .digit { color: var(--focus); }
+
+.section-name { font-family: "JetBrains Mono", monospace; letter-spacing: 1px; text-transform: uppercase; color: var(--textSecondary); }
+.place { font-family: "JetBrains Mono", monospace; color: var(--accentHighlight); }
+row:selected .section-name, row:selected .place { font-weight: 700; color: var(--accentHighlight); }
+
+/* Panes and tabs */
+
+.guide-shade { border-radius: 0; background-color: color-mix(in srgb, var(--scrim) 62%, transparent); }
+.guide-number, .guide-number.target {
+  border-radius: 0;
+  font-family: "JetBrains Mono", monospace;
+  font-weight: 700;
+  color: var(--text);
+  text-shadow: 0 1px 2px var(--shadow);
+  background: radial-gradient(farthest-side at bottom right, color-mix(in srgb, var(--shadow) 56%, transparent), transparent);
+}
+.guide-number.target { color: var(--focus); }
+.guide-number.pane { min-width: 14px; min-height: 26px; margin: 0; padding: 10px 13px 8px 45px; font-size: 20px; }
+.guide-number.tab { min-width: 12px; min-height: 0; margin: 0 1px 1px 0; padding: 0 6px 0 26px; font-size: 14px; }
+.guide-list { border-radius: 0; background-color: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
+.guide-list .guide-number { min-width: 12px; padding: 0 6px 0 26px; font-size: 14px; }
 
 .row-menu > button { margin: 0 7px 7px 0; min-width: 29px; min-height: 27px; background: none; color: var(--glassText); }
 .row-menu > button:hover, .row-menu > button:checked {
@@ -155,7 +184,10 @@ box.bar { padding: 0 6px; background: none; color: var(--steelText); }
 .bar .links { padding: 0; border-spacing: 12px; }
 .bar .network, .bar .remote { padding: 0 3px; border-spacing: 8px; }
 .bar .network image { color: var(--signalInfo); }
-.bar .remote image { color: var(--signalSuccess); }
+.bar .remote, .bar .remote:not(.connected) { opacity: 1; }
+.bar .remote image { color: var(--signalWarning); }
+.bar .remote.connected image { color: var(--signalSuccess); }
+.bar .remote.unreachable image { color: var(--danger); }
 .bar .link-name { font-weight: 600; color: var(--steelText); }
 .bar-button { margin: 3px 0; padding: 0; min-width: 30px; color: var(--textSecondary); }
 .bar-button image, .lamps image { -gtk-icon-size: 18px; }
@@ -168,7 +200,10 @@ box.bar { padding: 0 6px; background: none; color: var(--steelText); }
   border-left: 1px solid color-mix(in srgb, var(--reflection) 14%, transparent);
   padding-left: 6px;
 }
-.bar .live { color: var(--danger); }
+.bar .lamp:not(.live) { opacity: 1; color: var(--iconMuted); }
+.bar .skydive { padding: 0 7px; }
+.bar .skydive.idle { opacity: 1; }
+.bar .skydive.live label { text-shadow: 0 0 5px var(--primaryStrong); }
 .bar .low { color: var(--warning); }
 .layout-code { font-size: 12px; font-weight: 700; color: var(--glassText); }
 .clock { padding: 0 7px; font-size: 15px; font-weight: bold; letter-spacing: 1px; color: var(--steelText); }
@@ -222,8 +257,8 @@ windowcontrols button.close:active > image { background: var(--primaryDeep); }
   background: var(--glass);
   box-shadow: inset 0 1px var(--glassLight), inset 0 -1px var(--glassDeep), 0 0 0 1px var(--shadow);
 }
-.key-hints { border-spacing: 24px; }
-.key-hint { border-spacing: 12px; }
+.key-hint { margin-right: 24px; border-spacing: 12px; }
+.key-hints.end .key-hint { margin-right: 0; }
 .key-hint label { font-size: 12px; color: var(--glassText); }
 .key-hint .key { padding: 0; background: none; color: var(--glassHighlight); }
 
@@ -260,6 +295,7 @@ entry, .picker-search, row.entry, row.combo {
 .picker-search:focus-within { outline: none; border-color: var(--glassLight); }
 .picker-search image { color: var(--glassText); }
 .picker-pages { margin: 0 22px 16px 16px; background: var(--surfaceInset); box-shadow: 0 0 0 1px var(--shadow); }
+.picker-preview { margin: 0 22px 16px 16px; }
 listview.picker { padding: 0; }
 listview.picker > row { padding: 10px 13px; }
 listview.picker > row:selected { box-shadow: inset 3px 0 var(--info), inset 0 1px var(--glassLight), inset 0 -1px var(--glassEdge); }
@@ -270,6 +306,18 @@ listview.picker > row .title { font-weight: 700; }
 .picker-page.menu .picker-pages { margin-top: 16px; }
 
 .form { padding: 16px 22px 16px 16px; border-spacing: 16px; }
+.composer, .suggestions { border-radius: 0; background: var(--surfaceInset); border: 1px solid var(--border); }
+.composer { box-shadow: inset 0 2px 3px var(--shadow), 0 1px var(--enamel); }
+.composer:focus-within { outline: none; border-color: var(--glassLight); }
+.composer-text, .composer-text text { background: none; caret-color: var(--focus); }
+.ghost { opacity: 1; color: var(--textHint); }
+.composer-place { padding: 0; }
+.composer-place label { color: var(--textSecondary); }
+.composer-status, .composer-status:not(.error) { opacity: 1; color: var(--info); }
+.composer-status.error { color: var(--danger); }
+.suggestions list.boxed-list > row { margin: 0; border: none; border-bottom: 1px solid var(--shadow); }
+.suggestions list > row:selected, .suggestions list > row:selected:hover { color: var(--glassHighlight); background: var(--glass); box-shadow: inset 3px 0 var(--info); }
+.picker-section { opacity: 1; color: var(--textSecondary); font-weight: 700; letter-spacing: 1px; }
 .create-status { padding: 12px 14px; color: var(--info); background: var(--surfaceInset); border: 1px solid var(--borderSubtle); }
 list.boxed-list { background: none; box-shadow: none; }
 list.boxed-list > row { margin-bottom: 8px; border: 1px solid var(--border); }
@@ -316,6 +364,7 @@ list.boxed-list > row { margin-bottom: 8px; border: 1px solid var(--border); }
 .control-panel .level.muted scale { opacity: 1; }
 .level .device > button { min-width: 112px; min-height: 42px; padding: 0 12px 0 14px; color: var(--textSecondary); background: var(--surfaceHigh); box-shadow: inset 1px 0 var(--border); }
 .level .device label { font-size: 12px; }
+.device-row .numeric { font-family: "JetBrains Mono", monospace; color: var(--accentHighlight); }
 
 /* Menus */
 
@@ -357,7 +406,7 @@ tooltip > contents, tooltip { background: var(--surfaceRaised); color: var(--tex
 .notice .notice-icon { margin: 24px 0 0 21px; }
 .notice .notice-text { margin: 0 0 0 21px; }
 .notice .notice-icon + .notice-text { margin-left: 10px; }
-.notice .source, .notice-row .source { font-weight: bold; letter-spacing: .9px; color: var(--info); }
+.notice .source, .notice-row .source { text-transform: uppercase; font-weight: bold; letter-spacing: .9px; color: var(--info); }
 .notice .time, .notice-row .time { color: var(--textSecondary); }
 .notice .subject { font-size: 14px; color: var(--textStrong); }
 .notice .message { font-size: 12px; color: var(--textSecondary); }

@@ -2,19 +2,24 @@
 //!
 //! Only the rows on screen exist as widgets, so a long history opens as fast as a short menu.
 
-use super::frame::{self, Width};
+use super::frame::{self, Hints, Width};
 use crate::shell::Shell;
 use adw::prelude::*;
 use atowm_services::Subscription;
 use gtk::{gdk, gio, glib};
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     rc::{Rc, Weak},
 };
+
+/// How far a list can make its open dialog grow.
+const GROWN: i32 = 320;
 
 /// One row. `draw` runs when it scrolls into view.
 pub struct Choice {
     pub name: String,
+    /// The heading above this row and those after it with the same one. Often empty.
+    pub section: String,
     pub draw: Rc<dyn Fn() -> gtk::Widget>,
     pub choose: Rc<dyn Fn(gdk::ModifierType)>,
     /// What Delete does to it.
@@ -24,6 +29,9 @@ pub struct Choice {
 /// Lists the choices for a search.
 type List = Box<dyn Fn(&str) -> Vec<Choice>>;
 
+/// Hears which choice is selected.
+type Follower = Box<dyn Fn(u32)>;
+
 pub struct Options {
     pub title: String,
     /// The search field's hint. A menu without one has no search field.
@@ -31,6 +39,8 @@ pub struct Options {
     /// Shown when nothing matches.
     pub empty: String,
     pub hints: Vec<(&'static str, String)>,
+    /// Show the headings of the choices.
+    pub sections: bool,
     pub list: List,
 }
 
@@ -38,14 +48,20 @@ pub struct Options {
 pub struct Picker {
     title: String,
     pub root: adw::ToolbarView,
-    pub header: adw::HeaderBar,
+    page: frame::Page,
     pub search: Option<gtk::SearchEntry>,
     pub scroll: gtk::ScrolledWindow,
     model: gio::ListStore,
     selection: gtk::SingleSelection,
     view: gtk::ListView,
     pages: gtk::Stack,
+    empty: gtk::Label,
+    /// Something to know about the list, such as that it is still growing.
+    notice: gtk::Label,
+    counter: gtk::Label,
     list: List,
+    content: gtk::Box,
+    selected: RefCell<Option<Follower>>,
 }
 
 fn choice(object: Option<glib::Object>) -> Option<glib::BoxedAnyObject> {
@@ -55,7 +71,15 @@ fn choice(object: Option<glib::Object>) -> Option<glib::BoxedAnyObject> {
 impl Picker {
     pub fn new(shell: &Shell, options: Options) -> Rc<Self> {
         let model = gio::ListStore::new::<glib::BoxedAnyObject>();
-        let selection = gtk::SingleSelection::builder().model(&model).autoselect(true).build();
+        // The list is in order already. This only tells GTK where a section starts.
+        let sections = gtk::CustomSorter::new(|a, b| {
+            let section = |object: &glib::Object| {
+                choice(Some(object.clone())).map(|it| it.borrow::<Choice>().section.clone())
+            };
+            if section(a) == section(b) { gtk::Ordering::Equal } else { gtk::Ordering::Smaller }
+        });
+        let sorted = gtk::SortListModel::builder().model(&model).section_sorter(&sections).build();
+        let selection = gtk::SingleSelection::builder().model(&sorted).autoselect(true).build();
         let factory = gtk::SignalListItemFactory::new();
         factory.connect_bind(|_, item| {
             let item = item.downcast_ref::<gtk::ListItem>().expect("a list item");
@@ -74,6 +98,17 @@ impl Picker {
             .single_click_activate(true)
             .css_classes(["picker", "navigation-sidebar"])
             .build();
+        if options.sections {
+            let headers = gtk::SignalListItemFactory::new();
+            headers.connect_bind(|_, header| {
+                let header = header.downcast_ref::<gtk::ListHeader>().expect("a list header");
+                let section = choice(header.item()).map(|it| it.borrow::<Choice>().section.clone());
+                let title =
+                    super::label(&section.unwrap_or_default(), &["picker-section", "caption-heading"]);
+                header.set_child(Some(&title));
+            });
+            view.set_header_factory(Some(&headers));
+        }
         view.connect_activate(|view, index| {
             if let Some(object) = choice(view.model().and_then(|model| model.item(index))) {
                 let run = Rc::clone(&object.borrow::<Choice>().choose);
@@ -107,23 +142,35 @@ impl Picker {
             content.append(&entry);
             entry
         });
+        let notice = super::label("", &["picker-notice", "caption", "dimmed"]);
+        notice.set_visible(false);
+        content.append(&notice);
         content.append(&pages);
-        let footer = frame::footer(&options.hints, &[]);
-        let (root, header) = frame::page(shell, &options.title, "", &content, &footer);
+        let hints = Hints::default();
+        let page = frame::Page::new(shell, &options.title, "", &content, &hints, None);
+        hints.set(&options.hints);
+        let root = page.root.clone();
         root.add_css_class("picker-page");
+        let counter = super::label("", &["picker-counter", "caption", "dimmed", "numeric"]);
+        page.note(&counter);
         super::set_class(&root, "menu", search.is_none());
         let list = options.list;
         let picker = Rc::new(Self {
             title: options.title,
             root,
-            header,
+            page,
             search,
             scroll,
             model,
             selection,
             view,
             pages,
+            empty,
+            notice,
+            counter,
             list,
+            content,
+            selected: RefCell::default(),
         });
         picker.connect(shell);
         picker.refresh();
@@ -176,15 +223,24 @@ impl Picker {
             }
         });
         self.root.add_controller(motion);
+        let this = Rc::downgrade(self);
+        self.selection.connect_selected_notify(move |_| {
+            if let Some(this) = this.upgrade() {
+                this.count();
+            }
+        });
         if let Some(search) = &self.search {
             // The entry keeps Escape to itself, so the dialog never sees it.
             let shell = shell.clone();
             search.connect_stop_search(move |_| shell.dismiss());
             // Typing from a button continues the search.
             search.set_key_capture_widget(Some(&self.root));
-            let this = Rc::downgrade(self);
+            // GTK also announces the empty search that a new entry has.
+            let (this, last) = (Rc::downgrade(self), RefCell::new(self.query()));
             search.connect_search_changed(move |_| {
-                if let Some(this) = this.upgrade() {
+                let Some(this) = this.upgrade() else { return };
+                let query = this.query();
+                if last.replace(query.clone()) != query {
                     this.refresh();
                     this.select(0);
                 }
@@ -203,9 +259,64 @@ impl Picker {
         let count = choices.len() as u32;
         self.model.splice(0, self.model.n_items(), &choices);
         self.pages.set_visible_child_name(if count == 0 { "empty" } else { "list" });
+        self.grow();
         if position != gtk::INVALID_LIST_POSITION && count > 0 {
             self.select(position.min(count - 1));
         }
+        self.count();
+    }
+
+    /// An open dialog only makes room for a larger minimum, so ask for one when more rows arrive.
+    fn grow(&self) {
+        let (_, height, _, _) = self.view.measure(gtk::Orientation::Vertical, -1);
+        if self.root.is_mapped() && height > self.scroll.min_content_height() {
+            self.scroll.set_min_content_height(height.min(GROWN));
+        }
+    }
+
+    /// Add something that acts on the whole list to the title bar.
+    pub fn view_action(&self, button: &impl IsA<gtk::Button>) {
+        self.page.view_action(button);
+    }
+
+    /// Add something below the list.
+    pub fn append(&self, widget: &impl IsA<gtk::Widget>) {
+        self.content.append(widget);
+    }
+
+    /// Call this whenever another choice, or the same one again, is selected.
+    pub fn on_select(&self, run: impl Fn(u32) + 'static) {
+        run(self.selection.selected());
+        *self.selected.borrow_mut() = Some(Box::new(run));
+    }
+
+    pub fn index(&self) -> Option<u32> {
+        Some(self.selection.selected()).filter(|index| *index < self.model.n_items())
+    }
+
+    /// Follow the selection, and say where in a searchable list it is.
+    fn count(&self) {
+        if let Some(run) = self.selected.borrow().as_ref() {
+            run(self.selection.selected());
+        }
+        let (now, all) = (self.selection.selected(), self.model.n_items());
+        let shown = self.search.is_some() && all > 0 && now < all;
+        self.counter.set_text(&if shown { format!("{}/{all}", now + 1) } else { String::new() });
+    }
+
+    /// Show a message above the list, or in its place while it is empty. `detail` is a tooltip.
+    pub fn tell(&self, text: &str, detail: Option<&str>) {
+        let rows = self.model.n_items() > 0;
+        self.notice.set_text(text);
+        self.notice.set_visible(rows && !text.is_empty());
+        self.notice.set_tooltip_text(detail);
+        self.empty.set_text(text);
+        self.empty.set_tooltip_text(detail);
+    }
+
+    /// What to say while the list is empty.
+    pub fn when_empty(&self, text: &str) {
+        self.empty.set_text(text);
     }
 
     pub fn select(&self, index: u32) {
@@ -223,8 +334,13 @@ impl Picker {
         choice(self.selection.selected_item())
     }
 
+    /// The selected choice's name.
+    pub fn name(&self) -> Option<String> {
+        self.selected().map(|object| object.borrow::<Choice>().name.clone())
+    }
+
     /// Rows that fit on screen, less one to keep some context.
-    fn page(&self) -> i32 {
+    fn screenful(&self) -> i32 {
         let rows = self.model.n_items().max(1) as f64;
         let adjustment = self.view.vadjustment();
         let height = adjustment.as_ref().map_or(0.0, |it| it.page_size());
@@ -243,8 +359,8 @@ impl Picker {
         let to = match key {
             gdk::Key::Up | gdk::Key::KP_Up => now - 1,
             gdk::Key::Down | gdk::Key::KP_Down => now + 1,
-            gdk::Key::Page_Up | gdk::Key::KP_Page_Up => now - self.page(),
-            gdk::Key::Page_Down | gdk::Key::KP_Page_Down => now + self.page(),
+            gdk::Key::Page_Up | gdk::Key::KP_Page_Up => now - self.screenful(),
+            gdk::Key::Page_Down | gdk::Key::KP_Page_Down => now + self.screenful(),
             gdk::Key::Home | gdk::Key::KP_Home if !typing => 0,
             gdk::Key::End | gdk::Key::KP_End if !typing => last,
             gdk::Key::Return | gdk::Key::KP_Enter if editing || self.search.is_none() => {
@@ -275,6 +391,28 @@ impl Picker {
 pub fn row(icon: &gtk::Image, title: &str, detail: &str, end: &str) -> gtk::Widget {
     let line = gtk::Box::builder().css_classes(["choice"]).build();
     line.append(icon);
+    line.append(&labels(title, detail));
+    if !end.is_empty() {
+        line.append(&super::label(end, &["caption", "dimmed"]));
+    }
+    line.upcast()
+}
+
+/// The same with any widget before and after the text.
+pub fn row_with(
+    start: &impl IsA<gtk::Widget>,
+    title: &str,
+    detail: &str,
+    end: &impl IsA<gtk::Widget>,
+) -> gtk::Widget {
+    let line = gtk::Box::builder().css_classes(["choice"]).build();
+    line.append(start);
+    line.append(&labels(title, detail));
+    line.append(end);
+    line.upcast()
+}
+
+fn labels(title: &str, detail: &str) -> gtk::Box {
     let text = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .valign(gtk::Align::Center)
@@ -284,11 +422,7 @@ pub fn row(icon: &gtk::Image, title: &str, detail: &str, end: &str) -> gtk::Widg
     if !detail.is_empty() {
         text.append(&super::label(detail, &["caption", "dimmed"]));
     }
-    line.append(&text);
-    if !end.is_empty() {
-        line.append(&super::label(end, &["caption", "dimmed"]));
-    }
-    line.upcast()
+    text
 }
 
 /// Every word of the query, in any order.

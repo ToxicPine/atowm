@@ -1,13 +1,16 @@
 //! One status bar per monitor. They all follow the same readings.
 
-use super::{label, painted::Painted, set_class, surface};
+use super::{label, painted::Painted, set_class, skydive, surface, tray};
 use crate::{app::Msg, session::View, shell::Shell};
+use atowm_core::target::Target;
 use atowm_i18n::{tr, trn};
 use atowm_services::{
     Reading, Subscription,
     audio::{Audio, Direction},
     battery::{Battery, Charge},
     network::Link,
+    ssh,
+    waterfall::Phase,
 };
 use atowm_theme::Icon;
 use gtk::{gdk, glib, prelude::*};
@@ -20,6 +23,9 @@ const COMPACT: i32 = 576;
 const DATE: i32 = 520;
 const NARROW: i32 = 440;
 
+/// As in the stylesheet.
+const PADDING: i32 = 6;
+
 #[derive(Debug)]
 pub enum Input {
     Resized,
@@ -30,6 +36,7 @@ pub struct Bar {
     network: gtk::Label,
     percent: Option<gtk::Label>,
     clock: Option<Clock>,
+    tray: Option<tray::Area>,
     monitor: gdk::Monitor,
     _subscriptions: Vec<Subscription>,
 }
@@ -52,6 +59,10 @@ impl SimpleComponent for Bar {
     ) -> ComponentParts<Self> {
         window.set_monitor(Some(&monitor));
         window.auto_exclusive_zone_enable();
+        if shell.theme.metrics.tall_sidebar {
+            // Hyprland gives lower layers their edges first, and the sidebar is one below.
+            window.set_layer(Layer::Top);
+        }
         let bar = Painted::new(gtk::Orientation::Horizontal);
         bar.add_css_class("bar");
         bar.set_size_request(-1, shell.theme.metrics.bar_height);
@@ -62,8 +73,14 @@ impl SimpleComponent for Bar {
             });
         }
         window.set_child(Some(&bar));
+        super::arrive(&shell, &window);
         let mut subscriptions = Vec::new();
 
+        if !shell.theme.metrics.tall_sidebar {
+            let (above, subscription) = above_sidebar(&shell, &monitor);
+            subscriptions.push(subscription);
+            bar.append(&above);
+        }
         let start = section(&["links"]);
         start.set_hexpand(true);
         let (link, network, subscription) = network(&shell);
@@ -74,6 +91,18 @@ impl SimpleComponent for Bar {
         start.append(&remote);
         bar.append(&start);
 
+        let tray = shell.settings.top_bar.tray.enable.then(|| {
+            let more = action(&shell, &monitor, "tray", Icon::Unfold, &tr!("More Icons"));
+            let mut area = tray::Area::new(&shell, more);
+            subscriptions.extend(area.watch.take());
+            bar.append(&area.root);
+            area
+        });
+        if skydive::enabled(&shell) {
+            let (button, subscription) = skydive::button(&shell);
+            subscriptions.push(subscription);
+            bar.append(&button);
+        }
         let (inbox, mine) = inbox(&shell, &monitor);
         subscriptions.extend(mine);
         bar.append(&inbox);
@@ -105,7 +134,7 @@ impl SimpleComponent for Bar {
             // The monitor can outlive its bar for a moment.
             let _ = resized.send(Input::Resized);
         });
-        let model = Self { bar, network, percent, clock, monitor, _subscriptions: subscriptions };
+        let model = Self { bar, network, percent, clock, tray, monitor, _subscriptions: subscriptions };
         model.fit();
         window.present();
         ComponentParts { model, widgets: () }
@@ -126,18 +155,39 @@ impl Bar {
         if let Some(percent) = &self.percent {
             percent.set_visible(width >= NARROW);
         }
+        if let Some(tray) = &self.tray {
+            tray.fit(width);
+        }
         if let Some(clock) = &self.clock {
             clock.fit(width >= DATE);
         }
     }
 }
 
-fn section(classes: &[&str]) -> gtk::Box {
+pub fn section(classes: &[&str]) -> gtk::Box {
     let section = gtk::Box::builder().css_classes(["bar-section"]).build();
     for class in classes {
         section.add_css_class(class);
     }
     section
+}
+
+/// The part of the bar over the sidebar. The rest starts at the sidebar's edge, or moves up to
+/// the button while the sidebar is hidden or on another monitor.
+fn above_sidebar(shell: &Shell, monitor: &gdk::Monitor) -> (gtk::Box, Subscription) {
+    let part = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    let button = super::sidebar::toggle(shell, false);
+    part.append(&button);
+    let (root, themed, here) = (part.clone(), shell.clone(), monitor.clone());
+    let subscription = shell.sidebar.subscribe(move |(monitor, collapsed)| {
+        let present = monitor.as_ref() == Some(&here);
+        root.set_visible(present);
+        // The bar's own padding comes first.
+        root.set_size_request(if *collapsed { -1 } else { themed.theme.metrics.sidebar_width - PADDING }, -1);
+        button.set_visible(themed.settings.sidebar.show_toggle_button);
+        super::sidebar::describe_toggle(&themed, &button, *collapsed);
+    });
+    (part, subscription)
 }
 
 /// A button that opens a dialog on its own monitor.
@@ -161,11 +211,12 @@ pub fn link_icon(link: &Link) -> Icon {
         Link::Wired { .. } => Icon::Wired,
         Link::Other { .. } => Icon::Vpn,
         Link::Wireless { strength, .. } => match strength {
-            80.. => Icon::SignalExcellent,
-            55.. => Icon::SignalGood,
-            30.. => Icon::SignalOk,
-            5.. => Icon::SignalWeak,
-            _ => Icon::SignalNone,
+            None => Icon::Wifi,
+            Some(80..) => Icon::SignalExcellent,
+            Some(55..) => Icon::SignalGood,
+            Some(30..) => Icon::SignalOk,
+            Some(5..) => Icon::SignalWeak,
+            Some(_) => Icon::SignalNone,
         },
     }
 }
@@ -181,14 +232,17 @@ fn network(shell: &Shell) -> (gtk::Box, gtk::Label, Subscription) {
     let subscription = shell.network.link.subscribe(move |reading| {
         // A missing service is not the same as being offline, so it shows nothing.
         let Some(link) = reading.ready() else { return root.set_visible(false) };
-        image.set_icon_name(Some(themed.theme.icon(link_icon(link))));
+        let icon = themed.theme.icon(link_icon(link));
+        image.set_icon_name(Some(icon));
+        image.set_visible(!icon.is_empty());
         let (title, tip) = match link {
             Link::Offline => (tr!("Offline"), tr!("Not Connected")),
             Link::Connecting => (tr!("Connecting…"), tr!("Connecting…")),
-            Link::Wired { name } => (tr!("Wired"), name.clone()),
-            Link::Wireless { ssid, strength } => {
+            Link::Wired { name } => (tr!("Ethernet"), name.clone()),
+            Link::Wireless { ssid, strength: Some(strength) } => {
                 (ssid.clone(), tr!("{name}, {percent}% signal", name = ssid, percent = strength))
             }
+            Link::Wireless { ssid, strength: None } => (ssid.clone(), ssid.clone()),
             Link::Other { name } => (name.clone(), name.clone()),
         };
         text.set_text(&title);
@@ -198,7 +252,7 @@ fn network(shell: &Shell) -> (gtk::Box, gtk::Label, Subscription) {
     (group, name, subscription)
 }
 
-/// Name the server of an SSH workspace on this monitor.
+/// Name the server of an SSH workspace on this monitor, in the colour of its connection.
 fn remote(shell: &Shell, monitor: &gdk::Monitor) -> (gtk::Box, Subscription) {
     let group = section(&["remote"]);
     group.append(&shell.icon(Icon::Server));
@@ -206,15 +260,47 @@ fn remote(shell: &Shell, monitor: &gdk::Monitor) -> (gtk::Box, Subscription) {
     name.set_max_width_chars(32);
     name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
     group.append(&name);
-    let (root, monitor) = (group.clone(), monitor.clone());
+    let (root, monitor, shell2) = (group.clone(), monitor.clone(), shell.clone());
+    let shown = RefCell::new((None, Vec::new()));
     let subscription = shell.view.subscribe(move |view: &View| {
         let output =
             view.outputs.iter().find(|output| Some(output.name.as_str()) == monitor.connector().as_deref());
-        let remote = output.and_then(|output| output.remote.as_deref());
-        name.set_text(remote.unwrap_or_default());
-        root.set_visible(remote.is_some());
+        let target = output.and_then(|output| output.remote.as_ref()).map(Target::endpoint);
+        root.set_visible(target.is_some());
+        if shown.borrow().0 == target {
+            return;
+        }
+        let watches = target.as_ref().map(|target| server(&shell2, target, &root, &name)).unwrap_or_default();
+        *shown.borrow_mut() = (target, watches);
     });
     (group, subscription)
+}
+
+fn server(shell: &Shell, target: &Target, group: &gtk::Box, name: &gtk::Label) -> Vec<Subscription> {
+    let port = target.port.map(|port| format!(":{port}")).unwrap_or_default();
+    let login = shell.remotes.login(target);
+    let connection = shell.remotes.get(target);
+    let refresh = {
+        let (group, name, login, connection) =
+            (group.clone(), name.clone(), login.clone(), connection.clone());
+        Rc::new(move || {
+            let text = format!("{}{port}", login.get());
+            let link = connection.as_ref().map(|connection| connection.link.get()).unwrap_or_default();
+            let state = match link {
+                ssh::Link::Connecting => tr!("Connecting…"),
+                ssh::Link::Connected => tr!("Connected"),
+                ssh::Link::Unreachable => tr!("Unreachable"),
+            };
+            set_class(&group, "connected", link == ssh::Link::Connected);
+            set_class(&group, "unreachable", link == ssh::Link::Unreachable);
+            group.set_tooltip_text(Some(&format!("SSH · {text} · {state}")));
+            name.set_text(&text);
+        })
+    };
+    let again = Rc::clone(&refresh);
+    let mut watches = vec![login.subscribe(move |_| refresh())];
+    watches.extend(connection.map(|connection| connection.link.subscribe(move |_| again())));
+    watches
 }
 
 fn inbox(shell: &Shell, monitor: &gdk::Monitor) -> (gtk::Button, [Subscription; 2]) {
@@ -240,8 +326,7 @@ fn inbox(shell: &Shell, monitor: &gdk::Monitor) -> (gtk::Button, [Subscription; 
             if quiet {
                 text = format!("{text}  ·  {}", tr!("Do Not Disturb"));
             }
-            button.set_tooltip_text(Some(&shell.keys.hint("inbox", &text)));
-            button.update_property(&[gtk::accessible::Property::Label(&text)]);
+            describe(&shell, &button, "inbox", &text);
         })
     };
     let quiet = Rc::clone(&refresh);
@@ -252,27 +337,46 @@ fn inbox(shell: &Shell, monitor: &gdk::Monitor) -> (gtk::Button, [Subscription; 
     (button, subscriptions)
 }
 
-/// Lit while something records the microphone or the screen.
-fn lamps(shell: &Shell) -> (gtk::Box, [Subscription; 2]) {
+/// Lit while something records the screen, the microphone or a camera.
+fn lamps(shell: &Shell) -> (gtk::Box, Vec<Subscription>) {
+    let idle = shell.theme.metrics.show_idle;
     let group = section(&["lamps"]);
     let screen = shell.icon(Icon::Screencast);
-    screen.add_css_class("live");
-    screen.set_tooltip_text(Some(&tr!("The screen is being recorded")));
-    let microphone = gtk::Button::builder().css_classes(["flat", "bar-button"]).focusable(false).build();
-    let sender = shell.clone();
-    microphone.connect_clicked(move |_| sender.shortcut("microphone"));
+    screen.add_css_class("lamp");
+    screen.add_css_class("screen");
+    let microphone = lamp(shell, "microphone");
+    let camera = lamp(shell, "camera");
     group.append(&screen);
     group.append(&microphone);
-    let visibility = {
-        let (group, screen, microphone) = (group.clone(), screen.clone(), microphone.clone());
-        Rc::new(move || group.set_visible(screen.get_visible() || microphone.get_visible()))
+    group.append(&camera);
+    let fit = {
+        let (group, lamps) = (
+            group.clone(),
+            [screen.clone().upcast(), microphone.clone().upcast(), camera.clone().upcast::<gtk::Widget>()],
+        );
+        Rc::new(move || group.set_visible(lamps.iter().any(|lamp| lamp.get_visible())))
     };
-    let changed = Rc::clone(&visibility);
-    let cast = shell.screencast.subscribe(move |active| {
-        screen.set_visible(*active);
-        changed();
-    });
-    let themed = shell.clone();
+    let changed = Rc::clone(&fit);
+    let show = {
+        let shell = shell.clone();
+        Rc::new(move || {
+            let sharing = shell.waterfall.status.with(|status| status.phase == Phase::Sharing);
+            let active = sharing || shell.screencast.get();
+            set_class(&screen, "live", active);
+            let text = match active {
+                _ if sharing => tr!("Skydive sees the screen"),
+                true => tr!("The screen is being recorded"),
+                false => tr!("The screen is not being recorded"),
+            };
+            screen.set_tooltip_text(Some(&text));
+            screen.set_visible(idle || active);
+            changed();
+        })
+    };
+    let shared = Rc::clone(&show);
+    let casts =
+        [shell.screencast.subscribe(move |_| show()), shell.waterfall.status.subscribe(move |_| shared())];
+    let (themed, changed) = (shell.clone(), Rc::clone(&fit));
     let sound = shell.sound.state.subscribe(move |reading: &Reading<Audio>| {
         let state =
             reading.ready().and_then(|audio| Some((audio.recording, audio.current(Direction::Input)?.muted)));
@@ -280,16 +384,55 @@ fn lamps(shell: &Shell) -> (gtk::Box, [Subscription; 2]) {
         let icon = if muted { Icon::MicrophoneMuted } else { Icon::Microphone };
         microphone.set_icon_name(themed.theme.icon(icon));
         set_class(&microphone, "live", recording && !muted);
-        let text = match (recording, muted) {
-            (true, false) => tr!("The microphone is in use"),
-            (_, true) => tr!("The microphone is muted"),
-            (false, false) => tr!("The microphone is on"),
+        let text = match (state, recording, muted) {
+            (None, ..) => tr!("There is no microphone"),
+            (_, true, false) => tr!("The microphone is in use"),
+            (_, _, true) => tr!("The microphone is muted"),
+            (_, false, false) => tr!("The microphone is on"),
         };
-        microphone.set_tooltip_text(Some(&themed.keys.hint("microphone", &text)));
-        microphone.set_visible(state.is_some_and(|(recording, muted)| recording || muted));
-        visibility();
+        describe(&themed, &microphone, "microphone", &text);
+        microphone.set_sensitive(state.is_some());
+        microphone.set_visible(idle || recording || muted);
+        changed();
     });
-    (group, [cast, sound])
+    let refresh = {
+        let shell = shell.clone();
+        Rc::new(move || {
+            let (enabled, live) = (shell.camera.enabled.get(), shell.camera.live.get());
+            let off = enabled == Reading::Ready(false);
+            camera.set_icon_name(shell.theme.icon(if off { Icon::CameraOff } else { Icon::Camera }));
+            set_class(&camera, "live", live);
+            let text = match &enabled {
+                _ if live => tr!("A camera is in use"),
+                Reading::Ready(true) => tr!("Cameras are on"),
+                Reading::Ready(false) => tr!("Cameras are off"),
+                Reading::Failed(_) => tr!("The camera service failed"),
+                Reading::Unknown | Reading::Unavailable => tr!("There is no camera switch"),
+            };
+            describe(&shell, &camera, "camera", &text);
+            camera.set_sensitive(matches!(enabled, Reading::Ready(_) | Reading::Failed(_)));
+            camera.set_visible(idle || live || off);
+            fit();
+        })
+    };
+    let again = Rc::clone(&refresh);
+    let cameras =
+        [shell.camera.enabled.subscribe(move |_| refresh()), shell.camera.live.subscribe(move |_| again())];
+    (group, casts.into_iter().chain([sound]).chain(cameras).collect())
+}
+
+fn lamp(shell: &Shell, name: &'static str) -> gtk::Button {
+    let lamp =
+        gtk::Button::builder().css_classes(["flat", "bar-button", "lamp", name]).focusable(false).build();
+    let shell = shell.clone();
+    lamp.connect_clicked(move |_| shell.shortcut(name));
+    lamp
+}
+
+/// Say what a button shows, to a pointer and to a screen reader.
+pub fn describe(shell: &Shell, button: &gtk::Button, action: &str, text: &str) {
+    button.set_tooltip_text(Some(&shell.keys.hint(action, text)));
+    button.update_property(&[gtk::accessible::Property::Label(text)]);
 }
 
 fn keyboard(shell: &Shell, monitor: &gdk::Monitor) -> (gtk::Button, Subscription) {
@@ -324,13 +467,13 @@ fn battery(shell: &Shell, monitor: &gdk::Monitor) -> (gtk::Button, gtk::Label, S
         image.set_icon_name(Some(&battery.icon()));
         text.set_text(&tr!("{n}%", n = battery.percent));
         set_class(&root, "low", battery.low());
-        root.set_tooltip_text(Some(&keys.keys.hint("power", &describe(battery))));
+        root.set_tooltip_text(Some(&keys.keys.hint("power", &charge(battery))));
         root.set_visible(true);
     });
     (button, percent, subscription)
 }
 
-fn describe(battery: &Battery) -> String {
+fn charge(battery: &Battery) -> String {
     let n = battery.percent;
     let time = battery.remaining.map(|seconds| {
         let minutes = seconds / 60;

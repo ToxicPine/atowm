@@ -2,7 +2,9 @@
 
 pub mod backdrop;
 pub mod bar;
+pub mod clipboard;
 pub mod clock;
+pub mod composer;
 pub mod confirm;
 pub mod controls;
 pub mod create;
@@ -16,14 +18,21 @@ mod labels;
 pub mod launcher;
 mod painted;
 mod picker;
+mod pictures;
 pub mod power;
 pub mod previews;
 pub mod prompt;
+pub mod recover;
 pub mod session_menu;
 pub mod sidebar;
+pub mod skydive;
 pub mod switcher;
+pub mod targets;
+pub mod tray;
 
-use gtk::{gdk, prelude::*};
+use crate::shell::Shell;
+use adw::prelude::*;
+use gtk::gdk;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
 /// A surface along the given edges of a monitor. It never takes the keyboard by default.
@@ -42,6 +51,34 @@ fn attach(window: &impl IsA<gtk::Window>, name: &str, layer: Layer, edges: &[Edg
     for edge in edges {
         window.set_anchor(*edge, true);
     }
+}
+
+/// Continue the login screen's animation, if there was one.
+fn arrive(shell: &Shell, window: &gtk::Window) {
+    if !shell.arriving.get() {
+        return;
+    }
+    window.set_opacity(0.0);
+    let animation = adw::TimedAnimation::builder()
+        .widget(window)
+        .value_from(0.0)
+        .value_to(1.0)
+        .duration(280)
+        .easing(adw::Easing::EaseOutCubic)
+        .target(&adw::PropertyAnimationTarget::new(window, "opacity"))
+        .build();
+    // Without animations, this ends at once.
+    window.connect_map(move |_| {
+        if animation.state() == adw::AnimationState::Idle {
+            animation.play();
+        }
+    });
+}
+
+/// Lets an application raise its window in response to this click or key.
+pub fn activation_token() -> Option<String> {
+    let context = gdk::Display::default()?.app_launch_context();
+    context.startup_notify_id(gtk::gio::AppInfo::NONE, &[]).map(String::from)
 }
 
 fn set_class(widget: &impl IsA<gtk::Widget>, class: &str, on: bool) {

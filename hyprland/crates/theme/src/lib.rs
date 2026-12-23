@@ -48,12 +48,17 @@ pub enum Scheme {
 pub struct Metrics {
     pub bar_height: i32,
     pub sidebar_width: i32,
+    /// The sidebar reaches the top of the screen, and the handle on its edge hides it. Otherwise
+    /// the bar spans the screen and starts with the button.
+    pub tall_sidebar: bool,
     /// Space around the sidebar's rows, outside any painted frame.
     pub sidebar_inset: i32,
     /// Pad the number of workspaces in a section to this many digits.
     pub count_digits: usize,
     /// Start dialog titles at the edge instead of centring them.
     pub start_titles: bool,
+    /// Keep indicators and switches in place while they are idle or the machine lacks them.
+    pub show_idle: bool,
     pub preview_width: i32,
     /// Steps in a notification's countdown, or 0 to leave it out.
     pub preview_steps: u32,
@@ -64,9 +69,11 @@ impl Default for Metrics {
         Self {
             bar_height: 36,
             sidebar_width: 252,
+            tall_sidebar: false,
             sidebar_inset: 0,
             count_digits: 1,
             start_titles: false,
+            show_idle: false,
             preview_width: 366,
             preview_steps: 0,
         }

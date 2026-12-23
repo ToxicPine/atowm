@@ -49,6 +49,7 @@ pub fn dialog(shell: &Shell) -> Option<adw::Dialog> {
             placeholder: None,
             empty: String::new(),
             hints: vec![("↑↓", tr!("Select")), ("Enter", tr!("Apply")), ("Esc", tr!("Close"))],
+            sections: false,
             list: Box::new(move |_| {
                 order.iter().map(|profile| choice(&source, *profile, &profiles)).collect()
             }),
@@ -63,6 +64,7 @@ fn choice(shell: &Shell, profile: Profile, profiles: &Profiles) -> Choice {
     let (detail, active) = (detail(profile, profiles), profiles.active == profile);
     Choice {
         name: name(profile),
+        section: String::new(),
         draw: Rc::new(move || {
             let image = gtk::Image::from_icon_name(profile.icon());
             let row = picker::row(&image, &name(profile), &detail, "");

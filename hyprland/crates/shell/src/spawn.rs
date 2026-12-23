@@ -8,20 +8,24 @@ use std::{
     process::{Command, Stdio},
 };
 
+/// The login screen sets this to 1 when it animates.
+pub const ARRIVAL: &str = "ATOWM_LOGIN_ANIMATION";
+
 /// Variables that belong to the shell and would mislead its children.
-const PRIVATE: [&str; 3] = ["ATOWM_THEME_PATH", "ATOWM_LOG", "GSK_RENDERER"];
+const PRIVATE: [&str; 4] = ["ATOWM_THEME_PATH", "ATOWM_LOG", "GSK_RENDERER", ARRIVAL];
 
 pub fn start(
     command: &[String],
     directory: &Path,
     environment: &[(&'static str, String)],
+    without: &[&str],
     exited: impl FnOnce(u32) + 'static,
 ) -> Result<u32> {
     let (program, arguments) = command.split_first().context("There is nothing to run")?;
     let mut process = Command::new(program);
     process.args(arguments).current_dir(directory).env("PWD", directory);
     process.stdin(Stdio::null()).process_group(0);
-    for name in PRIVATE {
+    for name in PRIVATE.iter().chain(without) {
         process.env_remove(name);
     }
     process.envs(environment.iter().map(|(name, value)| (*name, value)));
@@ -34,6 +38,16 @@ pub fn start(
         }
     });
     Ok(id)
+}
+
+/// Ask a process group that [`start`] made to end, or force it to.
+pub fn stop(leader: u32, force: bool) {
+    use rustix::process::{Pid, Signal, kill_process_group};
+    let signal = if force { Signal::KILL } else { Signal::TERM };
+    if let Some(group) = i32::try_from(leader).ok().and_then(Pid::from_raw) {
+        // It may have ended on its own.
+        let _ = kill_process_group(group, signal);
+    }
 }
 
 /// Whether `process` is `ancestor`, or a descendant of it.

@@ -1,5 +1,6 @@
 //! Every shortcut, in libadwaita's own dialog for them.
 
+use super::skydive;
 use crate::shell::Shell;
 use adw::prelude::*;
 use atowm_i18n::tr;
@@ -74,6 +75,7 @@ pub fn dialog(shell: &Shell) -> adw::Dialog {
             ("workspace1", tr!("Select workspace 1, and so on up to 9")),
             ("nextPage", tr!("Next nine workspaces")),
             ("history", tr!("Workspace history")),
+            ("recover", tr!("Recover remote windows")),
             ("closeWorkspace", tr!("Close workspace")),
         ],
     );
@@ -85,6 +87,7 @@ pub fn dialog(shell: &Shell) -> adw::Dialog {
             ("vertical", tr!("Terminal below")),
             ("tab", tr!("Terminal in a tab")),
             ("launcher", tr!("Applications")),
+            ("takeAction", tr!("Give Codex a task")),
         ],
     );
     section(
@@ -102,10 +105,15 @@ pub fn dialog(shell: &Shell) -> adw::Dialog {
             ("resizeRight", tr!("Make wider")),
             ("resizeUp", tr!("Make shorter")),
             ("resizeDown", tr!("Make taller")),
-            ("tabbed", tr!("Group or ungroup as tabs")),
+            ("focusParent", tr!("Select the group around")),
+            ("focusChild", tr!("Select the window inside")),
+            ("panes", tr!("Number the windows")),
+            ("tabs", tr!("Number the tabs")),
+            ("tabbed", tr!("Arrange as tabs")),
+            ("stacking", tr!("Arrange as a stack")),
             ("previousTab", tr!("Previous tab")),
             ("nextTab", tr!("Next tab")),
-            ("split", tr!("Change the split direction")),
+            ("split", tr!("Split side by side or above each other")),
             ("floating", tr!("Float or tile")),
             ("fullscreen", tr!("Fullscreen")),
             ("closeWindow", tr!("Close window")),
@@ -118,13 +126,27 @@ pub fn dialog(shell: &Shell) -> adw::Dialog {
             ("inbox", tr!("Notifications")),
             ("hideNotifications", tr!("Hide notification previews")),
             ("controls", tr!("System controls")),
+            ("clipboard", tr!("Clipboard history")),
+            ("tray", tr!("Icons of running applications")),
             ("microphone", tr!("Mute or unmute the microphone")),
+            ("camera", tr!("Allow or block cameras")),
             ("keyboard", tr!("Keyboard layout")),
             ("power", tr!("Power mode")),
-            ("session", tr!("Power and session")),
+            ("nestedFullscreen", tr!("Fill the screen with this desktop")),
+            (
+                "session",
+                if shell.settings.nested { tr!("Close this desktop") } else { tr!("Power and session") },
+            ),
             ("help", tr!("Keyboard shortcuts")),
         ],
     );
+    if skydive::enabled(shell) {
+        let section = adw::ShortcutsSection::new(Some("Skydive"));
+        for (key, text) in skydive::shortcuts(shell) {
+            section.add(adw::ShortcutsItem::new(&text, &accelerator(key)));
+        }
+        dialog.add(section);
+    }
     dialog.upcast()
 }
 

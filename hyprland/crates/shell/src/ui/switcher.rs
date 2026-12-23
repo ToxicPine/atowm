@@ -19,6 +19,7 @@ pub fn dialog(shell: &Shell) -> adw::Dialog {
             placeholder: Some(tr!("Search workspaces")),
             empty: tr!("No matching workspaces"),
             hints: vec![("↑↓", tr!("Select")), ("Enter", tr!("Open")), ("Esc", tr!("Close"))],
+            sections: false,
             list: Box::new(move |query| {
                 let entries = source.view.with(|view| view.entries.clone());
                 entries
@@ -47,7 +48,8 @@ fn choice(shell: &Shell, entry: Rc<crate::session::Entry>) -> Choice {
     let (drawn, sender, id) = (shell.clone(), shell.clone(), entry.task.id.clone());
     Choice {
         name: format!("{}, {}", entry.task.project_name(), entry.task.title),
-        draw: Rc::new(move || labels::workspace(&drawn, &entry).upcast()),
+        section: String::new(),
+        draw: Rc::new(move || labels::listed(&drawn, &entry).upcast()),
         choose: Rc::new(move |_| {
             sender.send(Msg::Open(id.clone()));
             sender.dismiss();

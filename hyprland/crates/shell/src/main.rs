@@ -1,11 +1,13 @@
 //! `atowm-shell`: the sidebar, top bar, dialogs and notifications for a Hyprland session.
 
+mod action;
 mod app;
 mod apps;
 mod branch;
 mod control;
 mod git;
 mod options;
+mod server;
 mod session;
 mod shell;
 mod spawn;

@@ -27,6 +27,7 @@ pub fn dialog(shell: &Shell) -> adw::Dialog {
                 ("Delete", tr!("Remove")),
                 ("Esc", tr!("Close")),
             ],
+            sections: false,
             list: Box::new(move |query| {
                 let history = source.notifications.history.get();
                 let found = history.into_iter().filter(|notice| {
@@ -45,11 +46,11 @@ pub fn dialog(shell: &Shell) -> adw::Dialog {
         .build();
     let state = shell.notifications.quiet.clone();
     quiet.connect_toggled(move |button| state.set(button.is_active()));
-    picker.header.pack_start(&quiet);
+    picker.view_action(&quiet);
     let clear = gtk::Button::builder().label(tr!("Clear All")).build();
     let feed = shell.notifications.clone();
     clear.connect_clicked(move |_| feed.clear());
-    picker.header.pack_start(&clear);
+    picker.view_action(&clear);
 
     let refresh = picker.refresher();
     let watch = shell.notifications.history.subscribe(move |history: &Vec<Rc<Notice>>| {
@@ -77,6 +78,7 @@ fn choice(shell: &Shell, notice: Rc<Notice>) -> Choice {
     let drawn = shell.clone();
     Choice {
         name: format!("{}, {}", source(&notice), notice.summary),
+        section: String::new(),
         draw: Rc::new(move || draw(&drawn, &notice)),
         choose: Rc::new(move |_| {
             if opens {

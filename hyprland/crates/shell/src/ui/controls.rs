@@ -1,20 +1,23 @@
 //! Radios, brightness and sound, laid out like GNOME's quick settings.
 
 use super::{
-    frame::{self, Width},
+    frame::{self, Hints, Page, Width},
     label, set_class,
 };
 use crate::{app::Msg, shell::Shell};
 use adw::prelude::*;
 use atowm_i18n::tr;
 use atowm_services::{
-    Reading, Subscription,
+    Reading, State, Subscription,
     audio::{Audio, Direction},
-    network::Link,
+    network::{Block, Link},
 };
 use atowm_theme::Icon;
 use gtk::glib;
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 pub fn dialog(shell: &Shell) -> adw::Dialog {
     let content =
@@ -28,7 +31,7 @@ pub fn dialog(shell: &Shell) -> adw::Dialog {
         .build();
     content.append(&tiles);
     let mut watches = Vec::new();
-    for (tile, watch) in [wifi(shell), bluetooth(shell), quiet(shell)] {
+    for (tile, watch) in [wifi(shell), bluetooth(shell), mobile(shell), quiet(shell)] {
         // The tile takes the focus, not the cell around it.
         let cell = gtk::FlowBoxChild::builder().child(&tile.button).focusable(false).build();
         tile.button.bind_property("visible", &cell, "visible").sync_create().build();
@@ -37,7 +40,7 @@ pub fn dialog(shell: &Shell) -> adw::Dialog {
     }
     let (row, watch) = brightness(shell);
     content.append(&row);
-    watches.push(watch);
+    watches.extend(watch);
     for direction in [Direction::Output, Direction::Input] {
         let (row, watch) = volume(shell, direction);
         content.append(&row);
@@ -46,8 +49,10 @@ pub fn dialog(shell: &Shell) -> adw::Dialog {
     let title = tr!("System Controls");
     let hints =
         [("Tab", tr!("Move")), ("Space", tr!("Toggle")), ("←→", tr!("Adjust")), ("Esc", tr!("Close"))];
-    let (page, _) = frame::page(shell, &title, "", &content, &frame::footer(&hints, &[]));
-    let dialog = frame::dialog(shell, &title, Width::Regular, &page);
+    let keys = Hints::default();
+    let page = Page::new(shell, &title, "", &content, &keys, None);
+    keys.set(&hints);
+    let dialog = frame::dialog(shell, &title, Width::Regular, &page.root);
     let watches = Cell::new(Some(watches));
     dialog.connect_closed(move |_| drop(watches.take()));
     dialog
@@ -81,14 +86,25 @@ impl Tile {
         Self { button, detail, syncing: Rc::default() }
     }
 
-    fn show(&self) -> impl Fn(bool, &str) + 'static {
+    /// Draw whether it is on, with a detail. A machine without it hides it, or greys it out.
+    fn show(&self, shell: &Shell) -> impl Fn(Reading<(bool, String)>) + 'static {
         let (button, detail, syncing) = (self.button.clone(), self.detail.clone(), Rc::clone(&self.syncing));
-        move |on, text| {
+        let idle = shell.theme.metrics.show_idle;
+        move |reading| {
+            let ready = reading.ready().is_some();
+            let (on, text) = match reading {
+                Reading::Ready(state) => state,
+                Reading::Unknown => (false, tr!("Checking…")),
+                Reading::Unavailable => (false, tr!("Not available")),
+                Reading::Failed(reason) => (false, reason),
+            };
             syncing.set(true);
             button.set_active(on);
             syncing.set(false);
-            detail.set_text(text);
+            button.set_sensitive(ready);
+            button.set_visible(ready || idle);
             detail.set_visible(!text.is_empty());
+            detail.set_text(&text);
         }
     }
 
@@ -119,15 +135,13 @@ impl Tile {
 
 fn wifi(shell: &Shell) -> (Tile, Vec<Subscription>) {
     let tile = Tile::new(shell, Icon::Wifi, &tr!("Wi-Fi"));
-    let (show, button, network) = (tile.show(), tile.button.clone(), shell.network.clone());
+    let (show, network) = (tile.show(shell), shell.network.clone());
     let refresh = Rc::new(move || {
-        let on = network.wifi.get();
-        button.set_visible(on.ready().is_some());
         let name = match network.link.get() {
             Reading::Ready(Link::Wireless { ssid, .. }) => ssid,
             _ => String::new(),
         };
-        show(on.ready() == Some(&true), &name);
+        show(network.wifi.get().map(|on| (on, name)));
     });
     let again = Rc::clone(&refresh);
     let watches = vec![
@@ -140,14 +154,33 @@ fn wifi(shell: &Shell) -> (Tile, Vec<Subscription>) {
     (tile, watches)
 }
 
+fn mobile(shell: &Shell) -> (Tile, Vec<Subscription>) {
+    let tile = Tile::new(shell, Icon::Mobile, &tr!("Mobile Data"));
+    let (show, button) = (tile.show(shell), tile.button.clone());
+    let watch = shell.network.mobile.subscribe(move |reading| {
+        show(reading.clone().map(|mobile| {
+            let detail = match mobile.blocked {
+                Some(Block::Hardware) => tr!("Blocked by a hardware switch"),
+                Some(Block::Networking) => tr!("Networking is off"),
+                None if !mobile.on => String::new(),
+                None if mobile.connection.is_empty() => tr!("Not Connected"),
+                None => mobile.connection.join(" · "),
+            };
+            (mobile.on && mobile.blocked.is_none(), detail)
+        }));
+        button.set_sensitive(reading.ready().is_some_and(|mobile| mobile.blocked.is_none()));
+    });
+    tile.connect(shell, tr!("Cannot change mobile data"), |shell, on| async move {
+        shell.network.enable_mobile(on).await
+    });
+    (tile, vec![watch])
+}
+
 fn bluetooth(shell: &Shell) -> (Tile, Vec<Subscription>) {
     let tile = Tile::new(shell, Icon::Bluetooth, &tr!("Bluetooth"));
-    let (show, button) = (tile.show(), tile.button.clone());
+    let show = tile.show(shell);
     let watch = shell.bluetooth.state.subscribe(move |reading| {
-        button.set_visible(reading.ready().is_some());
-        if let Some(adapter) = reading.ready() {
-            show(adapter.powered, &adapter.connected.join(", "));
-        }
+        show(reading.clone().map(|adapter| (adapter.powered, adapter.connected.join(", "))));
     });
     tile.connect(shell, tr!("Cannot change Bluetooth"), |shell, on| async move {
         shell.bluetooth.power(on).await
@@ -157,11 +190,16 @@ fn bluetooth(shell: &Shell) -> (Tile, Vec<Subscription>) {
 
 fn quiet(shell: &Shell) -> (Tile, Vec<Subscription>) {
     let tile = Tile::new(shell, Icon::Suspend, &tr!("Do Not Disturb"));
-    let show = tile.show();
-    let watch = shell.notifications.quiet.subscribe(move |quiet| show(*quiet, ""));
+    let show = tile.show(shell);
+    let watch =
+        shell.notifications.quiet.subscribe(move |quiet| show(Reading::Ready((*quiet, String::new()))));
     let state = shell.notifications.quiet.clone();
     tile.button.connect_toggled(move |button| state.set(button.is_active()));
     (tile, vec![watch])
+}
+
+fn percent(level: f64) -> String {
+    tr!("{percent}%", percent = (level * 100.0).round())
 }
 
 /// An icon, a slider and an optional choice of device.
@@ -169,6 +207,7 @@ struct Level {
     root: gtk::Box,
     button: gtk::Button,
     scale: gtk::Scale,
+    title: String,
     syncing: Rc<Cell<bool>>,
 }
 
@@ -187,12 +226,14 @@ impl Level {
         root.append(&button);
         root.append(&scale);
         root.set_visible(false);
-        Self { root, button, scale, syncing: Rc::default() }
+        Self { root, button, scale, title: title.to_owned(), syncing: Rc::default() }
     }
 
     fn connect(&self, change: impl Fn(f64) + 'static) {
         let syncing = Rc::clone(&self.syncing);
+        let title = self.title.clone();
         self.scale.connect_value_changed(move |scale| {
+            scale.set_tooltip_text(Some(&format!("{title} · {}", percent(scale.value()))));
             if !syncing.get() {
                 change(scale.value());
             }
@@ -213,20 +254,58 @@ impl Level {
     }
 }
 
-fn brightness(shell: &Shell) -> (gtk::Box, Subscription) {
+fn brightness(shell: &Shell) -> (gtk::Box, Vec<Subscription>) {
     let level = Level::new(shell, Icon::Brightness, &tr!("Brightness"));
     level.button.set_can_target(false);
     level.button.set_focusable(false);
-    let (show, root) = (level.show(), level.root.clone());
-    let watch = shell.brightness.level.subscribe(move |reading| {
-        root.set_visible(reading.ready().is_some());
-        if let Some(value) = reading.ready() {
-            show(*value);
+    let (show, root, menu) = (level.show(), level.root.clone(), Menu::new(&level.root));
+    // It starts with the display that has the keyboard.
+    let focused = shell.view.with(|view| view.focused_output().map(|output| output.name.clone()));
+    let wanted = State::new(focused);
+    let shown: Rc<RefCell<Option<String>>> = Rc::default();
+    let draw = {
+        let (shell, wanted, shown) = (shell.clone(), wanted.clone(), Rc::clone(&shown));
+        Rc::new(move || {
+            let mut displays = shell.brightness.displays.get();
+            displays.retain(|display| !matches!(display.level, Reading::Unknown | Reading::Unavailable));
+            displays.sort_by_key(|display| (!display.builtin, display.output.clone()));
+            let wanted_output = wanted.get();
+            let current = displays
+                .iter()
+                .find(|display| Some(&display.output) == wanted_output.as_ref())
+                .or(displays.first());
+            *shown.borrow_mut() = current.map(|display| display.output.clone());
+            root.set_visible(current.is_some());
+            let Some(current) = current else { return };
+            root.set_sensitive(current.level.ready().is_some());
+            root.set_tooltip_text(match &current.level {
+                Reading::Failed(reason) => Some(reason),
+                _ => None,
+            });
+            if let Some(value) = current.level.ready() {
+                show(*value);
+            }
+            let options = displays.iter().map(|display| MenuItem {
+                id: display.output.clone(),
+                label: if display.builtin { tr!("Built-in display") } else { display.name.clone() },
+                level: display.level.ready().copied(),
+                chosen: display.output == current.output,
+            });
+            let wanted = wanted.clone();
+            menu.fill(options.collect(), move |output| wanted.set(Some(output.to_owned())));
+        })
+    };
+    let again = Rc::clone(&draw);
+    let watches =
+        vec![shell.brightness.displays.subscribe(move |_| draw()), wanted.subscribe(move |_| again())];
+    let service = shell.brightness.clone();
+    level.connect(move |value| {
+        let output = shown.borrow().clone();
+        if let Some(output) = output {
+            service.set(&output, value);
         }
     });
-    let service = shell.brightness.clone();
-    level.connect(move |value| service.set(value));
-    (level.root, watch)
+    (level.root, watches)
 }
 
 fn volume(shell: &Shell, direction: Direction) -> (gtk::Box, Subscription) {
@@ -235,16 +314,7 @@ fn volume(shell: &Shell, direction: Direction) -> (gtk::Box, Subscription) {
         Direction::Input => (Icon::Microphone, tr!("Microphone")),
     };
     let level = Level::new(shell, icon, &title);
-    let device = gtk::MenuButton::builder()
-        .always_show_arrow(true)
-        .css_classes(["flat", "device"])
-        .valign(gtk::Align::Center)
-        .build();
-    let name = label("", &["caption"]);
-    name.set_max_width_chars(16);
-    name.set_width_chars(10);
-    device.set_child(Some(&name));
-    level.root.append(&device);
+    let menu = Menu::new(&level.root);
 
     let current: Rc<Cell<bool>> = Rc::default();
     let (show, root, button) = (level.show(), level.root.clone(), level.button.clone());
@@ -266,11 +336,14 @@ fn volume(shell: &Shell, direction: Direction) -> (gtk::Box, Subscription) {
         button.set_icon_name(themed.theme.icon(icon));
         let text = if endpoint.muted { tr!("Unmute") } else { tr!("Mute") };
         button.set_tooltip_text(Some(&text));
-        name.set_text(&endpoint.label);
-        device.set_tooltip_text(Some(&endpoint.label));
-        // One device leaves nothing to choose.
-        device.set_visible(audio.all(direction).len() > 1);
-        device.set_popover(Some(&devices(&themed, audio, direction)));
+        let options = audio.all(direction).iter().map(|other| MenuItem {
+            id: other.name.clone(),
+            label: other.label.clone(),
+            level: Some(other.volume),
+            chosen: other.name == endpoint.name,
+        });
+        let sound = themed.sound.clone();
+        menu.fill(options.collect(), move |name| sound.select(direction, name));
     });
     let sound = shell.sound.clone();
     level.button.connect_clicked(move |_| sound.mute(direction, !current.get()));
@@ -279,29 +352,68 @@ fn volume(shell: &Shell, direction: Direction) -> (gtk::Box, Subscription) {
     (level.root, watch)
 }
 
-fn devices(shell: &Shell, audio: &Audio, direction: Direction) -> gtk::Popover {
-    let popover = gtk::Popover::builder().css_classes(["menu"]).build();
-    let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    let chosen = audio.current(direction).map(|endpoint| endpoint.name.clone());
-    let mut group: Option<gtk::CheckButton> = None;
-    for endpoint in audio.all(direction) {
-        let choice = gtk::CheckButton::builder()
-            .label(&endpoint.label)
-            .active(chosen.as_ref() == Some(&endpoint.name))
+/// Which of several devices a slider moves.
+struct Menu {
+    button: gtk::MenuButton,
+    name: gtk::Label,
+}
+
+struct MenuItem {
+    id: String,
+    label: String,
+    level: Option<f64>,
+    chosen: bool,
+}
+
+impl Menu {
+    fn new(root: &gtk::Box) -> Self {
+        let button = gtk::MenuButton::builder()
+            .always_show_arrow(true)
+            .css_classes(["flat", "device"])
+            .valign(gtk::Align::Center)
             .build();
-        choice.set_group(group.as_ref());
-        let (sound, name, menu) = (shell.sound.clone(), endpoint.name.clone(), popover.downgrade());
-        choice.connect_toggled(move |choice| {
-            if choice.is_active() {
-                sound.select(direction, &name);
-                if let Some(menu) = menu.upgrade() {
-                    menu.popdown();
-                }
-            }
-        });
-        list.append(&choice);
-        group.get_or_insert(choice);
+        let name = label("", &["caption"]);
+        name.set_max_width_chars(16);
+        name.set_width_chars(10);
+        button.set_child(Some(&name));
+        root.append(&button);
+        Self { button, name }
     }
-    popover.set_child(Some(&list));
-    popover
+
+    fn fill(&self, items: Vec<MenuItem>, choose: impl Fn(&str) + 'static) {
+        // One device leaves nothing to choose.
+        self.button.set_visible(items.len() > 1);
+        let current = items.iter().find(|item| item.chosen).map(|item| item.label.as_str());
+        self.name.set_text(current.unwrap_or_default());
+        self.button.set_tooltip_text(current);
+        let popover = gtk::Popover::builder().css_classes(["menu"]).build();
+        let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let choose = Rc::new(choose);
+        let mut group: Option<gtk::CheckButton> = None;
+        for item in items {
+            let line = gtk::Box::builder().css_classes(["device-row"]).build();
+            let title = label(&item.label, &[]);
+            title.set_hexpand(true);
+            title.set_max_width_chars(32);
+            line.append(&title);
+            if let Some(level) = item.level {
+                line.append(&label(&percent(level), &["dimmed", "numeric"]));
+            }
+            let choice = gtk::CheckButton::builder().child(&line).active(item.chosen).build();
+            choice.set_group(group.as_ref());
+            let (choose, menu) = (Rc::clone(&choose), popover.downgrade());
+            choice.connect_toggled(move |choice| {
+                if choice.is_active() {
+                    if let Some(menu) = menu.upgrade() {
+                        menu.popdown();
+                    }
+                    choose(&item.id);
+                }
+            });
+            list.append(&choice);
+            group.get_or_insert(choice);
+        }
+        popover.set_child(Some(&list));
+        self.button.set_popover(Some(&popover));
+    }
 }

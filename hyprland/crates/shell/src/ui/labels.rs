@@ -2,10 +2,19 @@
 
 use super::label;
 use crate::{session::Entry, shell::Shell};
-use atowm_core::model::{Launch, Status, Task};
+use atowm_core::model::{Launch, Section, Status, Task};
 use atowm_i18n::tr;
 use atowm_theme::Icon;
 use gtk::{pango::EllipsizeMode, prelude::*};
+
+pub fn section_name(section: Section) -> String {
+    match section {
+        Section::Pinned => tr!("Pinned"),
+        Section::Active => tr!("Active"),
+        Section::Working => tr!("Working"),
+        Section::Snoozed => tr!("Snoozed"),
+    }
+}
 
 pub fn status_name(status: Status) -> String {
     match status {
@@ -80,6 +89,30 @@ pub fn workspace(shell: &Shell, entry: &Entry) -> gtk::Box {
     }
     if !task.attention.is_empty() {
         lines.append(&label(&task.attention, &["request", "caption", "warning"]));
+    }
+    lines
+}
+
+/// The same with what the sidebar shows by its order and its stripe: the section and the monitor.
+pub fn listed(shell: &Shell, entry: &Entry) -> gtk::Box {
+    let lines = workspace(shell, entry);
+    if let Some(first) = lines.first_child().and_downcast::<gtk::Box>() {
+        let section = label(&section_name(entry.task.section()), &["section-name", "caption", "dimmed"]);
+        // Pango would cut a label with letter spacing.
+        section.set_ellipsize(gtk::pango::EllipsizeMode::None);
+        first.append(&section);
+    }
+    let output = entry.output.and_then(|output| {
+        shell.view.with(|view| view.outputs.iter().find(|it| it.number == output).map(|it| it.name.clone()))
+    });
+    let place = if entry.focused { Some(tr!("Current")) } else { output };
+    if let (Some(place), Some(title)) = (place, lines.first_child().and_then(|first| first.next_sibling())) {
+        let line = gtk::Box::builder().css_classes(["metadata"]).build();
+        lines.insert_child_after(&line, lines.first_child().as_ref());
+        lines.remove(&title);
+        title.set_hexpand(true);
+        line.append(&title);
+        line.append(&label(&place, &["place", "caption"]));
     }
     lines
 }

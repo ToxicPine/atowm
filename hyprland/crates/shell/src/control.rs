@@ -5,12 +5,12 @@
 
 use crate::app::Msg;
 use anyhow::{Context, Result, bail, ensure};
-use atowm_core::protocol::{MAX_REQUEST_BYTES, Operation, Request};
+use atowm_core::protocol::{MAX_REQUEST_BYTES, Operation, Refusal, Request};
 use futures_channel::oneshot;
 use gtk::{gio, glib, prelude::*};
 use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     io::Read,
     os::unix::fs::DirBuilderExt,
@@ -38,6 +38,8 @@ pub struct Control {
     service: gio::SocketService,
     grants: HashMap<String, String>,
     owners: HashMap<String, String>,
+    /// Tokens of Take Action terminals, which can report a rejected Codex sign-in.
+    actions: HashSet<String>,
     departed: HashMap<String, (Instant, String)>,
 }
 
@@ -74,7 +76,10 @@ async fn answer(stream: &gio::SocketConnection, sender: &relm4::Sender<Msg>) -> 
 async fn serve(stream: gio::SocketConnection, sender: relm4::Sender<Msg>) {
     let reply = match answer(&stream, &sender).await {
         Ok(result) => json!({ "result": result }),
-        Err(error) => json!({ "error": format!("{error:#}") }),
+        Err(error) => match error.downcast_ref::<Refusal>() {
+            Some(refusal) => json!({ "error": refusal.to_string(), "outcome": refusal.outcome() }),
+            None => json!({ "error": format!("{error:#}") }),
+        },
     };
     let line = format!("{reply}\n").into_bytes();
     let written = stream.output_stream().write_all_future(line, glib::Priority::DEFAULT).await;
@@ -106,14 +111,27 @@ impl Control {
             service,
             grants: HashMap::new(),
             owners: HashMap::new(),
+            actions: HashSet::new(),
             departed: HashMap::new(),
         })
     }
 
-    pub fn grant(&mut self, task: &str) -> Result<(String, String)> {
+    /// A token for one program in a workspace.
+    pub fn grant(&mut self, task: &str, action: bool) -> Result<String> {
         let token = random(32)?;
         self.grants.insert(token.clone(), task.to_owned());
-        Ok((token, self.directory.join("control").to_string_lossy().into_owned()))
+        if action {
+            self.actions.insert(token.clone());
+        }
+        Ok(token)
+    }
+
+    pub fn socket(&self) -> String {
+        self.directory.join("control").to_string_lossy().into_owned()
+    }
+
+    pub fn may_sign_in(&self, token: &str) -> bool {
+        self.actions.contains(token)
     }
 
     /// Find the workspace a request is for, and check its lock.
@@ -156,6 +174,7 @@ impl Control {
     /// A program exited. Returns its workspace if it still held the lock.
     pub fn ended(&mut self, token: &str) -> Option<String> {
         let task = self.grants.remove(token)?;
+        self.actions.remove(token);
         if !self.unlock(&task, token) {
             return None;
         }
@@ -167,6 +186,7 @@ impl Control {
 
     pub fn forget(&mut self, task: &str) {
         self.grants.retain(|_, other| other != task);
+        self.actions.retain(|token| self.grants.contains_key(token));
         self.owners.remove(task);
         self.departed.retain(|_, (_, other)| other != task);
     }

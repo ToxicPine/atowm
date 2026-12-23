@@ -19,6 +19,7 @@ pub fn dialog(shell: &Shell) -> adw::Dialog {
             placeholder: None,
             empty: String::new(),
             hints: vec![("↑↓", tr!("Select")), ("Enter", tr!("Confirm")), ("Esc", tr!("Close"))],
+            sections: false,
             list: Box::new(move |_| {
                 let can = |action| source.login.available.with(|list| list.contains(&action));
                 let choice = |icon, title, make: fn() -> Msg| choice(&source, icon, title, make);
@@ -26,7 +27,8 @@ pub fn dialog(shell: &Shell) -> adw::Dialog {
                 if can(PowerAction::Suspend) {
                     list.push(choice(Icon::Suspend, tr!("Suspend"), || Msg::Power(PowerAction::Suspend)));
                 }
-                list.push(choice(Icon::LogOut, tr!("Log Out"), || Msg::LogOut));
+                let leave = if source.settings.nested { tr!("Close This Desktop") } else { tr!("Log Out") };
+                list.push(choice(Icon::LogOut, leave, || Msg::LogOut));
                 if can(PowerAction::Restart) {
                     list.push(choice(Icon::Restart, tr!("Restart"), || Msg::Power(PowerAction::Restart)));
                 }
@@ -44,6 +46,7 @@ fn choice(shell: &Shell, icon: Icon, title: String, make: fn() -> Msg) -> Choice
     let (drawn, sender, name) = (shell.clone(), shell.clone(), title.clone());
     Choice {
         name,
+        section: String::new(),
         draw: Rc::new(move || picker::row(&drawn.icon(icon), &title, "", "")),
         choose: Rc::new(move |_| {
             sender.dismiss();

@@ -8,9 +8,11 @@ backdrop = true
 [metrics]
 bar-height = 30
 sidebar-width = 244
+tall-sidebar = true
 sidebar-inset = 8
 count-digits = 2
 start-titles = true
+show-idle = true
 preview-width = 366
 preview-steps = 18
 
@@ -29,6 +31,19 @@ notifications = "prophecy-bell-symbolic"
 controls = "prophecy-sliders-symbolic"
 screencast = "prophecy-screen-symbolic"
 microphone = "prophecy-microphone-symbolic"
+microphone-muted = "prophecy-microphone-off-symbolic"
+camera = "prophecy-camera-symbolic"
+camera-off = "prophecy-camera-off-symbolic"
+# Only Wi-Fi has a picture beside its name.
+offline = ""
+connecting = ""
+wired = ""
+vpn = ""
+mobile = "prophecy-mobile-symbolic"
+pin = "prophecy-pin-symbolic"
+acknowledge = "prophecy-check-symbolic"
+restart = "prophecy-recover-symbolic"
+refresh = "prophecy-recover-symbolic"
 wifi = "prophecy-wifi-symbolic"
 bluetooth = "prophecy-bluetooth-symbolic"
 brightness = "prophecy-sun-symbolic"
@@ -56,12 +71,21 @@ active-border = "enamelEdge"
 inactive-border = "borderSubtle"
 background = "canvas"
 
-[windows.tabs]
+[windows.titles]
+single = true
 height = 24
+gap = -1
+spacing = 0
+padding = 9
+border = 1
 rounding = 0
+shade = true
+center = false
 font = "DejaVu Sans"
 font-size = 12
-text = "text"
-inactive-text = "textMuted"
-active = "enamelRaised"
-inactive = "surfaceHigh"
+font-weight = 600
+outline = "enamelLight"
+focused = { edge = "enamelLight", frame = "enamelEdge", face = "enamelRaised", text = "text" }
+selected = { edge = "border", frame = "borderSubtle", face = "surfaceTinted", text = "textSecondary" }
+other = { edge = "borderSubtle", frame = "borderSubtle", face = "surfaceHigh", text = "textMuted" }
+urgent = { edge = "signalWarning", frame = "signalWarning", face = "primaryStrong", text = "textStrong" }

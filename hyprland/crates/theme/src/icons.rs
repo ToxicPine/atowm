@@ -41,7 +41,10 @@ icons! {
     Fold = "pan-end-symbolic",
     Unfold = "pan-down-symbolic",
     Search = "system-search-symbolic",
+    Pause = "media-playback-pause-symbolic",
     Next = "go-next-symbolic",
+    Up = "go-up-symbolic",
+    Refresh = "view-refresh-symbolic",
     // Top bar and controls.
     Notifications = "preferences-system-notifications-symbolic",
     NotificationsQuiet = "notifications-disabled-symbolic",
@@ -49,6 +52,8 @@ icons! {
     Screencast = "screen-shared-symbolic",
     Microphone = "microphone-sensitivity-high-symbolic",
     MicrophoneMuted = "microphone-sensitivity-muted-symbolic",
+    Camera = "camera-web-symbolic",
+    CameraOff = "camera-disabled-symbolic",
     Keyboard = "input-keyboard-symbolic",
     Offline = "network-offline-symbolic",
     Connecting = "network-wireless-acquiring-symbolic",
@@ -65,6 +70,7 @@ icons! {
     #[serde(rename = "signal-4")]
     SignalExcellent = "network-wireless-signal-excellent-symbolic",
     Wifi = "network-wireless-symbolic",
+    Mobile = "network-cellular-symbolic",
     Bluetooth = "bluetooth-active-symbolic",
     Brightness = "display-brightness-symbolic",
     VolumeHigh = "audio-volume-high-symbolic",
@@ -80,4 +86,9 @@ icons! {
     Folder = "folder-symbolic",
     Terminal = "utilities-terminal-symbolic",
     Application = "application-x-executable-symbolic",
+    Display = "computer-symbolic",
+    // What was copied.
+    Link = "insert-link-symbolic",
+    Text = "text-x-generic-symbolic",
+    Image = "image-x-generic-symbolic",
 }

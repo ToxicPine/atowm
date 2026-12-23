@@ -1,7 +1,7 @@
 /* The shell's structure on top of libadwaita. Only use its variables and style classes here,
    so the user's colour scheme, accent and high contrast setting apply. Themes add the rest. */
 
-window.sidebar, window.sidebar-edge, window.bar, window.previews, window.prompt { background: none; }
+window.wallpaper, window.sidebar, window.sidebar-edge, window.bar, window.previews, window.prompt, window.guide { background: none; }
 
 /* Sidebar */
 
@@ -19,19 +19,23 @@ window.sidebar, window.sidebar-edge, window.bar, window.previews, window.prompt 
 .section image.fold { -gtk-icon-size: 12px; margin-right: 6px; opacity: var(--dim-opacity); }
 .section:checked, .section:checked:hover { background-color: transparent; }
 .section:hover, .section:checked:hover { background-color: color-mix(in srgb, currentColor 7%, transparent); }
-.workspaces, .workspaces > row { background-color: transparent; }
+.workspaces { background-color: transparent; }
 .workspaces { padding: 0; }
 .workspaces > row.workspace {
+  --row-shade: 0%;
+  /* Opaque, so a number can fade the labels out into it. */
+  --row-color: color-mix(in srgb, var(--sidebar-fg-color) var(--row-shade), var(--sidebar-bg-color));
   margin: 1px 6px;
   padding: 0;
   border-radius: 9px;
   min-height: 0;
+  background-color: var(--row-color);
 }
-.workspaces > row.workspace:hover { background-color: color-mix(in srgb, currentColor 7%, transparent); }
-.workspaces > row.workspace.shown { background-color: color-mix(in srgb, currentColor 5%, transparent); }
-.workspaces > row.workspace.current { background-color: color-mix(in srgb, currentColor 10%, transparent); }
-.workspaces > row.workspace.current:hover { background-color: color-mix(in srgb, currentColor 13%, transparent); }
-.workspaces > row.workspace:active { background-color: color-mix(in srgb, currentColor 16%, transparent); }
+.workspaces > row.workspace:hover { --row-shade: 7%; }
+.workspaces > row.workspace.shown { --row-shade: 5%; }
+.workspaces > row.workspace.current { --row-shade: 10%; }
+.workspaces > row.workspace.current:hover { --row-shade: 13%; }
+.workspaces > row.workspace:active { --row-shade: 16%; }
 .workspaces > row.workspace.target { box-shadow: inset 0 0 0 2px var(--accent-color); }
 .workspace-row { padding: 8px 10px 8px 12px; }
 .workspace-row .stripe {
@@ -41,7 +45,14 @@ window.sidebar, window.sidebar-edge, window.bar, window.previews, window.prompt 
   background-color: transparent;
 }
 .several-outputs .shown .stripe { background-color: var(--output-accent); }
-.workspace-row .digit { min-width: 22px; margin-left: 8px; color: var(--accent-color); }
+/* Numbers cover a corner of the row, so the labels never move. The fade keeps both readable. */
+.workspaces .digit {
+  padding: 14px 10px 5px 40px;
+  border-bottom-right-radius: 9px;
+  color: var(--accent-color);
+  background: radial-gradient(farthest-side at bottom right, var(--row-color) 45%, transparent);
+}
+.numbered .row-menu { opacity: 0; }
 
 /* The menu button replaces nothing, so it only appears where the pointer already is. */
 .row-menu { opacity: 0; }
@@ -60,16 +71,25 @@ window.sidebar, window.sidebar-edge, window.bar, window.previews, window.prompt 
 .status.stopped { opacity: var(--dim-opacity); }
 
 .sidebar-footer { border-top: 1px solid var(--sidebar-border-color); }
-.sidebar-footer .legend { padding: 10px 14px; border-spacing: 5px; }
-.sidebar-footer .legend.notched { padding-right: 48px; }
+.sidebar-footer .legend { padding: 10px 16px 10px 18px; border-spacing: 5px; }
 .sidebar-footer .legend separator { opacity: 0; }
-.grip { margin: 6px; }
-.sidebar-edge .grip {
-  background-color: var(--sidebar-bg-color);
-  color: var(--sidebar-fg-color);
-  box-shadow: 0 0 0 1px var(--sidebar-border-color);
+
+/* Numbers on panes and tabs */
+
+.guide-shade { border-radius: 12px; background-color: rgb(0 0 6 / 50%); }
+.guide-number {
+  min-width: 20px;
+  min-height: 20px;
+  border-radius: 99px;
+  font-weight: 700;
+  background-color: var(--popover-bg-color);
+  color: var(--accent-color);
 }
-.sidebar-edge .grip:hover { background-color: color-mix(in srgb, var(--sidebar-bg-color), currentColor 10%); }
+.guide-number.target { background-color: var(--accent-bg-color); color: var(--accent-fg-color); }
+.guide-number.pane { min-width: 40px; min-height: 40px; margin: 12px; font-size: 1.5em; }
+.guide-number.tab { margin: 4px; }
+.guide-list { padding: 6px; background-color: var(--popover-bg-color); color: var(--popover-fg-color); }
+.guide-line { padding: 3px 3px 3px 9px; border-spacing: 12px; min-width: 240px; }
 
 /* Top bar */
 
@@ -78,9 +98,22 @@ box.bar { background-color: var(--sidebar-bg-color); color: var(--sidebar-fg-col
 .links { padding-left: 8px; border-spacing: 16px; }
 .bar-button { margin: 4px 1px; padding: 0 8px; min-height: 0; min-width: 16px; }
 .bar-button box { border-spacing: 6px; }
-.lamps { border-spacing: 0; }
+.sidebar-toggle { margin-left: 0; }
+.lamps, .tray { border-spacing: 0; }
 .lamps > image { padding: 0 8px; }
-.bar .live { color: var(--error-color); }
+.bar .lamp:not(.live) { opacity: var(--dim-opacity); }
+.bar .lamp.live { color: var(--error-color); }
+.bar .lamp.microphone.live { color: var(--warning-color); }
+.bar .lamp.camera.live { color: var(--success-color); }
+.bar .remote:not(.connected) { opacity: var(--dim-opacity); }
+.bar .remote.unreachable { opacity: 1; color: var(--error-color); }
+.tray-item .emblem { margin: 0 -2px -2px 0; }
+.tray-item.attention { color: var(--warning-color); }
+.bar .skydive label { font-weight: 700; }
+.bar .skydive.idle { opacity: var(--dim-opacity); }
+.bar .skydive.pending { color: var(--accent-color); }
+.bar .skydive.warning { color: var(--warning-color); }
+.bar .skydive.live { color: var(--error-color); }
 .bar .low { color: var(--error-color); }
 .unread-dot {
   min-width: 7px;
@@ -97,8 +130,9 @@ box.bar { background-color: var(--sidebar-bg-color); color: var(--sidebar-fg-col
 
 .dialog-footer { padding: 6px 12px 12px; }
 .dialog-footer button { margin-left: 12px; }
-.key-hints { border-spacing: 16px; }
-.key-hint { border-spacing: 6px; }
+.dialog-footer undershoot { background: none; box-shadow: none; }
+.key-hint { margin-right: 16px; border-spacing: 6px; min-height: 24px; }
+.key-hints.end .key-hint { margin-right: 0; }
 .key-hint .key {
   padding: 1px 6px;
   border-radius: 6px;
@@ -108,12 +142,26 @@ box.bar { background-color: var(--sidebar-bg-color); color: var(--sidebar-fg-col
 listview.picker { background-color: transparent; padding: 0 6px 6px; }
 listview.picker > row { padding: 8px 10px; margin: 1px 6px; }
 .choice { border-spacing: 12px; min-height: 32px; }
+listview.picker > header { padding: 10px 16px 4px; }
+.picker-section { opacity: var(--dim-opacity); }
+.picker-notice { margin: 0 18px 6px; }
+.picker-counter { margin: 0 6px; }
+.picker-preview { margin: 0 12px 6px; padding: 10px 12px; }
 .picker-empty { padding: 32px 24px; }
 .notice-actions { border-spacing: 6px; margin-top: 6px; }
 .notice-row.unread .source { color: var(--accent-color); }
 .notice-row.urgent .subject { color: var(--error-color); }
 .form { padding: 6px 12px 12px; border-spacing: 12px; }
 .create-status { padding: 0 12px; }
+.composer { border-radius: 12px; }
+.composer:focus-within { outline: 2px solid color-mix(in srgb, var(--accent-color) 50%, transparent); outline-offset: -2px; }
+.composer-text { background: none; }
+.ghost { opacity: var(--dim-opacity); }
+.composer-place { padding: 0 12px; border-spacing: 3px; }
+.composer-status:not(.error) { opacity: var(--dim-opacity); }
+.suggestions { border-radius: 12px; }
+row .target { border-spacing: 6px; }
+.suggestion { padding: 8px 12px; border-spacing: 12px; }
 
 .control-panel { padding: 0 12px 6px; border-spacing: 6px; }
 .control-panel .tiles { margin: 0 -6px 6px; }
@@ -124,6 +172,7 @@ listview.picker > row { padding: 8px 10px; margin: 1px 6px; }
 .control-panel .tile:checked { background-color: var(--accent-bg-color); color: var(--accent-fg-color); }
 .control-panel .tile:checked:hover { background-color: color-mix(in srgb, var(--accent-bg-color), currentColor 10%); }
 .control-panel .level { border-spacing: 6px; min-height: 42px; }
+.device-row { border-spacing: 12px; min-width: 160px; }
 .control-panel .level.muted scale { opacity: var(--dim-opacity); }
 
 /* Notification previews */

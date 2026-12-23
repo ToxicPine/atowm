@@ -1,9 +1,12 @@
 //! Installed applications, kept current by GIO's own monitor.
 
+use anyhow::{Context, Result};
 use atowm_services::State;
 use gio_unix::DesktopAppInfo;
 use gtk::{gio, glib, prelude::*};
 use std::rc::Rc;
+
+const REMOTE_BACKEND: &str = "X-Atowm-RemoteBackend";
 
 #[derive(Clone, Debug)]
 pub struct App {
@@ -31,14 +34,7 @@ fn read() -> Vec<Rc<App>> {
         .into_iter()
         .filter(|info| info.should_show())
         .filter_map(|info| info.downcast::<DesktopAppInfo>().ok())
-        .map(|info| {
-            let name = info.display_name().to_string();
-            let generic = info.generic_name().map(String::from).unwrap_or_default();
-            let description = info.description().map_or_else(|| generic.clone(), String::from);
-            let keywords = info.keywords().join(" ");
-            let haystack = format!("{name} {generic} {keywords} {description}").to_lowercase();
-            Rc::new(App { icon: info.icon(), name, description, haystack, info })
-        })
+        .map(|info| Rc::new(app(info)))
         .collect();
     apps.sort_by_cached_key(|app| glib::casefold(&app.name));
     apps
@@ -58,21 +54,62 @@ impl Apps {
         monitor.connect_changed(move |_| changed.set(read()));
         Self { list, _monitor: monitor }
     }
+
+    /// The icon for the ID that a window gives itself. It usually names a desktop entry.
+    pub fn icon(&self, id: &str) -> Option<gio::Icon> {
+        let name = id.strip_suffix(".desktop").unwrap_or(id);
+        if name.is_empty() || name.contains('/') {
+            return None;
+        }
+        [name, &name.to_lowercase()]
+            .into_iter()
+            .find_map(|name| DesktopAppInfo::new(&format!("{name}.desktop"))?.icon())
+    }
+}
+
+/// Match names first, then whole words anywhere, then any text.
+pub fn rank(name: &str, haystack: &str, query: &str) -> Option<u8> {
+    let name = name.to_lowercase();
+    if name.starts_with(query) {
+        Some(0)
+    } else if name.split_whitespace().any(|word| word.starts_with(query)) {
+        Some(1)
+    } else if query.split_whitespace().all(|word| name.contains(word) || haystack.contains(word)) {
+        Some(2)
+    } else {
+        None
+    }
+}
+
+/// The command of an installed application, shown in menus or not.
+pub fn command(desktop: &str) -> Result<Vec<String>> {
+    let info = DesktopAppInfo::new(desktop).context("no such desktop entry")?;
+    app(info).command().context("its desktop entry has no command")
+}
+
+fn app(info: DesktopAppInfo) -> App {
+    let name = info.display_name().to_string();
+    let generic = info.generic_name().map(String::from).unwrap_or_default();
+    let description = info.description().map_or_else(|| generic.clone(), String::from);
+    let keywords = info.keywords().join(" ");
+    let haystack = format!("{name} {generic} {keywords} {description}").to_lowercase();
+    App { icon: info.icon(), name, description, haystack, info }
 }
 
 impl App {
-    /// Match names first, then whole words anywhere, then any text.
     pub fn rank(&self, query: &str) -> Option<u8> {
-        let name = self.name.to_lowercase();
-        if name.starts_with(query) {
-            Some(0)
-        } else if name.split_whitespace().any(|word| word.starts_with(query)) {
-            Some(1)
-        } else if query.split_whitespace().all(|word| self.haystack.contains(word)) {
-            Some(2)
-        } else {
-            None
-        }
+        rank(&self.name, &self.haystack, query)
+    }
+
+    /// Whether it opens its interface here but works on the server of an SSH workspace.
+    pub fn works_remotely(&self) -> bool {
+        self.info.has_key(REMOTE_BACKEND) && self.info.boolean(REMOTE_BACKEND)
+    }
+
+    /// The folder that its desktop entry asks for.
+    pub fn folder(&self) -> Option<String> {
+        let path = self.info.string("Path").map(String::from);
+        path.filter(|path| !path.is_empty())
     }
 
     pub fn command(&self) -> Option<Vec<String>> {

@@ -33,6 +33,7 @@ pub fn dialog(shell: &Shell, keyboards: &[Keyboard]) -> Option<adw::Dialog> {
             placeholder: None,
             empty: String::new(),
             hints: vec![("↑↓", tr!("Select")), ("Enter", tr!("Apply")), ("Esc", tr!("Close"))],
+            sections: false,
             list: Box::new(move |_| {
                 let codes = codes.iter().enumerate();
                 codes
@@ -53,6 +54,7 @@ fn choice(shell: &Shell, index: usize, code: &str, detail: &str, active: bool) -
     let (name, detail) = (code.to_uppercase(), detail.to_owned());
     Choice {
         name: name.clone(),
+        section: String::new(),
         draw: Rc::new(move || {
             let row = picker::row(&drawn.icon(Icon::Keyboard), &name, &detail, "");
             if active {

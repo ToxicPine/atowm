@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 adw.workspace = true
 anyhow.workspace = true
+atowm-hypr.workspace = true
 gtk.workspace = true
 serde.workspace = true
 serde_json.workspace = true

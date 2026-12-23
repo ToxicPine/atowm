@@ -6,25 +6,18 @@ use crate::{
     session::{Entry, View},
     shell::Shell,
 };
+use adw::prelude::*;
 use atowm_core::model::{Action, Section};
 use atowm_i18n::tr;
 use atowm_services::Subscription;
 use atowm_theme::{Band, Icon};
-use gtk::{gdk, gio, glib, prelude::*};
+use gtk::{gdk, gio, glib};
 use gtk4_layer_shell::{Edge, Layer, LayerShell};
 use relm4::{ComponentParts, ComponentSender, SimpleComponent};
 use std::{cell::Cell, collections::HashMap, rc::Rc};
 
 const GRIP: (i32, i32) = (22, 74);
-
-fn section_name(section: Section) -> String {
-    match section {
-        Section::Pinned => tr!("Pinned"),
-        Section::Active => tr!("Active"),
-        Section::Working => tr!("Working"),
-        Section::Snoozed => tr!("Snoozed"),
-    }
-}
+const FOLD_MILLISECONDS: u32 = 155;
 
 #[derive(Debug)]
 pub enum Input {
@@ -33,12 +26,15 @@ pub enum Input {
     Monitor(Option<gdk::Monitor>),
     /// Number the rows from this one, and mark the one to switch to.
     Guide(Option<(usize, Option<String>)>),
+    /// The header of a section was clicked.
+    Fold(Section),
 }
 
 struct Row {
     entry: Rc<Entry>,
     root: gtk::ListBoxRow,
     stripe: gtk::Box,
+    /// The workspace's number, over the corner of the row. The labels stay where they are.
     digit: gtk::Label,
 }
 
@@ -51,12 +47,14 @@ struct Group {
     list: gtk::ListBox,
     scroll: gtk::ScrolledWindow,
     rows: Vec<Row>,
+    /// The section on its way to being folded or unfolded.
+    motion: Option<adw::TimedAnimation>,
 }
 
 pub struct Sidebar {
     shell: Shell,
     window: gtk::Window,
-    /// The button that brings a collapsed sidebar back.
+    /// The handle that brings a collapsed sidebar back, if the theme has one on its edge.
     edge: Option<gtk::Window>,
     groups: Vec<Group>,
     collapsed: bool,
@@ -88,12 +86,17 @@ impl SimpleComponent for Sidebar {
         let body = Painted::new(gtk::Orientation::Vertical);
         body.add_css_class("sidebar-body");
         body.set_size_request(metrics.sidebar_width, -1);
-        let groups: Vec<Group> = Section::ALL.iter().map(|section| Group::new(&shell, *section)).collect();
+        let groups: Vec<Group> =
+            Section::ALL.iter().map(|section| Group::new(&shell, *section, sender.input_sender())).collect();
         for group in &groups {
             body.append(&group.root);
         }
-        let handle = shell.settings.sidebar.show_toggle_button.then(|| grip(&shell, false));
-        body.append(&footer(&shell, handle.as_ref()));
+        // Otherwise the bar has the button, in the corner of the screen.
+        let edge_toggle = metrics.tall_sidebar && shell.settings.sidebar.show_toggle_button;
+        let handle = edge_toggle.then(|| grip(&shell, false));
+        if let Some(footer) = footer(&shell, handle.as_ref()) {
+            body.append(&footer);
+        }
         if let Some(painter) = shell.theme.painter.clone() {
             let headers: Vec<_> = groups.iter().map(|group| group.header.clone()).collect();
             for header in &headers {
@@ -120,8 +123,13 @@ impl SimpleComponent for Sidebar {
             });
         }
         window.set_child(Some(&body));
+        if metrics.tall_sidebar {
+            // Hyprland gives lower layers their edges first.
+            window.set_layer(Layer::Bottom);
+        }
+        super::arrive(&shell, &window);
 
-        let edge = shell.settings.sidebar.show_toggle_button.then(|| {
+        let edge = edge_toggle.then(|| {
             let edge = surface("sidebar-edge", Layer::Top, &[Edge::Bottom, Edge::Left]);
             edge.set_child(Some(&grip(&shell, true)));
             edge.set_margin(Edge::Bottom, 10);
@@ -168,6 +176,12 @@ impl SimpleComponent for Sidebar {
                 self.number();
                 self.arrange();
             }
+            Input::Fold(section) => {
+                let limit = self.limit();
+                if let Some(group) = self.groups.iter_mut().find(|group| group.section == section) {
+                    group.slide(limit);
+                }
+            }
         }
     }
 }
@@ -181,9 +195,11 @@ impl Sidebar {
         } else {
             self.shell.theme.metrics.sidebar_width
         });
-        self.window.set_layer(if borrowed { Layer::Overlay } else { Layer::Top });
+        let layer = if self.shell.theme.metrics.tall_sidebar { Layer::Bottom } else { Layer::Top };
+        self.window.set_layer(if borrowed { Layer::Overlay } else { layer });
         // Moving an open surface would close and reopen it, so wait for the monitor.
         let placed = self.monitor.is_some();
+        self.shell.sidebar.set((self.monitor.clone(), self.collapsed));
         self.window.set_visible(placed && (!self.collapsed || borrowed));
         if let Some(edge) = &self.edge {
             edge.set_visible(placed && self.collapsed && !borrowed);
@@ -219,6 +235,14 @@ impl Sidebar {
         }
     }
 
+    /// How many rows a docked section shows before it scrolls.
+    fn limit(&self) -> usize {
+        match self.guide {
+            Some(_) => guide::PAGE,
+            None => self.shell.settings.sidebar.max_docked_rows,
+        }
+    }
+
     fn number(&mut self) {
         let rows = self.groups.iter().flat_map(|group| &group.rows);
         for (index, row) in rows.enumerate() {
@@ -234,16 +258,12 @@ impl Sidebar {
             row.digit.set_visible(!text.is_empty());
             set_class(&row.root, "target", target);
         }
-        let limit = match self.guide {
-            Some(_) => guide::PAGE,
-            None => self.shell.settings.sidebar.max_docked_rows,
-        };
-        for group in &self.groups {
+        let limit = self.limit();
+        for group in &mut self.groups {
             // Open the sections that hold a number, and leave the rest as they are.
-            let numbered: Vec<_> = group.rows.iter().filter(|row| row.digit.get_visible()).collect();
             set_class(&group.root, "numbered", self.guide.is_some());
-            group.fold(!numbered.is_empty());
-            group.fit(limit);
+            group.settle(limit, group.rows.iter().any(|row| row.digit.get_visible()));
+            let numbered: Vec<_> = group.rows.iter().filter(|row| row.digit.get_visible()).collect();
             if let (Some(first), Some(last)) = (numbered.first(), numbered.last()) {
                 group.reveal(&first.root, &last.root);
             }
@@ -252,8 +272,8 @@ impl Sidebar {
 }
 
 impl Group {
-    fn new(shell: &Shell, section: Section) -> Self {
-        let name = section_name(section);
+    fn new(shell: &Shell, section: Section, input: &relm4::Sender<Input>) -> Self {
+        let name = labels::section_name(section);
         let line = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         let arrow = gtk::Image::from_icon_name(shell.theme.icon(Icon::Fold));
         arrow.add_css_class("fold");
@@ -304,9 +324,9 @@ impl Group {
         };
         turn(&header);
         header.connect_toggled(turn);
-        let (area, rows) = (scroll.clone(), list.clone());
-        header.connect_toggled(move |header| show_rows(&area, &rows, header.is_active()));
-        Self { section, root, header, count, list, scroll, rows: Vec::new() }
+        let input = input.clone();
+        header.connect_toggled(move |_| input.emit(Input::Fold(section)));
+        Self { section, root, header, count, list, scroll, rows: Vec::new(), motion: None }
     }
 
     fn sync(&mut self, shell: &Shell, view: &View) {
@@ -338,12 +358,41 @@ impl Group {
             self.rows.len(),
             width = shell.theme.metrics.count_digits
         ));
-        self.fold(false);
     }
 
-    /// Workspaces on screen stay visible in a folded section.
-    fn fold(&self, reveal: bool) {
-        show_rows(&self.scroll, &self.list, reveal || self.header.is_active());
+    /// Fold or unfold without a pause for the eye. `reveal` opens a folded section for a moment.
+    fn settle(&mut self, limit: usize, reveal: bool) {
+        if let Some(motion) = self.motion.take() {
+            motion.pause();
+        }
+        self.extent(limit).show(reveal || self.header.is_active());
+    }
+
+    /// Fold or unfold in view. A second click turns around where the first one got to.
+    fn slide(&mut self, limit: usize) {
+        if let Some(motion) = self.motion.take() {
+            motion.pause();
+        }
+        let (extent, open) = (self.extent(limit), self.header.is_active());
+        let from = if self.scroll.get_visible() { self.scroll.height() } else { 0 };
+        // The rows stay until they are out of sight.
+        extent.show(true);
+        let to = extent.height(open);
+        self.scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::External);
+        let scroll = self.scroll.clone();
+        let draw = adw::CallbackAnimationTarget::new(move |height| {
+            scroll.set_max_content_height((height as i32).max(1));
+        });
+        let motion = adw::TimedAnimation::new(&self.scroll, from.into(), to.into(), FOLD_MILLISECONDS, draw);
+        motion.set_easing(adw::Easing::EaseInOutCubic);
+        motion.connect_done(move |_| extent.show(open));
+        motion.play();
+        self.motion = Some(motion);
+    }
+
+    fn extent(&self, limit: usize) -> Extent {
+        let limit = if self.section.docked() { limit } else { usize::MAX };
+        Extent { scroll: self.scroll.clone(), list: self.list.clone(), limit }
     }
 
     /// Scroll to these rows once they have their places.
@@ -366,32 +415,43 @@ impl Group {
             glib::ControlFlow::Break
         });
     }
-
-    /// Limit a docked section to a few rows. The rest scroll.
-    fn fit(&self, limit: usize) {
-        if !self.section.docked() {
-            return;
-        }
-        let heights = self.rows.iter().filter(|row| row.root.get_visible());
-        let height: i32 =
-            heights.take(limit).map(|row| row.root.measure(gtk::Orientation::Vertical, -1).1).sum();
-        self.scroll.set_max_content_height(height.max(1));
-        let shown = self.rows.iter().filter(|row| row.root.get_visible()).count();
-        let policy = if shown > limit { gtk::PolicyType::Automatic } else { gtk::PolicyType::Never };
-        self.scroll.set_policy(gtk::PolicyType::Never, policy);
-    }
 }
 
-fn show_rows(scroll: &gtk::ScrolledWindow, list: &gtk::ListBox, open: bool) {
-    let (mut child, mut any) = (list.first_child(), false);
-    while let Some(row) = child {
-        let show = open || row.has_css_class("shown");
-        row.set_visible(show);
-        any |= show;
-        child = row.next_sibling();
+/// The rows of a section that show, and the height they take.
+struct Extent {
+    scroll: gtk::ScrolledWindow,
+    list: gtk::ListBox,
+    /// A docked section shows this many rows. The rest scroll.
+    limit: usize,
+}
+
+impl Extent {
+    /// Workspaces on screen stay visible in a folded section.
+    fn rows(&self, open: bool) -> impl Iterator<Item = gtk::Widget> {
+        std::iter::successors(self.list.first_child(), |row| row.next_sibling())
+            .filter(move |row| open || row.has_css_class("shown"))
     }
-    // An empty scrolled window still takes the height of a scrollbar.
-    scroll.set_visible(any);
+
+    fn height(&self, open: bool) -> i32 {
+        self.rows(open).take(self.limit).map(|row| row.measure(gtk::Orientation::Vertical, -1).1).sum()
+    }
+
+    fn show(&self, open: bool) {
+        let mut child = self.list.first_child();
+        while let Some(row) = child {
+            row.set_visible(open || row.has_css_class("shown"));
+            child = row.next_sibling();
+        }
+        let count = self.rows(open).count();
+        // An empty scrolled window still takes the height of a scrollbar.
+        self.scroll.set_visible(count > 0);
+        // Active takes the space that is left, and scrolls when there is not enough.
+        let bounded = self.limit < usize::MAX;
+        self.scroll.set_max_content_height(if bounded { self.height(open).max(1) } else { -1 });
+        let fits = bounded && count <= self.limit;
+        let policy = if fits { gtk::PolicyType::Never } else { gtk::PolicyType::Automatic };
+        self.scroll.set_policy(gtk::PolicyType::Never, policy);
+    }
 }
 
 impl Row {
@@ -399,17 +459,21 @@ impl Row {
         let line = gtk::Box::builder().css_classes(["workspace-row"]).build();
         let stripe = gtk::Box::builder().css_classes(["stripe"]).build();
         line.append(&stripe);
+        let corner = gtk::Overlay::builder().child(&line).build();
         let root = gtk::ListBoxRow::builder()
             .name(&entry.task.id)
             .css_classes(["workspace"])
-            .child(&line)
+            .child(&corner)
             .focusable(false)
             .build();
         let digit = gtk::Label::builder()
             .css_classes(["digit", "title-4", "numeric"])
             .visible(false)
-            .valign(gtk::Align::Center)
+            .halign(gtk::Align::End)
+            .valign(gtk::Align::End)
+            .can_target(false)
             .build();
+        corner.add_overlay(&digit);
         let mut row = Self { entry: Rc::clone(entry), root, stripe, digit };
         row.fill(shell);
         row
@@ -436,7 +500,6 @@ impl Row {
         overlay.set_child(Some(&labels::workspace(shell, &self.entry)));
         overlay.add_overlay(&menu(shell, &self.entry));
         line.append(&overlay);
-        line.append(&self.digit);
         self.mark();
     }
 
@@ -519,44 +582,53 @@ fn popover(shell: &Shell, entry: &Entry) -> (gtk::PopoverMenu, gio::SimpleAction
     (popover, group)
 }
 
+/// The handle on the edge of a tall sidebar.
 fn grip(shell: &Shell, collapsed: bool) -> gtk::Button {
-    let text = if collapsed { tr!("Expand Sidebar") } else { tr!("Collapse Sidebar") };
+    let button = toggle(shell, collapsed);
+    button.set_css_classes(&["grip", "flat"]);
+    button.set_halign(gtk::Align::End);
+    let Some(painter) = shell.theme.painter.clone() else { return button };
+    let face = Painted::new(gtk::Orientation::Horizontal);
+    face.set_size_request(GRIP.0, GRIP.1);
+    let owner = button.downgrade();
+    face.paint(move |face, snapshot| {
+        let hover =
+            owner.upgrade().is_some_and(|button| button.state_flags().contains(gtk::StateFlags::PRELIGHT));
+        let (width, height) = face.size();
+        painter.grip(snapshot, width, height, hover, collapsed);
+    });
+    let target = face.downgrade();
+    button.connect_state_flags_changed(move |_, _| {
+        if let Some(face) = target.upgrade() {
+            face.queue_draw();
+        }
+    });
+    button.set_child(Some(&face));
+    button
+}
+
+/// The usual button for a sidebar.
+pub fn toggle(shell: &Shell, collapsed: bool) -> gtk::Button {
     let button = gtk::Button::builder()
-        .css_classes(["grip", "flat"])
+        .icon_name(shell.theme.icon(Icon::Collapse))
+        .css_classes(["flat", "bar-button", "sidebar-toggle"])
         .focusable(false)
-        .tooltip_text(shell.keys.hint("sidebar", &text))
-        .halign(gtk::Align::End)
         .valign(gtk::Align::Center)
         .build();
-    button.update_property(&[gtk::accessible::Property::Label(&text)]);
-    if let Some(painter) = shell.theme.painter.clone() {
-        let face = Painted::new(gtk::Orientation::Horizontal);
-        face.set_size_request(GRIP.0, GRIP.1);
-        let owner = button.downgrade();
-        face.paint(move |face, snapshot| {
-            let hover = owner
-                .upgrade()
-                .is_some_and(|button| button.state_flags().contains(gtk::StateFlags::PRELIGHT));
-            let (width, height) = face.size();
-            painter.grip(snapshot, width, height, hover, collapsed);
-        });
-        let target = face.downgrade();
-        button.connect_state_flags_changed(move |_, _| {
-            if let Some(face) = target.upgrade() {
-                face.queue_draw();
-            }
-        });
-        button.set_child(Some(&face));
-    } else {
-        button.set_icon_name(shell.theme.icon(Icon::Collapse));
-    }
+    describe_toggle(shell, &button, collapsed);
     let sender = shell.clone();
     button.connect_clicked(move |_| sender.shortcut("sidebar"));
     button
 }
 
-/// The most useful shortcuts, and the button that hides the sidebar.
-fn footer(shell: &Shell, grip: Option<&gtk::Button>) -> gtk::Widget {
+pub fn describe_toggle(shell: &Shell, button: &gtk::Button, collapsed: bool) {
+    let text = if collapsed { tr!("Show Sidebar") } else { tr!("Hide Sidebar") };
+    button.set_tooltip_text(Some(&shell.keys.hint("sidebar", &text)));
+    button.update_property(&[gtk::accessible::Property::Label(&text)]);
+}
+
+/// The most useful shortcuts, and the handle that hides the sidebar. None without either.
+fn footer(shell: &Shell, grip: Option<&gtk::Button>) -> Option<gtk::Widget> {
     let hints: Vec<(String, &str)> = [
         ("new", tr!("Workspace")),
         ("terminal", tr!("Terminal")),
@@ -589,8 +661,8 @@ fn footer(shell: &Shell, grip: Option<&gtk::Button>) -> gtk::Widget {
         if let Some(grip) = grip {
             area.add_overlay(grip);
         }
-    } else if let Some(grip) = grip {
-        area.set_child(Some(grip));
+    } else {
+        area.set_child(Some(grip?));
     }
-    glib::object::Cast::upcast(area)
+    Some(area.upcast())
 }

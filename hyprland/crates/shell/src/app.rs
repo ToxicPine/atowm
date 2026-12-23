@@ -1,34 +1,43 @@
 //! The root component. It owns the session and every surface, and routes messages between them.
 
 use crate::{
+    action::Prepared,
     control::Reply,
-    session::{Place, Session},
+    session::{Channel, Session, Start},
     shell::Shell,
     ui::{
-        backdrop,
+        activation_token,
+        backdrop::Backdrops,
         bar::Bar,
-        confirm, controls, create,
-        guide::Guide,
+        clipboard, composer, confirm, controls, create,
+        guide::{Goal, Guide},
         help, history, inbox, keyboard, launcher, power,
         previews::Previews,
         prompt::Prompts,
-        session_menu,
+        recover, session_menu,
         sidebar::{self, Sidebar},
+        skydive::{self, PromptKey},
         switcher,
+        targets::{Kind, Targets},
+        tray,
     },
 };
 use adw::prelude::*;
 use anyhow::Result;
 use atowm_core::{
     model::{Action, Catalogue, Launch, Task},
-    protocol::Request,
+    protocol::{Request, Side},
     settings::{ColorScheme, Settings},
+    target::RemoteSession,
 };
-use atowm_hypr::{Event, Hyprland, Listener, Snapshot};
+use atowm_hypr::{Event, Hyprland, Listener, Node, Snapshot};
 use atowm_i18n::tr;
 use atowm_services::{
+    Reading, Subscription,
     audio::Direction as Sound,
-    notifications::{Notice, Origin},
+    codex::Access,
+    events::{self, Events},
+    notifications::{Notice, Origin, Reason},
     session::PowerAction,
 };
 use atowm_theme::{Scheme, Theme};
@@ -49,8 +58,16 @@ pub struct Init {
 pub enum Msg {
     Compositor(Event),
     Snapshot(Result<Snapshot>),
+    /// The windows that the guide asked about, and where they are.
+    Windows(u32, Kind, Result<Node>),
     /// Something outside the compositor changed what a workspace shows.
     Refresh,
+    /// The colour scheme or accent changed.
+    Style,
+    /// The user changed their wallpaper file.
+    Wallpaper,
+    /// Skydive's provider came, went or wants another shortcut for its prompt.
+    PromptKey,
     /// A key, or a button that does the same thing.
     Shortcut(String),
     /// Open a dialog on this monitor instead of the focused one.
@@ -58,14 +75,38 @@ pub enum Msg {
     Control(Request, Reply),
     Exited(u32),
     GiveUpClosing(String),
+    /// The layout plugin knows about launch `0`.
+    Prepared(u64, Result<Option<Channel>>),
+    /// It decided where the launch's window goes: the window and its process.
+    Placed(u64, Result<(u64, u32)>),
+    /// The last window of a launch with its own display closed.
+    Released(u64),
+    /// Which windows of a workspace heard that they should close.
+    Asked(String, Vec<(u64, Result<()>)>, Option<Reply>),
+    CloseTimeout(String, u64),
     Problem(String, String),
     Open(String),
     Edit(String, Action),
     ConfirmClose(String),
     Close(String),
-    Create(Task, bool),
+    Create(Box<Task>, Start),
+    /// Take Action saved a chat. Its workspace opens in the background.
+    Action(Box<Prepared>),
+    CodexReady,
     Restore(Box<Launch>),
-    Launch(Vec<String>),
+    /// Open an application in a workspace, perhaps in a folder of its own.
+    Launch {
+        task: String,
+        command: Vec<String>,
+        folder: Option<String>,
+    },
+    /// Start an application of the workspace's server: its desktop entry and its name.
+    LaunchRemote {
+        task: String,
+        desktop: String,
+        name: String,
+    },
+    Recover(Box<RemoteSession>),
     Power(PowerAction),
     LogOut,
     Layout(usize),
@@ -75,6 +116,9 @@ pub enum Msg {
     Monitors,
 }
 
+/// The action of the notification about Codex's sign-in.
+const RECHECK: &str = "recheck-codex";
+
 pub struct App {
     shell: Shell,
     session: Session,
@@ -82,9 +126,15 @@ pub struct App {
     previews: Previews,
     guide: Guide,
     sidebar: Controller<Sidebar>,
-    bars: HashMap<gdk::Monitor, (Controller<Bar>, Option<gtk::Window>)>,
+    bars: HashMap<gdk::Monitor, Controller<Bar>>,
+    backdrops: Backdrops,
     monitors: gio::ListModel,
+    prompt_key: PromptKey,
     _listener: Listener,
+    _subscriptions: Vec<Subscription>,
+    _events: Option<Events>,
+    /// The notification about Codex's sign-in. Zero before the first one.
+    codex_notice: u32,
 }
 
 impl SimpleComponent for App {
@@ -116,7 +166,7 @@ impl SimpleComponent for App {
         for property in ["dark", "accent-color"] {
             let input = input.clone();
             style.connect_notify_local(Some(property), move |_, _| {
-                input.emit(Msg::Compositor(Event::ConfigReloaded));
+                input.emit(Msg::Style);
             });
         }
 
@@ -133,13 +183,53 @@ impl SimpleComponent for App {
                 tr!("Another program shows them. Stop it, then log in again."),
             ));
         });
+        if shell.settings.top_bar.tray.enable {
+            let sender = input.clone();
+            shell.tray.serve(move |complaint| {
+                let title = tr!("{name} did not respond", name = complaint.application);
+                sender.emit(Msg::Problem(title, complaint.reason));
+            });
+        }
+        let mut subscriptions = Vec::new();
+        if skydive::enabled(&shell) {
+            shell.waterfall.follow();
+            let input = input.clone();
+            subscriptions.push(shell.waterfall.status.subscribe(move |_| input.emit(Msg::PromptKey)));
+        }
+        if let Some(codex) = &shell.codex {
+            let input = input.clone();
+            subscriptions.push(codex.access.subscribe(move |access| {
+                if *access == Access::Ready {
+                    input.emit(Msg::CodexReady);
+                }
+            }));
+        }
+        let events_path = events::path(&glib::user_runtime_dir(), &display.name());
+        let served = Events::serve(
+            events_path,
+            events::Sources {
+                battery: shell.battery.clone(),
+                camera: shell.camera.live.clone(),
+                link: shell.network.link.clone(),
+                notifications: shell.notifications.clone(),
+                screen: shell.screencast.clone(),
+                sound: shell.sound.state.clone(),
+                waterfall: shell.waterfall.status.clone(),
+            },
+        );
+        let served = served.inspect_err(|error| tracing::warn!(%error, "cannot serve desktop events")).ok();
         let model = Self {
+            _events: served,
+            prompt_key: PromptKey::new(init.hyprland.clone()),
+            _subscriptions: subscriptions,
+            codex_notice: 0,
             prompts: Prompts::new(root, &shell),
             previews: Previews::new(&shell),
             guide: Guide::new(&shell, sidebar.sender().clone()),
             _listener: init.hyprland.listen(move |event| events.emit(Msg::Compositor(event))),
             sidebar,
             bars: HashMap::new(),
+            backdrops: Backdrops::new(&shell),
             monitors,
             session,
             shell,
@@ -160,7 +250,14 @@ impl SimpleComponent for App {
                 }
                 self.sidebar.emit(sidebar::Input::Monitor(self.focused_monitor()));
             }
+            Msg::Windows(serial, kind, tree) => self.number_windows(serial, kind, tree),
             Msg::Refresh => self.session.publish(),
+            Msg::Wallpaper => {
+                self.backdrops.reload();
+                self.backdrops.sync(&self.present());
+            }
+            Msg::Style => self.style(),
+            Msg::PromptKey => self.prompt_key.sync(&self.shell),
             Msg::Shortcut(action) => {
                 // The workspace a shortcut acts on must be the one on screen.
                 if !needs_state(&action) || !self.session.wait(&action) {
@@ -183,13 +280,24 @@ impl SimpleComponent for App {
                     self.report(tr!("Cannot close the workspace"), &error);
                 }
             }
-            Msg::Create(task, launch) => {
-                if let Err(error) = self.session.add(task, launch) {
+            Msg::Prepared(id, result) => self.session.prepared(id, result),
+            Msg::Placed(id, result) => self.session.placed(id, result),
+            Msg::Released(id) => self.session.released(id),
+            Msg::Asked(id, results, reply) => self.session.asked(&id, results, reply),
+            Msg::CloseTimeout(id, waiter) => self.session.close_timed_out(&id, waiter),
+            Msg::Create(task, start) => {
+                if let Err(error) = self.session.add(*task, start) {
                     self.report(tr!("Cannot create a workspace"), &error);
                 }
             }
+            Msg::Action(prepared) => self.session.start_action(*prepared),
+            Msg::CodexReady => self.shell.notifications.remove(self.codex_notice, Reason::Withdrawn),
             Msg::Restore(launch) => self.session.restore(&launch),
-            Msg::Launch(command) => self.session.launch_here(&command),
+            Msg::Launch { task, command, folder } => self.session.launch_app(&task, command, folder),
+            Msg::LaunchRemote { task, desktop, name } => {
+                self.session.launch_remote(&task, &desktop, &name);
+            }
+            Msg::Recover(window) => self.session.recover(*window),
             Msg::Power(action) => self.power(action),
             Msg::LogOut => self.session.log_out(),
             Msg::Layout(index) => self.session.select_layout(index),
@@ -216,10 +324,13 @@ fn needs_state(action: &str) -> bool {
         "sidebar"
             | "hide-notifications"
             | "microphone"
+            | "camera"
             | "super-hold"
             | "super-release"
             | "inbox"
             | "controls"
+            | "tray"
+            | "clipboard"
     )
 }
 
@@ -228,18 +339,33 @@ impl App {
         self.shell.send(Msg::Problem(title, format!("{error:#}")));
     }
 
+    /// Hyprland draws the borders and titles, so it needs the colours too.
+    fn style(&self) {
+        let display = gdk::Display::default().expect("GTK has started");
+        self.session.style(self.shell.theme.compositor(&display));
+    }
+
     fn compositor(&mut self, event: Event) {
         match event {
             Event::Shortcut(action) => return self.shell.send(Msg::Shortcut(action)),
             Event::Screencast(active) => return self.shell.screencast.set(active),
+            Event::Launched { launch, window } => return self.session.launched(launch, window),
             Event::Connected | Event::ConfigReloaded => {
-                let display = gdk::Display::default().expect("GTK has started");
-                self.session.style(self.shell.theme.compositor(&display));
+                self.style();
+                if event == Event::ConfigReloaded {
+                    self.prompt_key.forget();
+                }
+                self.prompt_key.sync(&self.shell);
             }
             Event::Disconnected => return,
+            Event::Urgent(window) => {
+                let process = self.session.process(window);
+                if process.is_some_and(|process| self.shell.tray.raises(process)) {
+                    self.session.raise(window);
+                }
+            }
             Event::WindowOpened(_)
             | Event::WindowClosed(_)
-            | Event::Urgent(_)
             | Event::KeyboardLayout
             | Event::MonitorsChanged
             | Event::Changed => {}
@@ -255,26 +381,37 @@ impl App {
             .cloned()
     }
 
+    fn present(&self) -> Vec<gdk::Monitor> {
+        self.monitors.iter::<gdk::Monitor>().flatten().filter(gdk::Monitor::is_valid).collect()
+    }
+
     fn sync_monitors(&mut self) {
-        let present: Vec<gdk::Monitor> =
-            self.monitors.iter::<gdk::Monitor>().flatten().filter(gdk::Monitor::is_valid).collect();
-        self.bars.retain(|monitor, (bar, backdrop)| {
+        let present = self.present();
+        self.backdrops.sync(&present);
+        self.bars.retain(|monitor, bar| {
             let keep = present.contains(monitor);
             if !keep {
                 bar.widget().destroy();
-                if let Some(backdrop) = backdrop {
-                    backdrop.destroy();
-                }
             }
             keep
         });
         for monitor in present {
             self.bars.entry(monitor).or_insert_with_key(|monitor| {
-                let bar = Bar::builder().launch((self.shell.clone(), monitor.clone())).detach();
-                let backdrop = self.shell.theme.backdrop.then(|| backdrop::show(monitor));
-                (bar, backdrop)
+                Bar::builder().launch((self.shell.clone(), monitor.clone())).detach()
             });
         }
+        // Displays that come later just appear.
+        self.shell.arriving.set(false);
+        let displays: Vec<_> = self
+            .bars
+            .keys()
+            .filter_map(|monitor| {
+                let output = monitor.connector()?.to_string();
+                let name = monitor.model().filter(|model| !model.is_empty());
+                Some((output.clone(), name.map_or(output, String::from)))
+            })
+            .collect();
+        self.shell.brightness.follow(&displays);
         self.session.read();
     }
 
@@ -318,8 +455,12 @@ impl App {
         if let Origin::Workspace(task) = &notice.origin {
             self.session.open(&task.clone());
         }
-        let context = gdk::Display::default().map(|display| display.app_launch_context());
-        let token = context.and_then(|context| context.startup_notify_id(gio::AppInfo::NONE, &[]));
+        if action == RECHECK
+            && let Some(codex) = &self.shell.codex
+        {
+            codex.recheck();
+        }
+        let token = activation_token();
         self.shell.notifications.activate(id, action, token.as_deref());
         self.prompts.dismiss();
     }
@@ -347,24 +488,35 @@ impl App {
                 }
                 return;
             }
-            "super-release" | "guide-accept" => {
-                if let Some(id) = self.guide.accept() {
-                    self.session.open(&id);
-                }
-                return;
+            "panes" => return self.ask_for_windows(Kind::Panes),
+            "tabs" => return self.ask_for_windows(Kind::Tabs),
+            "super-release" => {
+                let goal = self.guide.release();
+                return self.go(goal);
             }
+            "guide-accept" => {
+                let goal = self.guide.accept();
+                return self.go(goal);
+            }
+            // The plain arrows and Enter have other meanings with Super down.
+            "terminal" if self.guide.shows_windows() => return self.shortcut("guide-accept", None),
+            "previous-tab" if self.guide.shows_windows() => return self.guide.step(-1),
+            "next-tab" if self.guide.shows_windows() => return self.guide.step(1),
             "workspace-previous" | "guide-previous" => return self.guide.step(-1),
             "workspace-next" | "guide-next" => return self.guide.step(1),
             "0" => return self.guide.next_page(),
-            "hide-notifications" if self.guide.active() => return self.guide.end(),
+            "hide-notifications" if self.guide.active() => {
+                self.guide.end();
+                return self.go(None);
+            }
             _ => {}
         }
         if let Some(number) = action.parse::<usize>().ok().filter(|number| (1..=9).contains(number)) {
-            if let Some(id) = self.guide.pick(number) {
+            let goal = self.guide.pick(number);
+            if goal.is_some() {
                 self.prompts.dismiss();
-                self.session.open(&id);
             }
-            return;
+            return self.go(goal);
         }
         self.guide.end();
         if let Some(dialog) = self.dialog(action) {
@@ -375,19 +527,20 @@ impl App {
         }
         self.prompts.dismiss();
         match action {
-            "home" => self.session.new_home(),
+            "home" => self.session.new_home(None),
+            "empty-home" => self.session.home(Vec::new()),
             "back" => self.session.open_previous(),
             "close-workspace" => {
                 if let Some(id) = self.session.current().map(|task| task.id.clone()) {
                     self.confirm_close(&id);
                 }
             }
-            "terminal" => self.session.open_terminal(Place::Default),
-            "tab" => self.session.open_terminal(Place::Tab),
-            "horizontal" => self.session.open_terminal(Place::Beside),
-            "vertical" => self.session.open_terminal(Place::Below),
-            "previous-tab" => self.session.step_tab(-1),
-            "next-tab" => self.session.step_tab(1),
+            "terminal" => self.session.open_terminal(None),
+            "tab" => self.session.open_terminal(Some(Side::Tab)),
+            "horizontal" => self.session.open_terminal(Some(Side::Right)),
+            "previous-tab" => self.session.step_tab(false),
+            "next-tab" => self.session.step_tab(true),
+            "vertical" => self.session.open_terminal(Some(Side::Below)),
             "sidebar" => self.toggle_sidebar(),
             "hide-notifications" => self.previews.hide(),
             "microphone" => {
@@ -398,8 +551,62 @@ impl App {
                     self.shell.sound.mute(Sound::Input, !muted);
                 }
             }
-            other => tracing::warn!(action = other, "unknown shortcut"),
+            "camera" => self.toggle_camera(),
+            other => match other.strip_prefix("new ") {
+                Some(preset) => self.session.new_home(Some(preset)),
+                None => tracing::warn!(action = other, "unknown shortcut"),
+            },
         }
+    }
+
+    fn toggle_camera(&self) {
+        let on = match self.shell.camera.enabled.get() {
+            Reading::Ready(on) => !on,
+            // Starting it again is all there is to try.
+            Reading::Failed(_) => true,
+            Reading::Unknown => return,
+            Reading::Unavailable => {
+                let detail = tr!("atowm needs PipeWire with WirePlumber to switch them.");
+                return self.shell.send(Msg::Problem(tr!("There is no camera switch"), detail));
+            }
+        };
+        let shell = self.shell.clone();
+        glib::spawn_future_local(async move {
+            if let Err(error) = shell.camera.enable(on).await {
+                let title = if on { tr!("Cameras are still off") } else { tr!("Cameras are still on") };
+                shell.send(Msg::Problem(title, format!("{error:#}")));
+            }
+        });
+    }
+
+    fn go(&mut self, goal: Option<Goal>) {
+        match goal {
+            Some(Goal::Workspace(id)) => self.session.open(&id),
+            Some(Goal::Window(id)) => self.session.focus_window(id),
+            None => {}
+        }
+        self.previews.cover(self.prompts.current().is_some());
+    }
+
+    fn ask_for_windows(&mut self, kind: Kind) {
+        let Some(tree) = self.session.tree() else { return };
+        self.prompts.dismiss();
+        let (serial, sender) = (self.guide.wait(), self.shell.sender.clone());
+        glib::spawn_future_local(async move {
+            sender.emit(Msg::Windows(serial, kind, tree.await));
+        });
+    }
+
+    fn number_windows(&mut self, serial: u32, kind: Kind, tree: Result<Node>) {
+        if !self.guide.expects(serial) {
+            return;
+        }
+        let tree = tree.inspect_err(|error| self.report(tr!("Cannot number the windows"), error)).ok();
+        let targets = tree.zip(self.focused_monitor()).and_then(|(tree, monitor)| {
+            Targets::open(&self.shell, kind, &tree, &monitor, |window| self.session.viewer(window))
+        });
+        self.previews.cover(targets.is_some());
+        self.guide.show(targets);
     }
 
     /// Build the dialog for an action. The dialog is missing if there is nothing to show in it.
@@ -408,16 +615,55 @@ impl App {
         Some(match action {
             "new" => ("new", Some(create::dialog(shell, &self.session.catalogue))),
             "switch" => ("switch", Some(switcher::dialog(shell))),
-            "apps" => ("apps", Some(launcher::dialog(shell))),
+            "apps" => ("apps", launcher::dialog(shell)),
             "history" => ("history", Some(history::dialog(shell, self.session.catalogue.history()))),
+            "recover" => ("recover", Some(recover::dialog(shell, &self.session))),
             "controls" => ("controls", Some(controls::dialog(shell))),
             "inbox" => ("inbox", Some(inbox::dialog(shell))),
             "power" => ("power", power::dialog(shell)),
             "keyboard" => ("keyboard", keyboard::dialog(shell, self.session.keyboards())),
             "session" => ("session", Some(session_menu::dialog(shell))),
+            "clipboard" => ("clipboard", self.clipboard()),
+            "take-action" => ("take-action", self.take_action()),
+            "tray" => ("tray", Some(tray::dialog(shell))),
             "help" => ("help", Some(help::dialog(shell))),
             _ => return None,
         })
+    }
+
+    fn clipboard(&self) -> Option<adw::Dialog> {
+        let dialog = clipboard::dialog(&self.shell);
+        if dialog.is_none() {
+            let detail = tr!("Turn it on with programs.atowm.clipboard.enable.");
+            self.shell.send(Msg::Problem(tr!("The clipboard history is off"), detail));
+        }
+        dialog
+    }
+
+    /// The editor only opens once Codex can answer. Otherwise a notification says what to do.
+    fn take_action(&mut self) -> Option<adw::Dialog> {
+        let Some(codex) = &self.shell.codex else {
+            let detail = tr!("Turn it on with programs.atowm.takeAction.enable.");
+            self.shell.send(Msg::Problem(tr!("Take Action is off"), detail));
+            return None;
+        };
+        let access = codex.access.get();
+        let (title, detail) = match composer::problem(&access) {
+            None => {
+                let current = self.session.current()?;
+                return Some(composer::dialog(&self.shell, current, self.session.catalogue.projects()));
+            }
+            Some(problem) => problem,
+        };
+        let mut notice = Notice::new(Origin::Shell, title, detail);
+        if access == Access::Checking {
+            notice.transient = true;
+        } else {
+            notice.actions = vec![(RECHECK.into(), tr!("Check again"))];
+        }
+        notice.id = self.codex_notice;
+        self.codex_notice = self.shell.notifications.post(notice);
+        None
     }
 
     fn toggle_sidebar(&mut self) {
