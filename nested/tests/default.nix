@@ -13,6 +13,7 @@ let
     atowm = symlinkJoin {
       name = "atowm-test-session";
       paths = [ args.atowm ];
+      passthru = { inherit (args.atowm) withTakeAction; };
       nativeBuildInputs = [ makeWrapper ];
       postBuild = ''
         wrapProgram "$out/bin/atowm" --unset WAYLAND_DEBUG
