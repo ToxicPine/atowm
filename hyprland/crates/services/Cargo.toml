@@ -1,0 +1,19 @@
+[package]
+name = "atowm-services"
+description = "Desktop services as observable state. No widgets."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+gio.workspace = true
+glib.workspace = true
+glib-unix.workspace = true
+libpulse-binding.workspace = true
+libpulse-glib-binding.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true
