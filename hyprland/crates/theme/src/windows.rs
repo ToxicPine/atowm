@@ -35,12 +35,11 @@ impl Color {
         if name == "transparent" {
             return Ok(gdk::RGBA::TRANSPARENT);
         }
-        if name.starts_with(['#', 'r'])
-            && let Ok(color) = gdk::RGBA::parse(name)
-        {
-            return Ok(color);
-        }
-        palette.color(name).with_context(|| format!("window colour “{name}”"))
+        // CSS also has names for colours, but the palette's come first.
+        palette
+            .color(name)
+            .or_else(|missing| gdk::RGBA::parse(name).map_err(|_| missing))
+            .with_context(|| format!("window colour “{name}”"))
     }
 }
 
@@ -143,16 +142,19 @@ impl Default for Windows {
     }
 }
 
+fn bytes(color: gdk::RGBA) -> [u8; 4] {
+    [color.red(), color.green(), color.blue(), color.alpha()]
+        .map(|value| (value.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
 fn hex(color: gdk::RGBA) -> String {
-    let byte = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
-    let [r, g, b, a] = [color.red(), color.green(), color.blue(), color.alpha()].map(byte);
+    let [r, g, b, a] = bytes(color);
     format!("\"rgba({r:02x}{g:02x}{b:02x}{a:02x})\"")
 }
 
 /// The number that the layout plugin reads.
 fn argb(color: gdk::RGBA) -> String {
-    let byte = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
-    let [a, r, g, b] = [color.alpha(), color.red(), color.green(), color.blue()].map(byte);
+    let [r, g, b, a] = bytes(color);
     format!("{a:02x}{r:02x}{g:02x}{b:02x}")
 }
 

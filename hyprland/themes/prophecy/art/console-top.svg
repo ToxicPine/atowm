@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="232" height="16" viewBox="0 0 232 16">
+  <!-- The upper end of the glass behind the shortcuts. The stylesheet draws its sides. -->
+  <defs>
+    <linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="0" y2="16">
+      <stop stop-color="$accentBright"/>
+      <stop offset="1" stop-color="$glassEdge"/>
+    </linearGradient>
+  </defs>
+  <g fill="none">
+    <path stroke="$shadow" stroke-width="3" d="M1.5 18V7L7 1.5H225L230.5 7V18"/>
+    <path fill="$glass" stroke="url(#edge)" d="M1.5 18V7L7 1.5H225L230.5 7V18"/>
+    <path stroke="$glassLight" d="M1.5 7L7 1.5H225L230.5 7"/>
+  </g>
+</svg>

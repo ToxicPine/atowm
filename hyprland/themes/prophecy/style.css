@@ -1,5 +1,8 @@
-/* The Sway desktop's look on GTK 4. Every colour is a role of the shared palette.
-   `mesh.png` and `notice*.png` come from the repository's art when the package is built. */
+/* The Sway desktop's look on GTK 4: burgundy enamel, steel and glass.
+
+   Every colour is a role of the shared palette. What a stylesheet cannot draw is an image: the
+   package renders each drawing in `art` with the same palette, at one and two pixels per unit.
+   `art/default.nix` adds the mesh and the notification card, which the login screen shares. */
 
 :root {
   --accent-color: var(--info);
@@ -28,6 +31,18 @@
   --popover-bg-color: var(--surfaceRaised);
   --popover-fg-color: var(--text);
   --window-radius: 0px;
+
+  /* Materials. A trim is a lit edge between two dark ones. */
+  --trim-top: linear-gradient(var(--shadow) 1px, var(--enamelLight) 1px, var(--enamelLight) 2px, var(--shadow) 2px,
+    var(--shadow) 3px, var(--glassLight) 3px, var(--glassLight) 5px, var(--shadow) 5px, var(--shadow) 6px, transparent 6px);
+  --trim-bottom: linear-gradient(to top, var(--shadow) 1px, var(--enamelEdge) 1px, var(--enamelEdge) 2px,
+    var(--shadow) 2px, var(--shadow) 3px, transparent 3px);
+  --steel-face:
+    linear-gradient(to top, var(--shadow) 1px, var(--steelEdge) 1px, var(--steelEdge) 2px, transparent 2px),
+    linear-gradient(var(--steelLight), var(--steel) 43%, var(--steelShade) 57%, var(--steelDeep));
+  --enamel-face: linear-gradient(var(--enamelDeep), var(--enamel) 18%, var(--enamelRaised) 44%, var(--enamel) 78%, var(--enamelDeep));
+  --ribbed-edge: repeating-linear-gradient(135deg, var(--enamelDeep), var(--enamelEdge) 1px, var(--enamelRaised) 2px, var(--enamel) 4px);
+  --brushed-metal: repeating-linear-gradient(var(--surfaceRaised), var(--surface) 1px, var(--surface) 2px, var(--surfaceRaised) 4px);
 }
 
 * {
@@ -41,20 +56,88 @@
 .source, .time {
   font-family: "JetBrains Mono", monospace;
 }
-.section-title, .dialog-title, .heading-1 { font-family: Orbitron, "DejaVu Sans", sans-serif; }
+.section-title, .dialog-title { font-family: Orbitron, "DejaVu Sans", sans-serif; }
 .dimmed { opacity: 1; color: var(--textMuted); }
+.lines > * { min-height: 18px; }
 
-/* Sidebar. The painter draws the metal, the bands and the console under these widgets. */
+/* Sidebar. The steel of the bar goes on above the first header's cut corner. The ribbed edge runs
+   down the side and turns into the trim of a header wherever rows separate two of them. */
 
-.sidebar-body, .sidebar-body .group { background: none; padding: 0; }
+.sidebar-body {
+  background-image:
+    var(--steel-face),
+    linear-gradient(to right, var(--shadow) 1px, transparent 1px, transparent 6px, var(--enamelEdge) 6px,
+      var(--enamelEdge) 7px, var(--shadow) 7px),
+    var(--ribbed-edge),
+    var(--brushed-metal);
+  background-position: 0 0, 0 0, right var(--bar-height), right var(--bar-height), 0 0;
+  background-size: 100% var(--bar-height), 100% var(--bar-height), 8px 100%, 8px 100%, 100% 100%;
+  background-repeat: no-repeat;
+}
+.sidebar-body .group { padding: 0; }
+.sidebar-body .group:first-child { margin-top: 5px; }
+
 .sidebar-body .section, .sidebar-body .section:hover, .sidebar-body .section:checked {
   min-height: 26px;
   margin: 0;
-  padding: 4px 17px 0 8px;
-  background: none;
+  padding: 4px 15px 0 8px;
+  background-color: transparent;
+  background-image: image(transparent), image(transparent), var(--trim-top), var(--trim-bottom), var(--enamel-face);
+  background-position: calc(100% - 2px) -10px, calc(100% - 2px) calc(100% + 10px), 0 0, 0 0, 0 0;
+  background-size: auto, auto, calc(100% - 2px) 100%, calc(100% - 2px) 100%, calc(100% - 2px) 100%;
+  background-repeat: no-repeat;
   box-shadow: none;
 }
-.sidebar-body .group:first-child .section { margin-top: 5px; }
+/* Rows below. After the last header comes the footer. */
+.sidebar-body .group.open .section, .sidebar-body .group:nth-last-child(2) .section {
+  background-image:
+    image(transparent),
+    -gtk-scaled(url("join-above.png"), url("join-above@2x.png")),
+    var(--trim-top), var(--trim-bottom), var(--enamel-face);
+}
+/* Rows above. */
+.sidebar-body .group.open + .group .section {
+  background-image:
+    -gtk-scaled(url("join-below.png"), url("join-below@2x.png")),
+    image(transparent),
+    var(--trim-top), var(--trim-bottom), var(--enamel-face);
+}
+.sidebar-body .group.open + .group.open .section, .sidebar-body .group.open + .group:nth-last-child(2) .section {
+  background-image:
+    -gtk-scaled(url("join-below.png"), url("join-below@2x.png")),
+    -gtk-scaled(url("join-above.png"), url("join-above@2x.png")),
+    var(--trim-top), var(--trim-bottom), var(--enamel-face);
+}
+/* The corner has the trims and the enamel at its end. */
+.sidebar-body .group:first-child .section {
+  background-image:
+    image(transparent),
+    -gtk-scaled(url("header-corner.png"), url("header-corner@2x.png")),
+    var(--trim-top), var(--trim-bottom), var(--enamel-face);
+  background-position: calc(100% - 2px) calc(100% + 10px), 100% 0, 0 0, 0 0, 0 0;
+  background-size: auto, auto, calc(100% - 26px) 100%, calc(100% - 2px) 100%, calc(100% - 26px) 100%;
+}
+.sidebar-body .group.open:first-child .section {
+  background-image:
+    -gtk-scaled(url("join-above.png"), url("join-above@2x.png")),
+    -gtk-scaled(url("header-corner.png"), url("header-corner@2x.png")),
+    var(--trim-top), var(--trim-bottom), var(--enamel-face);
+}
+.sidebar-body .section:hover { filter: brightness(1.12); }
+
+/* The other half of each join. */
+.rows, .sidebar-footer {
+  padding-right: 8px;
+  background-image:
+    -gtk-scaled(url("join-above.png"), url("join-above@2x.png")),
+    -gtk-scaled(url("join-below.png"), url("join-below@2x.png"));
+  background-position: calc(100% - 2px) -6px, calc(100% - 2px) calc(100% + 6px);
+  background-repeat: no-repeat;
+}
+.group:nth-last-child(2) .rows, .sidebar-footer {
+  background-image: -gtk-scaled(url("join-above.png"), url("join-above@2x.png")), image(transparent);
+}
+.group.open + .sidebar-footer { background-image: none; }
 .section-title {
   font-size: 12px;
   font-weight: 700;
@@ -75,7 +158,8 @@
   box-shadow: 0 1px var(--enamelLight);
 }
 .section .count {
-  min-width: 35px;
+  min-width: 39px;
+  background: -gtk-scaled(url("count.png"), url("count@2x.png")) center 4px no-repeat;
   font-weight: 700;
   letter-spacing: 1px;
   color: var(--glassText);
@@ -112,13 +196,10 @@
   box-shadow: 1px 0 6px color-mix(in srgb, var(--output-accent) 38%, transparent);
 }
 .workspace-row .workspace-labels { padding: 10px 13px 10px 10px; }
-.workspace-labels > * { min-height: 18px; }
-.workspace-labels { border-spacing: 0 4px; }
-.workspace-labels .title { padding: 0; }
 .workspace-labels .title, .heading { font-weight: 700; color: var(--text); }
 .shown .title, .current .title, row:selected .title { color: var(--glassHighlight); }
 .shown .dimmed, .current .dimmed, row:selected .dimmed { color: var(--glassText); }
-.workspace-labels .detail image { -gtk-icon-size: 14px; opacity: 1; color: var(--textMuted); }
+.detail image { -gtk-icon-size: 14px; opacity: 1; color: var(--textMuted); }
 .shown .detail image, row:selected .detail image { color: var(--glassText); }
 .status image { -gtk-icon-size: 16px; }
 .status.stopped { opacity: 1; color: var(--textSecondary); }
@@ -129,12 +210,10 @@
   box-shadow: 0 1px var(--enamelEdge);
 }
 .sidebar-body .current .elapsed { box-shadow: 0 1px var(--glassEdge); }
+.digit { font-size: 20px; color: var(--text); text-shadow: 0 1px 2px var(--shadow); }
 .workspaces .digit {
-  font-size: 20px;
   padding: 18px 13px 8px 59px;
   border-radius: 0;
-  color: var(--text);
-  text-shadow: 0 1px 2px var(--shadow);
   background: radial-gradient(farthest-side at bottom right, color-mix(in srgb, var(--shadow) 56%, transparent), transparent);
 }
 .workspaces > row.workspace.target { background-color: var(--surfaceHover); box-shadow: inset 3px 0 var(--info), inset 0 1px var(--border); }
@@ -168,45 +247,75 @@ row:selected .section-name, row:selected .place { font-weight: 700; color: var(-
   box-shadow: inset 0 0 0 1px var(--glassLight), 0 0 0 1px var(--shadow);
 }
 
-.sidebar-footer { border: 0; }
-.sidebar-footer .legend { margin: 6px; padding: 10px; border-spacing: 0; }
-.sidebar-footer .legend.notched { padding-right: 20px; }
+.sidebar-footer { border: 0; padding: 0; }
+.sidebar-footer .legend {
+  margin: 6px;
+  padding: 10px 20px 10px 10px;
+  border-spacing: 0;
+  background-image:
+    -gtk-scaled(url("console-top.png"), url("console-top@2x.png")),
+    -gtk-scaled(url("console-bottom.png"), url("console-bottom@2x.png")),
+    linear-gradient(to right, var(--shadow) 1px, var(--glassEdge) 1px, var(--glassEdge) 2px, var(--glass) 2px,
+      var(--glass) calc(100% - 2px), var(--glassEdge) calc(100% - 2px), var(--glassEdge) calc(100% - 1px),
+      var(--shadow) calc(100% - 1px));
+  background-position: 0 0, 0 100%, 0 16px;
+  background-size: auto, auto, 100% calc(100% - 32px);
+  background-repeat: no-repeat;
+}
 .legend label { font-size: 12px; color: var(--glassText); text-shadow: 0 1px var(--glassDeep); }
 .legend .shortcut { color: var(--glassHighlight); }
 .sidebar-footer .legend separator { opacity: 1; min-height: 1px; background: var(--glassEdge); }
-.grip, .grip:hover, .grip:active, .sidebar-edge .grip, .sidebar-edge .grip:hover {
-  margin: 0; padding: 0; min-width: 0; min-height: 0; background: none; box-shadow: none;
+/* The handle on the sidebar's edge. It stays at the same height when the sidebar goes. */
+.sidebar-toggle, .sidebar-toggle:hover, .sidebar-toggle:active {
+  min-width: 22px;
+  min-height: 74px;
+  padding: 0;
+  background: -gtk-scaled(url("handle.png"), url("handle@2x.png")) center no-repeat;
+  box-shadow: none;
 }
+.legend ~ .sidebar-toggle {
+  background-image:
+    -gtk-scaled(url("handle.png"), url("handle@2x.png")),
+    -gtk-scaled(url("console-notch.png"), url("console-notch@2x.png"));
+}
+.sidebar-toggle:hover { filter: brightness(1.2); }
+.sidebar-edge .sidebar-toggle { margin-bottom: 12px; transform: scaleX(-1); }
 
 /* Top bar */
 
-box.bar { padding: 0 6px; background: none; color: var(--steelText); }
-.bar .links { padding: 0; border-spacing: 12px; }
-.bar .network, .bar .remote { padding: 0 3px; border-spacing: 8px; }
+.bar { background: var(--steel-face); color: var(--steelText); }
+.bar-item { margin: 3px 0; padding: 0 6px; }
+.bar-item, .bar-item > box { border-spacing: 8px; }
+/* The divider is a picture, so it can be shorter than the bar. It has 6px on both sides. */
+.bar-section + .bar-section {
+  margin-left: 6px;
+  padding-left: 7px;
+  background: image(color-mix(in srgb, var(--reflection) 14%, transparent)) left center / 1px 18px no-repeat;
+}
+.bar.compact .bar-section + .bar-section { margin-left: 1px; padding-left: 2px; }
+.workspace-title { padding: 0 12px; border-spacing: 10px; }
+.workspace-title .title { color: var(--textStrong); }
+.workspace-title .digit { font-size: 16px; }
+.workspace-title .dimmed, .workspace-title .detail image { color: var(--steelText); }
 .bar .network image { color: var(--signalInfo); }
 .bar .remote, .bar .remote:not(.connected) { opacity: 1; }
 .bar .remote image { color: var(--signalWarning); }
 .bar .remote.connected image { color: var(--signalSuccess); }
 .bar .remote.unreachable image { color: var(--danger); }
 .bar .link-name { font-weight: 600; color: var(--steelText); }
-.bar-button { margin: 3px 0; padding: 0; min-width: 30px; color: var(--textSecondary); }
-.bar-button image, .lamps image { -gtk-icon-size: 18px; }
-.bar-button:hover { background-color: var(--surfaceHover); }
-.bar-button:active { background-color: var(--surfacePressed); }
+.bar-item image, image.bar-item { -gtk-icon-size: 18px; }
+button.bar-item { min-width: 18px; color: var(--textSecondary); }
+button.bar-item:hover { background-color: var(--surfaceHover); }
+button.bar-item:active { background-color: var(--surfacePressed); }
 .bar .inbox { color: var(--iconMuted); }
 .unread-dot { min-width: 6px; min-height: 6px; border-radius: 99px; background: var(--info); }
-.bar > * + *:not(.inbox) {
-  margin-left: 6px;
-  border-left: 1px solid color-mix(in srgb, var(--reflection) 14%, transparent);
-  padding-left: 6px;
-}
 .bar .lamp:not(.live) { opacity: 1; color: var(--iconMuted); }
-.bar .skydive { padding: 0 7px; }
 .bar .skydive.idle { opacity: 1; }
 .bar .skydive.live label { text-shadow: 0 0 5px var(--primaryStrong); }
 .bar .low { color: var(--warning); }
 .layout-code { font-size: 12px; font-weight: 700; color: var(--glassText); }
-.clock { padding: 0 7px; font-size: 15px; font-weight: bold; letter-spacing: 1px; color: var(--steelText); }
+/* The spacing also stands after the last digit. */
+.clock { padding-right: 5px; font-size: 15px; font-weight: bold; letter-spacing: 1px; color: var(--steelText); }
 
 .backdrop { background: var(--canvas) url("mesh.png") repeat; }
 
@@ -216,10 +325,8 @@ dialog > dimming, dialog dimming { background: color-mix(in srgb, var(--scrim) 5
 floating-sheet > sheet, bottom-sheet > sheet {
   background:
     linear-gradient(to right, var(--shadow) 1px, transparent 1px) right center / 7px 100% no-repeat,
-    repeating-linear-gradient(135deg, var(--enamelDeep), var(--enamelEdge) 1px, var(--enamelRaised) 2px,
-      var(--enamel) 4px) right center / 6px 100% no-repeat,
-    repeating-linear-gradient(var(--surfaceRaised), var(--surface) 1px, var(--surface) 2px,
-      var(--surfaceRaised) 4px);
+    var(--ribbed-edge) right center / 6px 100% no-repeat,
+    var(--brushed-metal);
   border: 1px solid var(--enamelEdge);
   box-shadow: 0 0 0 1px var(--shadow), 0 12px 35px color-mix(in srgb, var(--scrim) 70%, transparent);
 }
@@ -276,8 +383,15 @@ windowcontrols button.close:active > image { background: var(--primaryDeep); }
 .key-hints.end .key-hint { margin-right: 0; }
 .key-hint label { font-size: 12px; color: var(--glassText); }
 .key-hint .key { padding: 0; background: none; color: var(--glassHighlight); }
+/* The names of a dialog's pages stand on the console with the keys. */
+viewswitcherbar { margin: 0 22px 0 16px; background: var(--glass); box-shadow: inset 0 1px var(--glassLight), 0 0 0 1px var(--shadow); }
+viewswitcherbar actionbar > revealer > box { padding: 1px 0 0; background: none; box-shadow: none; }
+viewswitcherbar viewswitcher { margin: 0; border-spacing: 0; }
+viewswitcherbar button.toggle { padding: 4px 0; color: var(--glassText); background: none; }
+viewswitcherbar button.toggle:hover { background: var(--glassRaised); }
+viewswitcherbar button.toggle:checked { color: var(--glassHighlight); background: var(--glassRaised); box-shadow: inset 0 2px var(--info); }
 
-button.text-button, button.suggested-action, button.destructive-action, alertdialog button, splitbutton button {
+button.text-button, button.suggested-action, button.destructive-action, alertdialog button {
   min-height: 20px;
   padding: 9px 15px;
   color: var(--text);
@@ -322,21 +436,21 @@ listview.picker > row { padding: 10px 13px; }
 listview.picker > row:selected { box-shadow: inset 3px 0 var(--info), inset 0 1px var(--glassLight), inset 0 -1px var(--glassEdge); }
 listview.picker > row .title { font-weight: 700; }
 listview.entries > row { padding: 0; }
+/* Also on the cards of new notifications. */
+.source { text-transform: uppercase; font-weight: bold; letter-spacing: .7px; color: var(--info); }
+.urgent .source { color: var(--warning); }
+.time { color: var(--textMuted); }
 .unfolding.unread:not(.open) { box-shadow: inset 2px 0 var(--primaryHighlight); }
-.unfolding .headline { padding: 10px 14px; border-spacing: 4px; }
-.unfolding.open.has-content .headline { padding-bottom: 2px; }
-.unfolding .headline > * { min-height: 18px; }
+.unfolding .headline { padding: 10px 14px; }
+.unfolding.open.has-content .headline { padding-bottom: var(--line-gap); }
 .unfolding .subject { color: var(--textStrong); }
 .unfolding .content { margin: 0 4px 0 14px; }
 .unfolding picture { border-radius: 0; }
+.paragraph { line-height: 19px; }
 .unfolding .message { margin-right: 10px; color: var(--glassText); }
 .unfolding.code .subject, .unfolding.code .message { font-family: "JetBrains Mono", monospace; font-size: 12px; font-weight: normal; color: var(--textStrong); }
 .unfolding.open .subject { color: var(--glassHighlight); }
-.unfolding .source { text-transform: uppercase; font-weight: bold; letter-spacing: .7px; color: var(--info); }
-.unfolding .time { color: var(--textMuted); }
 .unfolding.open .time { color: var(--glassText); }
-.unfolding.urgent .source { color: var(--warning); }
-.unfolding.urgent .subject { color: var(--textStrong); }
 .unfolded { border-spacing: 10px; }
 /* The stripe of the selected row stays in sight. */
 .unfolded-actions { min-height: 40px; margin-left: 3px; padding: 0 5px 0 11px; background: color-mix(in srgb, var(--shadow) 20%, transparent); border-top: 1px solid var(--glassEdge); }
@@ -375,6 +489,13 @@ listview.entries > row { padding: 0; }
 .picker-section { opacity: 1; color: var(--textSecondary); font-weight: 700; letter-spacing: 1px; }
 list.boxed-list { background: none; box-shadow: none; }
 list.boxed-list > row { margin-bottom: 8px; border: 1px solid var(--border); }
+
+.shortcuts { padding: 0 22px 16px 16px; border-spacing: 16px; }
+.shortcuts preferencesgroup label.heading { color: var(--textSecondary); font-size: 12px; font-weight: 700; letter-spacing: 1px; }
+.shortcuts list.boxed-list { background: var(--surfaceInset); border: 1px solid var(--border); }
+.shortcuts list.boxed-list > row { margin: 0; border: none; border-bottom: 1px solid var(--shadow); }
+.shortcuts list.boxed-list > row:last-child { border-bottom: none; }
+.shortcut-keys .key { min-width: 12px; padding: 2px 7px; font-family: "JetBrains Mono", monospace; font-size: 12px; color: var(--glassHighlight); background: var(--accentMuted); box-shadow: 0 0 0 1px var(--shadow); }
 
 .control-panel { padding: 16px 22px 16px 16px; border-spacing: 12px; }
 .control-panel .tiles { margin: -7px; }
@@ -441,10 +562,16 @@ tooltip > contents, tooltip { background: var(--surfaceRaised); color: var(--tex
 
 .preview-stack { padding: 4px 18px 20px 20px; }
 .notice {
+  min-width: 366px;
   min-height: 86px;
   padding: 0;
   border-spacing: 0;
-  background: var(--surfaceInset) -gtk-scaled(url("notice.png"), url("notice@2x.png")) no-repeat;
+  background-image:
+    -gtk-scaled(url("notice-top.png"), url("notice-top@2x.png")),
+    -gtk-scaled(url("notice-bottom.png"), url("notice-bottom@2x.png")),
+    -gtk-scaled(url("notice-middle.png"), url("notice-middle@2x.png"));
+  background-position: top, bottom, top;
+  background-repeat: no-repeat, no-repeat, repeat-y;
   box-shadow: 0 3px 14px color-mix(in srgb, var(--scrim) 60%, transparent);
 }
 .notice:hover { box-shadow: inset 0 0 0 1px var(--borderHover), 0 3px 14px color-mix(in srgb, var(--scrim) 70%, transparent); }
@@ -457,12 +584,7 @@ tooltip > contents, tooltip { background: var(--surfaceRaised); color: var(--tex
 .notice.urgent .gauge > trough > progress {
   background: repeating-linear-gradient(to top, var(--signalWarning), var(--warning) 1px, var(--signalWarning) 3px, var(--shadow) 3px, var(--shadow) 4px);
 }
-.notice .notice-icon { margin: 24px 0 0 21px; }
-.notice .notice-text { margin: 0 0 0 21px; }
-.notice .notice-icon + .notice-text { margin-left: 10px; }
-.notice .source { text-transform: uppercase; font-weight: bold; letter-spacing: .9px; color: var(--info); }
-.notice .time { color: var(--textSecondary); }
+.notice .lines { margin: 10px 14px 10px 21px; }
 .notice .subject { font-size: 14px; color: var(--textStrong); }
-.notice .message { font-size: 12px; color: var(--textSecondary); }
-.notice.urgent .source { color: var(--warning); }
-.notice .notice-close { min-width: 28px; min-height: 28px; margin: 6px; color: var(--accentHighlight); }
+.notice .message { font-size: 12px; line-height: 18px; color: var(--textSecondary); }
+.notice .close { margin: -3px -6px -3px 0; color: var(--accentHighlight); }

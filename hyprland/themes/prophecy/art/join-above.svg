@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="10" height="16" viewBox="0 0 10 16">
+  <!-- The trim of the header above turns into the sidebar's ribbed edge. The upper 6px stand on the
+       header, the rest on the rows. -->
+  <defs>
+    <linearGradient id="metal" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="0" y2="6">
+      <stop stop-color="$enamel"/>
+      <stop offset="1" stop-color="$enamelDeep"/>
+    </linearGradient>
+    <clipPath id="cut"><path d="M0 0H10V10L4 16V6H0Z"/></clipPath>
+  </defs>
+  <g fill="none" clip-path="url(#cut)">
+    <path fill="url(#metal)" d="M0 0H10V6H0Z"/>
+    <path fill="$enamelDeep" d="M4 6H10V16H4Z"/>
+    <path stroke="$shadow" stroke-width="3" d="M-2 4.5H2.5L5.5 7.5V18"/>
+    <path stroke="$enamelEdge" d="M-2 4.5H2.5L5.5 7.5V18"/>
+  </g>
+</svg>

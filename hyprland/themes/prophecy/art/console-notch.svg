@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="74" viewBox="0 0 22 74">
+  <!-- Cuts the glass back around the handle, and stays parallel to it. -->
+  <path fill="$surface" d="M14.5 0H16V74H14.5L3.5 55V19Z"/>
+  <path fill="none" stroke="$shadow" stroke-width="3" d="M14.5 0L3.5 19V55L14.5 74"/>
+  <path fill="none" stroke="$glassEdge" d="M14.5 0L3.5 19V55L14.5 74"/>
+</svg>

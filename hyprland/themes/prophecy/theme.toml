@@ -1,22 +1,21 @@
 # The Sway desktop's look: burgundy enamel, steel and glass.
-name = "Prophecy"
 color-scheme = "dark"
 palette = "palette.json"
-painter = "enamel"
 backdrop = true
 
-[metrics]
+[layout]
 bar-height = 30
 sidebar-width = 244
-tall-sidebar = true
-sidebar-inset = 8
+full-height-sidebar = true
 count-digits = 2
 start-titles = true
 show-idle = true
-preview-width = 366
-preview-steps = 18
+source-icons = false
+countdown-steps = 18
 
 [icons]
+# The handle is drawn with its arrow.
+collapse = ""
 fold = "prophecy-fold-symbolic"
 unfold = "prophecy-unfold-symbolic"
 branch = "prophecy-branch-symbolic"
@@ -40,7 +39,6 @@ connecting = ""
 wired = ""
 vpn = ""
 mobile = "prophecy-mobile-symbolic"
-acknowledge = "prophecy-check-symbolic"
 restart = "prophecy-recover-symbolic"
 refresh = "prophecy-recover-symbolic"
 wifi = "prophecy-wifi-symbolic"
@@ -50,8 +48,6 @@ volume-high = "prophecy-speaker-symbolic"
 volume-low = "prophecy-speaker-symbolic"
 volume-muted = "prophecy-speaker-muted-symbolic"
 suspend = "prophecy-moon-symbolic"
-snooze = "prophecy-moon-symbolic"
-wake = "prophecy-sun-symbolic"
 log-out = "prophecy-logout-symbolic"
 power-off = "prophecy-power-symbolic"
 notifications-quiet = "prophecy-bell-quiet-symbolic"

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="26" height="30" viewBox="0 0 26 30">
+  <!-- The end of the first section header, with its cut corner. -->
+  <defs>
+    <linearGradient id="metal" x2="0" y2="1">
+      <stop stop-color="$enamelDeep"/>
+      <stop offset=".18" stop-color="$enamel"/>
+      <stop offset=".44" stop-color="$enamelRaised"/>
+      <stop offset=".78" stop-color="$enamel"/>
+      <stop offset="1" stop-color="$enamelDeep"/>
+    </linearGradient>
+    <linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="20" x2="24.5" y1="0" y2="0">
+      <stop stop-color="$enamelLight"/>
+      <stop offset="1" stop-color="$enamelEdge"/>
+    </linearGradient>
+    <clipPath id="face"><path d="M0 0H24V30H0Z"/></clipPath>
+  </defs>
+  <path fill="url(#metal)" d="M0 0H9L24 15V30H0Z"/>
+  <g fill="none">
+    <path stroke="$shadow" stroke-width="3" d="M-2 1.5H9L24.5 17V32"/>
+    <path stroke="url(#edge)" d="M-2 1.5H9L24.5 17V32"/>
+    <g clip-path="url(#face)">
+      <path stroke="$shadow" stroke-width="4" d="M-2 4H8L26 22"/>
+      <path stroke="$glassLight" stroke-width="2" d="M-2 4H8L26 22"/>
+    </g>
+  </g>
+</svg>

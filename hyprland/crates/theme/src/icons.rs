@@ -31,15 +31,11 @@ icons! {
     Branch = "",
     Server = "network-server-symbolic",
     // Actions.
-    Snooze = "alarm-symbolic",
-    Wake = "weather-clear-symbolic",
-    Acknowledge = "object-select-symbolic",
     Close = "window-close-symbolic",
     Menu = "view-more-symbolic",
     Collapse = "sidebar-show-symbolic",
     Fold = "pan-end-symbolic",
     Unfold = "pan-down-symbolic",
-    Search = "system-search-symbolic",
     Next = "go-next-symbolic",
     Up = "go-up-symbolic",
     Refresh = "view-refresh-symbolic",
@@ -79,15 +75,14 @@ icons! {
     LogOut = "system-log-out-symbolic",
     Restart = "system-reboot-symbolic",
     PowerOff = "system-shutdown-symbolic",
+    // Pages of the shortcuts.
+    Workspaces = "view-grid-symbolic",
+    Launch = "view-app-grid-symbolic",
+    Windows = "view-dual-symbolic",
     // Places to open.
     Home = "user-home-symbolic",
     Folder = "folder-symbolic",
     Browse = "folder-open-symbolic",
-    Terminal = "utilities-terminal-symbolic",
     Application = "application-x-executable-symbolic",
     Display = "computer-symbolic",
-    // What was copied.
-    Link = "insert-link-symbolic",
-    Text = "text-x-generic-symbolic",
-    Image = "image-x-generic-symbolic",
 }

@@ -1,6 +1,6 @@
 [package]
 name = "atowm-theme"
-description = "Themes as data: styles, icons, metrics, window colours and an optional painter"
+description = "Themes as data: styles, icons, layout and window colours"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

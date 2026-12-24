@@ -10,13 +10,10 @@
 //! A theme is a directory with a `theme.toml`. Everything else in it is optional, so the default
 //! theme is little more than a name. See `hyprland/README.md` for the file format.
 
-mod enamel;
 mod icons;
-mod paint;
 mod palette;
 mod windows;
 
-pub use enamel::Enamel;
 pub use icons::Icon;
 pub use palette::Palette;
 
@@ -27,7 +24,6 @@ use std::{
     collections::HashMap,
     env, fs,
     path::{Path, PathBuf},
-    rc::Rc,
 };
 use windows::Windows;
 
@@ -42,86 +38,71 @@ pub enum Scheme {
     Dark,
 }
 
-/// Sizes that code needs. Everything else belongs in the stylesheet.
+/// What a stylesheet cannot say: where the parts stand, and what they contain.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
-pub struct Metrics {
+pub struct Layout {
+    /// The compositor keeps this much space free. The stylesheet has both as `--bar-height` and
+    /// `--sidebar-width`.
     pub bar_height: i32,
     pub sidebar_width: i32,
-    /// The sidebar reaches the top of the screen, and the handle on its edge hides it. Otherwise
-    /// the bar spans the screen and starts with the button.
-    pub tall_sidebar: bool,
-    /// Space around the sidebar's rows, outside any painted frame.
-    pub sidebar_inset: i32,
+    /// The sidebar covers the corner of the bar and has the button that hides it on its edge.
+    /// Otherwise it starts below the bar, which has the button in that corner.
+    pub full_height_sidebar: bool,
     /// Pad the number of workspaces in a section to this many digits.
     pub count_digits: usize,
     /// Start dialog titles at the edge instead of centring them.
     pub start_titles: bool,
     /// Keep indicators and switches in place while they are idle or the machine lacks them.
     pub show_idle: bool,
-    pub preview_width: i32,
+    /// Show an icon beside the name of who sent a notification.
+    pub source_icons: bool,
     /// Steps in a notification's countdown, or 0 to leave it out.
-    pub preview_steps: u32,
+    pub countdown_steps: u32,
 }
 
-impl Default for Metrics {
+impl Default for Layout {
     fn default() -> Self {
         Self {
             bar_height: 36,
             sidebar_width: 252,
-            tall_sidebar: false,
-            sidebar_inset: 0,
+            full_height_sidebar: false,
             count_digits: 1,
             start_titles: false,
             show_idle: false,
-            preview_width: 366,
-            preview_steps: 0,
+            source_icons: true,
+            countdown_steps: 0,
         }
+    }
+}
+
+impl Layout {
+    fn css(&self) -> String {
+        let Self { bar_height, sidebar_width, .. } = self;
+        format!(":root {{ --bar-height: {bar_height}px; --sidebar-width: {sidebar_width}px; }}")
     }
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct Manifest {
-    name: String,
     /// Overrides the user's light or dark preference.
     color_scheme: Option<Scheme>,
     /// A JSON file with a `ui` object of colour roles.
     palette: Option<String>,
-    painter: Option<String>,
     /// Put a surface with the style class `backdrop` behind the windows.
     #[serde(default)]
     backdrop: bool,
     #[serde(default)]
-    metrics: Metrics,
+    layout: Layout,
     #[serde(default)]
     icons: HashMap<Icon, String>,
     #[serde(default)]
     windows: Windows,
 }
 
-/// Draws what CSS cannot, such as frames that join across widgets. Everything goes through GSK
-/// render nodes, so the GPU does the work.
-pub trait Painter {
-    fn bar(&self, snapshot: &gtk::Snapshot, width: f32, height: f32);
-    fn sidebar(&self, snapshot: &gtk::Snapshot, width: f32, height: f32, bands: &[Band]);
-    fn legend(&self, snapshot: &gtk::Snapshot, width: f32, height: f32, notched: bool);
-    fn grip(&self, snapshot: &gtk::Snapshot, width: f32, height: f32, hover: bool, collapsed: bool);
-}
-
-/// A section header's place in the sidebar.
-#[derive(Clone, Copy, Debug)]
-pub struct Band {
-    pub y: f32,
-    pub height: f32,
-    pub hover: bool,
-}
-
 pub struct Theme {
-    pub id: String,
-    pub name: String,
-    pub metrics: Metrics,
-    pub painter: Option<Rc<dyn Painter>>,
+    pub layout: Layout,
     pub backdrop: bool,
     scheme: Option<Scheme>,
     base: String,
@@ -149,7 +130,7 @@ impl Theme {
             .map(|directory| directory.join(id))
             .find(|directory| directory.join("theme.toml").is_file());
         match found {
-            Some(directory) => Self::read(id, &directory)
+            Some(directory) => Self::read(&directory)
                 .with_context(|| format!("Cannot use the theme in {}", directory.display())),
             None if id == DEFAULT => Ok(Self::fallback()),
             None => bail!("There is no theme named “{id}”"),
@@ -159,35 +140,28 @@ impl Theme {
     /// Plain libadwaita. It needs no files.
     pub fn fallback() -> Self {
         let manifest = toml::from_str(DEFAULT_MANIFEST).expect("the default theme is valid");
-        Self::build(DEFAULT, manifest, None).expect("the default theme needs no files")
+        Self::build(manifest, None).expect("the default theme needs no files")
     }
 
-    fn read(id: &str, directory: &Path) -> Result<Self> {
+    fn read(directory: &Path) -> Result<Self> {
         let manifest = fs::read_to_string(directory.join("theme.toml"))?;
-        Self::build(id, toml::from_str(&manifest)?, Some(directory))
+        Self::build(toml::from_str(&manifest)?, Some(directory))
     }
 
-    fn build(id: &str, manifest: Manifest, directory: Option<&Path>) -> Result<Self> {
+    fn build(manifest: Manifest, directory: Option<&Path>) -> Result<Self> {
         let file =
             |name: &str| directory.context("a built-in theme has no files").map(|path| path.join(name));
         let palette = match &manifest.palette {
             Some(name) => Palette::read(&file(name)?)?,
             None => Palette::default(),
         };
-        let painter: Option<Rc<dyn Painter>> = match manifest.painter.as_deref() {
-            None => None,
-            Some("enamel") => Some(Rc::new(Enamel::new(&palette)?)),
-            Some(other) => bail!("Unknown painter “{other}”"),
-        };
         manifest.windows.check(&palette)?;
+        let layout = manifest.layout;
         Ok(Self {
-            id: id.into(),
-            name: manifest.name,
-            metrics: manifest.metrics,
-            painter,
             scheme: manifest.color_scheme,
             backdrop: manifest.backdrop,
-            base: format!("{BASE}\n{}", palette.css()),
+            base: format!("{BASE}\n{}\n{}", layout.css(), palette.css()),
+            layout,
             style: directory.map(|path| path.join("style.css")).filter(|path| path.is_file()),
             icon_directory: directory.map(|path| path.join("icons")).filter(|path| path.is_dir()),
             icons: manifest.icons,
@@ -243,8 +217,7 @@ impl Theme {
     /// The stripe of the workspace on the monitor with this position in the session.
     pub fn output_color(&self, index: usize) -> String {
         match index {
-            0 if self.palette.is_empty() => "var(--accent-color)".into(),
-            0 => "var(--info)".into(),
+            0 => "var(--accent-color)".into(),
             // Step by the golden angle, so any number of monitors stays distinct.
             _ => {
                 let hue = (195.0 - 137.508 * index as f64).rem_euclid(360.0);
@@ -264,12 +237,12 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes");
         for entry in fs::read_dir(root).unwrap() {
             let path = entry.unwrap().path();
-            let id = path.file_name().unwrap().to_str().unwrap();
-            let theme = Theme::read(id, &path).unwrap();
+            let theme = Theme::read(&path).unwrap();
             let style = theme.style.as_ref().map(|path| fs::read_to_string(path).unwrap());
             for role in style.unwrap_or_default().split("var(--").skip(1) {
                 let role = role.split([')', ',']).next().unwrap();
-                if role.chars().any(char::is_uppercase) {
+                // libadwaita's own variables have a hyphen, and the palette's roles have none.
+                if !role.contains('-') {
                     theme.palette.color(role).unwrap();
                 }
             }
@@ -280,7 +253,7 @@ mod tests {
     fn rejects_paths_and_unknown_fields() {
         assert!(Theme::load("../adwaita").is_err());
         assert!(Theme::load("missing").is_err());
-        assert!(toml::from_str::<Manifest>("name = \"x\"\nmetrics.bar = 3").is_err());
-        assert!(toml::from_str::<Manifest>("name = \"x\"\nicons.unheard-of = \"a\"").is_err());
+        assert!(toml::from_str::<Manifest>("layout.bar = 3").is_err());
+        assert!(toml::from_str::<Manifest>("icons.unheard-of = \"a\"").is_err());
     }
 }
