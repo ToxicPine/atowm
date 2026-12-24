@@ -103,17 +103,12 @@ impl<F: Fn(Screen) -> Ink> Overlays<F> {
                 (results.map(drop), reply)
             }
             Request::Apply(cmd, reply) => {
-                let result = match self.here() {
-                    Ok(overlay) => overlay.apply(&cmd).await,
-                    Err(error) => Err(error),
-                };
-                (result, reply)
+                let result = async { self.here()?.apply(&cmd).await };
+                (result.await, reply)
             }
             Request::Status(text, kind, reply) => {
-                let result = match self.here() {
-                    Ok(overlay) => overlay.display_status(&text, kind).await,
-                    Err(error) => Err(error),
-                };
+                let shown = async { self.here()?.display_status(&text, kind).await };
+                let result = shown.await;
                 self.status = Some((text, kind));
                 (result, reply)
             }

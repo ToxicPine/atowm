@@ -347,10 +347,6 @@ fn missing_tool_severity_flags_essential_tools_only() {
         ProbeSeverity::Warn
     );
     assert_eq!(
-        missing_tool_severity(Compositor::Hyprland, "hyprctl"),
-        ProbeSeverity::Warn
-    );
-    assert_eq!(
         missing_tool_severity(Compositor::Hyprland, "grim"),
         ProbeSeverity::Warn
     );
@@ -383,7 +379,7 @@ fn missing_tool_severity_flags_essential_tools_only() {
         ProbeSeverity::Info
     );
     assert_eq!(
-        missing_tool_severity(Compositor::GnomeWayland, "hyprctl"),
+        missing_tool_severity(Compositor::GnomeWayland, "grim"),
         ProbeSeverity::Info
     );
 }

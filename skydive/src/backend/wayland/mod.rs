@@ -3,6 +3,7 @@ pub(crate) mod bindings;
 mod capture;
 mod frame;
 pub mod gnome;
+mod hyprland;
 mod input;
 pub(crate) mod monitor;
 pub(crate) mod overlay;

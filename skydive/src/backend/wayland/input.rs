@@ -10,6 +10,7 @@ use tokio::{
 use tokio_util::task::AbortOnDropHandle;
 
 use super::{
+    hyprland,
     overview::{Overview, Place},
     portal::PortalInput,
     route::Route,
@@ -25,12 +26,12 @@ use crate::{
     cursor::Cursor,
     failure::with_cleanup,
     options::{executable, ydotool_socket},
-    process::{Worker, command, output, run},
+    process::{Worker, command, output, run, run_json},
 };
 
 mod background;
 
-fn hyprctl_dispatch_succeeded(output: &str) -> bool {
+fn dispatched(output: &str) -> bool {
     output.trim().eq_ignore_ascii_case("ok")
 }
 
@@ -421,28 +422,26 @@ impl WaylandInput {
         true
     }
 
-    async fn dispatch(&mut self, expression: &str, legacy: &[&str]) -> Result<()> {
+    async fn dispatch(&mut self, expression: &str, legacy: &str) -> Result<()> {
         let mut lua_error = None;
         if !self.legacy_dispatch {
-            // hyprctl prints "Invalid dispatcher" (or a Lua error) and still
-            // exits 0. Treat only "ok" as success so hyprlang configs fall back
+            // Hyprland answers "Invalid dispatcher" (or a Lua error) if it
+            // fails. Treat only "ok" as success so hyprlang configs fall back
             // to the legacy dispatcher while Lua configs stay on `hl.dsp.*`.
-            match run("hyprctl", &["dispatch", expression]).await {
-                Ok(out) if hyprctl_dispatch_succeeded(&out) => return Ok(()),
+            match hyprland::request(&format!("dispatch {expression}")).await {
+                Ok(out) if dispatched(&out) => return Ok(()),
                 Ok(out) if !out.is_empty() && !out.eq_ignore_ascii_case("invalid dispatcher") => {
                     lua_error = Some(out);
                 }
                 _ => {}
             }
         }
-        let mut args = vec!["dispatch"];
-        args.extend_from_slice(legacy);
-        let out = run("hyprctl", &args).await?;
-        if !(hyprctl_dispatch_succeeded(&out) || out.is_empty()) {
+        let out = hyprland::request(&format!("dispatch {legacy}")).await?;
+        if !(dispatched(&out) || out.is_empty()) {
             if let Some(err) = lua_error {
-                bail!("hyprctl dispatch {expression} failed: {err}");
+                bail!("Hyprland failed to dispatch {expression}: {err}");
             }
-            bail!("hyprctl {} failed: {out}", args.join(" "));
+            bail!("Hyprland failed to dispatch {legacy}: {out}");
         }
         self.legacy_dispatch = true;
         Ok(())
@@ -722,23 +721,16 @@ impl WaylandInput {
         let mut result = Ok(());
         self.capture.send_if_modified(|target| {
             let Some(target) = target else { return false };
-            let next = target.monitor.overview.as_ref();
-            let next = next.filter(|now| now.place() != place);
-            match next
-                .and_then(|now| now.showing(place))
-                .map(Overview::monitor)
-            {
-                Some(Ok(monitor)) => {
-                    target.epoch += 1;
-                    target.monitor = Arc::new(monitor);
-                    true
-                }
-                Some(Err(error)) => {
-                    result = Err(error);
-                    false
-                }
-                None => false,
-            }
+            let overview = target.monitor.overview.as_ref();
+            let next = overview
+                .filter(|overview| overview.place() != place)
+                .and_then(|overview| overview.showing(place));
+            let Some(next) = next else { return false };
+            result = next.monitor().map(|monitor| {
+                target.epoch += 1;
+                target.monitor = Arc::new(monitor);
+            });
+            result.is_ok()
         });
         result
     }
@@ -871,14 +863,14 @@ impl InputDevice for WaylandInput {
             }))
             .await?;
         } else if self.hyprland() {
-            // hyprctl warps the seat cursor in layout coordinates. Button
+            // Hyprland warps the seat cursor in layout coordinates. Button
             // events go through zwlr_virtual_pointer; Hyprland delivers those
-            // at that device's last motion, not at the hyprctl position, so
+            // at that device's last motion, not at the warped position, so
             // the virtual pointer has to move too (hyprwm/Hyprland#4167).
             let virtual_ok = self.use_virtual_input().await;
             self.dispatch(
                 &format!("hl.dsp.cursor.move({{x={sx},y={sy}}})"),
-                &["movecursor", &sx.to_string(), &sy.to_string()],
+                &format!("movecursor {sx} {sy}"),
             )
             .await?;
             if virtual_ok {
@@ -1118,7 +1110,7 @@ impl InputDevice for WaylandInput {
                 "show_desktop" if self.hyprland() => {
                     self.dispatch(
                         "hl.dsp.workspace.toggle_special()",
-                        &["togglespecialworkspace"],
+                        "togglespecialworkspace",
                     )
                     .await
                 }
@@ -1140,7 +1132,7 @@ impl InputDevice for WaylandInput {
                     let target = if key == "space_left" { "e-1" } else { "e+1" };
                     self.dispatch(
                         &format!("hl.dsp.focus({{workspace=\"{target}\"}})"),
-                        &["workspace", target],
+                        &format!("workspace {target}"),
                     )
                     .await
                 }
@@ -1224,19 +1216,18 @@ impl InputDevice for WaylandInput {
             return description;
         }
         let (window, class) = match self.monitor.compositor {
-            Compositor::Hyprland => (run("hyprctl", &["activewindow", "-j"]).await, "class"),
+            Compositor::Hyprland => (hyprland::read("activewindow").await, "class"),
             Compositor::Niri => (
-                run("niri", &["msg", "-j", "focused-window"]).await,
+                run_json("niri", &["msg", "-j", "focused-window"]).await,
                 "app_id",
             ),
             Compositor::Umbriel => (
-                run("umbriel", &["focused-window", "--json"]).await,
+                run_json("umbriel", &["focused-window", "--json"]).await,
                 "app_id",
             ),
             _ => return description,
         };
-        if let Ok(data) = window
-            && let Ok(win) = serde_json::from_str::<Value>(&data)
+        if let Ok(win) = window
             && win.is_object()
         {
             description.push_str(&format!(

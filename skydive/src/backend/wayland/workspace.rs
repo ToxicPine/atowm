@@ -1,10 +1,14 @@
 //! A workspace that no monitor shows. The atowm plugin says where its windows are and passes
 //! input to them, without moving the pointer or the focus of the person at the desk.
-use super::{capture::grim, monitor::Rect, overview::caption};
-use crate::process::run;
+use super::{
+    capture::{grim, paste},
+    hyprland,
+    monitor::Rect,
+    overview::caption,
+};
 use anyhow::{Context, Result, bail, ensure};
 use futures_util::future::join_all;
-use image::{Rgb, RgbImage, imageops};
+use image::{Rgb, RgbImage};
 use serde::Deserialize;
 
 #[derive(Clone, Copy, Default, Deserialize)]
@@ -81,7 +85,7 @@ pub(super) struct Workspace {
 }
 
 async fn ask(words: &[&str]) -> Result<String> {
-    let reply = run("hyprctl", &[&["atowm"], words].concat()).await?;
+    let reply = hyprland::request(&format!("atowm {}", words.join(" "))).await?;
     if let Some(problem) = reply.strip_prefix("error: ") {
         bail!("{problem}");
     }
@@ -246,11 +250,11 @@ impl Workspace {
         let mut picture = RgbImage::from_pixel(width, height, Rgb([24, 24, 24]));
         for tab in &self.tabs {
             let (x, y, size) = place(tab.area);
-            imageops::replace(&mut picture, &caption(&tab.title, size, tab.front)?, x, y);
+            paste(&mut picture, &caption(&tab.title, size, tab.front)?, (x, y));
         }
         // A window can close between the two requests.
         for (x, y, window) in windows.into_iter().flatten() {
-            imageops::replace(&mut picture, &window, x, y);
+            paste(&mut picture, &window, (x, y));
         }
         Ok(picture)
     }

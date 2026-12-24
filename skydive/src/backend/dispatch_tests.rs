@@ -47,7 +47,7 @@ fn reads_shortcuts_only_when_requested() -> Result<()> {
         assert!(preview.contains("Keep replies brief."));
         assert!(preview.contains("cmd+option+t = Toggle scratchpad"));
         assert!(!preview.contains("private"));
-        assert!(fs::read_to_string("calls")?.ends_with("hyprctl -j binds\n"));
+        assert!(fs::read_to_string("calls")?.ends_with("hyprctl binds -j\n"));
         Ok(())
     })
 }
@@ -779,7 +779,7 @@ fn hyprland_multi_monitor_scopes_virtual_pointer() -> Result<()> {
         assert!(fs::read_to_string("calls")?.contains("hyprctl dispatch movecursor 720 1280\n"));
 
         // Explicit negative-offset monitor (DP-1 -> logical 1920x1080 at (-1920, 0), screen 1280x720)
-        // must bind waterfall-wayland to DP-1 and warp hyprctl into negative x coordinates.
+        // must bind waterfall-wayland to DP-1 and warp the pointer into negative x coordinates.
         fs::write("output", "")?;
         fs::write("packets", "")?;
         fs::write("calls", "")?;

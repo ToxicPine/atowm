@@ -2,7 +2,8 @@
 //! column on the right has a thumbnail of each monitor and, if wanted, of each hidden workspace.
 //! Clicking a thumbnail changes the large view and leaves the desktop alone.
 use super::{
-    capture::grim,
+    capture::{grim, paste},
+    hyprland,
     monitor::{DisplayTarget, Monitor, Rect},
     workspace::{self, Workspace},
 };
@@ -12,7 +13,6 @@ use crate::{
     frame::VideoFrame,
     ink::{Color, TextBlock},
     options::{Monitors, Options},
-    process::run,
     protocol::Screen,
 };
 use anyhow::{Context, Result, ensure};
@@ -72,6 +72,12 @@ pub struct Overview {
     width: u32,
     scope: Arc<Scope>,
     thumbnails: Arc<Mutex<HashMap<Place, Thumbnail>>>,
+}
+
+fn age(thumbnails: &HashMap<Place, Thumbnail>, place: &Place) -> Duration {
+    thumbnails
+        .get(place)
+        .map_or(Duration::MAX, |last| last.taken.elapsed())
 }
 
 /// The largest size with this shape that fits.
@@ -184,15 +190,10 @@ fn survey(
     Ok((spots, focused))
 }
 
-async fn list(what: &str) -> Result<Value> {
-    let data = run("hyprctl", &[what, "-j"]).await?;
-    serde_json::from_str(&data).with_context(|| format!("Invalid Hyprland {what}"))
-}
-
 impl Scope {
     async fn clients(&self) -> Result<Option<Value>> {
         Ok(if self.workspaces {
-            Some(list("clients").await?)
+            Some(hyprland::read("clients").await?)
         } else {
             None
         })
@@ -330,19 +331,16 @@ impl Overview {
         let spot = self.spot();
         let stale = {
             let thumbnails = self.thumbnails.lock().unwrap();
-            let age = |spot: &Spot| {
-                thumbnails
-                    .get(&spot.place)
-                    .map_or(Duration::MAX, |last| last.taken.elapsed())
-            };
-            let others = self.spots.iter().filter(|other| *other != spot);
-            others
-                .max_by_key(|spot| age(spot))
-                .filter(|spot| age(spot) > STALE)
-                .cloned()
+            self.spots
+                .iter()
+                .filter(|other| *other != spot)
+                .map(|spot| (age(&thumbnails, &spot.place), spot))
+                .max_by_key(|(age, _)| *age)
+                .filter(|(age, _)| *age > STALE)
+                .map(|(_, spot)| spot.clone())
         };
-        let cell = |(width, height): (u32, u32)| (width, height - LABEL);
-        let room = cell(self.cell(0).2);
+        let (_, _, (width, height)) = self.cell(0);
+        let room = (width, height - LABEL);
         let (view, thumbnail) = tokio::join!(spot.picture((self.width, HEIGHT)), async {
             let spot = stale?;
             // Never hold up the large view for a thumbnail.
@@ -360,31 +358,34 @@ impl Overview {
         thumbnail: Option<(Place, Option<RgbImage>)>,
     ) -> Result<VideoFrame> {
         let mut picture = RgbImage::new(self.width + GAP + COLUMN, HEIGHT);
-        imageops::replace(&mut picture, view, 0, 0);
+        paste(&mut picture, view, (0, 0));
         let mut thumbnails = self.thumbnails.lock().unwrap();
         thumbnails.retain(|place, _| self.spots.iter().any(|spot| spot.place == *place));
         let (_, _, (width, height)) = self.cell(0);
-        let (small_width, small_height) = fit(view.dimensions(), (width, height - LABEL));
-        let own = imageops::thumbnail(view, small_width, small_height);
-        for (place, image) in thumbnail
-            .into_iter()
-            .chain([(self.spot().place.clone(), Some(own))])
-        {
+        let room = (width, height - LABEL);
+        // The large view already has this one's pixels.
+        let own = (age(&thumbnails, self.place()) > STALE).then(|| {
+            let (width, height) = fit(view.dimensions(), room);
+            let image = imageops::thumbnail(view, width, height);
+            (self.place().clone(), Some(image))
+        });
+        for (place, image) in thumbnail.into_iter().chain(own) {
             let taken = Instant::now();
             let image = image.or_else(|| thumbnails.remove(&place)?.image);
             thumbnails.insert(place, Thumbnail { taken, image });
         }
+        let empty = RgbImage::from_pixel(room.0, room.1, Rgb([48, 48, 48]));
         for (index, spot) in self.spots.iter().enumerate() {
-            let (x, y, (width, height)) = self.cell(index);
+            let (x, y, _) = self.cell(index);
             let label = caption(&spot.label, (width, LABEL), index == self.active)?;
-            imageops::replace(&mut picture, &label, x.into(), y.into());
-            let empty = || RgbImage::from_pixel(width, height - LABEL, Rgb([48, 48, 48]));
             let image = thumbnails.get(&spot.place).and_then(|t| t.image.as_ref());
-            let (x, y) = (i64::from(x), i64::from(y + LABEL));
-            match image {
-                Some(image) => imageops::replace(&mut picture, image, x, y),
-                None => imageops::replace(&mut picture, &empty(), x, y),
-            }
+            let (x, y) = (i64::from(x), i64::from(y));
+            paste(&mut picture, &label, (x, y));
+            paste(
+                &mut picture,
+                image.unwrap_or(&empty),
+                (x, y + i64::from(LABEL)),
+            );
         }
         VideoFrame::from_rgb_image(picture)
     }
@@ -413,7 +414,8 @@ impl Overview {
         let Some(overview) = current() else {
             return Ok(());
         };
-        let (monitors, clients) = tokio::try_join!(list("monitors"), overview.scope.clients())?;
+        let (monitors, clients) =
+            tokio::try_join!(hyprland::read("monitors"), overview.scope.clients())?;
         let kept = Some(overview.place());
         let found = survey(&monitors, clients.as_ref(), &overview.scope, kept)?;
         display.send_if_modified(|target| {
@@ -451,12 +453,7 @@ impl Overview {
             "movewindow",
             "windowtitle",
         ];
-        let path = crate::environment::get().display.hyprland_events.as_deref();
-        let path = path.context("No Hyprland event socket")?;
-        let events = tokio::net::UnixStream::connect(path)
-            .await
-            .context("Connecting to Hyprland events")?;
-        let mut lines = BufReader::new(events).lines();
+        let mut lines = BufReader::new(hyprland::events().await?).lines();
         let mut changed = true;
         loop {
             tokio::select! {

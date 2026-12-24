@@ -1,5 +1,6 @@
 //! Wayland output selection and the mapping between stream and desktop coordinates.
 use super::{
+    hyprland,
     overview::Overview,
     portal::{PortalCapture, PortalOpenResult},
 };
@@ -11,7 +12,7 @@ use crate::{
     cursor::Cursor,
     ink::View,
     options::{Monitors, Options},
-    process::run,
+    process::{run, run_json},
     protocol::Screen,
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -111,8 +112,7 @@ impl Monitor {
         let monitors = &opts.monitors();
         match compositor {
             Compositor::Hyprland => {
-                let data = run("hyprctl", &["monitors", "-j"]).await?;
-                let outputs = serde_json::from_str(&data)?;
+                let outputs = hyprland::read("monitors").await?;
                 match Overview::open(opts, &outputs).await? {
                     Some(overview) => overview.monitor(),
                     None => Self::hyprland(&outputs, monitors),
@@ -129,8 +129,8 @@ impl Monitor {
                 Self::niri_outputs(&data)
             }
             Compositor::Umbriel => {
-                let data = run("umbriel", &["outputs", "--json"]).await?;
-                Self::umbriel(&serde_json::from_str(&data)?, monitors)
+                let outputs = run_json("umbriel", &["outputs", "--json"]).await?;
+                Self::umbriel(&outputs, monitors)
             }
             Compositor::X11 => bail!("X11 requires a RandR display selection"),
             Compositor::GenericWayland
@@ -391,8 +391,7 @@ impl Monitor {
     }
 
     pub(super) async fn focused_output() -> Result<Value> {
-        let data = run("niri", &["msg", "-j", "focused-output"]).await?;
-        serde_json::from_str(&data).context("Invalid Niri focused output")
+        run_json("niri", &["msg", "-j", "focused-output"]).await
     }
 
     fn niri_outputs(data: &str) -> Result<Self> {
