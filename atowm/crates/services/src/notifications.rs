@@ -80,6 +80,8 @@ pub struct Notice {
     pub lifetime: Lifetime,
     /// Show a preview, but keep it out of the history.
     pub transient: bool,
+    /// Its sender updates it after an action, so an action does not close it.
+    pub resident: bool,
     /// Seconds since the epoch.
     pub time: i64,
     pub unread: bool,
@@ -99,6 +101,7 @@ impl Notice {
             actions: Vec::new(),
             lifetime: Lifetime::Default,
             transient: false,
+            resident: false,
             time: 0,
             unread: true,
         }
@@ -283,17 +286,18 @@ impl Notifications {
         self.history.with(|history| history.iter().filter(|notice| notice.unread).count())
     }
 
-    /// Send the chosen action to the application and close the notification.
+    /// Send the chosen action to the application, and close the notification unless it is resident.
     pub fn activate(&self, id: u32, action: &str, token: Option<&str>) {
-        if let Some(notice) = self.find(id)
-            && let Origin::Client(client) = &notice.origin
-        {
+        let Some(notice) = self.find(id) else { return };
+        if let Origin::Client(client) = &notice.origin {
             if let Some(token) = token {
                 self.signal(client, "ActivationToken", &(id, token).to_variant());
             }
             self.signal(client, "ActionInvoked", &(id, action).to_variant());
         }
-        self.remove(id, Reason::Dismissed);
+        if !notice.resident {
+            self.remove(id, Reason::Dismissed);
+        }
     }
 
     fn closed(&self, notice: &Notice, reason: Reason) {
@@ -326,6 +330,7 @@ fn parse(sender: &str, arguments: &Variant) -> Result<Notice> {
     let (app, replaces, icon, summary, body, actions, hints, timeout) =
         arguments.get::<Notify>().ok_or_else(|| anyhow::anyhow!("Invalid notification"))?;
     let text = |name: &str| hints.get(name).and_then(|value| value.get::<String>());
+    let flag = |name: &str| hints.get(name).and_then(|value| value.get::<bool>()).unwrap_or(false);
     let urgency = match hints.get("urgency").and_then(|value| value.get::<u8>()) {
         Some(0) => Urgency::Low,
         Some(2) => Urgency::Critical,
@@ -344,7 +349,8 @@ fn parse(sender: &str, arguments: &Variant) -> Result<Notice> {
             1.. => Lifetime::Milliseconds(timeout.unsigned_abs()),
             _ => Lifetime::Default,
         },
-        transient: hints.get("transient").and_then(|value| value.get::<bool>()).unwrap_or(false),
+        transient: flag("transient"),
+        resident: flag("resident"),
         ..Notice::new(Origin::Client(sender.to_owned()), clip(&summary, 240), clip(&body, 4000))
     })
 }
@@ -369,6 +375,18 @@ mod tests {
         assert_eq!(titles, ["three", "two"]);
         let notice = feed.find(first).unwrap();
         assert_eq!((notice.actions.len(), notice.lifetime), (1, Lifetime::UntilDismissed));
+    }
+
+    #[test]
+    fn an_action_closes_all_but_resident_notifications() {
+        let feed = Notifications::new(3);
+        let client = || Notice::new(Origin::Client(":1.1".into()), "", "");
+        let usual = feed.post(client());
+        let resident = feed.post(Notice { resident: true, ..client() });
+        for id in [usual, resident] {
+            feed.activate(id, "next", None);
+        }
+        assert!(feed.find(usual).is_none() && feed.find(resident).is_some());
     }
 
     #[test]

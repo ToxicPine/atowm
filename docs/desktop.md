@@ -442,7 +442,7 @@ Previews appear in the order they arrive. When more arrive than `visible` allows
 
 **Super+Esc** or a right-click hides all previews and **Super+I** opens the notification inbox. Search or use **↑ ↓** to select a message. As in the clipboard history, it opens in place.
 
-Press **Enter** to run the default action. **Tab** and **Shift+Tab** cycle through search, the message’s actions, its dismiss button and **Clear All**. The focused action scrolls into view. Press **Enter** to activate it, or use **Delete** to dismiss the selected message. In the search field, **Delete** edits the query when text is selected or follows the cursor.
+Press **Enter** to run the default action. **Tab** and **Shift+Tab** cycle through search, the message’s actions, its dismiss button and **Clear All**. The focused action scrolls into view. Press **Enter** to activate it, or use **Delete** to dismiss the selected message. An action closes its message, unless the app asked to keep it open (`resident`). In the search field, **Delete** edits the query when text is selected or follows the cursor.
 
 The inbox keeps messages in memory until dismissal, withdrawal, eviction or logout. Transient messages skip history. If another service owns desktop notifications, atowm still shows workspace requests and errors. An error from the active dialog appears immediately while other previews stay paused.
 
