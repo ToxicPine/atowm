@@ -86,6 +86,7 @@ settings_table! {
         pub typewriter: Option<bool>,
         pub portal_input: Option<PortalInputMode>,
         pub monitors: Option<Monitors>,
+        pub hidden_workspaces: Option<bool>,
         pub auto_connect: Option<bool>,
         pub play_audio: Option<bool>,
         pub speaker_device: Option<String>,

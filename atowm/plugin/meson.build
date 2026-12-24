@@ -6,6 +6,7 @@ project('atowm-hyprland-plugin', 'cpp',
 test('tree', executable('tree-test', 'src/tree.cpp', 'tests/tree.cpp'))
 
 shared_module('atowm-hyprland',
+  'src/awake.cpp',
   'src/commands.cpp',
   'src/input.cpp',
   'src/launch.cpp',

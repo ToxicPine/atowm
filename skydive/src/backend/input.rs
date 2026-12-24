@@ -7,6 +7,16 @@ use serde_json::Value;
 use std::time::Duration;
 use tokio::time::sleep;
 
+pub(super) fn clicks(cmd: &Value) -> Result<u64> {
+    let count = cmd
+        .get("count")
+        .or_else(|| cmd.get("clicks"))
+        .map_or(Some(1), Value::as_u64)
+        .context("Invalid click count")?;
+    ensure!((1..=3).contains(&count), "Invalid click count");
+    Ok(count)
+}
+
 pub(super) trait InputDevice {
     // A root window may contain gaps or unshared outputs. Never clamp an
     // invalid coordinate into a click on a different X11 monitor.
@@ -45,12 +55,7 @@ pub(super) trait InputDevice {
         match kind {
             "computer.move" => self.move_to(self.pointer_target(cmd)?).await?,
             "computer.click" => {
-                let count = cmd
-                    .get("count")
-                    .or_else(|| cmd.get("clicks"))
-                    .map_or(Some(1), Value::as_u64)
-                    .context("Invalid click count")?;
-                ensure!((1..=3).contains(&count), "Invalid click count");
+                let count = clicks(cmd)?;
                 keys::button(button)?;
                 self.before_click()?;
                 if Self::STRICT_POINTER || cmd.get("x").is_some() || cmd.get("y").is_some() {

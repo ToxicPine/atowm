@@ -1,19 +1,17 @@
 use super::*;
 
 #[test]
-fn hyprctl_dispatch_succeeds_only_on_ok() {
-    assert!(hyprctl_dispatch_succeeded("ok"));
-    assert!(hyprctl_dispatch_succeeded("OK"));
-    assert!(hyprctl_dispatch_succeeded("ok\n"));
-    assert!(!hyprctl_dispatch_succeeded(""));
-    assert!(!hyprctl_dispatch_succeeded("Invalid dispatcher"));
-    assert!(!hyprctl_dispatch_succeeded(
-        "warning: Bad special workspace"
-    ));
-    assert!(!hyprctl_dispatch_succeeded(
+fn hyprland_dispatches_only_on_ok() {
+    assert!(dispatched("ok"));
+    assert!(dispatched("OK"));
+    assert!(dispatched("ok\n"));
+    assert!(!dispatched(""));
+    assert!(!dispatched("Invalid dispatcher"));
+    assert!(!dispatched("warning: Bad special workspace"));
+    assert!(!dispatched(
         "current config provider doesn't support dispatch"
     ));
-    assert!(!hyprctl_dispatch_succeeded(
+    assert!(!dispatched(
         "eval is only supported with the lua config manager"
     ));
 }

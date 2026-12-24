@@ -2,7 +2,7 @@ use anyhow::Result;
 use serde_json::Value;
 
 use crate::backend::{display, keys};
-use crate::{options::Options, process::run};
+use crate::options::Options;
 
 const MAX_BYTES: usize = 16 * 1024;
 
@@ -10,8 +10,7 @@ pub(crate) async fn discover(opts: &Options) -> Result<String> {
     if !opts.share_shortcuts || display::current_compositor() != display::Compositor::Hyprland {
         return Ok(String::new());
     }
-    let data = run("hyprctl", &["-j", "binds"]).await?;
-    Ok(shortcuts(serde_json::from_str(&data)?))
+    Ok(shortcuts(super::hyprland::read("binds").await?))
 }
 
 fn shortcut(bind: &Value) -> Option<(u32, String)> {

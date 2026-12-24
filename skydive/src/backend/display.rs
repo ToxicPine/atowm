@@ -37,8 +37,7 @@ impl Compositor {
 #[derive(Default)]
 struct DisplayEnv<'a> {
     has_swaysock: bool,
-    has_hyprland_sig: bool,
-    has_hyprctl: bool,
+    has_hyprland_socket: bool,
     has_niri_socket: bool,
     has_niri: bool,
     has_umbriel_socket: bool,
@@ -132,8 +131,10 @@ pub(crate) fn display_info() -> DisplayInfo {
     let umbriel_socket = umbriel_socket(env).map(|path| socket_matches(env, &path));
     let compositor = detect_compositor(DisplayEnv {
         has_swaysock: display.sway,
-        has_hyprland_sig: display.hyprland,
-        has_hyprctl: executable("hyprctl").is_some(),
+        has_hyprland_socket: display
+            .hyprland
+            .as_deref()
+            .is_some_and(|dir| dir.join(".socket.sock").exists()),
         has_niri_socket: niri_socket == Some(true),
         has_niri: executable("niri").is_some(),
         has_umbriel_socket: umbriel_socket == Some(true),
@@ -168,7 +169,7 @@ fn detect_compositor(env: DisplayEnv<'_>) -> Compositor {
     };
     if env.has_swaysock {
         Compositor::Sway
-    } else if env.has_hyprland_sig && env.has_hyprctl {
+    } else if env.has_hyprland_socket {
         Compositor::Hyprland
     } else if env.has_wayland_display && env.has_niri_socket && env.has_niri {
         Compositor::Niri

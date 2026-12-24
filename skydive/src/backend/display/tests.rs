@@ -81,8 +81,7 @@ fn compositor_detection_prioritizes_sockets_then_desktops() {
         ..wayland
     };
     let hypr = DisplayEnv {
-        has_hyprland_sig: true,
-        has_hyprctl: true,
+        has_hyprland_socket: true,
         ..niri
     };
     assert_eq!(
@@ -168,14 +167,6 @@ fn compositor_detection_prioritizes_sockets_then_desktops() {
             expected
         );
     }
-    assert_eq!(
-        detect_compositor(DisplayEnv {
-            has_hyprland_sig: true,
-            has_x11_display: true,
-            ..wayland
-        }),
-        Compositor::GenericWayland
-    );
     assert_eq!(
         detect_compositor(DisplayEnv {
             has_x11_display: true,

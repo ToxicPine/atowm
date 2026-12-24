@@ -47,7 +47,7 @@ fn reads_shortcuts_only_when_requested() -> Result<()> {
         assert!(preview.contains("Keep replies brief."));
         assert!(preview.contains("cmd+option+t = Toggle scratchpad"));
         assert!(!preview.contains("private"));
-        assert!(fs::read_to_string("calls")?.ends_with("hyprctl -j binds\n"));
+        assert!(fs::read_to_string("calls")?.ends_with("hyprctl binds -j\n"));
         Ok(())
     })
 }
@@ -779,7 +779,7 @@ fn hyprland_multi_monitor_scopes_virtual_pointer() -> Result<()> {
         assert!(fs::read_to_string("calls")?.contains("hyprctl dispatch movecursor 720 1280\n"));
 
         // Explicit negative-offset monitor (DP-1 -> logical 1920x1080 at (-1920, 0), screen 1280x720)
-        // must bind waterfall-wayland to DP-1 and warp hyprctl into negative x coordinates.
+        // must bind waterfall-wayland to DP-1 and warp the pointer into negative x coordinates.
         fs::write("output", "")?;
         fs::write("packets", "")?;
         fs::write("calls", "")?;
@@ -804,8 +804,8 @@ fn hyprland_multi_monitor_scopes_virtual_pointer() -> Result<()> {
         );
         assert!(fs::read_to_string("calls")?.contains("hyprctl dispatch movecursor -960 540\n"));
 
-        // All displays spans the bounding box (-1920..1440, 0..2560) = 3360x2560 (screen 946x720)
-        // and leaves waterfall-wayland unbound so motion_absolute maps across the full desktop.
+        // All monitors: a view of DP-2 with thumbnails beside it. A click on a thumbnail changes the
+        // view without input, and the next click goes to the same place on DP-1 as above.
         fs::write("output", "")?;
         fs::write("packets", "")?;
         fs::write("calls", "")?;
@@ -815,21 +815,95 @@ fn hyprland_multi_monitor_scopes_virtual_pointer() -> Result<()> {
             options
         };
         let mut all = Backend::open(&all_opts).await?;
-        all.execute(&json!({"type":"computer.click","x":473,"y":360}))
+        assert_eq!((all.screen.width, all.screen.height), (654, 720));
+        let first = all.capture.current_epoch();
+        all.execute(&json!({"type":"computer.click","x":500,"y":80}))
+            .await?;
+        assert_eq!(all.capture.current_epoch(), first.map(|epoch| epoch + 1));
+        assert!(wayland_packets()?.is_empty());
+        all.execute(&json!({"type":"computer.click","x":203,"y":114}))
             .await?;
         all.reset().await?;
-        assert_eq!(fs::read_to_string("output")?, "\n");
         assert_eq!(
             wayland_packets()?,
             [
-                json!({"op":"move","x":473,"y":360,"width":946,"height":720,"transform":"Normal"}),
+                json!({"op":"move","x":203,"y":114,"width":406,"height":228,"transform":"Normal"}),
                 json!({"op":"button","code":272,"down":true}),
                 json!({"op":"button","code":272,"down":false}),
             ]
         );
-        assert!(fs::read_to_string("calls")?.contains("hyprctl dispatch movecursor -240 1280\n"));
+        assert!(fs::read_to_string("output")?.ends_with("--output DP-1\n"));
+        assert!(fs::read_to_string("calls")?.contains("hyprctl dispatch movecursor -960 540\n"));
         Ok(())
     })
+}
+
+#[test]
+fn hidden_workspaces_take_input_without_the_pointer_or_focus() -> Result<()> {
+    isolated(
+        "hidden_workspaces_take_input_without_the_pointer_or_focus",
+        async {
+            wayland_worker()?;
+            fs::write(
+                "monitors",
+                r#"[{"name":"DP-1","focused":true,"width":1280,"height":720,"activeWorkspace":{"id":1,"name":"seen"}}]"#,
+            )?;
+            fs::write(
+                "clients",
+                r#"[{"mapped":true,"class":"a","title":"b","focusHistoryID":0,"workspace":{"id":1,"name":"seen"}},
+                {"mapped":true,"class":"c","title":"d","focusHistoryID":1,"workspace":{"id":2,"name":"work"}}]"#,
+            )?;
+            fs::write(
+                "tree",
+                r#"{"id":1,"name":"work","layout":"splith","rect":{"x":0,"y":0,"width":1280,"height":720},"focus":[8,7],
+                "nodes":[{"id":7,"name":"left","layout":"none","rect":{"x":0,"y":0,"width":640,"height":720},"nodes":[],"floating_nodes":[],"focus":[]},
+                {"id":8,"name":"right","layout":"none","rect":{"x":640,"y":0,"width":640,"height":720},"nodes":[],"floating_nodes":[],"focus":[]}],
+                "floating_nodes":[]}"#,
+            )?;
+            let mut options = linux_options();
+            options.loaded_config.hidden_workspaces = Some(true);
+            let mut desktop = Backend::open(&options).await?;
+            let thumbnail = json!({"type":"computer.click","x":1400,"y":240});
+            desktop.execute(&thumbnail).await?;
+            fs::write("calls", "")?;
+            for command in [
+                json!({"type":"computer.text","text":"a"}),
+                json!({"type":"computer.click","x":100,"y":50,"count":2}),
+                json!({"type":"computer.text","text":"é\n"}),
+                json!({"type":"computer.hotkey","keys":["ctrl","shift","page_up"]}),
+                json!({"type":"computer.scroll","dy":-80}),
+            ] {
+                desktop.execute(&command).await?;
+            }
+            // These would reach the person's own windows.
+            for command in [
+                json!({"type":"computer.hotkey","keys":["cmd","q"]}),
+                json!({"type":"computer.hotkey","name":"space_left"}),
+                json!({"type":"computer.hold","button":"left"}),
+                json!({"type":"computer.drag","from":{"x":100,"y":50},"to":{"x":900,"y":50}}),
+            ] {
+                assert!(desktop.execute(&command).await.is_err(), "{command}");
+            }
+            let calls = fs::read_to_string("calls")?;
+            let input: Vec<_> = calls
+                .lines()
+                .filter(|call| !call.starts_with("hyprctl atowm tree"))
+                .collect();
+            assert_eq!(
+                input,
+                [
+                    "hyprctl atowm input work 8 key U0061",
+                    "hyprctl atowm input work 7 click 100 50 left 2",
+                    "hyprctl atowm input work 7 key U00E9 Return",
+                    "hyprctl atowm input work 7 key Ctrl+Shift+Page_Up",
+                    "hyprctl atowm input work 7 scroll 100 50 down 2",
+                ]
+            );
+            desktop.reset().await?;
+            assert!(!std::path::Path::new("packets").exists());
+            Ok(())
+        },
+    )
 }
 
 #[test]

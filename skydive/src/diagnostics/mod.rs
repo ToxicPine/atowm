@@ -35,7 +35,7 @@ fn display_mode_for(compositor: Compositor, xdg_session_type: Option<&str>, x11:
 fn missing_tool_severity(compositor: Compositor, tool: &str) -> ProbeSeverity {
     match (compositor, tool) {
         (_, "pacat") => ProbeSeverity::Warn,
-        (Compositor::Hyprland, "grim" | "hyprctl") => ProbeSeverity::Warn,
+        (Compositor::Hyprland, "grim") => ProbeSeverity::Warn,
         (Compositor::Sway, "grim") => ProbeSeverity::Warn,
         (Compositor::Niri, "niri") => ProbeSeverity::Warn,
         (Compositor::Umbriel, "grim" | "umbriel") => ProbeSeverity::Warn,
@@ -102,7 +102,7 @@ pub async fn collect(accounts: &auth::Accounts) -> ProbeReport {
             ProbeSeverity::Info,
         ));
         for (key, set) in [
-            ("HYPRLAND_INSTANCE_SIGNATURE", startup.hyprland),
+            ("HYPRLAND_INSTANCE_SIGNATURE", startup.hyprland.is_some()),
             ("SWAYSOCK", startup.sway),
         ] {
             sys_checks.push(ProbeCheck::new(
@@ -235,8 +235,8 @@ pub async fn collect(accounts: &auth::Accounts) -> ProbeReport {
     });
 
     let tools: &[&str] = &[
-        "grim", "hyprctl", "niri", "umbriel", "ydotool", "wtype", "dms", "noctalia", "fuzzel",
-        "pacat", "pactl", "codex",
+        "grim", "niri", "umbriel", "ydotool", "wtype", "dms", "noctalia", "fuzzel", "pacat",
+        "pactl", "codex",
     ];
 
     let mut tool_checks = Vec::with_capacity(tools.len() + 2);

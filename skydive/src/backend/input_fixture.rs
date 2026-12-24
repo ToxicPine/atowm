@@ -27,6 +27,9 @@ pub fn isolated_on(
         } else {
             None
         };
+        if socket == "HYPRLAND_INSTANCE_SIGNATURE" {
+            serve_hyprland()?;
+        }
         return tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?
@@ -65,7 +68,11 @@ case "$*" in
     'monitors -j')
         if test -f monitors; then exec "$CAT" monitors; fi
         echo '[{"focused":true,"name":"DP-1","width":3440,"height":1440}]' ;;
-    '-j binds') echo '[{"key":"T","modmask":72,"description":"Toggle scratchpad","arg":"private"}]' ;;
+    'clients -j') exec "$CAT" clients ;;
+    'atowm renderer') if test -f tree; then echo hardware; else echo "unknown request"; fi ;;
+    'atowm tree '*) exec "$CAT" tree ;;
+    'atowm '*) echo ok ;;
+    'binds -j') echo '[{"key":"T","modmask":72,"description":"Toggle scratchpad","arg":"private"}]' ;;
     'dispatch hl.dsp.'*)
         if test -f lua-dispatch-reply; then exec "$CAT" lua-dispatch-reply; fi
         if test -f lua-dispatch; then echo ok; else echo "Invalid dispatcher"; fi ;;
@@ -99,6 +106,34 @@ esac
         .status()?;
     assert!(child.success());
     assert_eq!(fs::read_to_string(dir.path().join("started"))?, test);
+    Ok(())
+}
+
+// Answer with what the fake hyprctl prints for the same words.
+fn serve_hyprland() -> Result<()> {
+    use std::{
+        io::{Read, Write},
+        os::unix::net::UnixListener,
+    };
+    fs::create_dir_all("hypr/test")?;
+    let listener = UnixListener::bind("hypr/test/.socket.sock")?;
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut request = [0; 4096];
+            let length = stream.read(&mut request).unwrap();
+            let request = std::str::from_utf8(&request[..length]).unwrap();
+            let (flags, words) = request.split_once('/').unwrap();
+            let mut hyprctl = Command::new("./hyprctl");
+            hyprctl.arg(words);
+            if flags == "j" {
+                hyprctl.arg("-j");
+            }
+            let reply = hyprctl.output().unwrap();
+            // A client can give up before the answer.
+            let _ = stream.write_all(&reply.stdout);
+        }
+    });
     Ok(())
 }
 

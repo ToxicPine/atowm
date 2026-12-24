@@ -7,6 +7,7 @@ extern "C" {
 #include <lua.h>
 }
 
+#include "awake.hpp"
 #include "commands.hpp"
 #include "launch.hpp"
 #include "style.hpp"
@@ -105,4 +106,5 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 APICALL EXPORT void PLUGIN_EXIT() {
     atowm::g_listeners.clear();
     atowm::cancelLaunches();
+    atowm::restAll();
 }

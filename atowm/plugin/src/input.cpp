@@ -11,6 +11,8 @@
 #include <hyprland/src/helpers/time/Time.hpp>
 #include <hyprland/src/protocols/core/Seat.hpp>
 
+#include "awake.hpp"
+
 namespace atowm {
 
 namespace {
@@ -138,9 +140,9 @@ Reply pointer(const SP<CWLSeatResource>& seat, const SP<CWLSurfaceResource>& roo
                 return fail("Invalid drag endpoint");
             end = Vector2D(*toX, *toY);
         } else {
-            const auto clicks = coordinate(words[4], 3);
+            const auto clicks = coordinate(words[4], 4);
             if (!clicks || *clicks == 0)
-                return fail("Expected one or two clicks");
+                return fail("Expected one to three clicks");
             count = *clicks;
         }
     }
@@ -211,17 +213,16 @@ Reply input(const PHLWINDOW& window, const Words& gesture) {
         return fail("Window has no seat");
 
     const auto surface = window->wlSurface()->resource();
-    const auto now = Time::steadyNow();
-    const uint32_t time = Time::millis(now);
+    const uint32_t time = Time::millis(Time::steadyNow());
     const Serials serials(seat);
     Reply result = fail("Expected key, click, drag or scroll");
     if (gesture.size() >= 2 && gesture[0] == "key")
         result = keys(seat, surface, time, Words(gesture.begin() + 1, gesture.end()));
     else if (!gesture.empty() && (gesture[0] == "click" || gesture[0] == "drag" || gesture[0] == "scroll"))
         result = pointer(seat, surface, time, gesture);
-    // A hidden window gets no frames otherwise, and would not draw what the gesture changed.
+    // Let the next capture show what the gesture changed.
     if (result)
-        surface->frame(now);
+        wake(window);
     return result;
 }
 

@@ -196,7 +196,7 @@ A drag presses at the first point, moves in a straight line and releases at the 
 
 Right-click works for actions handled inside the window. Separate popup surfaces can’t be targeted, and the compositor dismisses popup grabs requested with background input serials. Use the foreground for context menus.
 
-Capture uses `grim -T` and writes PNG to stdout. Check the image scale on HiDPI displays. Hidden apps can throttle rendering or ignore input when inactive.
+Capture uses `grim -T` and writes PNG to stdout. Check the image scale on HiDPI displays. A window that no monitor shows draws its latest contents first, which takes 0.2 seconds. Some apps ignore input when inactive.
 
 Each input command targets one client. The compositor rejects input while locked or when any window on that Wayland connection has keyboard or pointer focus. It never switches focus or moves the cursor. Use separate app instances when sharing a process would put the user and the agent on the same connection.
 

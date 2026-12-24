@@ -75,6 +75,11 @@ pub async fn run(program: &str, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8(bytes)?.trim().to_owned())
 }
 
+pub async fn run_json(program: &str, args: &[&str]) -> Result<serde_json::Value> {
+    let data = run(program, args).await?;
+    serde_json::from_str(&data).with_context(|| format!("Invalid {program} reply"))
+}
+
 pub struct Worker {
     pub child: Child,
     pub writer: Option<ChildStdin>,

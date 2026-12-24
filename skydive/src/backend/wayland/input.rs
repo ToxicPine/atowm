@@ -7,8 +7,14 @@ use tokio::{
     sync::watch,
     time::{Instant, sleep, timeout},
 };
+use tokio_util::task::AbortOnDropHandle;
 
-use super::{portal::PortalInput, route::Route};
+use super::{
+    hyprland,
+    overview::{Overview, Place},
+    portal::PortalInput,
+    route::Route,
+};
 use crate::backend::{
     capture::{Capture, Source},
     display::Compositor,
@@ -20,10 +26,12 @@ use crate::{
     cursor::Cursor,
     failure::with_cleanup,
     options::{executable, ydotool_socket},
-    process::{Worker, command, output, run},
+    process::{Worker, command, output, run, run_json},
 };
 
-fn hyprctl_dispatch_succeeded(output: &str) -> bool {
+mod background;
+
+fn dispatched(output: &str) -> bool {
     output.trim().eq_ignore_ascii_case("ok")
 }
 
@@ -123,6 +131,10 @@ pub(crate) struct WaylandInput {
     held_keys: BTreeSet<u32>,
     pub(in crate::backend) modifiers: Vec<String>,
     pending_keys: Vec<u32>,
+    /// The window in a hidden workspace that was clicked last.
+    typing: Option<u64>,
+    /// Keeps the overview up to date.
+    layout: Option<AbortOnDropHandle<()>>,
 }
 
 impl WaylandInput {
@@ -179,8 +191,18 @@ impl WaylandInput {
             held_keys: BTreeSet::new(),
             modifiers: vec![],
             pending_keys: vec![],
+            typing: None,
+            layout: None,
         };
         (linux, Capture::new(Source::Wayland(receive)))
+    }
+
+    pub(super) fn monitor(&self) -> &Arc<Monitor> {
+        &self.monitor
+    }
+
+    pub(super) fn display(&self) -> watch::Receiver<Option<DisplayTarget>> {
+        self.capture.subscribe()
     }
 
     fn requires_virtual_input(&self) -> bool {
@@ -189,6 +211,14 @@ impl WaylandInput {
 
     pub(super) async fn prepare(&mut self) -> Result<()> {
         self.check_input()?;
+        if self.monitor.overview.is_some() {
+            let display = self.capture.clone();
+            self.layout = Some(AbortOnDropHandle::new(tokio::spawn(async move {
+                if let Err(error) = Overview::follow(display).await {
+                    crate::failure::report("following the desktop layout", None, &error);
+                }
+            })));
+        }
         match self.route {
             Route::Portal => Ok(()),
             Route::VirtualDevices => self.start_devices().await,
@@ -392,28 +422,26 @@ impl WaylandInput {
         true
     }
 
-    async fn dispatch(&mut self, expression: &str, legacy: &[&str]) -> Result<()> {
+    async fn dispatch(&mut self, expression: &str, legacy: &str) -> Result<()> {
         let mut lua_error = None;
         if !self.legacy_dispatch {
-            // hyprctl prints "Invalid dispatcher" (or a Lua error) and still
-            // exits 0. Treat only "ok" as success so hyprlang configs fall back
+            // Hyprland answers "Invalid dispatcher" (or a Lua error) if it
+            // fails. Treat only "ok" as success so hyprlang configs fall back
             // to the legacy dispatcher while Lua configs stay on `hl.dsp.*`.
-            match run("hyprctl", &["dispatch", expression]).await {
-                Ok(out) if hyprctl_dispatch_succeeded(&out) => return Ok(()),
+            match hyprland::request(&format!("dispatch {expression}")).await {
+                Ok(out) if dispatched(&out) => return Ok(()),
                 Ok(out) if !out.is_empty() && !out.eq_ignore_ascii_case("invalid dispatcher") => {
                     lua_error = Some(out);
                 }
                 _ => {}
             }
         }
-        let mut args = vec!["dispatch"];
-        args.extend_from_slice(legacy);
-        let out = run("hyprctl", &args).await?;
-        if !(hyprctl_dispatch_succeeded(&out) || out.is_empty()) {
+        let out = hyprland::request(&format!("dispatch {legacy}")).await?;
+        if !(dispatched(&out) || out.is_empty()) {
             if let Some(err) = lua_error {
-                bail!("hyprctl dispatch {expression} failed: {err}");
+                bail!("Hyprland failed to dispatch {expression}: {err}");
             }
-            bail!("hyprctl {} failed: {out}", args.join(" "));
+            bail!("Hyprland failed to dispatch {legacy}: {out}");
         }
         self.legacy_dispatch = true;
         Ok(())
@@ -616,11 +644,16 @@ impl WaylandInput {
     pub async fn execute(&mut self, kind: &str, cmd: &Value) -> Result<()> {
         self.check_input()?;
         ensure!(self.capture.borrow().is_some(), "Niri display unavailable");
+        self.follow_view().await?;
         // Recover before constructing any payload from the previous modifier state.
         if self.dirty() {
             self.stop_devices().await?;
         }
-        let Err(error) = self.action(kind, cmd).await else {
+        let result = match &self.monitor.overview {
+            Some(overview) => self.overview_action(overview.clone(), kind, cmd).await,
+            None => self.action(kind, cmd).await,
+        };
+        let Err(error) = result else {
             return Ok(());
         };
         let error = if error.is::<ashpd::Error>()
@@ -640,6 +673,66 @@ impl WaylandInput {
             self.release_pending_keys().await,
             "Releasing pending Wayland keys",
         )
+    }
+
+    /// Take on the view that the last picture showed.
+    async fn follow_view(&mut self) -> Result<()> {
+        let shown = self.capture.borrow().as_ref().map(|t| t.monitor.clone());
+        let Some(shown) = shown.filter(|shown| !Arc::ptr_eq(shown, &self.monitor)) else {
+            return Ok(());
+        };
+        let place = |monitor: &Monitor| monitor.overview.as_ref().map(|o| o.place().clone());
+        let result = if place(&shown) == place(&self.monitor) {
+            Ok(())
+        } else {
+            // The helper sends input to the output that it was started for.
+            let released = self.release_held_inputs().await;
+            self.modifiers.clear();
+            self.typing = None;
+            let stopped = self.stop_devices().await;
+            with_cleanup(released, stopped, "Stopping Wayland input")
+        };
+        self.monitor = shown;
+        result
+    }
+
+    async fn overview_action(&mut self, overview: Overview, kind: &str, cmd: &Value) -> Result<()> {
+        let pointing = matches!(kind, "computer.click" | "computer.move" | "computer.drag");
+        if pointing {
+            let from = cmd.get("from").unwrap_or(cmd);
+            let cursor = self.cursor.resolve(from, self.monitor.screen, false)?;
+            if let Some(place) = overview.thumbnail(cursor)? {
+                self.cursor = cursor;
+                return match kind {
+                    "computer.click" => self.show(&place),
+                    "computer.move" => Ok(()),
+                    _ => bail!("Thumbnails can only be clicked"),
+                };
+            }
+        }
+        match overview.workspace() {
+            Some(name) => self.background(name, kind, cmd).await,
+            None => self.action(kind, cmd).await,
+        }
+    }
+
+    /// Change the large view. Commands have to wait for a picture of it.
+    fn show(&mut self, place: &Place) -> Result<()> {
+        let mut result = Ok(());
+        self.capture.send_if_modified(|target| {
+            let Some(target) = target else { return false };
+            let overview = target.monitor.overview.as_ref();
+            let next = overview
+                .filter(|overview| overview.place() != place)
+                .and_then(|overview| overview.showing(place));
+            let Some(next) = next else { return false };
+            result = next.monitor().map(|monitor| {
+                target.epoch += 1;
+                target.monitor = Arc::new(monitor);
+            });
+            result.is_ok()
+        });
+        result
     }
 
     async fn release_held_inputs(&mut self) -> Result<()> {
@@ -713,7 +806,7 @@ impl WaylandInput {
 impl InputDevice for WaylandInput {
     const STRICT_POINTER: bool = false;
     fn screen(&self) -> crate::protocol::Screen {
-        self.monitor.screen
+        self.monitor.area()
     }
     fn modifiers(&self) -> &[String] {
         &self.modifiers
@@ -749,7 +842,7 @@ impl InputDevice for WaylandInput {
         Ok(())
     }
     fn pointer_target(&self, cmd: &Value) -> Result<Cursor> {
-        self.cursor.resolve(cmd, self.monitor.screen, false)
+        self.cursor.resolve(cmd, self.monitor.area(), false)
     }
 
     async fn ensure_output_cursor(&mut self) -> Result<()> {
@@ -762,26 +855,25 @@ impl InputDevice for WaylandInput {
     async fn move_to(&mut self, cursor: Cursor) -> Result<()> {
         let Cursor { x, y } = cursor;
         let (sx, sy) = self.monitor.position(cursor);
+        let screen = self.monitor.area();
         if self.requires_virtual_input() {
-            let screen = self.monitor.screen;
             self.send_device_input(json!({
                 "op":"move", "x":x, "y":y, "width":screen.width, "height":screen.height,
                 "transform":self.monitor.transform,
             }))
             .await?;
         } else if self.hyprland() {
-            // hyprctl warps the seat cursor in layout coordinates. Button
+            // Hyprland warps the seat cursor in layout coordinates. Button
             // events go through zwlr_virtual_pointer; Hyprland delivers those
-            // at that device's last motion, not at the hyprctl position, so
+            // at that device's last motion, not at the warped position, so
             // the virtual pointer has to move too (hyprwm/Hyprland#4167).
             let virtual_ok = self.use_virtual_input().await;
             self.dispatch(
                 &format!("hl.dsp.cursor.move({{x={sx},y={sy}}})"),
-                &["movecursor", &sx.to_string(), &sy.to_string()],
+                &format!("movecursor {sx} {sy}"),
             )
             .await?;
             if virtual_ok {
-                let screen = self.monitor.screen;
                 self.send_device_input(json!({
                     "op":"move", "x":x, "y":y,
                     "width":screen.width, "height":screen.height,
@@ -790,7 +882,6 @@ impl InputDevice for WaylandInput {
                 .await?;
             }
         } else if self.portal_scoped() {
-            let screen = self.monitor.screen;
             self.portal_input()?.move_to(cursor, screen).await?;
         } else {
             self.ydotool(&[
@@ -1019,7 +1110,7 @@ impl InputDevice for WaylandInput {
                 "show_desktop" if self.hyprland() => {
                     self.dispatch(
                         "hl.dsp.workspace.toggle_special()",
-                        &["togglespecialworkspace"],
+                        "togglespecialworkspace",
                     )
                     .await
                 }
@@ -1041,7 +1132,7 @@ impl InputDevice for WaylandInput {
                     let target = if key == "space_left" { "e-1" } else { "e+1" };
                     self.dispatch(
                         &format!("hl.dsp.focus({{workspace=\"{target}\"}})"),
-                        &["workspace", target],
+                        &format!("workspace {target}"),
                     )
                     .await
                 }
@@ -1125,19 +1216,18 @@ impl InputDevice for WaylandInput {
             return description;
         }
         let (window, class) = match self.monitor.compositor {
-            Compositor::Hyprland => (run("hyprctl", &["activewindow", "-j"]).await, "class"),
+            Compositor::Hyprland => (hyprland::read("activewindow").await, "class"),
             Compositor::Niri => (
-                run("niri", &["msg", "-j", "focused-window"]).await,
+                run_json("niri", &["msg", "-j", "focused-window"]).await,
                 "app_id",
             ),
             Compositor::Umbriel => (
-                run("umbriel", &["focused-window", "--json"]).await,
+                run_json("umbriel", &["focused-window", "--json"]).await,
                 "app_id",
             ),
             _ => return description,
         };
-        if let Ok(data) = window
-            && let Ok(win) = serde_json::from_str::<Value>(&data)
+        if let Ok(win) = window
             && win.is_object()
         {
             description.push_str(&format!(

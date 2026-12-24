@@ -312,7 +312,26 @@ Enable the optional [Waterfall integration](../skydive/README.md) alongside `pro
 programs.atowm.waterfall.enable = true;
 ```
 
-The session starts one background provider. Press **Super+Shift+,** or run `waterfall-preferences` to choose an account, microphone and display. Sharing is off by default. Starting a session lets Skydive see and control the desktop. The start command can grant access immediately, without a portal dialog.
+The session starts one background provider. Press **Super+Shift+,** or run `waterfall-preferences` to choose an account, microphone and monitor. Sharing is off by default. Starting a session lets Skydive see and control the desktop. The start command can grant access immediately, without a portal dialog.
+
+### Monitors and workspaces
+
+Skydive sees one monitor in full, with a thumbnail of each other monitor beside it. It starts on the monitor you are using and opens another by clicking its thumbnail. Looking at another monitor leaves your pointer where it is. Working there moves it. To share a single monitor, set **General → Monitor** to `focused` or to an output name.
+
+Turn on **General → Share Hidden Workspaces** to add a thumbnail for each workspace that no monitor shows. Skydive can then work in one of them while you use another. Your pointer, focus and screen stay as they are, so follow along by switching to the workspace. Input to an app fails while you are in that same app.
+
+In a hidden workspace, Skydive can click, drag, scroll and type in windows and choose tabs. It can’t open menus or the app launcher, use **Super** shortcuts, hold a button or draw. Typed characters must be on your keyboard layout. Replies appear on the monitor that Skydive last looked at.
+
+`programs.atowm.waterfall.settings` sets defaults for everyone on the computer, with the names from Waterfall’s `config.toml`. Changes in Preferences take effect when you reconnect.
+
+```nix
+programs.atowm.waterfall.settings = {
+  monitors = "all";
+  hidden_workspaces = true;
+};
+```
+
+### Start and stop
 
 Click **Login** for browser or device-code sign-in, **Idle** or **Listening** to start sharing, and **Skydiving** to stop. The button is disabled while connecting or stopping.
 
