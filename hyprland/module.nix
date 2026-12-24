@@ -37,7 +37,11 @@ let
     runtimeInputs = [ hyprland pkgs.systemd ];
     text = ''
       # A session that crashed can leave its target active, and its services with it.
-      stop() { systemctl --user stop ${target}; }
+      # Services that start in every session use the instance to tell which one this is.
+      stop() {
+        systemctl --user stop ${target}
+        systemctl --user unset-environment HYPRLAND_INSTANCE_SIGNATURE
+      }
       stop
       trap stop EXIT
       export XCURSOR_THEME="''${XCURSOR_THEME:-Adwaita}" XCURSOR_SIZE="''${XCURSOR_SIZE:-24}"

@@ -1,4 +1,5 @@
-//! Cameras in PipeWire: whether applications can use them, and whether one does.
+//! Cameras in PipeWire: whether applications can use them, and whether one does. The desktop portal
+//! shares the screen in the same way, so this reports that too.
 
 use crate::{
     Reading, State,
@@ -29,6 +30,8 @@ pub struct Camera {
     pub enabled: State<Reading<bool>>,
     /// Whether an application uses one now.
     pub live: State<Reading<bool>>,
+    /// Whether an application receives the screen through the desktop portal.
+    pub screen: State<bool>,
 }
 
 /// systemd checks this file whenever the service would start on its own.
@@ -41,10 +44,11 @@ impl Camera {
         let this = Self::default();
         let enabled = this.enabled.clone();
         bus::follow(SYSTEMD, read, move |reading| enabled.set(reading));
-        let live = this.live.clone();
+        let (live, screen) = (this.live.clone(), this.screen.clone());
         glib::spawn_future_local(async move {
             loop {
-                let ended = watch(&live).await.err();
+                let ended = watch(&live, &screen).await.err();
+                screen.set(false);
                 live.set(Reading::Failed(ended.map_or_else(String::new, |error| format!("{error:#}"))));
                 glib::timeout_future(RETRY).await;
             }
@@ -96,7 +100,7 @@ pub(crate) const USES: &[&[bus::Use]] =
     &[<Unit as bus::Interface>::USES, &[SUBSCRIBE.uses(), START.uses(), STOP.uses()]];
 
 /// Follow PipeWire until its connection ends.
-async fn watch(live: &State<Reading<bool>>) -> Result<()> {
+async fn watch(live: &State<Reading<bool>>, screen: &State<bool>) -> Result<()> {
     let flags = gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE;
     let child = process::spawn(&process::launcher(flags), &["pw-dump", "--monitor", "--no-colors"])?;
     let output = gio::DataInputStream::new(&child.0.stdout_pipe().context("no output")?);
@@ -109,32 +113,48 @@ async fn watch(live: &State<Reading<bool>>) -> Result<()> {
             for object in serde_json::from_str::<Vec<Value>>(&batch)? {
                 apply(&mut nodes, &object);
             }
-            live.set(Reading::Ready(nodes.values().any(|used| *used)));
+            live.set(Reading::Ready(used(&nodes, Source::Camera)));
+            screen.set(used(&nodes, Source::Screen));
             batch.clear();
         }
     }
     Ok(())
 }
 
-fn apply(nodes: &mut HashMap<u64, bool>, object: &Value) {
+#[derive(Clone, Copy, PartialEq)]
+enum Source {
+    Camera,
+    Screen,
+}
+
+fn used(nodes: &HashMap<u64, Source>, source: Source) -> bool {
+    nodes.values().any(|used| *used == source)
+}
+
+/// Keep the sources that run.
+fn apply(nodes: &mut HashMap<u64, Source>, object: &Value) {
     let Some(id) = object["id"].as_u64() else { return };
     let info = &object["info"];
-    if info.is_null() {
+    if info["state"] != "running" {
         nodes.remove(&id);
-    } else if object["type"] == "PipeWire:Interface:Node" && is_camera(&info["props"]) {
-        nodes.insert(id, info["state"] == "running");
+    } else if object["type"] == "PipeWire:Interface:Node"
+        && let Some(source) = source(&info["props"])
+    {
+        nodes.insert(id, source);
     }
 }
 
-/// The desktop portal publishes a shared screen as a video source too.
-fn is_camera(properties: &Value) -> bool {
+fn source(properties: &Value) -> Option<Source> {
     let text = |name: &str| properties[name].as_str().unwrap_or_default();
     let portal = |name: &str| {
         ["xdpw-stream-", "xdph-", "xdg-desktop-portal"].iter().any(|start| text(name).starts_with(start))
     };
-    matches!(text("media.class"), "Video/Source" | "Video/Source/Virtual")
-        && !matches!(text("media.role"), "Screen" | "ScreenCast")
-        && !["media.name", "node.name", "application.name"].into_iter().any(portal)
+    if !matches!(text("media.class"), "Video/Source" | "Video/Source/Virtual") {
+        return None;
+    }
+    let screen = matches!(text("media.role"), "Screen" | "ScreenCast")
+        || ["media.name", "node.name", "application.name"].into_iter().any(portal);
+    Some(if screen { Source::Screen } else { Source::Camera })
 }
 
 #[cfg(test)]
@@ -143,7 +163,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn only_a_running_camera_counts() {
+    fn only_a_running_source_counts() {
         let node = |id: u64, state: &str, name: &str| {
             json!({"id": id, "type": "PipeWire:Interface:Node", "info": {"state": state,
                 "props": {"media.class": "Video/Source", "node.name": name}}})
@@ -151,11 +171,12 @@ mod tests {
         let mut nodes = HashMap::new();
         let mut live = |object: &Value| {
             apply(&mut nodes, object);
-            nodes.values().any(|used| *used)
+            (used(&nodes, Source::Camera), used(&nodes, Source::Screen))
         };
-        assert!(!live(&node(4, "running", "xdg-desktop-portal-hyprland")));
-        assert!(!live(&node(5, "suspended", "v4l2_input.usb")));
-        assert!(live(&node(5, "running", "v4l2_input.usb")));
-        assert!(!live(&json!({"id": 5, "info": null})));
+        assert_eq!(live(&node(4, "running", "xdg-desktop-portal-hyprland")), (false, true));
+        assert_eq!(live(&node(5, "suspended", "v4l2_input.usb")), (false, true));
+        assert_eq!(live(&node(5, "running", "v4l2_input.usb")), (true, true));
+        assert_eq!(live(&node(4, "idle", "xdg-desktop-portal-hyprland")), (true, false));
+        assert_eq!(live(&json!({"id": 5, "info": null})), (false, false));
     }
 }

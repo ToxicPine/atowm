@@ -201,6 +201,8 @@ impl SimpleComponent for App {
             let input = input.clone();
             subscriptions.push(shell.waterfall.status.subscribe(move |_| input.emit(Msg::PromptKey)));
         }
+        let screencast = shell.screencast.clone();
+        subscriptions.push(shell.camera.screen.subscribe(move |on| screencast.share(*on)));
         let reports = shell.clone();
         subscriptions.push(shell.sound.refusals.subscribe(move |reason| {
             reports.send(Msg::Problem(tr!("Cannot change the sound"), reason.to_owned()));
@@ -225,7 +227,7 @@ impl SimpleComponent for App {
                 camera: shell.camera.live.clone(),
                 link: shell.network.link.clone(),
                 notifications: shell.notifications.clone(),
-                screen: shell.screencast.clone(),
+                screen: shell.screencast.live.clone(),
                 sound: shell.sound.state.clone(),
                 waterfall: shell.waterfall.status.clone(),
             },
@@ -366,10 +368,14 @@ impl App {
     fn compositor(&mut self, event: Event) {
         match event {
             Event::Shortcut(action) => return self.shell.send(Msg::Shortcut(action)),
-            Event::Screencast(active) => return self.shell.screencast.set(active),
+            Event::Screencast(true) => return self.shell.screencast.started(),
+            Event::Screencast(false) => return self.shell.screencast.ended(),
             Event::Launched { launch, window } => return self.session.launched(launch, window),
             Event::Connected | Event::ConfigReloaded => {
                 self.style();
+                if event == Event::Connected {
+                    self.shell.screencast.reset();
+                }
                 if event == Event::ConfigReloaded {
                     self.prompt_key.forget();
                 }

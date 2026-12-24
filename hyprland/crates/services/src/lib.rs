@@ -17,6 +17,7 @@ pub mod notifications;
 pub mod power;
 pub mod process;
 pub mod remote;
+pub mod screencast;
 pub mod session;
 pub mod ssh;
 mod state;

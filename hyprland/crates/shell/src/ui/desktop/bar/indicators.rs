@@ -65,7 +65,7 @@ pub fn lamps(shell: &Shell) -> (gtk::Box, Vec<Subscription>) {
         let shell = shell.clone();
         Rc::new(move || {
             let sharing = shell.waterfall.status.with(|status| status.phase == Phase::Sharing);
-            let active = sharing || shell.screencast.get();
+            let active = sharing || shell.screencast.live.get();
             set_class(&screen, "live", active);
             let text = match active {
                 _ if sharing => tr!("Skydive sees the screen"),
@@ -77,8 +77,10 @@ pub fn lamps(shell: &Shell) -> (gtk::Box, Vec<Subscription>) {
         })
     };
     let shared = Rc::clone(&show);
-    let casts =
-        [shell.screencast.subscribe(move |_| show()), shell.waterfall.status.subscribe(move |_| shared())];
+    let casts = [
+        shell.screencast.live.subscribe(move |_| show()),
+        shell.waterfall.status.subscribe(move |_| shared()),
+    ];
     let themed = shell.clone();
     let sound = shell.sound.state.subscribe(move |reading: &Reading<Audio>| {
         let state = reading

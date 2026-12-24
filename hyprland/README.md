@@ -24,6 +24,7 @@ The [desktop guide](../docs/desktop.md), [remote workspaces](../docs/remote.md) 
 - Kitty keeps the [atowm terminal theme](../docs/desktop.md#kitty-and-nushell) in both. Set `programs.atowm.kitty.enable = false;` for Kitty’s own colours.
 - The [clipboard history](../docs/desktop.md#clipboard-history) has no pins. A switch in its title bar pauses it.
 - In the clipboard history and the inbox, pointing at an entry or scrolling to it opens it, as **↑ ↓** do. A click on the open entry copies the clip or runs the message’s default action.
+- The [screen capture light](../docs/desktop.md) follows Hyprland as well as PipeWire, so it notices any program. Hyprland has to report a capture for a second, so screenshots don’t light it. It reports none while the screen is still, when only sharing through the desktop portal keeps the light on.
 - **Log Out**, **Restart** and **Power Off** ask before they do anything.
 - New Workspace and Take Action have no summary. Take Action shows where Codex will run in the **Target** row. If it can’t work that out, press **Start** to see why.
 - A notification names its sender beside the sender’s icon. `prophecy` leaves the icon out, as Sway does.
