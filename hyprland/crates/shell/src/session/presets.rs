@@ -63,7 +63,7 @@ impl Session {
 
     fn open_entry(&mut self, id: u64, anchor: Option<(u64, Side)>) {
         let Some(preset) = self.presets.get(&id) else { return };
-        let (at, entry) = (preset.at, preset.entries[preset.at - 1].clone());
+        let entry = preset.entries[preset.at - 1].clone();
         let job = self
             .catalogue
             .task(&preset.task)
@@ -78,10 +78,6 @@ impl Session {
                 }
                 self.launch(job);
             }
-            Err(error) if at == 1 => {
-                self.presets.remove(&id);
-                self.problem(tr!("Cannot open the application"), &error);
-            }
             Err(error) => self.preset_failed(id, &error),
         }
     }
@@ -93,10 +89,11 @@ impl Session {
         let task = self.catalogue.task(&preset.task);
         if let (Some(size), Some(task)) = (size, task) {
             let resized = self.commands.layout(format!("edit {} {window} resize {size}", task.workspace()));
-            let (shell, title) = (self.shell.clone(), arrange_title(preset.at, &task.title));
+            let title = tr!("Cannot resize window {n} in “{title}”", n = preset.at, title = task.title);
+            let shell = self.shell.clone();
             glib::spawn_future_local(async move {
                 if let Err(error) = resized.await {
-                    shell.send(crate::app::Msg::Problem(title, error.to_string()));
+                    shell.report(title, &error);
                 }
             });
         }
@@ -112,7 +109,8 @@ impl Session {
             return;
         }
         if let Some(task) = self.catalogue.task(&task) {
-            self.problem(arrange_title(preset.at, &task.title), error);
+            let title = tr!("Cannot open window {n} in “{title}”", n = preset.at, title = task.title);
+            self.shell.report(title, error);
         }
         if first {
             self.presets.remove(&id);
@@ -134,8 +132,4 @@ impl Session {
         }
         self.presets.remove(&id);
     }
-}
-
-fn arrange_title(position: usize, workspace: &str) -> String {
-    tr!("Cannot open window {n} in “{title}”", n = position, title = workspace)
 }

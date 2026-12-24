@@ -19,11 +19,13 @@ pub struct Branches {
     changed: Rc<dyn Fn()>,
 }
 
-/// A linked worktree has a `.git` file that names its Git folder.
+/// The HEAD of the linked worktree around a folder. Its `.git` is a file that names its Git folder.
+/// So is a submodule's, but only a worktree shares the rest of its repository.
 fn head(folder: &Path) -> Option<PathBuf> {
-    let link = std::fs::read_to_string(folder.join(".git")).ok()?;
-    let target = Path::new(link.trim().strip_prefix("gitdir: ")?).to_owned();
-    Some(folder.join(target).join("HEAD"))
+    let root = folder.ancestors().find(|folder| folder.join(".git").exists())?;
+    let link = std::fs::read_to_string(root.join(".git")).ok()?;
+    let own = root.join(link.trim().strip_prefix("gitdir: ")?);
+    own.join("commondir").exists().then(|| own.join("HEAD"))
 }
 
 fn read(head: &Path) -> Option<String> {

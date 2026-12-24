@@ -8,19 +8,21 @@ use std::rc::Rc;
 
 const REMOTE_BACKEND: &str = "X-Atowm-RemoteBackend";
 
-#[derive(Clone, Debug)]
+#[derive(Debug, PartialEq)]
 pub struct App {
+    /// The name of its desktop entry.
+    pub id: String,
     pub name: String,
     pub description: String,
-    pub icon: Option<gio::Icon>,
-    info: DesktopAppInfo,
+    /// As GIO writes icons down.
+    icon: Option<String>,
+    /// Nothing if its desktop entry makes no sense.
+    pub command: Option<Vec<String>>,
+    /// The folder that its desktop entry asks for.
+    pub folder: Option<String>,
+    /// It opens its interface here, but works on the server of an SSH workspace.
+    pub works_remotely: bool,
     haystack: String,
-}
-
-impl PartialEq for App {
-    fn eq(&self, other: &Self) -> bool {
-        self.info.equal(&other.info) && self.name == other.name
-    }
 }
 
 #[derive(Clone)]
@@ -34,7 +36,7 @@ fn read() -> Vec<Rc<App>> {
         .into_iter()
         .filter(|info| info.should_show())
         .filter_map(|info| info.downcast::<DesktopAppInfo>().ok())
-        .map(|info| Rc::new(app(info)))
+        .map(|info| Rc::new(app(&info)))
         .collect();
     apps.sort_by_cached_key(|app| glib::casefold(&app.name));
     apps
@@ -53,6 +55,12 @@ impl Apps {
         let changed = list.clone();
         monitor.connect_changed(move |_| changed.set(read()));
         Self { list, _monitor: monitor }
+    }
+
+    /// The application that a notification comes from, by its desktop entry or else its name.
+    pub fn sender(&self, id: &str, name: &str) -> Option<gio::Icon> {
+        let named = || self.list.with(|list| list.iter().find(|app| app.name == name)?.icon());
+        self.icon(id).or_else(named)
     }
 
     /// The icon for the ID that a window gives itself. It usually names a desktop entry.
@@ -84,16 +92,33 @@ pub fn rank(name: &str, haystack: &str, query: &str) -> Option<u8> {
 /// The command of an installed application, shown in menus or not.
 pub fn command(desktop: &str) -> Result<Vec<String>> {
     let info = DesktopAppInfo::new(desktop).context("no such desktop entry")?;
-    app(info).command().context("its desktop entry has no command")
+    app(&info).command.context("its desktop entry has no command")
 }
 
-fn app(info: DesktopAppInfo) -> App {
+fn app(info: &DesktopAppInfo) -> App {
     let name = info.display_name().to_string();
     let generic = info.generic_name().map(String::from).unwrap_or_default();
     let description = info.description().map_or_else(|| generic.clone(), String::from);
     let keywords = info.keywords().join(" ");
-    let haystack = format!("{name} {generic} {keywords} {description}").to_lowercase();
-    App { icon: info.icon(), name, description, haystack, info }
+    App {
+        id: info.id().map(String::from).unwrap_or_default(),
+        icon: info.icon().and_then(|icon| IconExt::to_string(&icon)).map(String::from),
+        command: run(info, &name),
+        folder: info.string("Path").map(String::from).filter(|path| !path.is_empty()),
+        works_remotely: info.has_key(REMOTE_BACKEND) && info.boolean(REMOTE_BACKEND),
+        haystack: format!("{name} {generic} {keywords} {description}").to_lowercase(),
+        name,
+        description,
+    }
+}
+
+fn run(info: &DesktopAppInfo, name: &str) -> Option<Vec<String>> {
+    let arguments = glib::shell_parse_argv(info.commandline()?).ok()?;
+    let mut command = expand(arguments.iter().map(|text| text.to_string_lossy().into_owned()), name);
+    if info.boolean("Terminal") {
+        command.splice(0..0, [atowm_core::model::TERMINAL.into(), "--".into()]);
+    }
+    (!command.is_empty()).then_some(command)
 }
 
 impl App {
@@ -101,26 +126,8 @@ impl App {
         rank(&self.name, &self.haystack, query)
     }
 
-    /// Whether it opens its interface here but works on the server of an SSH workspace.
-    pub fn works_remotely(&self) -> bool {
-        self.info.has_key(REMOTE_BACKEND) && self.info.boolean(REMOTE_BACKEND)
-    }
-
-    /// The folder that its desktop entry asks for.
-    pub fn folder(&self) -> Option<String> {
-        let path = self.info.string("Path").map(String::from);
-        path.filter(|path| !path.is_empty())
-    }
-
-    pub fn command(&self) -> Option<Vec<String>> {
-        let line = self.info.commandline()?;
-        let arguments = glib::shell_parse_argv(line).ok()?;
-        let name = self.name.clone();
-        let mut command = expand(arguments.iter().map(|text| text.to_string_lossy().into_owned()), &name);
-        if self.info.boolean("Terminal") {
-            command.splice(0..0, [atowm_core::model::TERMINAL.into(), "--".into()]);
-        }
-        (!command.is_empty()).then_some(command)
+    pub fn icon(&self) -> Option<gio::Icon> {
+        gio::Icon::for_string(self.icon.as_ref()?).ok()
     }
 }
 

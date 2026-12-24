@@ -8,13 +8,6 @@ use atowm_core::{
     target::{RemoteSession, Target},
 };
 use atowm_i18n::tr;
-use std::{fs, io::Read};
-
-fn new_session() -> Result<String> {
-    let mut bytes = [0; 16];
-    fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
-    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
-}
 
 impl Session {
     /// The command that starts an application on the workspace's server and shows it here.
@@ -25,8 +18,12 @@ impl Session {
         name: &str,
     ) -> Result<(Vec<String>, RemoteSession)> {
         let target = task.remote().context("A remote application needs an SSH workspace")?;
-        let session =
-            RemoteSession { desktop: desktop.into(), name: name.into(), session: new_session()?, target };
+        let session = RemoteSession {
+            desktop: desktop.into(),
+            name: name.into(),
+            session: atowm_core::random_hex(16)?,
+            target,
+        };
         Ok((session.viewer(&task.project, true), session))
     }
 
@@ -37,7 +34,7 @@ impl Session {
             Ok((command, viewer)) => {
                 self.launch(Job { viewer: Some(viewer), ..Job::new(&task.id, command) });
             }
-            Err(error) => self.problem(tr!("Cannot open {name}", name = name), &error),
+            Err(error) => self.shell.report(tr!("Cannot open {name}", name = name), &error),
         }
     }
 
@@ -76,7 +73,7 @@ impl Session {
                 });
                 match task {
                     Ok(id) => id,
-                    Err(error) => return self.problem(tr!("Cannot create a workspace"), &error),
+                    Err(error) => return self.shell.report(tr!("Cannot create a workspace"), &error),
                 }
             }
         };

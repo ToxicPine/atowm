@@ -11,7 +11,7 @@ use crate::{
     action::{self, Prepared},
     app::Msg,
     branch::Branches,
-    control::Control,
+    control::{Control, Scopes},
     shell::Shell,
 };
 use anyhow::{Context, Result};
@@ -53,6 +53,7 @@ pub struct Output {
     pub number: usize,
     pub name: String,
     pub focused: bool,
+    pub fullscreen: bool,
     /// The server of the workspace on this monitor.
     pub remote: Option<Target>,
 }
@@ -106,11 +107,12 @@ impl Commands {
         self.queue.unbounded_send(work.boxed_local()).expect("the queue lives as long as the shell");
     }
 
-    fn run(&self, batch: Vec<Dispatch>) {
+    /// `title` says what failed.
+    fn run(&self, title: String, batch: Vec<Dispatch>) {
         let (hyprland, shell) = (self.hyprland.clone(), self.shell.clone());
         self.push(async move {
             if let Err(error) = hyprland.dispatch(&batch).await {
-                shell.send(Msg::Problem(tr!("Shortcut failed"), error.to_string()));
+                shell.report(title, &error);
             }
         });
     }
@@ -146,6 +148,7 @@ pub struct Session {
     hyprland: Hyprland,
     commands: Commands,
     control: Control,
+    scopes: Scopes,
     branches: Branches,
     snapshot: Snapshot,
     /// Monitors keep their colour for the whole session, in the order they first appeared.
@@ -161,15 +164,23 @@ pub struct Session {
     reading: bool,
     dirty: bool,
     /// Shortcuts that wait for the state of an earlier change.
-    waiting: VecDeque<String>,
+    waiting: VecDeque<Shortcut>,
+}
+
+struct Shortcut {
+    action: String,
+    /// It acts on what the compositor shows, not on the shell alone.
+    needs_state: bool,
 }
 
 impl Session {
-    pub fn start(shell: Shell, hyprland: Hyprland, catalogue: Catalogue) -> Result<Self> {
+    pub fn start(shell: Shell, hyprland: Hyprland, catalogue: Catalogue, control: Control) -> Self {
         let changed = shell.clone();
-        Ok(Self {
+        control.serve(shell.sender.clone());
+        Self {
             catalogue,
-            control: Control::start(shell.sender.clone())?,
+            control,
+            scopes: Scopes::default(),
             commands: Commands::start(hyprland.clone(), shell.clone()),
             branches: Branches::new(move || changed.send(Msg::Refresh)),
             shell,
@@ -185,7 +196,7 @@ impl Session {
             reading: false,
             dirty: false,
             waiting: VecDeque::new(),
-        })
+        }
     }
 
     fn next_id(&mut self) -> u64 {
@@ -206,31 +217,35 @@ impl Session {
         });
     }
 
-    /// Hold a shortcut until the shell has seen the change before it.
-    pub fn wait(&mut self, action: &str) -> bool {
-        if self.reading {
-            self.waiting.push_back(action.to_owned());
+    /// Hold a shortcut until the shell has seen the change before it, or while others wait.
+    pub fn wait(&mut self, action: &str, needs_state: bool) -> bool {
+        let wait = !self.waiting.is_empty() || (needs_state && self.reading);
+        if wait {
+            self.waiting.push_back(Shortcut { action: action.to_owned(), needs_state });
         }
-        self.reading
+        wait
     }
 
     /// Returns the shortcuts that can run now.
     pub fn received(&mut self, result: Result<Snapshot>) -> Vec<String> {
         self.reading = false;
-        match result {
-            Ok(snapshot) => self.apply(snapshot),
-            Err(error) => {
-                // Never run a delayed shortcut against an unknown workspace.
-                self.waiting.clear();
-                tracing::warn!(error = %format!("{error:#}"), "cannot read the compositor's state");
-            }
+        let failure = result.map(|snapshot| self.apply(snapshot)).err();
+        if let Some(error) = &failure {
+            tracing::warn!(error = %format!("{error:#}"), "cannot read the compositor's state");
         }
         if std::mem::take(&mut self.dirty) {
             self.read();
             return Vec::new();
         }
-        self.take_steps();
-        self.waiting.drain(..).collect()
+        if let Some(error) = failure {
+            // Never act on a workspace or a window that may have changed.
+            self.waiting.retain(|shortcut| !shortcut.needs_state);
+            self.refuse_steps(&error);
+        } else {
+            self.closing_changed();
+            self.take_steps();
+        }
+        self.waiting.drain(..).map(|shortcut| shortcut.action).collect()
     }
 
     fn apply(&mut self, mut snapshot: Snapshot) {
@@ -240,7 +255,11 @@ impl Session {
             {
                 continue;
             }
-            let Some(name) = self.adopt(&renames) else { continue };
+            // The last look may have named it already, and the compositor is about to.
+            let named = self.snapshot.workspaces.iter().find(|known| known.id == workspace.id);
+            let named = named.filter(|known| self.catalogue.by_workspace(&known.name).is_some());
+            let named = named.map(|known| known.name.clone());
+            let Some(name) = named.or_else(|| self.adopt(&renames)) else { continue };
             for monitor in &mut snapshot.monitors {
                 if monitor.active_workspace.id == workspace.id {
                     monitor.active_workspace.name.clone_from(&name);
@@ -255,7 +274,7 @@ impl Session {
             renames.push(Dispatch::RenameWorkspace { id: workspace.id, name });
         }
         if !renames.is_empty() {
-            self.commands.run(renames);
+            self.commands.run(tr!("Cannot update the workspace"), renames);
         }
         for monitor in &snapshot.monitors {
             if !self.outputs.contains(&monitor.name) {
@@ -265,7 +284,6 @@ impl Session {
         self.snapshot = snapshot;
         self.visit();
         self.find_new_windows();
-        self.closing_changed();
         self.publish();
     }
 
@@ -289,13 +307,13 @@ impl Session {
         let task = match self.catalogue.new_home(&tr!("Home")) {
             Ok(task) => task,
             Err(error) => {
-                self.problem(tr!("Cannot create a workspace"), &error);
+                self.shell.report(tr!("Cannot create a workspace"), &error);
                 return None;
             }
         };
         let name = task.workspace();
         if let Err(error) = self.catalogue.adopt(task) {
-            self.problem(tr!("Cannot save workspaces"), &error);
+            self.shell.report(tr!("Cannot save workspaces"), &error);
         }
         Some(name)
     }
@@ -345,6 +363,7 @@ impl Session {
                 number: self.outputs.iter().position(|output| *output == monitor.name).unwrap_or(usize::MAX),
                 name: monitor.name.clone(),
                 focused: monitor.focused,
+                fullscreen: self.snapshot.covered(monitor),
                 remote: self.catalogue.by_workspace(&monitor.active_workspace.name).and_then(Task::remote),
             })
             .collect();
@@ -369,10 +388,6 @@ impl Session {
         tiles.min_by_key(|window| window.focus_order).map(|window| window.id)
     }
 
-    fn problem(&self, title: String, error: &anyhow::Error) {
-        self.shell.send(Msg::Problem(title, format!("{error:#}")));
-    }
-
     fn available(&self, task: &Task) -> bool {
         !task.snoozed && !self.closing.contains_key(&task.id)
     }
@@ -381,7 +396,7 @@ impl Session {
 
     pub fn open(&mut self, id: &str) {
         let Some(task) = self.catalogue.task(id) else { return };
-        self.commands.run(vec![Dispatch::Workspace(task.workspace())]);
+        self.commands.run(tr!("Cannot open the workspace"), vec![Dispatch::Workspace(task.workspace())]);
         if task.snoozed {
             self.change(id, Action::Wake);
         }
@@ -416,7 +431,7 @@ impl Session {
         let result =
             self.catalogue.new_home(&tr!("Home")).and_then(|task| self.add(task, Start::Preset(preset)));
         if let Err(error) = result {
-            self.problem(tr!("Cannot create a workspace"), &error);
+            self.shell.report(tr!("Cannot create a workspace"), &error);
         }
     }
 
@@ -441,12 +456,10 @@ impl Session {
     /// Open a Codex chat in a workspace of its own, while the user stays in this one.
     pub fn start_action(&mut self, prepared: Prepared) {
         let task = &prepared.task;
-        let saved = self.catalogue.add_from(task.clone(), prepared.project.clone()).and_then(|()| {
-            // A server's terminal cannot save its own command before the connection stands.
-            if task.remote().is_some() { self.catalogue.remember(Launch::from_task(task)) } else { Ok(()) }
-        });
-        if let Err(error) = saved {
-            self.problem(tr!("Cannot create a workspace"), &error);
+        // A server's terminal cannot save its own command before the connection stands.
+        let entry = task.remote().map(|_| Launch::from_task(task));
+        if let Err(error) = self.catalogue.add_from(task.clone(), prepared.project.clone(), entry) {
+            self.shell.report(tr!("Cannot create a workspace"), &error);
             let shell = self.shell.clone();
             glib::spawn_future_local(async move {
                 if let Err(problem) = action::discard(&shell, &prepared).await {
@@ -463,7 +476,7 @@ impl Session {
 
     pub fn restore(&mut self, launch: &Launch) {
         if let Err(error) = launch.recreate().and_then(|task| self.add(task, Start::Command)) {
-            self.problem(tr!("Cannot restore the workspace"), &error);
+            self.shell.report(tr!("Cannot restore the workspace"), &error);
         }
     }
 
@@ -494,7 +507,7 @@ impl Session {
     /// An edit from the interface, which has nobody else to report a failure to.
     pub fn change(&mut self, id: &str, action: Action) {
         if let Err(error) = self.edit(id, action) {
-            self.problem(tr!("Cannot update the workspace"), &error);
+            self.shell.report(tr!("Cannot update the workspace"), &error);
         }
     }
 
@@ -553,7 +566,7 @@ impl Session {
     }
 
     pub fn raise(&self, address: u64) {
-        self.commands.run(vec![Dispatch::FocusWindow(address)]);
+        self.commands.run(tr!("Cannot show the window"), vec![Dispatch::FocusWindow(address)]);
     }
 
     /// The same as the shortcut that the compositor runs itself.
@@ -563,7 +576,7 @@ impl Session {
     }
 
     pub fn log_out(&self) {
-        self.commands.run(vec![Dispatch::Exit]);
+        self.commands.run(tr!("Cannot log out"), vec![Dispatch::Exit]);
     }
 
     /// Style the window frames to match the theme.
@@ -585,10 +598,10 @@ impl Session {
     }
 
     pub fn select_layout(&self, index: usize) {
-        let (hyprland, sender) = (self.hyprland.clone(), self.shell.sender.clone());
+        let (hyprland, shell) = (self.hyprland.clone(), self.shell.clone());
         glib::spawn_future_local(async move {
             if let Err(error) = hyprland.select_layout(index).await {
-                sender.emit(Msg::Problem(tr!("Cannot change the keyboard layout"), error.to_string()));
+                shell.report(tr!("Cannot change the keyboard layout"), &error);
             }
         });
     }

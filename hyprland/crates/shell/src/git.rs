@@ -1,15 +1,14 @@
 //! Repositories, branches and worktrees. Git runs in the background, never through a shell.
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use atowm_core::short_path;
+use atowm_core::{home, short_path};
 use atowm_i18n::tr;
-use futures_util::future::{Either, select};
-use gtk::{gio, glib};
+use atowm_services::process;
+use gtk::glib;
 use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::OsStr,
     path::{Path, PathBuf},
-    pin::pin,
     time::Duration,
 };
 
@@ -52,15 +51,15 @@ pub struct Repository {
     /// The current branch first, then the others from the most recent on.
     pub branches: Vec<String>,
     pub remotes: Vec<String>,
-    /// Branches of the servers as of the last fetch, and the refs that keep them.
-    pub tracking: BTreeMap<RemoteBranch, String>,
+    /// Branches of the servers, and the ref that keeps each one here if there is one.
+    pub tracking: BTreeMap<RemoteBranch, Option<String>>,
 }
 
 impl Repository {
     /// The branch that a user means: a local one, `origin/main` or a full ref. Empty means the
     /// current branch. Two branches can share a short name, and this never guesses between them.
     pub fn base(&self, name: &str) -> Result<Base> {
-        let name = if name.is_empty() { &self.current } else { name };
+        let name = if name.is_empty() { self.current.as_str() } else { name };
         let local = name.strip_prefix("refs/heads/").unwrap_or(name);
         let mut found: Vec<Base> = Vec::new();
         if self.branches.iter().any(|branch| branch == local) {
@@ -68,7 +67,7 @@ impl Repository {
         }
         found.extend(self.tracking.iter().filter_map(|(branch, tracking)| {
             let base = Base::Remote(branch.clone());
-            (*tracking == name || base.name() == name).then_some(base)
+            (tracking.as_deref() == Some(name) || base.name() == name).then_some(base)
         }));
         let base = found.pop().with_context(|| {
             let folder = short_path(&self.root.to_string_lossy());
@@ -79,7 +78,7 @@ impl Repository {
     }
 
     /// Fail unless a revision has the same subfolder that `folder` is in this checkout.
-    pub async fn within(&self, folder: &Path, revision: &str) -> Result<PathBuf> {
+    pub async fn within(&self, folder: &Path, revision: &str) -> Result<()> {
         let relative = folder.strip_prefix(&self.root).unwrap_or(Path::new(""));
         if !relative.as_os_str().is_empty() {
             let object = format!("{revision}:{}", relative.display());
@@ -89,7 +88,7 @@ impl Repository {
                 tr!("Choose a branch that contains {folder}.", folder = relative.display())
             );
         }
-        Ok(relative.into())
+        Ok(())
     }
 }
 
@@ -126,46 +125,16 @@ impl std::fmt::Display for Failure {
 }
 
 async fn git(folder: &Path, arguments: &[&str], limit: Option<Duration>) -> Result<String> {
-    let launcher =
-        gio::SubprocessLauncher::new(gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_PIPE);
-    launcher.setenv("GIT_TERMINAL_PROMPT", "0", true);
-    // The error text decides whether a folder is a repository.
-    launcher.setenv("LC_ALL", "C.UTF-8", true);
     let mut command = vec![OsStr::new("git"), OsStr::new("-C"), folder.as_os_str()];
     command.extend(arguments.iter().map(OsStr::new));
-    let process = launcher.spawn(&command).context("Cannot run git")?;
-    // Git passes on the signal to its transport when it ends by itself.
-    let guard = Guard(process.clone());
-    let answer = pin!(process.communicate_future(None));
-    let (output, errors) = match limit {
-        None => answer.await?,
-        Some(limit) => match select(answer, pin!(glib::timeout_future(limit))).await {
-            Either::Left((answer, _)) => answer?,
-            Either::Right(_) => bail!("timed out"),
-        },
-    };
-    drop(guard);
-    // Lists with NUL between their entries only survive as bytes.
-    let text = |bytes: Option<glib::Bytes>| {
-        bytes.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default()
-    };
-    if process.is_successful() {
-        return Ok(text(output));
+    // The error text decides whether a folder is a repository.
+    let environment = [("GIT_TERMINAL_PROMPT", "0"), ("LC_ALL", "C.UTF-8")];
+    let output = process::run(&command, &environment, "", limit).await?;
+    if output.code == 0 {
+        return Ok(output.text);
     }
-    let errors = text(errors);
-    let reason = errors.trim().trim_start_matches("fatal: ").trim_start_matches("error: ");
+    let reason = output.errors.trim_start_matches("fatal: ").trim_start_matches("error: ");
     bail!("{}", if reason.is_empty() { "Git failed" } else { reason })
-}
-
-/// Nobody waits for the answer any more, so stop asking.
-struct Guard(gio::Subprocess);
-
-impl Drop for Guard {
-    fn drop(&mut self) {
-        if !self.0.has_exited() {
-            self.0.send_signal(15);
-        }
-    }
 }
 
 /// Advice for a failed request to a server. Git's own text can contain credentials.
@@ -233,10 +202,7 @@ pub async fn inspect(folder: &Path) -> Result<Option<Repository>> {
     let tracking = if remotes.is_empty() || tracked.is_empty() {
         BTreeMap::new()
     } else {
-        let pattern = r"^remote\..*\.fetch$";
-        // It fails without a word if nothing matches.
-        let rules = git(&root, &["config", "--null", "--get-regexp", pattern], Some(LOCAL)).await;
-        track(&rules.unwrap_or_default(), &tracked)
+        track(&git(&root, &["config", "--null", "--list"], Some(LOCAL)).await?, &tracked)
     };
     Ok(Some(Repository { worktrees: worktrees.collect(), root, current, branches, remotes, tracking }))
 }
@@ -251,10 +217,12 @@ fn wildcard<'a>(pattern: &str, name: &'a str) -> Option<&'a str> {
 
 /// Find the server's branch behind each tracking ref from the fetch rules. A ref that more than
 /// one branch could update is left out. The server lists such branches by their own names.
-fn track(config: &str, refs: &[&str]) -> BTreeMap<RemoteBranch, String> {
+fn track(config: &str, refs: &[&str]) -> BTreeMap<RemoteBranch, Option<String>> {
     let (mut rules, mut excluded) = (Vec::new(), Vec::new());
     for (key, value) in config.split('\0').filter_map(|record| record.split_once('\n')) {
-        let remote = key.trim_start_matches("remote.").trim_end_matches(".fetch");
+        let Some(remote) = key.strip_prefix("remote.").and_then(|key| key.strip_suffix(".fetch")) else {
+            continue;
+        };
         if let Some(pattern) = value.strip_prefix('^') {
             excluded.push((remote, pattern));
         } else if let Some((source, target)) = value.trim_start_matches('+').split_once(':') {
@@ -277,7 +245,7 @@ fn track(config: &str, refs: &[&str]) -> BTreeMap<RemoteBranch, String> {
             && let Some(branch) = head.strip_prefix("refs/heads/")
         {
             let branch = RemoteBranch { remote: remote.into(), branch: branch.into() };
-            found.insert(branch, (*name).to_owned());
+            found.insert(branch, Some((*name).to_owned()));
         }
     }
     found
@@ -295,8 +263,8 @@ pub async fn list_remote(repository: &Path, remote: &str) -> Result<Vec<RemoteBr
 async fn fetch(repository: &Repository, base: &RemoteBranch) -> Result<String, Failure> {
     let source = format!("refs/heads/{}", base.branch);
     // Not every clone keeps a ref for this branch. Never make one up under a real name.
-    let tracking = repository.tracking.get(base).filter(|name| !name.is_empty());
-    let own = format!("refs/atowm/fetch/{}", glib::uuid_string_random().replace('-', ""));
+    let tracking = repository.tracking.get(base).and_then(Option::as_ref);
+    let own = format!("refs/atowm/fetch/{}", unique());
     let target = tracking.unwrap_or(&own);
     let rule = format!("+{source}:{target}");
     let command = [
@@ -335,8 +303,11 @@ async fn fetch(repository: &Repository, base: &RemoteBranch) -> Result<String, F
 
 /// Where a new worktree goes. Its name is also the name of its branch.
 pub fn new_folder() -> PathBuf {
-    let id = glib::uuid_string_random().replace('-', "");
-    atowm_core::home().join(".atowm/worktrees").join(&id[..12])
+    home().join(".atowm/worktrees").join(&unique()[..12])
+}
+
+fn unique() -> String {
+    glib::uuid_string_random().replace('-', "")
 }
 
 pub fn own_branch(worktree: &Path) -> String {
@@ -394,8 +365,8 @@ mod tests {
             current: "main".into(),
             branches: vec!["main".into(), "origin/main".into()],
             tracking: BTreeMap::from([
-                (remote("origin", "main"), "refs/remotes/origin/main".into()),
-                (remote("origin", "next"), "refs/remotes/origin/next".into()),
+                (remote("origin", "main"), Some("refs/remotes/origin/main".into())),
+                (remote("origin", "next"), Some("refs/remotes/origin/next".into())),
             ]),
             ..Repository::default()
         };
@@ -410,7 +381,7 @@ mod tests {
 
     #[test]
     fn finds_the_branch_behind_a_tracking_ref() {
-        let config = "remote.origin.fetch\n+refs/heads/*:refs/remotes/origin/*\0\
+        let config = "core.bare\nfalse\0remote.origin.fetch\n+refs/heads/*:refs/remotes/origin/*\0\
                       remote.origin.fetch\n^refs/heads/wip/*\0\
                       remote.fork.fetch\n+refs/heads/main:refs/remotes/upstream\0\
                       remote.a.fetch\n+refs/heads/*:refs/remotes/shared/*\0\
@@ -418,7 +389,8 @@ mod tests {
         let names = ["origin/x/y", "origin/wip/z", "upstream", "shared/main", "unknown"];
         let refs = names.map(|name| format!("refs/remotes/{name}"));
         let found = track(config, &refs.each_ref().map(String::as_str));
-        let names: Vec<_> = found.iter().map(|(it, name)| (&*it.remote, &*it.branch, &**name)).collect();
+        let names: Vec<_> =
+            found.iter().map(|(it, name)| (&*it.remote, &*it.branch, name.as_deref().unwrap())).collect();
         assert_eq!(
             names,
             [("fork", "main", "refs/remotes/upstream"), ("origin", "x/y", "refs/remotes/origin/x/y")]

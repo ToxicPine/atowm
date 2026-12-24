@@ -143,7 +143,10 @@ impl Host {
         });
         let known =
             self.pending.borrow().as_ref().filter(|it| it.request == request).map(|it| it.key.clone());
-        let key = known.unwrap_or_else(|| glib::uuid_string_random().replace('-', ""));
+        let key = match known {
+            Some(key) => key,
+            None => atowm_core::random_hex(16).map_err(anyhow::Error::from)?,
+        };
         self.pending.replace(Some(Pending { key: key.clone(), request: request.clone() }));
         let mut message = request;
         (message["op"], message["key"]) = ("prepare".into(), key.into());
@@ -161,8 +164,10 @@ impl Host {
                     thread: read(&reply["session"])?,
                     skills: read(&reply["skills"])?,
                 };
+                let tree = tree(&reply["tree"])?;
+                // Until the whole reply makes sense, another Start must ask about the same request.
                 self.pending.take();
-                if let Some(tree) = tree(&reply["tree"])? {
+                if let Some(tree) = tree {
                     self.keep(plan, tree);
                 }
                 Ok(staged)

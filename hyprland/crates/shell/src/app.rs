@@ -2,24 +2,25 @@
 
 use crate::{
     action::Prepared,
-    control::Reply,
+    control::{Control, Reply},
     session::{Channel, Session, Start},
     shell::Shell,
     ui::{
-        activation_token,
-        backdrop::Backdrops,
-        bar::Bar,
-        clipboard, composer, confirm, controls, create,
-        guide::{Goal, Guide},
-        help, history, inbox, keyboard, launcher, power,
-        previews::Previews,
-        prompt::Prompts,
-        recover, session_menu,
-        sidebar::{self, Sidebar},
-        skydive::{self, PromptKey},
-        switcher,
-        targets::{Kind, Targets},
-        tray,
+        desktop::{
+            backdrop::Backdrops,
+            bar::Bar,
+            guide::{Goal, Guide},
+            previews::Previews,
+            sidebar::{self, Sidebar},
+            skydive::{self, PromptKey},
+            targets::{Kind, Targets},
+            tray,
+        },
+        dialogs::{
+            clipboard, composer, controls, create, help, history, inbox, keyboard, launcher, power,
+            prompt::Prompts, recover, session_menu, switcher,
+        },
+        kit::{activation_token, confirm},
     },
 };
 use adw::prelude::*;
@@ -50,6 +51,7 @@ pub struct Init {
     pub hyprland: Hyprland,
     pub theme: Theme,
     pub catalogue: Catalogue,
+    pub control: Control,
     /// Something to tell the user once the desktop is up.
     pub problem: Option<String>,
 }
@@ -73,7 +75,8 @@ pub enum Msg {
     /// Open a dialog on this monitor instead of the focused one.
     ShortcutOn(String, gdk::Monitor),
     Control(Request, Reply),
-    Exited(u32),
+    /// The process of launch `0` ended.
+    Exited(u64),
     GiveUpClosing(String),
     /// The layout plugin knows about launch `0`.
     Prepared(u64, Result<Option<Channel>>),
@@ -81,13 +84,15 @@ pub enum Msg {
     Placed(u64, Result<(u64, u32)>),
     /// The last window of a launch with its own display closed.
     Released(u64),
-    /// Which windows of a workspace heard that they should close.
-    Asked(String, Vec<(u64, Result<()>)>, Option<Reply>),
+    /// Which windows of a workspace heard that they should close, for the close with this number.
+    Asked(String, u64, Vec<(u64, Result<()>)>, Reply),
     CloseTimeout(String, u64),
     Problem(String, String),
     Open(String),
     Edit(String, Action),
     ConfirmClose(String),
+    /// Ask this before anything else.
+    Confirm(adw::AlertDialog),
     Close(String),
     Create(Box<Task>, Start),
     /// Take Action saved a chat. Its workspace opens in the background.
@@ -160,8 +165,7 @@ impl SimpleComponent for App {
         let input = sender.input_sender().clone();
         let shell = Shell::new(init.settings, init.theme, input.clone());
 
-        let session = Session::start(shell.clone(), init.hyprland.clone(), init.catalogue)
-            .unwrap_or_else(|error| panic!("cannot start the control socket: {error:#}"));
+        let session = Session::start(shell.clone(), init.hyprland.clone(), init.catalogue, init.control);
         let style = adw::StyleManager::for_display(&display);
         session.style(shell.theme.compositor(&display));
         for property in ["dark", "accent-color"] {
@@ -197,6 +201,14 @@ impl SimpleComponent for App {
             let input = input.clone();
             subscriptions.push(shell.waterfall.status.subscribe(move |_| input.emit(Msg::PromptKey)));
         }
+        let reports = shell.clone();
+        subscriptions.push(shell.sound.refusals.subscribe(move |reason| {
+            reports.send(Msg::Problem(tr!("Cannot change the sound"), reason.to_owned()));
+        }));
+        let reports = shell.clone();
+        subscriptions.push(shell.brightness.refusals.subscribe(move |reason| {
+            reports.send(Msg::Problem(tr!("Cannot change the brightness"), reason.to_owned()));
+        }));
         if let Some(codex) = &shell.codex {
             let input = input.clone();
             subscriptions.push(codex.access.subscribe(move |access| {
@@ -226,7 +238,7 @@ impl SimpleComponent for App {
             codex_notice: 0,
             prompts: Prompts::new(root, &shell),
             previews: Previews::new(&shell),
-            guide: Guide::new(&shell, sidebar.sender().clone()),
+            guide: Guide::new(&shell),
             _listener: init.hyprland.listen(move |event| events.emit(Msg::Compositor(event))),
             sidebar,
             bars: HashMap::new(),
@@ -247,9 +259,9 @@ impl SimpleComponent for App {
             Msg::Compositor(event) => self.compositor(event),
             Msg::Snapshot(result) => {
                 for action in self.session.received(result) {
-                    self.shortcut(&action, None);
+                    self.press(&action);
                 }
-                self.sidebar.emit(sidebar::Input::Monitor(self.focused_monitor()));
+                self.sidebar.emit(sidebar::Input::Monitor(self.shell.focused_monitor()));
             }
             Msg::Windows(serial, kind, tree) => self.number_windows(serial, kind, tree),
             Msg::Refresh => self.session.publish(),
@@ -259,12 +271,7 @@ impl SimpleComponent for App {
             }
             Msg::Style => self.style(),
             Msg::PromptKey => self.prompt_key.sync(&self.shell),
-            Msg::Shortcut(action) => {
-                // The workspace a shortcut acts on must be the one on screen.
-                if !needs_state(&action) || !self.session.wait(&action) {
-                    self.shortcut(&action, None);
-                }
-            }
+            Msg::Shortcut(action) => self.press(&action),
             Msg::ShortcutOn(action, monitor) => self.shortcut(&action, Some(monitor)),
             Msg::Control(request, reply) => self.session.request(request, reply),
             Msg::Exited(id) => self.session.exited(id),
@@ -276,19 +283,20 @@ impl SimpleComponent for App {
             Msg::Open(id) => self.session.open(&id),
             Msg::Edit(id, action) => self.session.change(&id, action),
             Msg::ConfirmClose(id) => self.confirm_close(&id),
+            Msg::Confirm(question) => self.show("question", None, question.upcast()),
             Msg::Close(id) => {
                 if let Err(error) = self.session.close(&id) {
-                    self.report(tr!("Cannot close the workspace"), &error);
+                    self.shell.report(tr!("Cannot close the workspace"), &error);
                 }
             }
             Msg::Prepared(id, result) => self.session.prepared(id, result),
             Msg::Placed(id, result) => self.session.placed(id, result),
             Msg::Released(id) => self.session.released(id),
-            Msg::Asked(id, results, reply) => self.session.asked(&id, results, reply),
+            Msg::Asked(id, job, results, reply) => self.session.asked(&id, job, results, reply),
             Msg::CloseTimeout(id, waiter) => self.session.close_timed_out(&id, waiter),
             Msg::Create(task, start) => {
                 if let Err(error) = self.session.add(*task, start) {
-                    self.report(tr!("Cannot create a workspace"), &error);
+                    self.shell.report(tr!("Cannot create a workspace"), &error);
                 }
             }
             Msg::Action(prepared) => self.session.start_action(*prepared),
@@ -342,8 +350,11 @@ fn needs_state(action: &str) -> bool {
 }
 
 impl App {
-    fn report(&self, title: String, error: &anyhow::Error) {
-        self.shell.send(Msg::Problem(title, format!("{error:#}")));
+    /// The workspace a shortcut acts on must be the one on screen, and shortcuts keep their order.
+    fn press(&mut self, action: &str) {
+        if !self.session.wait(action, needs_state(action)) {
+            self.shortcut(action, None);
+        }
     }
 
     /// Hyprland draws the borders and titles, so it needs the colours too.
@@ -371,21 +382,9 @@ impl App {
                     self.session.raise(window);
                 }
             }
-            Event::WindowOpened(_)
-            | Event::WindowClosed(_)
-            | Event::KeyboardLayout
-            | Event::MonitorsChanged
-            | Event::Changed => {}
+            Event::Changed => {}
         }
         self.session.read();
-    }
-
-    fn focused_monitor(&self) -> Option<gdk::Monitor> {
-        let name = self.shell.view.with(|view| view.focused_output().map(|output| output.name.clone()))?;
-        self.bars
-            .keys()
-            .find(|monitor| monitor.connector().is_some_and(|connector| connector == name))
-            .cloned()
     }
 
     fn present(&self) -> Vec<gdk::Monitor> {
@@ -452,7 +451,7 @@ impl App {
                     PowerAction::Restart => tr!("Cannot restart"),
                     PowerAction::PowerOff => tr!("Cannot power off"),
                 };
-                shell.send(Msg::Problem(title, format!("{error:#}")));
+                shell.report(title, &error);
             }
         });
     }
@@ -475,7 +474,7 @@ impl App {
     fn show(&mut self, name: &'static str, monitor: Option<gdk::Monitor>, dialog: adw::Dialog) {
         self.guide.end();
         self.previews.cover(true);
-        let monitor = monitor.or_else(|| self.focused_monitor());
+        let monitor = monitor.or_else(|| self.shell.focused_monitor());
         self.prompts.show(name, monitor.as_ref(), dialog);
     }
 
@@ -485,7 +484,8 @@ impl App {
             return;
         }
         // A confirmation needs an answer before anything else happens.
-        if self.prompts.current() == Some("close-workspace") && action != "hide-notifications" {
+        let question = matches!(self.prompts.current(), Some("close-workspace" | "question"));
+        if question && action != "hide-notifications" {
             return;
         }
         match action {
@@ -552,19 +552,26 @@ impl App {
             "vertical" => self.session.open_terminal(Some(Side::Below)),
             "sidebar" => self.toggle_sidebar(),
             "hide-notifications" => self.previews.hide(),
-            "microphone" => {
-                let muted = self.shell.sound.state.with(|reading| {
-                    reading.ready().and_then(|audio| audio.current(Sound::Input)).map(|input| input.muted)
-                });
-                if let Some(muted) = muted {
-                    self.shell.sound.mute(Sound::Input, !muted);
-                }
-            }
+            "microphone" => self.toggle_microphone(),
             "camera" => self.toggle_camera(),
             other => match other.strip_prefix("new ") {
                 Some(preset) => self.session.new_home(Some(preset)),
                 None => tracing::warn!(action = other, "unknown shortcut"),
             },
+        }
+    }
+
+    fn toggle_microphone(&self) {
+        let muted = self.shell.sound.state.with(|reading| match reading {
+            Reading::Ready(audio) => Ok(audio.current(Sound::Input).map(|input| input.muted)),
+            Reading::Unknown => Ok(None),
+            Reading::Unavailable => Err(tr!("The sound server is not running.")),
+            Reading::Failed(reason) => Err(reason.clone()),
+        });
+        match muted {
+            Ok(Some(muted)) => self.shell.sound.mute(Sound::Input, !muted),
+            Ok(None) => {}
+            Err(reason) => self.shell.send(Msg::Problem(tr!("Cannot switch the microphone"), reason)),
         }
     }
 
@@ -583,7 +590,7 @@ impl App {
         glib::spawn_future_local(async move {
             if let Err(error) = shell.camera.enable(on).await {
                 let title = if on { tr!("Cameras are still off") } else { tr!("Cameras are still on") };
-                shell.send(Msg::Problem(title, format!("{error:#}")));
+                shell.report(title, &error);
             }
         });
     }
@@ -610,8 +617,8 @@ impl App {
         if !self.guide.expects(serial) {
             return;
         }
-        let tree = tree.inspect_err(|error| self.report(tr!("Cannot number the windows"), error)).ok();
-        let targets = tree.zip(self.focused_monitor()).and_then(|(tree, monitor)| {
+        let tree = tree.inspect_err(|error| self.shell.report(tr!("Cannot number the windows"), error)).ok();
+        let targets = tree.zip(self.shell.focused_monitor()).and_then(|(tree, monitor)| {
             Targets::open(&self.shell, kind, &tree, &monitor, |window| self.session.viewer(window))
         });
         self.previews.cover(targets.is_some());
@@ -634,7 +641,7 @@ impl App {
             "session" => ("session", Some(session_menu::dialog(shell))),
             "clipboard" => ("clipboard", self.clipboard()),
             "take-action" => ("take-action", self.take_action()),
-            "tray" => ("tray", Some(tray::dialog(shell))),
+            "tray" => ("tray", tray::dialog(shell)),
             "help" => ("help", Some(help::dialog(shell))),
             _ => return None,
         })
@@ -643,8 +650,13 @@ impl App {
     fn clipboard(&self) -> Option<adw::Dialog> {
         let dialog = clipboard::dialog(&self.shell);
         if dialog.is_none() {
-            let detail = tr!("Turn it on with programs.atowm.clipboard.enable.");
-            self.shell.send(Msg::Problem(tr!("The clipboard history is off"), detail));
+            self.shell.send(match self.shell.clipboard.board.get() {
+                Reading::Failed(reason) => Msg::Problem(tr!("The clipboard history stopped"), reason),
+                _ => {
+                    let detail = tr!("Turn it on with programs.atowm.clipboard.enable.");
+                    Msg::Problem(tr!("The clipboard history is off"), detail)
+                }
+            });
         }
         dialog
     }
@@ -678,10 +690,11 @@ impl App {
     }
 
     fn toggle_sidebar(&mut self) {
-        let collapsed = !self.session.catalogue.preference("collapsed", false);
+        // What the user sees. The saved preference stays behind if it cannot be written.
+        let collapsed = !self.shell.sidebar.with(|sidebar| sidebar.collapsed);
         self.sidebar.emit(sidebar::Input::Collapse(collapsed));
         if let Err(error) = self.session.catalogue.set_preference("collapsed", collapsed) {
-            self.report(tr!("Cannot save the setting"), &error);
+            self.shell.report(tr!("Cannot save the setting"), &error);
         }
     }
 }

@@ -5,7 +5,7 @@ use super::{
     closing::Step,
     launch::{Goal, Job},
 };
-use crate::control::Reply;
+use crate::control::{Reply, Scope};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use atowm_core::{
     home,
@@ -32,10 +32,11 @@ pub(super) fn lost(error: anyhow::Error) -> anyhow::Error {
 
 impl Session {
     pub fn request(&mut self, request: Request, reply: Reply) {
-        let task = self
-            .control
-            .authorize(&request)
-            .and_then(|id| self.catalogue.task(&id).cloned().context("This workspace has closed"));
+        let task = match self.scopes.authorize(&request.token, &request.operation) {
+            Ok(Scope::Open(id)) => self.catalogue.task(&id).cloned().context("This workspace has closed"),
+            Ok(Scope::Closed(task)) => Ok(task),
+            Err(error) => Err(error),
+        };
         let task = match task {
             Ok(task) => task,
             Err(error) => return reply.send(Err(error)),
@@ -70,10 +71,10 @@ impl Session {
             Operation::Lock => {
                 // A new controller replaces a close that an exit hook left behind.
                 self.cancel_cooperation(id, false);
-                self.control.lock(id, token);
+                self.scopes.lock(id, token);
             }
             Operation::Unlock => {
-                if self.control.unlock(id, token) {
+                if self.scopes.unlock(id, token) {
                     self.controller_ended(id, token);
                 }
             }
@@ -98,7 +99,7 @@ impl Session {
                 self.shell.remotes.refresh(&target)?;
             }
             Operation::CodexSignIn { started, rejected } => {
-                let codex = self.shell.codex.as_ref().filter(|_| self.control.may_sign_in(token));
+                let codex = self.shell.codex.as_ref().filter(|_| self.scopes.may_sign_in(token));
                 let codex = codex.context("Take Action controller required")?;
                 // Both clocks are the monotonic one, but only one of them can be read as a number.
                 let now = Duration::from_micros(glib::monotonic_time().unsigned_abs());

@@ -1,6 +1,12 @@
 //! What every part of the interface shares.
 
-use crate::{app::Msg, apps::Apps, session::View, spawn::ARRIVAL, ui::clock::Clocks};
+use crate::{
+    app::Msg,
+    apps::Apps,
+    session::{Output, View},
+    spawn::ARRIVAL,
+    ui::{desktop::guide::Browse, kit::Clocks},
+};
 use atowm_core::{keys::Keys, settings::Settings};
 use atowm_services::{
     Reading, State,
@@ -20,7 +26,18 @@ use atowm_services::{
     waterfall::Waterfall,
 };
 use atowm_theme::{Icon, Theme};
+use gtk::{gdk, prelude::*};
 use std::{cell::Cell, ops::Deref, rc::Rc};
+
+/// Where the sidebar is.
+#[derive(Clone, Default, PartialEq)]
+pub struct Place {
+    pub monitor: Option<gdk::Monitor>,
+    /// The user hid it.
+    pub collapsed: bool,
+    /// The guide shows a collapsed one for a moment.
+    pub visible: bool,
+}
 
 pub struct Shared {
     pub settings: Settings,
@@ -29,8 +46,9 @@ pub struct Shared {
     pub sender: relm4::Sender<Msg>,
     /// The workspaces and monitors to draw.
     pub view: State<View>,
-    /// Where the sidebar is, and whether it is hidden.
-    pub sidebar: State<(Option<gtk::gdk::Monitor>, bool)>,
+    pub sidebar: State<Place>,
+    /// The workspaces that have a number, while Super is down.
+    pub guide: State<Option<Browse>>,
     pub clocks: Clocks,
     pub apps: Apps,
     pub notifications: Notifications,
@@ -73,6 +91,7 @@ impl Shell {
             sender,
             view: State::default(),
             sidebar: State::default(),
+            guide: State::default(),
             clocks: Clocks::default(),
             apps: Apps::follow(),
             notifications: Notifications::new(settings.notifications.limit),
@@ -99,6 +118,11 @@ impl Shell {
         self.sender.emit(message);
     }
 
+    /// Tell the user what failed, and why.
+    pub fn report(&self, title: String, error: &anyhow::Error) {
+        self.send(Msg::Problem(title, format!("{error:#}")));
+    }
+
     pub fn shortcut(&self, action: &str) {
         self.send(Msg::Shortcut(action.to_owned()));
     }
@@ -108,9 +132,27 @@ impl Shell {
         self.send(Msg::Dismiss);
     }
 
+    /// The monitor with the keyboard.
+    pub fn focused_monitor(&self) -> Option<gdk::Monitor> {
+        let name = self.view.with(|view| view.focused_output().map(|output| output.name.clone()))?;
+        let monitors = gdk::Display::default()?.monitors();
+        let mut monitors = monitors.iter::<gdk::Monitor>().flatten();
+        monitors.find(|monitor| monitor.connector().is_some_and(|connector| connector == name))
+    }
+
+    /// What a monitor shows. None before the compositor's first answer.
+    pub fn output(&self, monitor: &gdk::Monitor) -> Option<Output> {
+        let name = monitor.connector()?;
+        self.view.with(|view| view.outputs.iter().find(|output| output.name == name).cloned())
+    }
+
+    /// Whether a window covers the monitor, with everything below the overlay layer.
+    pub fn fullscreen(&self, monitor: Option<&gdk::Monitor>) -> bool {
+        monitor.and_then(|monitor| self.output(monitor)).is_some_and(|output| output.fullscreen)
+    }
+
     /// An image for one of the theme's icons. Hidden if the theme leaves it out.
     pub fn icon(&self, icon: Icon) -> gtk::Image {
-        use gtk::prelude::*;
         let name = self.theme.icon(icon);
         let image = gtk::Image::from_icon_name(name);
         image.set_visible(!name.is_empty());

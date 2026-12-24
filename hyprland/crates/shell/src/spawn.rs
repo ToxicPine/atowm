@@ -19,7 +19,7 @@ pub fn start(
     directory: &Path,
     environment: &[(&'static str, String)],
     without: &[&str],
-    exited: impl FnOnce(u32) + 'static,
+    exited: impl FnOnce() + 'static,
 ) -> Result<u32> {
     let (program, arguments) = command.split_first().context("There is nothing to run")?;
     let mut process = Command::new(program);
@@ -34,7 +34,7 @@ pub fn start(
     let mut exited = Some(exited);
     glib::child_watch_add_local(glib::Pid(id as _), move |_, _| {
         if let Some(exited) = exited.take() {
-            exited(id);
+            exited();
         }
     });
     Ok(id)

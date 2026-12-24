@@ -98,6 +98,7 @@ pub fn explain(problem: &codex::Problem) -> String {
         codex::Problem::Missing => tr!("Install the Codex CLI."),
         codex::Problem::TimedOut => tr!("Codex took too long to answer. Try again."),
         codex::Problem::Stopped => tr!("Codex stopped. Check its installation and your sign-in."),
+        codex::Problem::Unexpected => tr!("Codex gave no usable answer. Try again."),
         codex::Problem::Question => tr!("Codex asked something. Run it in a terminal to answer."),
         codex::Problem::Failed(reason) => reason.clone(),
     }

@@ -10,7 +10,7 @@ use super::{
 use crate::{app::Msg, control::Reply, spawn};
 use anyhow::{Context, Result, ensure};
 use atowm_core::{
-    model::{Run, terminal_command},
+    model::{Action, Outcome, Run, terminal_command},
     protocol::{Anchor, Refusal, Side},
     target::RemoteSession,
 };
@@ -142,10 +142,6 @@ impl Session {
     fn prepare(&mut self, id: u64, job: Job) -> Result<()> {
         let task = self.catalogue.task(&job.task).context("This workspace has closed")?;
         ensure!(!self.closing.contains_key(&task.id), "This workspace is closing");
-        // Two viewers would compete to set the size of one remote display.
-        if job.viewer.as_ref().is_some_and(|viewer| self.is_viewed(&viewer.session)) {
-            return Ok(());
-        }
         let folder = job.folder.as_deref().unwrap_or(&task.cwd);
         ensure!(Path::new(folder).is_dir(), "{} no longer exists", atowm_core::short_path(folder));
         let workspace = task.workspace();
@@ -163,7 +159,7 @@ impl Session {
             }
             None => None,
         };
-        let token = self.control.grant(&task.id, job.action)?;
+        let token = self.scopes.grant(&task.id, job.action)?;
         if private.is_none() {
             let anchor = self.active_tile(&workspace);
             let place = match (job.side, anchor) {
@@ -201,9 +197,9 @@ impl Session {
             && let Some(launch) = self.launches.remove(&id)
         {
             self.commands.forget(id);
-            self.control.ended(&launch.token);
+            self.scopes.ended(&launch.token);
             self.launch_failed(launch.goal.unwrap_or(Goal::User), &error);
-            self.closing_changed();
+            self.read();
         }
     }
 
@@ -222,10 +218,9 @@ impl Session {
         let without = if channel.is_some() { &FOREIGN[..] } else { &[] };
         let folder = launch.folder.as_deref().unwrap_or(&task.cwd);
         let sender = self.shell.sender.clone();
-        let process =
-            spawn::start(&launch.command, Path::new(folder), &environment, without, move |process| {
-                sender.emit(Msg::Exited(process));
-            })?;
+        let process = spawn::start(&launch.command, Path::new(folder), &environment, without, move || {
+            sender.emit(Msg::Exited(id));
+        })?;
         launch.process = Some(process);
         if let (Some(private), Some(channel)) = (&mut launch.private, channel) {
             let (exit, gone) = oneshot::channel();
@@ -245,7 +240,7 @@ impl Session {
 
     fn launch_failed(&mut self, goal: Goal, error: &anyhow::Error) {
         match goal {
-            Goal::User => self.problem(tr!("Cannot open the application"), error),
+            Goal::User => self.shell.report(tr!("Cannot open the application"), error),
             Goal::Controller(reply) => {
                 // Keep the outcome that tells an agent whether to try again.
                 let text = format!("{error:#}");
@@ -261,12 +256,16 @@ impl Session {
 
     /// The first window of an ordinary launch opened.
     pub fn launched(&mut self, id: u64, window: u64) {
+        self.opened(id, window);
+        self.read();
+    }
+
+    fn opened(&mut self, id: u64, window: u64) {
         let Some(launch) = self.launches.get_mut(&id) else { return };
         launch.window = Some(window);
         if let Some(Goal::Preset(preset)) = launch.goal.take_if(|goal| matches!(goal, Goal::Preset(_))) {
             self.preset_opened(preset, window);
         }
-        self.closing_changed();
     }
 
     /// The plugin decided about a launch with an anchor.
@@ -302,7 +301,7 @@ impl Session {
             }
         }
         self.finish_launch(id);
-        self.closing_changed();
+        self.read();
     }
 
     /// The last client of a private display left.
@@ -313,17 +312,16 @@ impl Session {
         self.finish_launch(id);
     }
 
-    pub fn exited(&mut self, process: u32) {
-        let found = self.launches.iter_mut().find(|(_, launch)| launch.process == Some(process));
-        let Some((&id, launch)) = found else { return };
+    pub fn exited(&mut self, id: u64) {
+        let Some(launch) = self.launches.get_mut(&id) else { return };
         launch.exited = true;
         // Dropping it is the signal.
         launch.private.as_mut().and_then(|private| private.exit.take());
         self.finish_launch(id);
-        self.read();
     }
 
     fn finish_launch(&mut self, id: u64) {
+        self.read();
         let Some(launch) = self.launches.get(&id).filter(|launch| launch.done()) else { return };
         let (task, preset) = (launch.task.clone(), matches!(launch.goal, Some(Goal::Preset(_))));
         // Before the launch goes, so the workspace still knows its controller.
@@ -336,10 +334,9 @@ impl Session {
                 &anyhow::anyhow!(tr!("The application closed before it opened a window.")),
             );
         }
-        if let Some(task) = self.control.ended(&launch.token) {
+        if let Some(task) = self.scopes.ended(&launch.token) {
             self.controller_ended(&task, &launch.token);
         }
-        self.closing_changed();
     }
 
     /// A controller gave up its lock. A task that was still working did not finish.
@@ -353,7 +350,7 @@ impl Session {
             }
         }
         if self.catalogue.task(id).is_some_and(|task| matches!(task.run, Run::Working { .. })) {
-            self.change(id, atowm_core::model::Action::End(atowm_core::model::Outcome::Stopped));
+            self.change(id, Action::End(Outcome::Stopped));
         }
     }
 
@@ -364,16 +361,17 @@ impl Session {
     /// Some sandboxes hide the token that the plugin looks for. Their windows still belong to a
     /// process that this shell started.
     pub(super) fn find_new_windows(&mut self) {
-        let mut moves = Vec::new();
+        let (mut moves, mut opened) = (Vec::new(), Vec::new());
         let known: Vec<u64> = self.launches.values().filter_map(|launch| launch.window).collect();
-        for launch in self.launches.values_mut().filter(|it| it.private.is_none() && it.window.is_none()) {
+        for (id, launch) in self.launches.iter().filter(|(_, it)| it.private.is_none() && it.window.is_none())
+        {
             let Some(process) = launch.process else { continue };
             let window = self.snapshot.windows.iter().find(|window| {
                 !known.contains(&window.id)
                     && u32::try_from(window.pid).is_ok_and(|child| spawn::descends(child, process))
             });
             let Some(window) = window else { continue };
-            launch.window = Some(window.id);
+            opened.push((*id, window.id));
             let Some(task) = self.catalogue.task(&launch.task) else { continue };
             let workspace = task.workspace();
             if window.workspace.name != workspace {
@@ -381,7 +379,10 @@ impl Session {
             }
         }
         if !moves.is_empty() {
-            self.commands.run(moves);
+            self.commands.run(tr!("Cannot move the window"), moves);
+        }
+        for (id, window) in opened {
+            self.opened(id, window);
         }
     }
 

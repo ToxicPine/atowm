@@ -13,7 +13,7 @@ use gtk::{
     glib,
     prelude::*,
 };
-use std::{fs, io::Read, path::PathBuf, time::Duration};
+use std::{fs, path::PathBuf, time::Duration};
 
 /// The plugin gives up after 12 s, and answers a cancelled launch at once.
 const PATIENCE: Duration = Duration::from_secs(16);
@@ -44,10 +44,7 @@ fn socket() -> Result<gio::Socket> {
 
 impl Broker {
     pub fn new() -> Result<Self> {
-        let mut bytes = [0; 16];
-        fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
-        let name: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-        let display = format!("atowm-{name}");
+        let display = format!("atowm-{}", atowm_core::random_hex(16)?);
         let path = glib::user_runtime_dir().join(format!("{display}.ctl"));
         let listener = socket()?;
         listener.bind(&gio::UnixSocketAddress::new(&path), false)?;

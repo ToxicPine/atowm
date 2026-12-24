@@ -14,6 +14,7 @@ use std::{collections::HashSet, time::Duration};
 const PATIENCE: Duration = Duration::from_secs(10);
 /// Forced applications get this long to go away.
 const FORCED: Duration = Duration::from_secs(3);
+const CANCELLED: &str = "Workspace close cancelled";
 const REMAINING: &str = "Windows or launches remain. Check atowm close status";
 
 pub(super) enum Closing {
@@ -76,16 +77,21 @@ impl Session {
         ensure!(self.can_close(id), "Create another workspace first");
         self.cancel_cooperation(id, false);
         // A window that has not opened yet must not come back into a workspace that is gone.
-        for launch in self.launches.values().filter(|launch| launch.task == id && launch.opening()) {
+        self.stop_opening(id, None);
+        self.close_when_empty(id, false);
+        self.read();
+        Ok(())
+    }
+
+    fn stop_opening(&self, id: &str, except: Option<u32>) {
+        let opening = self.launches.values().filter(|launch| launch.task == id && launch.opening());
+        for launch in opening.filter(|launch| except.is_none() || launch.process != except) {
             match (&launch.private, launch.process) {
                 (Some(private), _) => private.cancel(),
                 (None, Some(process)) => spawn::stop(process, false),
                 (None, None) => {}
             }
         }
-        self.close_when_empty(id, false);
-        self.read();
-        Ok(())
     }
 
     fn close_when_empty(&mut self, id: &str, asked: bool) {
@@ -94,7 +100,7 @@ impl Session {
         self.closing.insert(id.to_owned(), Closing::Plain { asked, timeout: Some(timeout) });
     }
 
-    /// Look at every close again after windows or launches changed.
+    /// Look at every close again. Only a fresh look at the windows can tell that they have gone.
     pub(super) fn closing_changed(&mut self) {
         let ids: Vec<String> = self.closing.keys().cloned().collect();
         for id in ids {
@@ -128,10 +134,12 @@ impl Session {
             self.leave(id);
         }
         self.stop_closing(id);
-        self.control.forget(id);
+        if let Some(task) = self.catalogue.task(id) {
+            self.scopes.closed(task);
+        }
         self.shell.notifications.withdraw(id);
         if let Err(error) = self.catalogue.close(id) {
-            self.problem(tr!("Cannot close the workspace"), &error);
+            self.shell.report(tr!("Cannot close the workspace"), &error);
         }
         self.recent.retain(|other| other != id);
     }
@@ -169,6 +177,13 @@ impl Session {
         self.read();
     }
 
+    /// The windows are unknown, so nothing can happen to them.
+    pub(super) fn refuse_steps(&mut self, error: &anyhow::Error) {
+        for step in self.steps.drain(..) {
+            step.reply.send(Err(anyhow::anyhow!("{error:#}")));
+        }
+    }
+
     pub(super) fn take_steps(&mut self) {
         while let Some(step) = self.steps.pop_front() {
             let reply = step.reply;
@@ -176,7 +191,7 @@ impl Session {
                 Ok(Next::Done(value)) => reply.send(Ok(value)),
                 Err(error) => reply.send(Err(error)),
                 Ok(Next::Wait(time, since)) => self.wait_for_close(&step.task, reply, time, since),
-                Ok(Next::Ask(windows)) => self.ask(&step.task, windows, Some(reply)),
+                Ok(Next::Ask(windows)) => self.ask(&step.task, windows, reply),
                 Ok(Next::Force(windows)) => self.force(&step.task, windows, reply),
             }
         }
@@ -325,14 +340,14 @@ impl Session {
 
     /// Ask one more window to close, for a controller that is closing its workspace.
     pub(super) fn ask_one(&mut self, id: &str, window: u64, reply: Reply) {
-        self.ask(id, vec![window], Some(reply));
+        self.ask(id, vec![window], reply);
     }
 
     pub(super) fn is_cooperative(&self, id: &str) -> bool {
         matches!(self.closing.get(id), Some(Closing::Cooperative(_)))
     }
 
-    fn ask(&mut self, id: &str, windows: Vec<u64>, reply: Option<Reply>) {
+    fn ask(&mut self, id: &str, windows: Vec<u64>, reply: Reply) {
         let (Some(task), Some(Closing::Cooperative(job))) = (self.catalogue.task(id), self.closing.get(id))
         else {
             return;
@@ -344,37 +359,37 @@ impl Session {
                 (window, self.commands.layout(words))
             })
             .collect();
-        let (sender, id) = (self.shell.sender.clone(), id.to_owned());
+        let (sender, id, job) = (self.shell.sender.clone(), id.to_owned(), job.id);
         glib::spawn_future_local(async move {
             let mut results = Vec::new();
             for (window, request) in requests {
                 results.push((window, request.await.map(drop)));
             }
-            sender.emit(Msg::Asked(id, results, reply));
+            sender.emit(Msg::Asked(id, job, results, reply));
         });
     }
 
     /// The requests of one step have an answer.
-    pub fn asked(&mut self, id: &str, results: Vec<(u64, Result<()>)>, reply: Option<Reply>) {
+    pub fn asked(&mut self, id: &str, number: u64, results: Vec<(u64, Result<()>)>, reply: Reply) {
+        let job = match self.closing.get_mut(id) {
+            Some(Closing::Cooperative(job)) if job.id == number => job,
+            _ => return reply.send(Err(anyhow::anyhow!(CANCELLED))),
+        };
         let mut failure = None;
-        if let Some(Closing::Cooperative(job)) = self.closing.get_mut(id) {
-            for (window, result) in results {
-                match result {
-                    Ok(()) => drop(job.asked.insert(window)),
-                    // Only a refusal means that the window never heard about it.
-                    Err(error) if error.is::<Refused>() => {
-                        if self.snapshot.window(window).is_some() {
-                            job.unasked.get_or_insert_default().insert(window);
-                            failure = Some(error);
-                        }
+        for (window, result) in results {
+            match result {
+                Ok(()) => drop(job.asked.insert(window)),
+                // Only a refusal means that the window never heard about it.
+                Err(error) if error.is::<Refused>() => {
+                    if self.snapshot.window(window).is_some() {
+                        job.unasked.get_or_insert_default().insert(window);
+                        failure = Some(error);
                     }
-                    Err(error) => failure = Some(super::requests::lost(error)),
                 }
+                Err(error) => failure = Some(super::requests::lost(error)),
             }
         }
-        if let Some(reply) = reply {
-            reply.send(failure.map_or(Ok(Value::Null), Err));
-        }
+        reply.send(failure.map_or(Ok(Value::Null), Err));
         self.read();
     }
 
@@ -389,14 +404,7 @@ impl Session {
             Some(Closing::Cooperative(job)) => Some(job.host),
             _ => None,
         };
-        for launch in self.launches.values().filter(|it| it.task == id && it.opening() && it.process != host)
-        {
-            match (&launch.private, launch.process) {
-                (Some(private), _) => private.cancel(),
-                (None, Some(process)) => spawn::stop(process, false),
-                (None, None) => {}
-            }
-        }
+        self.stop_opening(id, host);
         self.wait_for_close(id, reply, FORCED, None);
         self.read();
     }
@@ -477,7 +485,7 @@ impl Session {
             if let Some(timeout) = waiter.timeout.take() {
                 timeout.remove();
             }
-            waiter.reply.send(Err(anyhow::anyhow!("Workspace close cancelled")));
+            waiter.reply.send(Err(anyhow::anyhow!(CANCELLED)));
         }
         self.commands.quietly(format!("close-clear {}", job.id));
     }
