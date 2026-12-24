@@ -304,7 +304,9 @@ impl Notifications {
     }
 
     fn tell(&self, change: Change) {
-        for observer in self.inner.observers.borrow().iter() {
+        // An observer can add another one.
+        let observers = self.inner.observers.borrow().clone();
+        for observer in observers {
             observer(change.clone());
         }
     }

@@ -105,8 +105,10 @@ impl Tray {
             },
             move |_, _| {
                 tracing::info!("another tray is running");
-                lost.inner.all.borrow_mut().clear();
+                // Dropping an item can come back here, so the list is free by then.
+                let left = lost.inner.all.take();
                 lost.items.set(Reading::Unavailable);
+                drop(left);
             },
         );
     }
@@ -184,9 +186,10 @@ impl Link {
         }
     }
 
-    fn used(&self, process: u32) {
+    /// Nothing may raise its window while its process is unknown.
+    fn used(&self, process: Option<u32>) {
         if let Some(inner) = self.inner.upgrade() {
-            inner.used.set(Some((process, Instant::now())));
+            inner.used.set(process.map(|process| (process, Instant::now())));
         }
     }
 

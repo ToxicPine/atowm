@@ -145,9 +145,14 @@ impl Waterfall {
 
 fn read(group: &gio::DBusActionGroup) -> Status {
     let text = |name| group.action_state(name).and_then(|state| state.get::<String>());
-    let (phase, attached) =
-        group.action_state("status").and_then(|state| state.get::<(String, bool)>()).unwrap_or_default();
-    let phase = Phase::parse(&phase);
+    let (phase, attached) = match group.action_state("status") {
+        // The provider has not answered yet.
+        None => (Phase::Checking, false),
+        Some(state) => match state.get::<(String, bool)>() {
+            Some((phase, attached)) => (Phase::parse(&phase), attached),
+            None => (Phase::Unavailable, false),
+        },
+    };
     let microphone = text("mic").filter(|_| phase == Phase::Sharing).and_then(|state| {
         Some(match state.as_str() {
             "muted" => Microphone::Muted,

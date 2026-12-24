@@ -173,7 +173,7 @@ pub struct Item {
     pub(super) name: String,
     path: String,
     pub(super) link: Link,
-    process: Cell<u32>,
+    process: Cell<Option<u32>>,
     changed: mpsc::UnboundedSender<()>,
     signals: RefCell<Vec<gio::SignalSubscription>>,
     watch: RefCell<Option<gio::WatcherId>>,
@@ -294,7 +294,7 @@ impl Item {
             )
             .await;
         if let Some((process,)) = reply.ok().and_then(|reply| reply.get()) {
-            self.process.set(process);
+            self.process.set(Some(process));
         }
     }
 
