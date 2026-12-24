@@ -11,6 +11,9 @@
 
 namespace atowm {
 
+// A split cannot make a window smaller than this many pixels.
+inline constexpr double SMALLEST = 50;
+
 enum class Layout : uint8_t { Row, Column, Tabs, Stack };
 enum class Direction : uint8_t { Left, Right, Up, Down };
 enum class Side : uint8_t { Left, Right, Above, Below, Tab };

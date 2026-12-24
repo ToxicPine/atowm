@@ -15,8 +15,6 @@
 namespace atowm {
 
 static std::vector<Tiles*> g_all;
-// Below this, a window is too small to use.
-static constexpr double MINIMUM = 48;
 
 Tiles::Tiles() : m_tree(Layout::Row) {
     g_all.push_back(this);
@@ -91,7 +89,8 @@ void Tiles::drop(const Target& target, const Vector2D& point) {
     for (auto* leaf : m_tree.leaves()) {
         // A group's strip belongs to several titles. Each one leads to its own window.
         for (auto* node = leaf; node->parent; node = node->parent) {
-            if (node->title.contains(point.x, point.y))
+            // The titles inside a tab behind keep the place that they had in front.
+            if (node->parent->visible && node->title.contains(point.x, point.y))
                 under = leaf;
         }
         if (under)
@@ -167,9 +166,9 @@ void Tiles::resizeTarget(const Vector2D& delta, Target target, ::Layout::eRectCo
     const bool left = corner & (::Layout::CORNER_TOPLEFT | ::Layout::CORNER_BOTTOMLEFT);
     const bool top = corner & (::Layout::CORNER_TOPLEFT | ::Layout::CORNER_TOPRIGHT);
     if (delta.x != 0)
-        m_tree.drag(node, left ? Direction::Left : Direction::Right, delta.x, MINIMUM);
+        m_tree.drag(node, left ? Direction::Left : Direction::Right, delta.x, SMALLEST);
     if (delta.y != 0)
-        m_tree.drag(node, top ? Direction::Up : Direction::Down, delta.y, MINIMUM);
+        m_tree.drag(node, top ? Direction::Up : Direction::Down, delta.y, SMALLEST);
     apply();
 }
 

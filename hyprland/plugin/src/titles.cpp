@@ -275,6 +275,8 @@ static struct {
 
 // The distance in pixels that turns a click into a drag, as in Sway.
 constexpr double DRAG = 9;
+// One step of a wheel is 15.
+constexpr double NOTCH = 14;
 
 void titleButton(const IPointer::SButtonEvent& event, Event::SCallbackInfo& info) {
     const auto point = g_pInputManager->getMouseCoordsInternal();
@@ -322,8 +324,15 @@ void titleWheel(const IPointer::SAxisEvent& event, Event::SCallbackInfo& info) {
     if (!titles)
         return;
     info.cancelled = true;
-    const auto next = windowOf(titles->beside(event.delta > 0 ? 1 : -1));
-    if (next)
+    // A touchpad sends many small steps for what a wheel does in one.
+    static double turned = 0;
+    if (std::signbit(turned) != std::signbit(event.delta))
+        turned = 0;
+    turned += event.delta;
+    if (std::abs(turned) < NOTCH)
+        return;
+    turned = 0;
+    if (const auto next = windowOf(titles->beside(event.delta > 0 ? 1 : -1)))
         bring(next, Desktop::FOCUS_REASON_CLICK);
 }
 

@@ -7,6 +7,7 @@
 #include <hyprland/src/config/shared/actions/ConfigActions.hpp>
 #include <hyprland/src/helpers/MiscFunctions.hpp>
 #include <hyprland/src/layout/space/Space.hpp>
+#include <hyprland/src/render/OpenGL.hpp>
 
 #include "input.hpp"
 #include "launch.hpp"
@@ -18,8 +19,6 @@ namespace {
 
 namespace Actions = Config::Actions;
 
-// Splits smaller than this cannot hold a usable window.
-constexpr double SMALLEST = 50;
 // Of a split, for each press of a resize shortcut.
 constexpr double STEP = 0.03;
 
@@ -329,15 +328,18 @@ class Json {
 
     std::string children(const Node& node, const Box& box) {
         std::string text;
-        for (const auto& child : node.children)
-            text += (text.empty() ? "" : ",") + this->node(*child, box);
+        for (const auto& child : node.children) {
+            // A window that is closing can be gone before its place is.
+            if (!child->leaf() || windowOf(child->window))
+                text += (text.empty() ? "" : ",") + this->node(*child, box);
+        }
         return text;
     }
 
     std::string node(const Node& node, const Box& parent) {
         if (node.leaf()) {
             const auto open = windowOf(node.window);
-            return open ? window(open, "con", boxOf(open), title(node, parent), node.visible) : "null";
+            return window(open, "con", boxOf(open), title(node, parent), node.visible);
         }
         return std::format(R"({{"id":{},"type":"con","name":null,"layout":"{}","percent":{},"rect":{},"deco_rect":{},"focused":false,"visible":{},"nodes":[{}],"floating_nodes":[],"focus":[{}]}})",
             node.id, name_of(node.layout), node.share, rect(node.content), rect(title(node, parent)), node.visible && m_shown && !m_covered, children(node, node.content), order(node));
@@ -450,11 +452,21 @@ Reply shortcut(const Words& words) {
     return fail("Unknown command " + words[0]);
 }
 
+// Hyprland's own check looks at kernel drivers, and Mesa falls back to the CPU without one.
+static std::string renderer() {
+    Render::GL::g_pHyprOpenGL->makeEGLCurrent();
+    const auto* text = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+    const std::string_view name = text ? text : "";
+    return name.contains("llvmpipe") || name.contains("softpipe") ? "software" : "hardware";
+}
+
 Reply request(const Words& words) {
     const auto rest = [&](size_t from) { return Words(words.begin() + from, words.end()); };
     const auto name = words.empty() ? "" : words[0];
     if (name == "tree" && words.size() == 2)
         return Json::tree(words[1]);
+    if (name == "renderer" && words.size() == 1)
+        return renderer();
     if (name == "expect")
         return expect(rest(1));
     if (name == "forget" && words.size() == 2) {
