@@ -264,10 +264,10 @@ impl Group {
         let name = workspace::section_name(section);
         let line = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         let arrow = gtk::Image::from_icon_name(shell.theme.icon(Icon::Fold));
-        arrow.add_css_class("fold");
+        arrow.set_css_classes(&["fold", "dimmed"]);
         arrow.set_valign(gtk::Align::Center);
         line.append(&arrow);
-        let title = label(&name, &["section-title", "caption-heading"]);
+        let title = label(&name, &["section-title", "caption", "dimmed"]);
         title.set_hexpand(true);
         line.append(&title);
         let count = label("", &["count", "caption", "numeric", "dimmed"]);
@@ -286,6 +286,7 @@ impl Group {
             .selection_mode(gtk::SelectionMode::None)
             .build();
         let scroll = gtk::ScrolledWindow::builder()
+            .css_classes(["undershoot-top", "undershoot-bottom"])
             .hscrollbar_policy(gtk::PolicyType::Never)
             .propagate_natural_height(true)
             .child(&list)

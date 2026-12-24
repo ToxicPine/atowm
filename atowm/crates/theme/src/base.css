@@ -30,7 +30,7 @@ window.surface { background: none; }
   min-height: 24px;
   border-radius: 9px;
 }
-.section image.fold { -gtk-icon-size: 12px; margin-right: 6px; opacity: var(--dim-opacity); }
+.section image.fold { -gtk-icon-size: 12px; margin-right: 6px; }
 .section:checked { background-color: transparent; }
 .section:hover, .section:checked:hover { background-color: color-mix(in srgb, currentColor 7%, transparent); }
 .workspaces { padding: 0; background-color: transparent; }
@@ -218,7 +218,20 @@ row .target { border-spacing: 6px; }
 
 /* Notification previews */
 
-.preview-stack { padding: 12px; border-spacing: 8px; }
+.preview-stack { padding: 12px; }
+.stack-edge { min-width: 0; min-height: 0; padding: 0; }
+.stack-edge, .stack-edge:hover, .stack-edge:active { background: none; }
+.sheet {
+  border-radius: 15px;
+  background-color: color-mix(in srgb, var(--popover-bg-color), var(--window-fg-color) var(--sheet-shade));
+  box-shadow: 0 0 0 1px var(--popover-shade-color), 0 2px 8px var(--shade-color);
+}
+.sheet.first { --sheet-shade: 4%; }
+.sheet.second { --sheet-shade: 8%; }
+.sheet.third { --sheet-shade: 12%; }
+.stack-edge:hover .first { --sheet-shade: 9%; }
+.stack-edge:hover .second { --sheet-shade: 13%; }
+.stack-edge:hover .third { --sheet-shade: 17%; }
 .notice {
   min-width: 338px;
   padding: 12px 14px;

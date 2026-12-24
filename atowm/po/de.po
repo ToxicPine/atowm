@@ -603,6 +603,19 @@ msgstr "Weitere Symbole"
 msgid "System Controls"
 msgstr "Systemsteuerung"
 
+#: crates/shell/src/ui/desktop/previews/mod.rs
+msgid "Earlier Notifications"
+msgstr "Frühere Benachrichtigungen"
+
+#: crates/shell/src/ui/desktop/previews/mod.rs
+msgid "Later Notifications"
+msgstr "Spätere Benachrichtigungen"
+
+#: crates/shell/src/ui/desktop/previews/mod.rs
+#: crates/shell/src/ui/dialogs/composer.rs
+msgid "Hide"
+msgstr "Ausblenden"
+
 #: crates/shell/src/ui/desktop/sidebar.rs
 msgid "Workspace Actions"
 msgstr "Aktionen für den Arbeitsbereich"
@@ -959,10 +972,6 @@ msgstr "Auswählen"
 #: crates/shell/src/ui/dialogs/composer.rs
 msgid "Insert"
 msgstr "Einfügen"
-
-#: crates/shell/src/ui/dialogs/composer.rs
-msgid "Hide"
-msgstr "Ausblenden"
 
 #: crates/shell/src/ui/dialogs/composer.rs
 #: crates/shell/src/ui/dialogs/create/mod.rs
