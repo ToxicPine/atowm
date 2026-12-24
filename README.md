@@ -161,11 +161,11 @@ Disable any other display manager before enabling the login module.
 
 ## Standalone screen history
 
-[**sway-rewind**](sway-rewind) stores compressed window updates and timed
-desktop events in rolling MKV clips. Run `nix run .#sway-rewind -- record`
-and save them from another terminal with
-`nix run .#sway-rewind -- snapshot ./recent`. Use `sway-rewind window` to
-extract pixels from the private Zstd tracks.
+[**hyprland-rewind**](hyprland-rewind) stores compressed window updates and
+timed desktop events in rolling MKV clips. It works in any Hyprland session. Run
+`nix run .#hyprland-rewind -- record` and save them from another terminal with
+`nix run .#hyprland-rewind -- snapshot ./recent`. Use `hyprland-rewind window`
+to extract pixels from the private Zstd tracks.
 
 ## Development
 

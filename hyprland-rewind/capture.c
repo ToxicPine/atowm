@@ -1,6 +1,10 @@
 // One Wayland connection per recorder. Keep one reusable SHM buffer and at
 // most one outstanding copy per visible toplevel. Idle sources can leave a
 // request pending indefinitely without delaying another window's next sample.
+// Hyprland completes a request with the monitor's next repaint, and forces
+// that repaint if nothing was captured for half a second. Leave a request
+// waiting after each image. Only once it completes, open a new session for a
+// forced and therefore current image.
 #define _GNU_SOURCE
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
@@ -36,6 +40,8 @@ struct window {
     int w, h, format, new_w, new_h, new_format;
     int logical_w, logical_h;
     bool ready, stopped, resize, delivered, requested;
+    bool renewed;  // A new session for the same buffer.
+    int64_t asked;
     int64_t resume_at;  // Hold the last delivered image until the replacement is ready.
 };
 static struct window *windows;
@@ -54,7 +60,7 @@ static void deactivate(struct window *win) {
     release_buffer(win);
     if (win->session) ext_image_copy_capture_session_v1_destroy(win->session);
     win->session = NULL;
-    win->resize = win->stopped = false;
+    win->resize = win->stopped = win->renewed = false;
     win->resume_at = 0;
     win->new_format = -1;
 }
@@ -121,7 +127,8 @@ static void size(void *data, Session *session, uint32_t w, uint32_t h) {
 static void format(void *data, Session *session, uint32_t fmt) {
     struct window *win = data;
     if (fmt == WL_SHM_FORMAT_XRGB8888 || fmt == WL_SHM_FORMAT_ARGB8888 ||
-        fmt == WL_SHM_FORMAT_XBGR8888 || fmt == WL_SHM_FORMAT_ABGR8888)
+        fmt == WL_SHM_FORMAT_XBGR8888 || fmt == WL_SHM_FORMAT_ABGR8888 ||
+        fmt == WL_SHM_FORMAT_XBGR2101010 || fmt == WL_SHM_FORMAT_ABGR2101010)
         win->new_format = fmt;
 }
 static void device(void *data, Session *session, struct wl_array *bytes) {}
@@ -132,18 +139,22 @@ static int64_t milliseconds(void) {
     return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
 }
 
-enum { RESIZE_QUIET_MS = 350 };
+// A repaint between an image and the request that follows it goes unnoticed.
+// Bound how long its window can stay out of date.
+enum { RESIZE_QUIET_MS = 350, WATCH_LIMIT_MS = 10000 };
 
 static void hold(struct window *win) {
-    // Python keeps the last RGB image. Drop the session: wlroots can keep
-    // reporting the first size of a drag until another copy is attempted.
-    // A new session gets the settled constraints without a stale allocation.
+    // Python keeps the last RGB image. Drop the session, so that a new one
+    // gets the settled constraints without a stale allocation.
     deactivate(win);
     win->resume_at = milliseconds() + RESIZE_QUIET_MS;
 }
 
 static void constraints(void *data, Session *session) {
     struct window *win = data;
+    bool renewed = win->renewed;
+    win->renewed = false;
+    if (renewed && win->new_w == win->w && win->new_h == win->h && win->new_format == win->format) return;
     if (win->buffer && (win->delivered || win->resume_at)) {
         hold(win);
         return;
@@ -192,7 +203,7 @@ static int allocate(struct window *win) {
         return 0;
     }
     int bytes = win->w * win->h * 4;
-    int fd = memfd_create("sway-rewind", MFD_CLOEXEC);
+    int fd = memfd_create("rewind", MFD_CLOEXEC);
     if (fd < 0) return -1;
     if (!ftruncate(fd, bytes)) {
         void *map = mmap(NULL, bytes, PROT_READ, MAP_SHARED, fd, 0);
@@ -212,8 +223,14 @@ static PyObject *pixels(struct window *win) {
     PyObject *rgb = PyBytes_FromStringAndSize(NULL, n * 3);
     if (!rgb) return NULL;
     unsigned char *dest = (unsigned char *)PyBytes_AS_STRING(rgb);
+    bool deep = win->format == WL_SHM_FORMAT_ABGR2101010 || win->format == WL_SHM_FORMAT_XBGR2101010;
     int red = win->format == WL_SHM_FORMAT_ABGR8888 || win->format == WL_SHM_FORMAT_XBGR8888 ? 0 : 2;
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; deep && i < n; ++i) {
+        uint32_t pixel;
+        memcpy(&pixel, win->data + 4*i, 4);
+        for (int c = 0; c < 3; ++c) dest[3*i + c] = pixel >> (10*c + 2);
+    }
+    for (int i = 0; !deep && i < n; ++i) {
         dest[3*i] = win->data[4*i + red];
         dest[3*i + 1] = win->data[4*i + 1];
         dest[3*i + 2] = win->data[4*i + 2-red];
@@ -230,6 +247,25 @@ static int store(PyObject *result, struct window *win, bool valid) {
     int status = PyDict_SetItemString(result, win->id, frame);
     Py_DECREF(frame);
     return status;
+}
+
+static void request(struct window *win, bool fresh) {
+    win->frame = ext_image_copy_capture_session_v1_create_frame(win->session);
+    ext_image_copy_capture_frame_v1_add_listener(win->frame, &frames, win);
+    ext_image_copy_capture_frame_v1_attach_buffer(win->frame, win->buffer);
+    if (fresh) ext_image_copy_capture_frame_v1_damage_buffer(win->frame, 0, 0, win->w, win->h);
+    ext_image_copy_capture_frame_v1_capture(win->frame);
+    win->asked = milliseconds();
+}
+
+static void renew(struct window *win) {
+    // The buffer keeps the image that completed the waiting request, in
+    // case the current one takes too long.
+    if (win->frame) ext_image_copy_capture_frame_v1_destroy(win->frame);
+    ext_image_copy_capture_session_v1_destroy(win->session);
+    win->frame = NULL;
+    win->session = NULL;
+    win->renewed = true;
 }
 
 // One shared presentation budget, even when unrelated events wake poll or
@@ -256,9 +292,9 @@ static int collect(void) {
     }
 }
 
-static PyObject *grab(PyObject *self, PyObject *ids) {
-    PyObject *result = NULL, *held = NULL;
-    if (!PyDict_Check(ids)) return PyErr_Format(PyExc_TypeError, "Expected visible toplevel identifiers");
+static PyObject *grab(PyObject *self, PyObject *args) {
+    PyObject *ids, *result = NULL, *held = NULL;
+    if (!PyArg_ParseTuple(args, "O!", &PyDict_Type, &ids)) return NULL;
     if (!display) {
         display = wl_display_connect(NULL);
         if (!display) goto error;
@@ -275,7 +311,7 @@ static PyObject *grab(PyObject *self, PyObject *ids) {
             deactivate(win);
             continue;
         }
-        // Follow Sway geometry even while the capture session is suspended.
+        // Follow the compositor's geometry even while the capture session is suspended.
         // A new window has no image to hold, so capture it immediately.
         int w, h;
         if (!PyArg_ParseTuple(size, "ii", &w, &h)) goto error;
@@ -283,6 +319,9 @@ static PyObject *grab(PyObject *self, PyObject *ids) {
             hold(win);
         win->logical_w = w;
         win->logical_h = h;
+        if (win->session && win->buffer &&
+                (!win->frame || milliseconds() - win->asked >= WATCH_LIMIT_MS))
+            renew(win);
         if (win->session || (win->resume_at && milliseconds() < win->resume_at)) continue;
         struct ext_image_capture_source_v1 *src =
             ext_foreign_toplevel_image_capture_source_manager_v1_create_source(sources, win->handle);
@@ -306,11 +345,7 @@ static PyObject *grab(PyObject *self, PyObject *ids) {
         // last sample. Save it before reusing the buffer, then ask for any
         // further damage. A newer image replaces this fallback below.
         if (win->ready && store(result, win, true)) goto error;
-        win->frame = ext_image_copy_capture_session_v1_create_frame(win->session);
-        ext_image_copy_capture_frame_v1_add_listener(win->frame, &frames, win);
-        ext_image_copy_capture_frame_v1_attach_buffer(win->frame, win->buffer);
-        if (fresh) ext_image_copy_capture_frame_v1_damage_buffer(win->frame, 0, 0, win->w, win->h);
-        ext_image_copy_capture_frame_v1_capture(win->frame);
+        request(win, fresh);
         win->requested = true;
     }
     if (collect()) goto error;
@@ -327,7 +362,9 @@ static PyObject *grab(PyObject *self, PyObject *ids) {
         bool valid = !win->resize && !win->stopped;
         if (valid && win->delivered && !win->ready) continue;
         if (store(result, win, valid && win->ready)) goto error;
+        if (valid && win->session && !win->frame) request(win, false);
     }
+    wl_display_flush(display);
     return Py_BuildValue("NN", result, held);
 error:
     Py_XDECREF(held);
@@ -340,7 +377,7 @@ static void cleanup(void *unused) {
     while (windows) closed(windows, windows->handle);
     if (display) wl_display_disconnect(display);
 }
-static PyMethodDef methods[] = {{"grab", grab, METH_O, NULL}, {NULL}};
+static PyMethodDef methods[] = {{"grab", grab, METH_VARARGS, NULL}, {NULL}};
 static struct PyModuleDef module = {PyModuleDef_HEAD_INIT, .m_name = "capture", .m_size = -1,
                                     .m_methods = methods, .m_free = cleanup};
 PyMODINIT_FUNC PyInit_capture(void) { return PyModule_Create(&module); }

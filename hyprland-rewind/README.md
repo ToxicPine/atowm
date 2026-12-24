@@ -1,25 +1,27 @@
-# sway-rewind
+# hyprland-rewind
 
-Keep a rolling history of Sway windows for inspection with FFmpeg, ffprobe or
+Keep a rolling history of Hyprland windows for inspection with FFmpeg, ffprobe or
 a script. Each MKV is self-contained. It holds Zstandard-compressed RGB
 updates for each window, a timed JSON subtitle track and optionally system
 playback. There is no separate index, event log, shell video or composite
 desktop track. Ordinary players cannot decode the private window codec.
-Use `sway-rewind window` or the small [Python reader](window.py) for pixels.
+Use `hyprland-rewind window` or the small [Python reader](window.py) for pixels.
 
-From the repository root, start the recorder in a Sway session. It uses
-`SWAYSOCK` or, if unset, the sole Sway socket in `XDG_RUNTIME_DIR`. In another
-terminal, save the retained clips to a new directory.
+It needs no plugin or change to the Hyprland configuration, and works without
+ATOWM. From the repository root, start the recorder in a Hyprland session. It
+uses `HYPRLAND_INSTANCE_SIGNATURE` or, if unset, the only running Hyprland
+session, narrowed by `WAYLAND_DISPLAY` if that is set. In another terminal,
+save the retained clips to a new directory.
 
 ```sh
-nix run .#sway-rewind -- record
-nix run .#sway-rewind -- snapshot ./recent
+nix run .#hyprland-rewind -- record
+nix run .#hyprland-rewind -- snapshot ./recent
 ```
 
 Both commands are silent on success and report errors on stderr. A live
 snapshot closes the current clip at the next sample, then copies the MKVs
 unchanged, using reflinks when available. You can also take snapshots after
-stopping. Old MP4 clips age out without conversion.
+stopping.
 
 ## Inspect a recording
 
@@ -30,7 +32,7 @@ timestamps.
 ```bash
 clips=(./recent/*.mkv)
 clip=${clips[-1]}
-ffprobe -v error -show_entries format_tags=START_UTC,SWAY_REWIND:stream=index,codec_type,codec_name,width,height:stream_tags=title -of compact "$clip"
+ffprobe -v error -show_entries format_tags=START_UTC,REWIND:stream=index,codec_type,codec_name,width,height:stream_tags=title -of compact "$clip"
 ffmpeg -v error -i "$clip" -map 0:s:0 -c copy -f srt -
 ```
 
@@ -49,20 +51,20 @@ the sample times and extracts the image displayed at 2.5 seconds for stream 1.
 ```sh
 stream=1
 ffprobe -v error -select_streams "$stream" -show_packets -show_entries packet=pts_time,duration_time -of csv "$clip"
-nix run .#sway-rewind -- window "$clip" "$stream" 2500 > window.ppm
+nix run .#hyprland-rewind -- window "$clip" "$stream" 2500 > window.ppm
 ```
 
 The last argument is milliseconds since the start of the clip. The command
 writes binary PPM to stdout. A missing stream or a time outside the stream's
-lifetime exits with status 1 and a diagnostic on stderr. Follow the Sway
+lifetime exits with status 1 and a diagnostic on stderr. Follow the window
 `id` across resizes to find the new stream. An empty desktop can produce
 a clip with just subtitles and optional audio.
 
 For ad-hoc analysis, import [window.py](window.py) with Python 3.14 and PyAV.
-It works independently of Sway, the recorder and its native extensions.
+It works independently of Hyprland, the recorder and its native extensions.
 
 ```sh
-PYTHONPATH=sway-rewind python - "$clip" "$stream" <<'PY'
+PYTHONPATH=hyprland-rewind python - "$clip" "$stream" <<'PY'
 import sys
 from pathlib import Path
 from window import frames
@@ -74,7 +76,7 @@ PY
 
 ## Event and video format
 
-The `SWAY_REWIND=2` tag identifies this format. Each SubRip cue contains one
+The `REWIND=2` tag identifies this format. Each SubRip cue contains one
 UTF-8 JSON object. Process cues in order, applying changes at their start
 time in milliseconds relative to the clip. Events at the same instant can
 share a timestamp. A cue's end does not undo the change.
@@ -82,7 +84,7 @@ share a timestamp. A cue's end does not undo the change.
 | Event | How to apply it |
 | --- | --- |
 | `checkpoint` | Start with `outputs`, `windows` and the most recent `shell` state, empty if unavailable. |
-| `layout` | Replace `outputs` and `windows`. Rectangles use Sway logical desktop coordinates. |
+| `layout` | Replace `outputs` and `windows`. Rectangles use logical desktop coordinates. |
 | `shell` | Replace the shell state with `state` on connection or disconnection. |
 | `notification` | Read one delivery from `value` with `id`, `source`, `title`, `body` and `urgent`. A replacement reuses the ID. |
 | `quiet` | Set Do Not Disturb to the boolean `value`. |
@@ -94,8 +96,8 @@ reading also has a `value`. For example, `.shell.capture.screen.value` in a
 checkpoint reports whether a screen capture provider is active. A missing
 topic means the shell has supplied no reading for it.
 
-Each window has a stable Sway ID for its lifetime, app ID, title, output,
-focus, floating state, rectangle and stream index. A null stream means no
+Each window has an ID that is stable for its lifetime (Hyprland's `stableId`
+as a number), app ID, title, output, focus, floating state, rectangle and stream index. A null stream means no
 pixels were available. Hold the last video sample until the next one or until
 the layout removes or remaps the window. Moving a window only changes its
 coordinates. Stream indices are local to one file.
@@ -110,18 +112,18 @@ track. Logical and pixel sizes can differ on scaled outputs.
 
 The recorder uses persistent Wayland image-copy sessions. An idle window
 can leave a capture pending indefinitely without blocking the other windows.
-Sway layout and focus are sampled at the selected rate. Changes that occur
+Layout and focus are sampled at the selected rate. Changes that occur
 entirely between samples can be missed. ATOWM timestamps notification
 deliveries and status changes independently of the video sampling rate.
 The shell can combine successive changes to the same reading within one
 GTK main-loop turn. Notifications stay in order, including replacements.
 They appear only in the clip where they arrived. Connecting or reconnecting
 restores current readings without replaying messages from the inbox.
-Stock Sway works without this optional feed.
+A desktop without this optional feed still records windows and playback.
 
 ### Reading the RGB track directly
 
-Each `V_SWAYREWIND/ZSTD` track contains a single checksummed Zstd frame.
+Each `V_REWIND/ZSTD` track contains a single checksummed Zstd frame.
 Concatenate its packet payloads in timestamp order, or stream them with
 FFmpeg. Packet timestamps and durations live in the MKV and use milliseconds.
 
@@ -153,7 +155,7 @@ scrolling text. Each clip starts fresh and needs no earlier recording.
 | `--max-size-mib` | `4096` | Budget for completed MKVs in MiB, keeping at least the newest unexpired clip |
 | `--fps` | `1` | Maximum target sampling rate, a positive integer |
 | `--quality` | `23` | 0 keeps every captured pixel. 1–51 progressively reduce motion detail. |
-| `--output` | All | Restrict window capture to one Sway output. All desktop events remain session-wide. |
+| `--output` | All | Restrict window capture to one Hyprland output. All desktop events remain session-wide. |
 | `--system-audio` | Off | Include stereo playback from the default PipeWire sink |
 
 Text and controls usually stay at full quality. The recorder looks for
@@ -180,9 +182,16 @@ available. Audio is 48 kHz stereo Opus. The recorder never selects a microphone.
 ## Privacy and storage
 
 **A visible window is captured in full, including portions covered by other
-windows or extending beyond the selected output.** Sway's visibility flag
-excludes hidden workspaces and inactive tabs. The cursor, shell animations,
-wallpaper and layer surfaces are omitted.
+windows or extending beyond the selected output.** That covers windows on each
+output's active workspace, on an open special workspace, or pinned. Windows on
+hidden workspaces, behind another window of their group or below a fullscreen
+window are left out, as are the cursor, shell animations, wallpaper and layer
+surfaces.
+
+Hyprland's own privacy rules apply. A window with the `no_screen_share` rule,
+or any window if the `screencopy` permission is denied, is recorded as the
+notice Hyprland supplies in its place. Its title and position still appear in
+the layout.
 
 **Notifications, status and optional audio are session-wide even with
 `--output`.** ATOWM supplies notification text as received, including messages
@@ -195,25 +204,40 @@ notification text and optional playback can still be recorded. The lock surface
 itself, including its password prompt, is outside window capture. Recording
 does not add a screen capture lamp. Stop the recorder before a private session.
 
-History lives in `/var/tmp/sway-rewind-<uid>` with mode `0700`. If set,
+History lives in `/var/tmp/hyprland-rewind-<uid>` with mode `0700`. If set,
 `TMPDIR` replaces `/var/tmp`. Use the same temporary directory for both
 commands. After each publication the recorder removes expired clips, then
 drops the oldest MKVs until the budget fits. A single oversized newest clip
 is kept. Pruning waits while a snapshot is copied. The budget excludes
-snapshots, the open clip and old MP4s. High motion can shorten history.
+snapshots and the open clip. High motion can shorten history.
 History can survive stopping and rebooting. Save snapshots outside temporary
 storage to keep them.
 
+## Effect on an idle desktop
+
+Asking Hyprland for a window's image after half a second of quiet makes it
+repaint the whole monitor. The recorder therefore leaves one request waiting
+for each window. Hyprland answers it the next time that monitor repaints for
+its own reasons, which tells the recorder to fetch a current image. A still
+desktop is left alone, apart from one refresh every 10 seconds in case an
+answer went missing.
+
+- Hyprland sends a `screencast` event for every image. A bar that redraws for
+  each one repaints the monitor and so causes the next image. Have it ignore
+  captures shorter than a second, as ATOWM does.
+- With `render:direct_scanout` on, a waiting request keeps a fullscreen window
+  from being scanned out directly. The option is off by default.
+
 ## Optional NixOS service
 
-Add the module to a system with Sway already configured. With the repository
+Add the module to a system with Hyprland already configured. With the repository
 as a flake input named `atowm`, include the following in `nixosSystem`.
 
 ```nix
 modules = [
-  atowm.nixosModules.sway-rewind
+  atowm.nixosModules.hyprland-rewind
   {
-    services.sway-rewind = {
+    services.hyprland-rewind = {
       enable = true;
       retention = 600;
       maxSizeMiB = 2048;
@@ -226,21 +250,27 @@ modules = [
 ];
 ```
 
-This installs `sway-rewind` and starts a systemd user service with each user's
-`sway-session.target`. Custom Sway configs should include
-`/etc/sway/config.d/nixos.conf` for NixOS session integration. Use
-`systemctl --user stop sway-rewind` to stop recording in the current session.
+This installs `hyprland-rewind` and starts a systemd user service with
+`graphical-session.target`. The service is skipped in other desktops, which it
+recognises by the missing `HYPRLAND_INSTANCE_SIGNATURE`. ATOWM starts that
+target, as do sessions managed by `uwsm` (`programs.hyprland.withUWSM`). Plain
+Hyprland does not. Use `systemctl --user stop hyprland-rewind` to stop
+recording in the current session.
 
 ## Development
 
 The Nix package uses Python 3.14, PyAV, FFmpeg, libwayland and the staging foreign
-toplevel list, image capture source and image copy capture protocols. The
-Linux check runs stock headless Sway with real terminals and a private
-PipeWire session. It compares decoded RGB with known fixtures and a separate
-screen grab, and checks FFmpeg packet extraction, audio and subtitles.
+toplevel list, image capture source and image copy capture protocols.
+
+Hyprland needs a graphics device, which the Nix build sandbox lacks. The Linux
+check covers session selection and the window list against replies in
+Hyprland's format. It then records synthetic windows, compares decoded RGB with
+the originals, and checks FFmpeg packet extraction, storage, desktop events and
+audio from a private PipeWire session.
 
 ```sh
-nix build .#checks.aarch64-linux.sway-rewind
+nix build .#checks.aarch64-linux.hyprland-rewind
 ```
 
-Substitute `x86_64-linux` on x86-64.
+Substitute `x86_64-linux` on x86-64. After changing [capture.c](capture.c),
+also record a running Hyprland session and compare a window with `grim`.

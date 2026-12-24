@@ -1,4 +1,4 @@
-"""Read V_SWAYREWIND/ZSTD from an MKV using only PyAV and Python 3.14."""
+"""Read V_REWIND/ZSTD from an MKV using only PyAV and Python 3.14."""
 
 import struct
 from collections.abc import Iterator
@@ -27,8 +27,8 @@ def restore(canvas: bytearray, offset: int, stride: int, data: memoryview) -> No
 def frames(path: Path, index: int) -> Iterator[tuple[int, int, int, int, bytes]]:
     """Yield (start_ms, end_ms, width, height, RGB24) for each sparse sample."""
     with av.open(str(path)) as file:
-        if file.metadata.get("SWAY_REWIND") != "2":
-            raise ValueError("Expected a sway-rewind v2 MKV")
+        if file.metadata.get("REWIND") != "2":
+            raise ValueError("Expected a hyprland-rewind v2 MKV")
         if not 0 <= index < len(file.streams) or file.streams[index].type != "video":
             raise ValueError(f"No window stream {index}")
         decoder = zstd.ZstdDecompressor(options={zstd.DecompressionParameter.window_log_max: 27})

@@ -1,10 +1,10 @@
 { config, lib, pkgs, utils, ... }:
 let
-  cfg = config.services.sway-rewind;
-  package = pkgs.callPackage ./package.nix { };
+  cfg = config.services.hyprland-rewind;
+  tool = pkgs.callPackage ./package.nix { };
 in {
-  options.services.sway-rewind = {
-    enable = lib.mkEnableOption "rolling window and desktop event capture in Sway sessions";
+  options.services.hyprland-rewind = {
+    enable = lib.mkEnableOption "rolling window and desktop event capture in Hyprland sessions";
     retention = lib.mkOption {
       type = lib.types.ints.positive;
       default = 1800;
@@ -30,19 +30,21 @@ in {
       type = lib.types.nullOr lib.types.nonEmptyStr;
       default = null;
       example = "eDP-1";
-      description = "Capture whole visible windows assigned to this Sway output, or null for all outputs. Desktop events and audio remain session-wide.";
+      description = "Capture whole visible windows assigned to this Hyprland output, or null for all outputs. Desktop events and audio remain session-wide.";
     };
   };
 
   config = lib.mkIf cfg.enable {
-    environment.systemPackages = [ package ];
-    systemd.user.services.sway-rewind = {
-      description = "Rolling window capture for Sway";
-      wantedBy = [ "sway-session.target" ];
-      partOf = [ "sway-session.target" ];
+    environment.systemPackages = [ tool ];
+    systemd.user.services.hyprland-rewind = {
+      description = "Rolling window capture for Hyprland";
+      # Hyprland has no target of its own that every setup starts. Other desktops start this one too.
+      wantedBy = [ "graphical-session.target" ];
+      partOf = [ "graphical-session.target" ];
+      unitConfig.ConditionEnvironment = "HYPRLAND_INSTANCE_SIGNATURE";
       serviceConfig = {
         ExecStart = utils.escapeSystemdExecArgs ([
-          (lib.getExe package) "record"
+          (lib.getExe tool) "record"
           "--retention" cfg.retention "--max-size-mib" cfg.maxSizeMiB
           "--fps" cfg.fps "--quality" cfg.quality
         ] ++ lib.optionals (cfg.output != null) [ "--output" cfg.output ]

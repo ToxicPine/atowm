@@ -72,7 +72,7 @@ class Muxer:
 
     def window(self, title: str, width: int, height: int) -> int:
         video = element(0xE0, element(0xB0, width) + element(0xBA, height))
-        return self.track(1, "V_SWAYREWIND/ZSTD", title, video)
+        return self.track(1, "V_REWIND/ZSTD", title, video)
 
     def opus(self, head: bytes, delay_ns: int) -> int:
         audio = element(0xE1, element(0xB5, struct.pack(">f", 48000)) + element(0x9F, 2))
@@ -99,12 +99,12 @@ class Muxer:
 
         segment = begin(0x18538067)
         info = element(0x1549A966, (
-            element(0x4D80, "sway-rewind") + element(0x5741, "sway-rewind")
+            element(0x4D80, "hyprland-rewind") + element(0x5741, "hyprland-rewind")
             + element(0x2AD7B1, 1_000_000) + element(0x4489, struct.pack(">d", duration))
         ))
         tracks = element(0x1654AE6B, b"".join(self.tracks))
         tags = element(0x1254C367, element(0x7373, (
-            element(0x63C0, b"") + tag("START_UTC", self.start) + tag("SWAY_REWIND", "2")
+            element(0x63C0, b"") + tag("START_UTC", self.start) + tag("REWIND", "2")
         )))
         file.write(info + tracks + tags)
         cluster = None

@@ -2,17 +2,18 @@
 , wayland, wayland-scanner, wayland-protocols }:
 let
   python = python314.withPackages (p: [ p.av ]);
-in runCommandCC "sway-rewind" {
+in runCommandCC "hyprland-rewind" {
   nativeBuildInputs = [ makeWrapper wayland-scanner ];
   buildInputs = [ python314 wayland ];
   meta = {
-    description = "Rolling window recordings and desktop events for Sway";
-    mainProgram = "sway-rewind";
+    description = "Rolling window recordings and desktop events for Hyprland";
+    mainProgram = "hyprland-rewind";
     platforms = lib.platforms.linux;
   };
 } ''
   mkdir -p "''${out:?}/lib"
   cp ${./rewind.py} "''${out}/lib/rewind.py"
+  cp ${./hyprland.py} "''${out}/lib/hyprland.py"
   cp ${./matroska.py} "''${out}/lib/matroska.py"
   cp ${./window.py} "''${out}/lib/window.py"
   cp -r ${../common/src/atowm_common} "''${out}/lib/atowm_common"
@@ -24,7 +25,7 @@ in runCommandCC "sway-rewind" {
   flags=(-O3 -fPIC -shared -Wall -Werror -I${python314}/include/python${python314.pythonVersion})
   "''${CC:?}" "''${flags[@]}" -I. ${./capture.c} ext-*.c -lwayland-client -o "''${out}/lib/capture.so"
   "''${CC}" "''${flags[@]}" ${./tiles.c} -o "''${out}/lib/tiles.so"
-  makeWrapper ${python}/bin/python "''${out}/bin/sway-rewind" \
+  makeWrapper ${python}/bin/python "''${out}/bin/hyprland-rewind" \
     --add-flags "-I ''${out}/lib/rewind.py" \
     --prefix PATH : ${lib.makeBinPath [ pipewire coreutils ]}
 ''

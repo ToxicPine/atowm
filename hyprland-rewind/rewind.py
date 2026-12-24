@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Record the visible windows and events of a Sway session into rolling MKVs."""
+"""Record the visible windows and events of a Hyprland session into rolling MKVs."""
 
 import argparse
 import fcntl
@@ -26,12 +26,12 @@ from compression import zstd
 # The packaged interpreter runs isolated from user site-packages.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import capture
+import hyprland
 import tiles
-from atowm_common import sway
 from atowm_common.events import STATE_TOPICS, Reader, event_path
 from matroska import Muxer, Packet
 
-BUFFER = Path(os.environ.get("TMPDIR") or "/var/tmp") / f"sway-rewind-{os.getuid()}"
+BUFFER = Path(os.environ.get("TMPDIR") or "/var/tmp") / f"hyprland-rewind-{os.getuid()}"
 FLUSH = BUFFER / "flush"
 RATE = 48000
 STAMP = "%Y%m%dT%H%M%S.%fZ"
@@ -120,33 +120,16 @@ def collect(fd: int, pcm: bytearray, deadline: float, duration: float, *, final:
 
 
 def desktop(output: str | None) -> tuple[dict, dict[str, dict]]:
-    """Map visible Sway nodes to Wayland handles. Geometry is in logical pixels."""
-    outputs = {}
-    windows = {}
-    for screen in sway.query("get_tree")["nodes"]:
-        name = screen["name"]
-        workspace = screen.get("current_workspace")
-        if not workspace or (output and name != output):
-            continue
-        outputs[name] = {"workspace": workspace, "rect": screen["rect"]}
-        for window in sway.windows(screen):
-            if not window.get("visible"):
-                continue
-            rect, inner = window["rect"], window["window_rect"]
-            identifier = window.get("foreign_toplevel_identifier")
-            windows[identifier or f"unavailable-{window['id']}"] = {
-                "id": window["id"], "app": window.get("app_id"), "title": window.get("name"),
-                "output": name, "focused": window["focused"], "floating": window["type"] == "floating_con",
-                "rect": {**inner, "x": rect["x"] + inner["x"], "y": rect["y"] + inner["y"]},
-            }
+    outputs, windows = hyprland.desktop(output)
     if not outputs:
-        raise OSError(f"No active Sway output: {output or 'any'}")
+        raise OSError(f"No active Hyprland output: {output or 'any'}")
     return outputs, windows
 
 
 def grab(windows: dict[str, dict]) -> tuple[dict[str, Image | None], set[str]]:
     """Return changed images and the windows still showing pre-resize pixels."""
-    return capture.grab({key: (w["rect"]["width"], w["rect"]["height"]) for key, w in windows.items()})
+    sizes = {key: (w["rect"]["width"], w["rect"]["height"]) for key, w in windows.items()}
+    return capture.grab(sizes)
 
 
 class Track:
@@ -333,19 +316,11 @@ def record(args: argparse.Namespace) -> None:
         try:
             fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise SystemExit("sway-rewind is already recording") from None
+            raise SystemExit("hyprland-rewind is already recording") from None
         if not (directory := os.getenv("XDG_RUNTIME_DIR")):
             raise ValueError("XDG_RUNTIME_DIR is not set")
         runtime = Path(directory)
-        path = os.getenv("SWAYSOCK")
-        if not path:
-            # Services can inherit WAYLAND_DISPLAY without SWAYSOCK. Never
-            # guess which session to record if several compositors are running.
-            sockets = [p for p in runtime.glob("sway-ipc.*.sock") if p.is_socket()]
-            if len(sockets) != 1:
-                raise ValueError(f"Found {len(sockets)} Sway sockets. Set SWAYSOCK to select a session")
-            path = str(sockets[0])
-        sway.use(path)
+        hyprland.connect(runtime)
         partial = BUFFER / "current.mkv.part"
         partial.unlink(missing_ok=True)
         prune(args.retention, args.max_size_mib << 20)
@@ -470,9 +445,9 @@ def snapshot(destination: Path) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="sway-rewind", description=__doc__)
+    parser = argparse.ArgumentParser(prog="hyprland-rewind", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    run = commands.add_parser("record", help="record visible Sway windows and events")
+    run = commands.add_parser("record", help="record visible Hyprland windows and events")
     run.add_argument("--retention", type=int, default=1800, help="seconds to keep (default 1800)")
     run.add_argument("--max-size-mib", type=int, default=4096,
                      help="rolling MKV budget in MiB, always keeping the newest clip (default 4096)")
