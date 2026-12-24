@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 class Consumers(unittest.TestCase):
     def test_ui_color_references(self) -> None:
         for pattern, reference in (
-            ("atowm/themes/prophecy/viewer.css", r"@([a-zA-Z_]\w*)"),
+            ("prophecy-theme/viewer.css", r"@([a-zA-Z_]\w*)"),
             ("greeter/ui/*.qml", r"Theme\.colors\.(\w+)"),
         ):
             paths = list(ROOT.glob(pattern))
@@ -31,7 +31,7 @@ class Consumers(unittest.TestCase):
         templates = [
             ROOT / "gtk4-theme/gtk4.css",
             ROOT / "plymouth-theme/atowm.plymouth",
-            *ROOT.glob("atowm/themes/prophecy/art/*.svg"),
+            *ROOT.glob("prophecy-theme/art/**/*.svg"),
             *ROOT.glob("nested/packaging/atowm-nested.svg"),
             *ROOT.glob("plymouth-theme/*.svg"),
             *ROOT.glob("art/*.svg"),

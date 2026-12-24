@@ -472,7 +472,7 @@ Run `nix build .#gtk4-theme` to generate `result/share/atowm/gtk4.css`. Load it 
 
 ## Kitty and Nushell
 
-Build the terminal themes separately with `nix build .#kitty-theme` or `nix build .#nushell-theme`. The combined `nix build .#theme` puts both configurations and the GTK 4 stylesheet under `result/share/`.
+Build the terminal themes separately with `nix build .#kitty-theme` or `nix build .#nushell-theme`. The combined `nix build .#theme` puts both configurations, the GTK 4 stylesheet and the `prophecy` theme under `result/share/`.
 
 ### Kitty
 

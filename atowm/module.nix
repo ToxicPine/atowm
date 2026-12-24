@@ -133,8 +133,14 @@ in {
       example = "prophecy";
       description = ''
         Theme folder name. `adwaita` uses libadwaita’s own styles and icons. `prophecy` is burgundy
-        enamel, steel and glass. Others come from `atowm/themes` in the XDG data directories.
+        enamel, steel and glass. Others come from `themePackages`, or from `atowm/themes` in the XDG
+        data directories.
       '';
+    };
+    themePackages = lib.mkOption {
+      type = lib.types.listOf lib.types.package;
+      default = [ ];
+      description = "Packages with more themes, as `share/atowm/themes/<name>`. `prophecy` adds its own when it is selected.";
     };
     colorScheme = lib.mkOption {
       type = lib.types.enum [ "system" "light" "dark" ];
@@ -363,9 +369,10 @@ in {
     };
     services.displayManager.sessionPackages = [ session ];
     environment.systemPackages = [ cfg.package start pkgs.adwaita-icon-theme pkgs.kitty ]
-      ++ lib.optional cfg.takeAction.enable (actionFor pkgs);
+      ++ cfg.themePackages ++ lib.optional cfg.takeAction.enable (actionFor pkgs);
+    environment.pathsToLink = [ "/share/atowm/themes" ];
     fonts.packages = with pkgs; [
-      dejavu_fonts orbitron jetbrains-mono
+      dejavu_fonts jetbrains-mono
       adwaita-fonts cantarell-fonts
       noto-fonts hack-font
       inter roboto

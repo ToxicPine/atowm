@@ -174,12 +174,13 @@ Run `nix develop` from the repository root and `nix flake check` on Linux. The
 [uv workspace](pyproject.toml) shares a lockfile across the
 [CLI](tools/README.md), [Take Action’s helper](action), [remote host](remote),
 [VNC viewer](viewer), [common library](common/src/atowm_common) and the
-[Kitty](kitty-theme) and [Nushell](nushell-theme) theme generators.
+[Kitty](kitty-theme) and [Nushell](nushell-theme) theme generators. The
+[Prophecy theme](prophecy-theme) is files only.
 
 Build components separately with `nix build .#remote`, `nix build .#viewer`,
 `nix build .#tools`, `nix build .#nested`, `nix build .#gtk4-theme`,
-`nix build .#kitty-theme`, `nix build .#nushell-theme` or
-`nix build .#waterfall`. [Waterfall](skydive/README.md) lives in `skydive/`.
+`nix build .#kitty-theme`, `nix build .#nushell-theme`,
+`nix build .#prophecy-theme` or `nix build .#waterfall`. [Waterfall](skydive/README.md) lives in `skydive/`.
 
 ## License
 

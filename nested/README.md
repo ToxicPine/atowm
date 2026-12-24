@@ -13,7 +13,7 @@ Add the [atowm flake input](../README.md#install) and include the following modu
 })
 ```
 
-Rebuild and launch **atowm Nested** from GNOME, KDE Plasma or another Wayland desktop. This package leaves your login session and window manager unchanged. To use the other [theme](../atowm/README.md#themes), override it with `theme = "prophecy";`.
+Rebuild and launch **atowm Nested** from GNOME, KDE Plasma or another Wayland desktop. This package leaves your login session and window manager unchanged. To use the other [theme](../atowm/README.md#themes), override it with `theme = "prophecy";`. Themes of your own go in `themePackages`.
 
 ## Using the window
 

@@ -1,7 +1,8 @@
 # The session in a window of another Wayland desktop.
 { lib, callPackage, symlinkJoin, writeText, writeTextFile, runtimeShell, shellcheck-minimal
 , hyprland, aquamarine, libdecor, dbus, kitty, adwaita-icon-theme
-, atowm, palette, keybindings ? { }, theme ? "adwaita", colorScheme ? "system" }:
+, atowm, palette, keybindings ? { }, theme ? "adwaita", themePackages ? [ ]
+, colorScheme ? "system" }:
 let
   # The Cairo plugin shares the host connection, and the colours follow libadwaita's header bars.
   frame = libdecor.overrideAttrs (old: {
@@ -58,7 +59,7 @@ let
       #!${runtimeShell}
       set -euo pipefail
       export PATH="${lib.makeBinPath [ compositor atowm dbus kitty ]}:''${PATH}"
-      export XDG_DATA_DIRS="${adwaita-icon-theme}/share:''${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+      export XDG_DATA_DIRS="${lib.makeSearchPath "share" ([ adwaita-icon-theme ] ++ themePackages)}:''${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
       export XCURSOR_THEME="''${XCURSOR_THEME:-Adwaita}" XCURSOR_SIZE="''${XCURSOR_SIZE:-24}"
       export ATOWM_CONFIG=${config}
       export ATOWM_DBUS_CONFIG=${dbus}/share/dbus-1/session.conf

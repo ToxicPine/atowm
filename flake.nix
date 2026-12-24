@@ -89,6 +89,7 @@
       toolsFor = build ./tools/package.nix;
       kittyThemeFor = build ./kitty-theme/package.nix;
       nushellThemeFor = build ./nushell-theme/package.nix;
+      prophecyThemeFor = pkgs: pkgs.callPackage ./prophecy-theme/package.nix { };
     in {
       lib = { mkPackage = packageFor; mkTools = toolsFor; };
       overlays.default = final: _: {
@@ -96,10 +97,12 @@
         atowm-tools = toolsFor final;
         atowm-remote = remoteFor final;
         atowm-viewer = viewerFor final;
+        atowm-prophecy-theme = prophecyThemeFor final;
       };
       nixosModules = {
         wm.imports = [
           (import ./atowm/module.nix { inherit packageFor actionFor; })
+          (import ./prophecy-theme/module.nix { themeFor = prophecyThemeFor; })
           self.nixosModules.kitty
           (import ./coding-harness/module.nix { inherit agentNames cliFor agentFor; })
           ./skydive/module.nix
@@ -127,9 +130,10 @@
         gtk4-theme = pkgs.callPackage ./gtk4-theme/package.nix { };
         kitty-theme = kittyThemeFor pkgs;
         nushell-theme = nushellThemeFor pkgs;
+        prophecy-theme = prophecyThemeFor pkgs;
         theme = pkgs.symlinkJoin {
           name = "atowm-theme";
-          paths = with self.packages.${system}; [ gtk4-theme kitty-theme nushell-theme ];
+          paths = with self.packages.${system}; [ gtk4-theme kitty-theme nushell-theme prophecy-theme ];
         };
       } // lib.optionalAttrs (pkgs.stdenv.isLinux || system == "aarch64-darwin")
         ((lib.genAttrs agentNames (name: agentFor pkgs name (cliFor pkgs name))) // {
@@ -149,6 +153,7 @@
         nested = pkgs.callPackage ./nested/package.nix {
           inherit (self.packages.${system}) palette;
           atowm = self.packages.${system}.default;
+          themePackages = [ self.packages.${system}.prophecy-theme ];
         };
         plymouth = pkgs.callPackage ./plymouth-theme/theme.nix { };
         greeter = pkgs.callPackage ./greeter/package.nix {
@@ -199,6 +204,7 @@
         };
         login = import ./greeter/check.nix moduleArgs;
         session = import ./atowm/check.nix (moduleArgs // { inherit packages; });
+        prophecy = import ./prophecy-theme/check.nix { atowm = packages.default; theme = packages.prophecy-theme; };
         services = pkgs.callPackage ./atowm/services-check.nix { atowm = packages.default; };
         hyprland-rewind = import ./hyprland-rewind/check.nix (moduleArgs // { inherit packages; });
         modules = import ./check-modules.nix (moduleArgs // { inherit packages; });

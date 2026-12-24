@@ -2,7 +2,7 @@
 
    Every colour is a role of the shared palette. What a stylesheet cannot draw is an image: the
    package renders each drawing in `art` with the same palette, at one and two pixels per unit.
-   `art/default.nix` adds the mesh and the notification card, which the login screen shares. */
+   The mesh and the notification card are also on the login screen. */
 
 :root {
   --accent-color: var(--info);

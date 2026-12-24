@@ -19,7 +19,7 @@ let
     clipboard.enable = true;
     wallpaper = {
       color = "#102030";
-      outputs."DP-1" = { image = ../art/mesh.png; mode = "center"; };
+      outputs."DP-1" = { image = ../art/meridian.png; mode = "center"; };
     };
     theme = "prophecy";
     colorScheme = "dark";
@@ -30,6 +30,7 @@ let
   catalogue = import ./keybindings.nix { inherit lib; session = true; };
 in
 assert bundled == catalogue.labels;
+assert default.programs.atowm.themePackages == [ ];
 pkgs.runCommand "atowm-session-check" {
   nativeBuildInputs = [ pkgs.hyprland pkgs.gettext pkgs.shellcheck pkgs.jq ];
 } ''
@@ -43,9 +44,7 @@ pkgs.runCommand "atowm-session-check" {
     and .wallpaper.default.color == "#102030"
     and .wallpaper.outputs."DP-1".mode == "center"' ${(sessionOf custom).settings}
   jq -e '.wallpaper == { default: null, outputs: {} }' ${(sessionOf default).settings}
-  for theme in adwaita prophecy; do
-    test -f "${packages.default}/share/atowm/themes/$theme/theme.toml"
-  done
+  test -f ${custom.system.path}/share/atowm/themes/prophecy/theme.toml
 
   shellcheck -o all ${./po/update.sh}
   cp -r --no-preserve=mode ${lib.fileset.toSource { root = ./.; fileset = lib.fileset.unions [ ./crates ./po ]; }} source

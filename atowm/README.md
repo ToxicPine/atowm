@@ -51,7 +51,7 @@ The bar has two ends: the connections, and everything else up to the clock. Each
 Everything with a title uses the same few parts from the [kit](crates/shell/src/ui/kit), so a change to one applies everywhere.
 
 - Lines go from what something is to where it is: project or app, title, what needs attention, then the branch and server.
-- Text has four sizes: details, text, titles and numbers. Give a label libadwaita’s `caption`, nothing, `title-4` or `title-2`, never a size of its own. Weights are normal or bold. `prophecy` sets its four sizes in [one block](themes/prophecy/style.css).
+- Text has four sizes: details, text, titles and numbers. Give a label libadwaita’s `caption`, nothing, `title-4` or `title-2`, never a size of its own. Weights are normal or bold. `prophecy` sets its four sizes in [one block](../prophecy-theme/style.css).
 - Lines are `--line-gap` apart, whether they are [separate labels or one that wraps](crates/shell/src/ui/kit/text.rs). Things on one line are `--word-gap` apart. [base.css](crates/theme/src/base.css) sets both.
 - An icon that comes and goes has a slot of its own, so the text beside it never moves.
 - Red or amber on the first line means that something is urgent.
@@ -59,7 +59,7 @@ Everything with a title uses the same few parts from the [kit](crates/shell/src/
 
 ## Themes
 
-A theme is a folder with a `theme.toml`. The session looks for `<theme>/theme.toml` in `~/.local/share/atowm/themes`, then in `atowm/themes` in each of the `XDG_DATA_DIRS`. If a theme can’t load, the session starts with the default one and a notification explains the problem.
+A theme is a folder with a `theme.toml`. The session looks for `<theme>/theme.toml` in `~/.local/share/atowm/themes`, then in `atowm/themes` in each of the `XDG_DATA_DIRS`. On NixOS, list packages that have `share/atowm/themes/<theme>` in `programs.atowm.themePackages`. If a theme can’t load, the session starts with the default one and a notification explains the problem.
 
 Styles stack in this order:
 
@@ -96,7 +96,7 @@ Remote windows open in a [viewer](../viewer) that runs on GTK 3. The session wri
 
 A theme has no code. The style classes to write rules for are in `base.css`, and the [sidebar](crates/shell/src/ui/desktop/sidebar.rs) and [bar](crates/shell/src/ui/desktop/bar/mod.rs) list how theirs nest. Run the session with `GTK_DEBUG=interactive` to look at them live.
 
-[Prophecy](themes/prophecy) uses every part. What CSS can’t draw is an SVG in its [`art`](themes/prophecy/art) folder, with palette roles such as `$enamelLight` for colours. The Nix package renders each one at 1× and 2× and adds the [shared palette](../common/palette.nix).
+[Prophecy](../prophecy-theme) is a theme package that uses every part. `theme = "prophecy"` installs it with its fonts. What CSS can’t draw is an SVG in its [`art`](../prophecy-theme/art) folder, with palette roles such as `$enamelLight` for colours. The [package](../prophecy-theme/package.nix) renders each one at 1× and 2× and adds the [shared palette](../common/palette.nix). Without NixOS, build it with `nix build .#prophecy-theme` and link `result/share/atowm/themes/prophecy` into `~/.local/share/atowm/themes`.
 
 Adwaita’s symbol for running work is a spinner. The session uses a [still ring](crates/theme/resources/icons/scalable/status/atowm-running-symbolic.svg) on the same 16-pixel grid instead. A running task then redraws only when its timer changes.
 
@@ -139,10 +139,12 @@ cargo clippy --workspace --all-targets
 cargo test --workspace
 ```
 
-Inside a Hyprland session without another shell, run `ATOWM_THEME_PATH=$PWD/themes cargo run`. `ATOWM_LOG=debug` prints more to stderr as JSON Lines. Prophecy needs its images first:
+Inside a Hyprland session without another shell, run `cargo run`. `ATOWM_LOG=debug` prints more to stderr as JSON Lines. `ATOWM_THEME_PATH` adds folders of themes, ahead of the installed ones:
 
 ```sh
-install -m644 $(nix build --no-link --print-out-paths .#default.prophecy)/* themes/prophecy/
+ATOWM_THEME_PATH=$(nix build --no-link --print-out-paths .#prophecy-theme)/share/atowm/themes cargo run
 ```
+
+The `prophecy` check runs the theme tests on that package.
 
 `nix build` builds the package, runs the tests and builds the plugin. The `session` check verifies the generated Hyprland configuration and compares the bundled shortcuts with the [catalogue](keybindings.nix).

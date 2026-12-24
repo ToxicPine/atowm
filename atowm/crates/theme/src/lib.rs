@@ -148,8 +148,11 @@ impl Theme {
     }
 
     fn read(directory: &Path) -> Result<Self> {
+        // GTK reads images and icons when it first draws them. By then, a system update may have
+        // pointed the links in this path at another version.
+        let directory = directory.canonicalize()?;
         let manifest = fs::read_to_string(directory.join("theme.toml"))?;
-        Self::build(toml::from_str(&manifest)?, Some(directory))
+        Self::build(toml::from_str(&manifest)?, Some(&directory))
     }
 
     fn build(manifest: Manifest, directory: Option<&Path>) -> Result<Self> {
@@ -259,11 +262,14 @@ impl Theme {
 mod tests {
     use super::*;
 
-    /// Every bundled theme loads and only names colours that its palette has.
+    /// Every theme here and in `ATOWM_THEME_PATH` loads and only names colours that its palette has.
     #[test]
-    fn bundled_themes_are_complete() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes");
-        for entry in fs::read_dir(root).unwrap() {
+    fn themes_are_complete() {
+        let mut roots = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes")];
+        if let Some(paths) = env::var_os("ATOWM_THEME_PATH") {
+            roots.extend(env::split_paths(&paths));
+        }
+        for entry in roots.iter().flat_map(|root| fs::read_dir(root).unwrap()) {
             let path = entry.unwrap().path();
             let theme = Theme::read(&path).unwrap();
             let style = theme.style.as_ref().map(|path| fs::read_to_string(path).unwrap());
