@@ -53,6 +53,7 @@ impl Session {
                 self.open_for(&task, token, side, command, anchor, reply)
             }
             Operation::Window(window, command) => self.command_window(&task, window, command, reply),
+            Operation::Capture(window) => self.prepare_capture(&task, window, reply),
             operation => reply.send(self.operate(&task, &token, operation)),
         }
     }
@@ -88,12 +89,6 @@ impl Session {
             Operation::Remember { command, cwd, title, remote } => {
                 self.remember(task, command, cwd, title, remote)?;
             }
-            Operation::Capture(window) => {
-                let window = self.snapshot.window(window).filter(|it| it.workspace.name == task.workspace());
-                let window = window.context("Window is outside this workspace or has closed")?;
-                // The identifier that screen capture tools know the window by.
-                return Ok(format!("{:x}", window.id).into());
-            }
             Operation::RefreshApps => {
                 let target = task.remote().context("This workspace is local")?;
                 self.shell.remotes.refresh(&target)?;
@@ -111,11 +106,25 @@ impl Session {
             Operation::Tree
             | Operation::Cooperate { .. }
             | Operation::Open { .. }
-            | Operation::Window(..) => {
+            | Operation::Window(..)
+            | Operation::Capture(_) => {
                 unreachable!("these keep their reply")
             }
         }
         Ok(Value::Null)
+    }
+
+    /// Reply with the identifier that screen capture tools know the window by.
+    fn prepare_capture(&self, task: &Task, window: u64, reply: Reply) {
+        let woken = self.commands.layout(format!("window {} {window} wake", task.workspace()));
+        glib::spawn_future_local(async move {
+            let woken = woken.await.map_err(lost);
+            // A window that nobody sees needs a moment to draw what has changed.
+            if woken.as_ref().is_ok_and(|state| state == "waking") {
+                glib::timeout_future(Duration::from_millis(200)).await;
+            }
+            reply.send(woken.map(|_| format!("{window:x}").into()));
+        });
     }
 
     fn open_for(

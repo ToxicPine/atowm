@@ -8,6 +8,7 @@
 #include <hyprland/src/layout/space/Space.hpp>
 #include <hyprland/src/render/OpenGL.hpp>
 
+#include "awake.hpp"
 #include "input.hpp"
 #include "launch.hpp"
 #include "tiles.hpp"
@@ -408,6 +409,16 @@ Reply onWindow(const std::string& workspace, const Words& words) {
     }
     if (action == Words{"kill"}) {
         (*window)->sendClose();
+        return OK;
+    }
+    if (action == Words{"wake"})
+        return wake(*window) ? "waking" : OK;
+    if (action == Words{"front"}) {
+        // Bring a tab forward without focus, unless somebody could be using the tab in front.
+        if ((*window)->m_workspace->isVisible())
+            return fail("This workspace is on screen");
+        if (auto* tiles = Tiles::of(*window))
+            tiles->focused(idOf(*window));
         return OK;
     }
     if (action == Words{"fullscreen", "toggle"})
