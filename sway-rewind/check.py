@@ -227,7 +227,7 @@ with ExitStack() as stack:
     os.environ["WAYLAND_DISPLAY"] = "wayland-1"
     os.environ["SWAYSOCK"] = str(next(runtime.glob("sway-ipc.*.sock")))
 
-    rewind.sway.use(os.environ["SWAYSOCK"])
+    rewind.compositor.connect(runtime)
 
     def swaycmd(command: str) -> None:
         subprocess.run(["swaymsg", command], check=True, stdout=subprocess.DEVNULL)
