@@ -1,5 +1,5 @@
 { lib, overrides ? {}, takeAction ? false }:
-import ../atowm/keybindings.nix {
+import ../atowm/nix/keybindings.nix {
   inherit lib overrides takeAction;
   option = "nested.keybindings";
 

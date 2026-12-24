@@ -11,7 +11,7 @@ use crate::{
 };
 use atowm_core::target::Target;
 use atowm_i18n::tr;
-use atowm_services::{State, Subscription, network::Link, ssh};
+use atowm_services::{State, Subscription, network::Link, remote};
 use atowm_theme::Icon;
 use gtk::{gdk, prelude::*};
 use std::{cell::RefCell, rc::Rc};
@@ -120,9 +120,9 @@ pub fn server(shell: &Shell, target: &Target, room: &State<Room>) -> (gtk::Box, 
             let link = connection.as_ref().map(|connection| connection.link.get());
             let (class, state) = match link {
                 None => ("", String::new()),
-                Some(ssh::Link::Connecting) => ("connecting", tr!("Connecting…")),
-                Some(ssh::Link::Connected) => ("connected", tr!("Connected")),
-                Some(ssh::Link::Unreachable) => ("unreachable", tr!("Unreachable")),
+                Some(remote::Link::Connecting) => ("connecting", tr!("Connecting…")),
+                Some(remote::Link::Connected) => ("connected", tr!("Connected")),
+                Some(remote::Link::Unreachable) => ("unreachable", tr!("Unreachable")),
             };
             for state in ["connecting", "connected", "unreachable"] {
                 set_class(&root, state, state == class);

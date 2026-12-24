@@ -3,7 +3,7 @@
 use crate::{
     app::Msg,
     apps::App,
-    server::explain,
+    problems,
     shell::Shell,
     ui::kit::{
         frame::Width,
@@ -14,7 +14,7 @@ use crate::{
 use atowm_i18n::tr;
 use atowm_services::{
     remote::RemoteApp,
-    ssh::{Connection, Menu},
+    remote::{Connection, Menu},
 };
 use atowm_theme::Icon;
 use std::{cell::RefCell, rc::Rc};
@@ -150,7 +150,7 @@ impl Place {
             move |_| {
                 let reason = match link.as_ref().map(|server| server.menu.get()) {
                     Some(Menu::Ready(_)) => None,
-                    Some(Menu::Failed(problem)) => Some(explain(&problem, "atowm-remote")),
+                    Some(Menu::Failed(problem)) => Some(problems::server(&problem, "atowm-remote")),
                     Some(Menu::Checking) | None => {
                         Some(tr!("The server is not connected yet. Try again shortly."))
                     }

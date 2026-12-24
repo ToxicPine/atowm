@@ -203,9 +203,9 @@
           inherit (packages) codex-requests;
         };
         login = import ./greeter/check.nix moduleArgs;
-        session = import ./atowm/check.nix (moduleArgs // { inherit packages; });
+        session = import ./atowm/checks/session.nix (moduleArgs // { inherit packages; });
         prophecy = import ./prophecy-theme/check.nix { atowm = packages.default; theme = packages.prophecy-theme; };
-        services = pkgs.callPackage ./atowm/services-check.nix { atowm = packages.default; };
+        services = pkgs.callPackage ./atowm/checks/services.nix { atowm = packages.default; };
         hyprland-rewind = import ./hyprland-rewind/check.nix (moduleArgs // { inherit packages; });
         modules = import ./check-modules.nix (moduleArgs // { inherit packages; });
       });

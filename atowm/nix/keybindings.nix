@@ -106,7 +106,7 @@ let
 
   shortcuts = lib.concatLists (lib.mapAttrsToList (name: map (keys: { inherit name keys; })) resolved)
     ++ lib.optionals waterfall (map (chord: { name = "Waterfall"; keys = lib.splitString "+" chord; })
-      (builtins.attrNames (import ../skydive/shortcuts.nix)));
+      (builtins.attrNames (import ../../skydive/shortcuts.nix)));
   conflicts = lib.filterAttrs (_: owners: builtins.length owners > 1)
     (lib.groupBy (shortcut: lib.concatStringsSep "+" shortcut.keys) shortcuts);
   unknown = lib.subtractLists (builtins.attrNames actions) (builtins.attrNames overrides);

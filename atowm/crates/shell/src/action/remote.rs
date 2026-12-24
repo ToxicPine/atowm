@@ -3,7 +3,7 @@
 use super::{Host, Location, Pending, Place, Plan, Problem, Staged, Tree, sentence};
 use crate::{
     git::{Base, RemoteBranch},
-    server::explain,
+    problems,
     shell::Shell,
 };
 use atowm_core::target::Target;
@@ -73,7 +73,7 @@ fn tree(value: &Value) -> Result<Option<Tree>, Problem> {
 async fn ask(shell: &Shell, target: &Target, message: &Value, patience: Duration) -> Result<Value, Problem> {
     let control = shell.remotes.get(target).and_then(|connection| connection.control());
     let reply = remote::action(target, control.as_deref(), message, patience).await;
-    reply.map_err(|problem| Problem::Other(explain(&problem, "atowm-action-host")))
+    reply.map_err(|problem| Problem::Other(problems::server(&problem, "atowm-action-host")))
 }
 
 /// For questions, which change nothing.

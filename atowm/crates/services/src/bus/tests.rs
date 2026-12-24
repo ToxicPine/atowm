@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Reading, battery, camera, network, power, session};
+use crate::{Reading, battery, camera, logind, network, power};
 use futures_util::StreamExt;
 use std::{
     collections::HashSet,
@@ -165,7 +165,7 @@ fn declarations_match_what_the_services_publish() {
         }
     }
     // BlueZ has no such files.
-    let services = [battery::USES, camera::USES, power::USES, session::USES];
+    let services = [battery::USES, camera::USES, logind::USES, power::USES];
     let mut wrong = HashSet::new();
     for one in services.into_iter().chain(network::USES).flatten().copied().flatten() {
         let name = match one {

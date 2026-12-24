@@ -126,7 +126,7 @@ impl Scan {
     fn summary(&self, servers: usize, left: usize) -> (String, Option<String>) {
         let problems = self.problems.borrow();
         let explain = |(server, problem): &(Target, Problem)| {
-            format!("{}\n{}", server.name(), crate::server::explain(problem, "atowm-remote"))
+            format!("{}\n{}", server.name(), crate::problems::server(problem, "atowm-remote"))
         };
         let detail = problems.iter().map(explain).collect::<Vec<_>>().join("\n\n");
         let text = if left > 0 {

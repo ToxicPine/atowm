@@ -95,7 +95,8 @@ msgstr "Der Ordner hat sich geändert. Prüfen Sie ihn und starten Sie erneut."
 msgid "Open Take Action again to use a new one."
 msgstr "Öffnen Sie „Aufgabe starten“ erneut, um einen neuen zu verwenden."
 
-#: crates/shell/src/action/mod.rs crates/shell/src/session/requests.rs
+#: crates/shell/src/action/mod.rs crates/shell/src/problems.rs
+#: crates/shell/src/session/requests.rs
 msgid "Codex needs a new sign-in."
 msgstr "Codex benötigt eine neue Anmeldung."
 
@@ -103,31 +104,6 @@ msgstr "Codex benötigt eine neue Anmeldung."
 #, rust-format
 msgid "Choose ${name} again. This folder has another one."
 msgstr "Wählen Sie ${name} erneut. Dieser Ordner enthält einen anderen Skill."
-
-#: crates/shell/src/action/mod.rs
-msgid "Install the Codex CLI."
-msgstr "Installieren Sie die Codex CLI."
-
-#: crates/shell/src/action/mod.rs
-msgid "Codex took too long to answer. Try again."
-msgstr "Codex hat zu lange nicht geantwortet. Versuchen Sie es erneut."
-
-#: crates/shell/src/action/mod.rs
-msgid "Codex stopped. Check its installation and your sign-in."
-msgstr "Codex wurde beendet. Prüfen Sie die Installation und Ihre Anmeldung."
-
-#: crates/shell/src/action/mod.rs
-msgid "Codex gave no usable answer. Try again."
-msgstr "Codex hat keine brauchbare Antwort gegeben. Versuchen Sie es erneut."
-
-#: crates/shell/src/action/mod.rs
-msgid "Codex asked something. Run it in a terminal to answer."
-msgstr ""
-"Codex hat eine Frage. Starten Sie es in einem Terminal, um zu antworten."
-
-#: crates/shell/src/action/mod.rs
-msgid "Another app is using this chat."
-msgstr "Eine andere App verwendet diesen Chat."
 
 #: crates/shell/src/action/mod.rs
 #, rust-format
@@ -138,7 +114,7 @@ msgstr "{reason} Beginnen Sie mit /here, um diesen Ordner zu verwenden."
 msgid "Name one project, or give its full path."
 msgstr "Nennen Sie ein Projekt oder geben Sie den vollständigen Pfad an."
 
-#: crates/shell/src/action/remote.rs crates/shell/src/server.rs
+#: crates/shell/src/action/remote.rs crates/shell/src/problems.rs
 msgid "The server sent no usable answer."
 msgstr "Der Server hat keine verwertbare Antwort gesendet."
 
@@ -277,74 +253,99 @@ msgstr "Erneut prüfen"
 msgid "Cannot save the setting"
 msgstr "Einstellung kann nicht gespeichert werden"
 
-#: crates/shell/src/git.rs
+#: crates/shell/src/git/mod.rs
 #, rust-format
 msgid "There is no such branch in {folder}. Name another one."
 msgstr "Diesen Branch gibt es in {folder} nicht. Nennen Sie einen anderen."
 
-#: crates/shell/src/git.rs
+#: crates/shell/src/git/mod.rs
 #, rust-format
 msgid "Several branches match {name}. Write the full Git ref."
 msgstr ""
 "Mehrere Branches passen zu {name}. Geben Sie die vollständige Git-Referenz "
 "an."
 
-#: crates/shell/src/git.rs
+#: crates/shell/src/git/mod.rs
 #, rust-format
 msgid "Choose a branch that contains {folder}."
 msgstr "Wählen Sie einen Branch, der {folder} enthält."
 
-#: crates/shell/src/git.rs
+#: crates/shell/src/git/mod.rs
 #, rust-format
 msgid "{branch} was removed. Choose another base branch."
 msgstr "{branch} wurde entfernt. Wählen Sie einen anderen Basis-Branch."
 
-#: crates/shell/src/git.rs
+#: crates/shell/src/git/mod.rs
 #, rust-format
 msgid "The worktree is in {folder}, but its setup failed: {reason}"
 msgstr ""
 "Der Worktree liegt in {folder}, aber die Einrichtung ist fehlgeschlagen: "
 "{reason}"
 
-#: crates/shell/src/git.rs
+#: crates/shell/src/git/mod.rs
 msgid "Check the network and the server."
 msgstr "Prüfen Sie das Netzwerk und den Server."
 
-#: crates/shell/src/git.rs
+#: crates/shell/src/git/mod.rs
 msgid "Check your Git credentials or SSH access."
 msgstr "Prüfen Sie Ihre Git-Anmeldedaten oder den SSH-Zugang."
 
-#: crates/shell/src/git.rs
+#: crates/shell/src/git/mod.rs
 msgid "Check for another Git operation or a stale lock."
 msgstr ""
 "Prüfen Sie, ob ein anderer Git-Vorgang läuft oder eine alte Sperre besteht."
 
-#: crates/shell/src/git.rs
+#: crates/shell/src/git/mod.rs
 msgid "Check its address and your access."
 msgstr "Prüfen Sie die Adresse und Ihren Zugang."
 
-#: crates/shell/src/git.rs
+#: crates/shell/src/git/mod.rs
 msgid "The saved worktree changed. Check its branch, then try again."
 msgstr ""
 "Der gespeicherte Worktree hat sich geändert. Prüfen Sie den Branch und "
 "versuchen Sie es erneut."
 
-#: crates/shell/src/git.rs
+#: crates/shell/src/git/mod.rs
 msgid "Git did not report a commit. Try again."
 msgstr "Git hat keinen Commit gemeldet. Versuchen Sie es erneut."
 
-#: crates/shell/src/server.rs
+#: crates/shell/src/problems.rs
 msgid "The SSH connection failed."
 msgstr "Die SSH-Verbindung ist fehlgeschlagen."
 
-#: crates/shell/src/server.rs
+#: crates/shell/src/problems.rs
 #, rust-format
 msgid "Install {program} on the server."
 msgstr "Installieren Sie {program} auf dem Server."
 
-#: crates/shell/src/server.rs
+#: crates/shell/src/problems.rs
 msgid "The server took too long to answer."
 msgstr "Der Server hat zu lange nicht geantwortet."
+
+#: crates/shell/src/problems.rs
+msgid "Install the Codex CLI."
+msgstr "Installieren Sie die Codex CLI."
+
+#: crates/shell/src/problems.rs
+msgid "Codex took too long to answer. Try again."
+msgstr "Codex hat zu lange nicht geantwortet. Versuchen Sie es erneut."
+
+#: crates/shell/src/problems.rs
+msgid "Codex stopped. Check its installation and your sign-in."
+msgstr "Codex wurde beendet. Prüfen Sie die Installation und Ihre Anmeldung."
+
+#: crates/shell/src/problems.rs
+msgid "Codex gave no usable answer. Try again."
+msgstr "Codex hat keine brauchbare Antwort gegeben. Versuchen Sie es erneut."
+
+#: crates/shell/src/problems.rs
+msgid "Codex asked something. Run it in a terminal to answer."
+msgstr ""
+"Codex hat eine Frage. Starten Sie es in einem Terminal, um zu antworten."
+
+#: crates/shell/src/problems.rs
+msgid "Another app is using this chat."
+msgstr "Eine andere App verwendet diesen Chat."
 
 #: crates/shell/src/session/closing.rs
 #, rust-format

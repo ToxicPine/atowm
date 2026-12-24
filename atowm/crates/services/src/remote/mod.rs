@@ -1,5 +1,9 @@
 //! Requests to `atowm-remote` on a server. One JSON line each way over SSH.
 
+mod connection;
+
+pub use connection::{Connection, Connections, Icons, Link, Menu};
+
 use crate::process::{self, Failure};
 use anyhow::Result;
 use atowm_core::target::{RemoteSession, Target};

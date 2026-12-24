@@ -7,7 +7,7 @@ use crate::shell::Shell;
 use atowm_core::target::RemoteSession;
 use atowm_services::{
     remote,
-    ssh::{Connection, Menu},
+    remote::{Connection, Menu},
 };
 use atowm_theme::Icon;
 use gtk::{gdk, gio, prelude::*};

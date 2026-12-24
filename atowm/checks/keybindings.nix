@@ -1,6 +1,6 @@
 { lib }:
 let
-  resolve = args: import ../keybindings.nix ({ inherit lib; } // args);
+  resolve = args: import ../nix/keybindings.nix ({ inherit lib; } // args);
   resolveNested = overrides: import ../../nested/keybindings.nix { inherit lib overrides; };
   valid = args: (builtins.tryEval (builtins.deepSeq (resolve args) true)).success;
   default = resolve {};

@@ -8,7 +8,7 @@ let
   # Only consult TLP's value when the user has overridden that default.
   explicitTlp = options.services.tlp.enable.highestPrio < (lib.mkDefault true).priority
     && config.services.tlp.enable;
-  bindings = import ./keybindings.nix {
+  bindings = import ./nix/keybindings.nix {
     inherit lib;
     overrides = cfg.keybindings;
     clipboard = cfg.clipboard.enable;
@@ -73,7 +73,7 @@ let
       mode = if mode == null then "fill" else mode;
     };
   target = "atowm-session.target";
-  lua = pkgs.writeText "atowm.lua" (import ./session.nix {
+  lua = pkgs.writeText "atowm.lua" (import ./nix/session.nix {
     inherit lib;
     inherit (bindings) keysyms;
     inherit (cfg) extraConfig;
@@ -147,7 +147,7 @@ in {
       default = "system";
       description = "Colour scheme for themes that have both. System follows the desktop portal.";
     };
-    workspacePresets = import ./workspace-presets.nix { inherit lib; };
+    workspacePresets = import ./nix/workspace-presets.nix { inherit lib; };
     defaultWorkspacePreset.local = defaultPreset "Home and local projects";
     defaultWorkspacePreset.remote = defaultPreset "SSH projects";
     wallpaper = wallpaperOptions { image = "theme"; mode = null; color = null; } // {

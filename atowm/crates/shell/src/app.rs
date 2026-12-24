@@ -38,8 +38,8 @@ use atowm_services::{
     audio::Direction as Sound,
     codex::Access,
     events::{self, Events},
+    logind::PowerAction,
     notifications::{Notice, Origin, Reason},
-    session::PowerAction,
 };
 use atowm_theme::{Scheme, Theme};
 use futures_channel::oneshot;

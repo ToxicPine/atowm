@@ -6,7 +6,7 @@ pub mod draft;
 mod local;
 mod remote;
 
-use crate::{git::Base, shell::Shell};
+use crate::{git::Base, problems, shell::Shell};
 use anyhow::{Context, Result};
 use atowm_core::{
     home,
@@ -93,21 +93,8 @@ impl Problem {
                 return Self::Draft(tr!("Choose ${name} again. This folder has another one.", name = name));
             }
             codex::Problem::Taken => return Self::Taken,
-            other => explain(&other),
+            other => problems::codex(&other),
         })
-    }
-}
-
-pub fn explain(problem: &codex::Problem) -> String {
-    match problem {
-        codex::Problem::SignedOut { .. } | codex::Problem::Skill(_) => tr!("Codex needs a new sign-in."),
-        codex::Problem::Missing => tr!("Install the Codex CLI."),
-        codex::Problem::TimedOut => tr!("Codex took too long to answer. Try again."),
-        codex::Problem::Stopped => tr!("Codex stopped. Check its installation and your sign-in."),
-        codex::Problem::Unexpected => tr!("Codex gave no usable answer. Try again."),
-        codex::Problem::Question => tr!("Codex asked something. Run it in a terminal to answer."),
-        codex::Problem::Taken => tr!("Another app is using this chat."),
-        codex::Problem::Failed(reason) => reason.clone(),
     }
 }
 

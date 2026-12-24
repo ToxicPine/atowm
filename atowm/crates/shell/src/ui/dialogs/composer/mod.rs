@@ -7,7 +7,7 @@ mod suggestions;
 
 use self::suggestions::{Match, SUGGESTIONS};
 use crate::{
-    action::{self, Host, Place, Plan, Prepared, Problem, draft},
+    action::{Host, Place, Plan, Prepared, Problem, draft},
     app::Msg,
     shell::Shell,
     ui::kit::{
@@ -45,7 +45,7 @@ pub fn problem(access: &Access) -> Option<(String, String)> {
         Access::SignedOut { command } => {
             (tr!("You are signed out of Codex"), tr!("Run {command}", command = command))
         }
-        Access::Failed(problem) => (tr!("Cannot check your Codex sign-in"), action::explain(problem)),
+        Access::Failed(problem) => (tr!("Cannot check your Codex sign-in"), crate::problems::codex(problem)),
     })
 }
 

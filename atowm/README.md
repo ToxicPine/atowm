@@ -13,7 +13,7 @@ programs.atowm = {
 };
 ```
 
-`extraConfig` is Lua, added after atowm’s [own Hyprland settings](session.nix). The [desktop guide](../docs/desktop.md) covers everyday use, and [atowm in a window](../nested/README.md) how to try it from another desktop.
+`extraConfig` is Lua, added after atowm’s [own Hyprland settings](nix/session.nix). The [desktop guide](../docs/desktop.md) covers everyday use, and [atowm in a window](../nested/README.md) how to try it from another desktop.
 
 ## Dialogs
 
@@ -147,4 +147,4 @@ ATOWM_THEME_PATH=$(nix build --no-link --print-out-paths .#prophecy-theme)/share
 
 The `prophecy` check runs the theme tests on that package.
 
-`nix build` builds the package, runs the tests and builds the plugin. The `session` check verifies the generated Hyprland configuration and compares the bundled shortcuts with the [catalogue](keybindings.nix).
+`nix build` builds the package, runs the tests and builds the plugin. The `session` check verifies the generated Hyprland configuration and compares the bundled shortcuts with the [catalogue](nix/keybindings.nix).

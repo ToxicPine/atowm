@@ -4,7 +4,7 @@
 let
   viewer = callPackage ../viewer/package.nix { inherit pythonSet; };
   tools = callPackage ../tools/package.nix { inherit pythonSet; };
-  onRemote = callPackage ./on-remote.nix { inherit viewer; };
+  onRemote = callPackage ./nix/on-remote.nix { inherit viewer; };
   manifest = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package;
 in rustPlatform.buildRustPackage {
   pname = "atowm";

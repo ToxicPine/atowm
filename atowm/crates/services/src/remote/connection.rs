@@ -3,10 +3,8 @@
 //! It shows whether the server answers, even one without any other support for atowm. Requests to
 //! the server share it, so they need no login of their own.
 
-use crate::{
-    State, Work, process,
-    remote::{self, Kind, Problem, RemoteApp},
-};
+use super::{Kind, Problem, RemoteApp};
+use crate::{State, Work, process};
 use anyhow::{Context, Result};
 use atowm_core::target::Target;
 use futures_channel::mpsc;
@@ -172,7 +170,7 @@ impl Connection {
 
     async fn load(&self, control: &str) {
         let revision = self.known.borrow().as_ref().and_then(|(_, revision)| revision.clone());
-        match remote::applications(&self.target, control, revision.as_deref()).await {
+        match super::applications(&self.target, control, revision.as_deref()).await {
             Ok(Some((apps, revision))) => {
                 *self.known.borrow_mut() = Some((apps.into_iter().map(Rc::new).collect(), revision));
             }
@@ -201,7 +199,7 @@ impl Connection {
         let missing: Vec<_> = sources.into_iter().filter(|(key, _)| !icons.contains_key(key)).collect();
         for batch in missing.chunks(ICONS_PER_REQUEST) {
             // A batch that fails is read again next time. Later ones can still arrive.
-            if let Ok(found) = remote::icons(&self.target, control, batch).await {
+            if let Ok(found) = super::icons(&self.target, control, batch).await {
                 icons.extend(found);
                 self.icons.set(Icons(Rc::new(icons.clone())));
             }
@@ -251,7 +249,7 @@ impl Pending {
 
     async fn deliver(&self, target: &Target, control: &str) -> bool {
         for batch in self.names().chunks(TERMINALS_PER_REQUEST) {
-            if !remote::end_terminals(target, control, batch).await {
+            if !super::end_terminals(target, control, batch).await {
                 return false;
             }
             for name in batch {

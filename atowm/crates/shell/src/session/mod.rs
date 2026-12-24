@@ -10,8 +10,8 @@ mod requests;
 use crate::{
     action::Prepared,
     app::Msg,
-    branch::Branches,
     control::{Control, Scopes},
+    git::Branches,
     shell::Shell,
 };
 use anyhow::{Context, Result};

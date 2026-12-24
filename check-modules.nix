@@ -18,7 +18,7 @@ let
   validLayout = local: let
     presets = (pkgs.lib.evalModules {
       modules = [{
-        options.layouts = import ./atowm/workspace-presets.nix { inherit (pkgs) lib; };
+        options.layouts = import ./atowm/nix/workspace-presets.nix { inherit (pkgs) lib; };
         config.layouts.Test = { inherit local; };
       }];
     }).config.layouts;
@@ -122,7 +122,7 @@ let
   settingsOf = host: (pkgs.lib.findFirst (p: p ? settings) null host.services.displayManager.sessionPackages).settings;
   inherit (packages) kitty-theme nushell-theme waterfall;
 in
-assert import ./atowm/tests/keybindings.nix { inherit (pkgs) lib; };
+assert import ./atowm/checks/keybindings.nix { inherit (pkgs) lib; };
 assert wm.programs.atowm.keybindings == {};
 assert custom.programs.atowm.keybindings == { launcher = [ "Super+Y" "Alt+F2" ]; history = null; };
 assert !(builtins.tryEval (builtins.length (evaluate modules.wm {

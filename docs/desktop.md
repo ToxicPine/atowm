@@ -367,7 +367,7 @@ The guide dims each window from border to border, including its title bar. App i
 | Super+/ | Show keyboard help |
 | Super+Shift+E | Open Power and Session |
 
-Right-click a title bar to add a terminal tab. Scroll over the strip to switch tabs. Middle-click a tab to close its window. See the [shortcut catalogue](../atowm/keybindings.nix) for the complete list of defaults.
+Right-click a title bar to add a terminal tab. Scroll over the strip to switch tabs. Middle-click a tab to close its window. See the [shortcut catalogue](../atowm/nix/keybindings.nix) for the complete list of defaults.
 
 ## Power and session
 

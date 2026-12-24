@@ -1,5 +1,9 @@
 //! Repositories, branches and worktrees. Git runs in the background, never through a shell.
 
+mod branches;
+
+pub use branches::Branches;
+
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use atowm_core::{home, short_path};
 use atowm_i18n::tr;

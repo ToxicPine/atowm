@@ -3,11 +3,10 @@
 mod action;
 mod app;
 mod apps;
-mod branch;
 mod control;
 mod git;
 mod options;
-mod server;
+mod problems;
 mod session;
 mod shell;
 mod spawn;

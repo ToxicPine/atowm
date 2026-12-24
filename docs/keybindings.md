@@ -40,7 +40,7 @@ control visibility independently. Keep a sidebar shortcut if you hide the toggle
 
 Use one key with optional **Super**, **Alt**, **Ctrl** and **Shift** modifiers.
 Letters, digits, F1–F35, punctuation, navigation keys and common media keys
-are supported. The [catalogue](../atowm/keybindings.nix) lists the accepted
+are supported. The [catalogue](../atowm/nix/keybindings.nix) lists the accepted
 names and defaults. Key names ignore case. Use **Shift** explicitly.
 **Mod4**, **Mod1**, **Control**, **Return**, **Escape** and **slash** are
 accepted aliases. Use `"Super+backslash"` to avoid escaping a backslash in Nix.
@@ -103,6 +103,6 @@ command are independent of global keyboard shortcuts.
 
 Use `programs.atowm.extraConfig` for custom commands, input settings or
 [preset shortcuts](controllers.md#workspace-presets). It is Lua, added after
-atowm’s [own Hyprland settings](../atowm/session.nix). Its bindings can override
+atowm’s [own Hyprland settings](../atowm/nix/session.nix). Its bindings can override
 managed ones and are outside collision checks and generated help. Use
 `keybindings` for changes to listed actions.

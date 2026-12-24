@@ -10,7 +10,7 @@ use crate::{
     },
 };
 use atowm_i18n::tr;
-use atowm_services::session::PowerAction;
+use atowm_services::logind::PowerAction;
 use atowm_theme::Icon;
 
 pub fn dialog(shell: &Shell) -> adw::Dialog {

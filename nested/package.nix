@@ -34,7 +34,7 @@ let
     appearance = { inherit theme colorScheme; };
     keybindings = bindings.labels;
   });
-  config = writeText "atowm-nested.lua" (import ../atowm/session.nix {
+  config = writeText "atowm-nested.lua" (import ../atowm/nix/session.nix {
     inherit lib;
     inherit (bindings) keysyms;
     nested = true;

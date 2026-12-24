@@ -19,15 +19,15 @@ let
     clipboard.enable = true;
     wallpaper = {
       color = "#102030";
-      outputs."DP-1" = { image = ../art/meridian.png; mode = "center"; };
+      outputs."DP-1" = { image = ../../art/meridian.png; mode = "center"; };
     };
     theme = "prophecy";
     colorScheme = "dark";
     extraConfig = "hl.monitor({ output = 'eDP-1', mode = 'preferred', position = 'auto', scale = 1.5 })";
   };
   # Cargo builds outside Nix use this copy.
-  bundled = builtins.fromJSON (builtins.readFile ./crates/core/keybindings.json);
-  catalogue = import ./keybindings.nix { inherit lib; session = true; };
+  bundled = builtins.fromJSON (builtins.readFile ../crates/core/keybindings.json);
+  catalogue = import ../nix/keybindings.nix { inherit lib; session = true; };
 in
 assert bundled == catalogue.labels;
 assert default.programs.atowm.themePackages == [ ];
@@ -46,11 +46,11 @@ pkgs.runCommand "atowm-session-check" {
   jq -e '.wallpaper == { default: null, outputs: {} }' ${(sessionOf default).settings}
   test -f ${custom.system.path}/share/atowm/themes/prophecy/theme.toml
 
-  shellcheck -o all ${./po/update.sh}
-  cp -r --no-preserve=mode ${lib.fileset.toSource { root = ./.; fileset = lib.fileset.unions [ ./crates ./po ]; }} source
+  shellcheck -o all ${../po/update.sh}
+  cp -r --no-preserve=mode ${lib.fileset.toSource { root = ../.; fileset = lib.fileset.unions [ ../crates ../po ]; }} source
   # A new message needs an entry in every translation. Run po/update.sh, then translate it.
   bash source/po/update.sh
-  diff -ru ${./po} source/po
+  diff -ru ${../po} source/po
   for translation in source/po/*.po; do
     test -z "$(msgattrib --untranslated "$translation")"
   done
