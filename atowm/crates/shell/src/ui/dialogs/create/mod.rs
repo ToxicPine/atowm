@@ -132,7 +132,7 @@ impl Create {
         let this = Rc::downgrade(self);
         browse.connect_clicked(move |_| {
             if let Some(this) = this.upgrade() {
-                this.go_to(&home());
+                this.go_to(home());
             }
         });
         picker.page.navigation(&browse);

@@ -181,8 +181,7 @@ impl Chat {
     /// Wait until something else opens the chat or writes to it.
     pub async fn taken(&self) {
         let look = async || {
-            let home = atowm_core::home();
-            let path = self.on_server(&home, async |server| {
+            let path = self.on_server(atowm_core::home(), async |server| {
                 let found = server.call("thread/read", json!({ "threadId": self.thread()? })).await?;
                 if self.contents(server).await?.turn.is_some() {
                     return Err(Problem::Taken);
@@ -220,7 +219,7 @@ impl Chat {
     /// Delete the chat unless something has happened in it.
     pub async fn withdraw(&self) -> Result<(), Problem> {
         let thread = self.thread()?;
-        self.on_server(&atowm_core::home(), async |server| {
+        self.on_server(atowm_core::home(), async |server| {
             if self.contents(server).await?.turn.is_none() {
                 server.call("thread/delete", json!({ "threadId": thread })).await?;
             }

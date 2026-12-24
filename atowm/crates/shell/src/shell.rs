@@ -3,8 +3,8 @@
 use crate::{
     app::Msg,
     apps::Apps,
+    environment::Environment,
     session::{Output, View},
-    spawn::ARRIVAL,
     ui::{desktop::guide::Browse, kit::Clocks},
 };
 use atowm_core::{keys::Keys, settings::Settings};
@@ -41,6 +41,7 @@ pub struct Place {
 }
 
 pub struct Shared {
+    pub environment: Environment,
     pub settings: Settings,
     pub keys: Keys,
     pub theme: Theme,
@@ -69,7 +70,7 @@ pub struct Shared {
     pub waterfall: Waterfall,
     /// Servers of the visible workspaces.
     pub remotes: Rc<Connections>,
-    /// The login screen hands over with an animation, which the first surfaces continue.
+    /// The first surfaces continue the login screen's animation.
     pub arriving: Cell<bool>,
 }
 
@@ -85,7 +86,12 @@ impl Deref for Shell {
 }
 
 impl Shell {
-    pub fn new(settings: Settings, theme: Theme, sender: relm4::Sender<Msg>) -> Self {
+    pub fn new(
+        environment: Environment,
+        settings: Settings,
+        theme: Theme,
+        sender: relm4::Sender<Msg>,
+    ) -> Self {
         Self(Rc::new(Shared {
             keys: settings.keys(),
             theme,
@@ -99,9 +105,9 @@ impl Shell {
             battery: battery::follow(),
             bluetooth: Bluetooth::follow(),
             brightness: Brightness::default(),
-            camera: Camera::follow(),
+            camera: Camera::follow(&environment.state),
             clipboard: Clipboard::follow(settings.clipboard),
-            codex: Codex::follow(&settings),
+            codex: Codex::follow(&settings, &environment.codex),
             login: if settings.nested { Login::default() } else { Login::follow() },
             network: Network::follow(),
             power: PowerProfiles::follow(),
@@ -109,8 +115,9 @@ impl Shell {
             screencast: Screencast::default(),
             tray: Tray::default(),
             waterfall: Waterfall::default(),
-            remotes: Rc::default(),
-            arriving: Cell::new(std::env::var_os(ARRIVAL).is_some_and(|value| value == "1")),
+            remotes: Rc::new(Connections::new(&environment.runtime)),
+            arriving: Cell::new(environment.arriving),
+            environment,
             settings,
         }))
     }

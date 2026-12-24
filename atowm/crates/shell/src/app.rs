@@ -3,6 +3,7 @@
 use crate::{
     action::Prepared,
     control::{Control, Reply},
+    environment::Environment,
     session::{Channel, Session, Start},
     shell::Shell,
     ui::{
@@ -48,6 +49,7 @@ use relm4::{Component, ComponentController, ComponentParts, ComponentSender, Con
 use std::collections::HashMap;
 
 pub struct Init {
+    pub environment: Environment,
     pub settings: Settings,
     pub hyprland: Hyprland,
     pub theme: Theme,
@@ -164,7 +166,7 @@ impl SimpleComponent for App {
         };
         init.theme.install(&display, preference);
         let input = sender.input_sender().clone();
-        let shell = Shell::new(init.settings, init.theme, input.clone());
+        let shell = Shell::new(init.environment, init.settings, init.theme, input.clone());
 
         let session = Session::start(shell.clone(), init.hyprland.clone(), init.catalogue, init.control);
         let style = adw::StyleManager::for_display(&display);
@@ -198,7 +200,7 @@ impl SimpleComponent for App {
         if skydive::enabled(&shell) {
             shell.waterfall.follow();
         }
-        let events_path = events::path(&glib::user_runtime_dir(), &display.name());
+        let events_path = events::path(&shell.environment.runtime, &display.name());
         let served = Events::serve(
             events_path,
             events::Sources {

@@ -83,8 +83,8 @@ async fn serve(stream: gio::SocketConnection, sender: relm4::Sender<Msg>) {
 
 impl Control {
     /// Make the socket. Nobody gets an answer before [`Control::serve`].
-    pub fn bind() -> Result<Self> {
-        let directory = glib::user_runtime_dir().join(format!("atowm-{}", random_hex(4)?));
+    pub fn bind(runtime: &Path) -> Result<Self> {
+        let directory = runtime.join(format!("atowm-{}", random_hex(4)?));
         fs::DirBuilder::new().mode(0o700).create(&directory).context("Cannot create the control socket")?;
         let control = Self { directory, service: gio::SocketService::new() };
         control.service.stop();

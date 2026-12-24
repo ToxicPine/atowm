@@ -12,7 +12,7 @@ in rustPlatform.buildRustPackage {
   src = lib.fileset.toSource {
     root = ./.;
     fileset = lib.fileset.unions [
-      ./Cargo.toml ./Cargo.lock ./crates ./themes
+      ./Cargo.toml ./Cargo.lock ./crates
       (lib.fileset.fileFilter (file: file.hasExt "po") ./po)
     ];
   };
@@ -21,8 +21,6 @@ in rustPlatform.buildRustPackage {
   buildInputs = [ gtk4 gtk4-layer-shell libadwaita libpulseaudio ];
   nativeCheckInputs = [ dbus ];
   postInstall = ''
-    mkdir -p "$out/share/atowm"
-    cp -r themes "$out/share/atowm/themes"
     ln -s ${tools}/bin/atowmctl ${onRemote}/bin/on-remote "$out/bin/"
     makeWrapper ${tools.env}/bin/atowm "$out/bin/atowm" --suffix PATH : "${lib.makeBinPath [ grim ]}"
   '';
@@ -30,7 +28,7 @@ in rustPlatform.buildRustPackage {
   dontWrapGApps = true;
   preFixup = ''
     wrapGApp "$out/bin/atowm-shell" \
-      --suffix XDG_DATA_DIRS : "$out/share:${adwaita-icon-theme}/share" \
+      --suffix XDG_DATA_DIRS : "${adwaita-icon-theme}/share" \
       --suffix PATH : "$out/bin:${lib.makeBinPath [ ddcutil gitMinimal kitty pipewire viewer ]}"
   '';
   meta = {

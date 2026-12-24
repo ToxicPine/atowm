@@ -34,7 +34,7 @@ pub struct Backdrops {
 
 impl Backdrops {
     pub fn new(shell: &Shell) -> Self {
-        let file = gio::File::for_path(glib::user_config_dir().join("atowm/wallpaper.conf"));
+        let file = gio::File::for_path(shell.environment.config.join("wallpaper.conf"));
         let watch = file.monitor_file(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE).ok();
         if let Some(watch) = &watch {
             let shell = shell.clone();

@@ -603,6 +603,7 @@ mod tests {
 
     impl Folder {
         fn new() -> Self {
+            crate::set_home("/home/test".into());
             let path = std::env::temp_dir().join(format!("atowm-test-{}", random_hex(6).unwrap()));
             fs::create_dir(&path).unwrap();
             Self(path)

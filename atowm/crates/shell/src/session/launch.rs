@@ -148,7 +148,7 @@ impl Session {
         let sender = self.shell.sender.clone();
         let private = match job.anchor {
             Some((anchor, controller)) => {
-                let broker = Broker::new()?;
+                let broker = Broker::new(&self.shell.environment.runtime)?;
                 let side = job.side.context("Provide a side to open on")?;
                 let reserved = self.commands.layout(broker.command(&workspace, side, &anchor));
                 glib::spawn_future_local(async move {

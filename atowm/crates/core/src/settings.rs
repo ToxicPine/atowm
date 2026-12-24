@@ -11,6 +11,17 @@ use std::{
 };
 
 const DEFAULT_KEYS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/keybindings.json"));
+/// Only a session in a window has this shortcut.
+const NESTED_FULLSCREEN: &str = "nestedFullscreen";
+
+fn bundled_keys() -> HashMap<String, Vec<String>> {
+    serde_json::from_str(DEFAULT_KEYS).expect("the bundled shortcuts are valid")
+}
+
+fn is_color(text: &str) -> bool {
+    let digits = text.strip_prefix('#');
+    digits.is_some_and(|digits| digits.len() == 6 && digits.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -257,6 +268,29 @@ impl Settings {
             settings.notifications.visible <= settings.notifications.limit,
             "notifications.visible cannot exceed notifications.limit"
         );
+        let autocomplete = &settings.autocomplete;
+        ensure!(
+            (0.0..=1.0).contains(&autocomplete.min_confidence),
+            "autocomplete.minConfidence must be from 0 to 1"
+        );
+        ensure!(autocomplete.timeout_seconds > 0, "autocomplete.timeoutSeconds must be positive");
+        for (name, home) in
+            [("autocomplete", &autocomplete.codex_home), ("takeAction", &settings.take_action.codex_home)]
+        {
+            let absolute = home.as_ref().is_none_or(|home| Path::new(home).is_absolute());
+            ensure!(absolute, "{name}.codexHome must be an absolute path");
+        }
+        for color in settings.wallpaper.colors() {
+            ensure!(is_color(color), "wallpaper has the colour {color}, which is not like #1a2b3c");
+        }
+        if let Some(keys) = &settings.keybindings {
+            let mut known = bundled_keys();
+            if settings.nested {
+                known.insert(NESTED_FULLSCREEN.into(), Vec::new());
+            }
+            let strange = keys.keys().find(|name| !known.contains_key(*name));
+            ensure!(strange.is_none(), "keybindings.{} is not a shortcut", strange.map_or("", |name| name));
+        }
         let clipboard = &settings.clipboard;
         ensure!(
             clipboard.limit > 0 && clipboard.max_bytes > 0 && clipboard.minutes > 0,
@@ -294,11 +328,7 @@ impl Settings {
     }
 
     pub fn keys(&self) -> Keys {
-        Keys(
-            self.keybindings.clone().unwrap_or_else(|| {
-                serde_json::from_str(DEFAULT_KEYS).expect("the bundled shortcuts are valid")
-            }),
-        )
+        Keys(self.keybindings.clone().unwrap_or_else(bundled_keys))
     }
 }
 
@@ -332,6 +362,11 @@ mod tests {
             r#"{"sidebar":{"maxDockedRows":0}}"#,
             r#"{"notifications":{"visible":9,"limit":3}}"#,
             r#"{"appearance":{"colorScheme":"sepia"}}"#,
+            r#"{"autocomplete":{"minConfidence":1.5}}"#,
+            r#"{"takeAction":{"codexHome":"codex"}}"#,
+            r#"{"wallpaper":{"outputs":{"DP-1":{"color":"burgundy"}}}}"#,
+            r#"{"keybindings":{"launchre":["Alt+F2"]}}"#,
+            r#"{"keybindings":{"nestedFullscreen":["F11"]}}"#,
             r#"{"defaultWorkspacePreset":{"local":"Missing"}}"#,
             r#"{"workspacePresets":{"A":{"local":[{"localApp":"a"},{"localApp":"b","rightOf":2}]}}}"#,
             r#"{"workspacePresets":{"A":{"local":[{"remoteApp":"b"}]}}}"#,

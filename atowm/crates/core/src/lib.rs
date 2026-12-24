@@ -10,10 +10,18 @@ pub mod wallpaper;
 use std::{
     io::Read,
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 
-pub fn home() -> PathBuf {
-    std::env::var_os("HOME").map_or_else(|| "/".into(), PathBuf::from)
+static HOME: OnceLock<PathBuf> = OnceLock::new();
+
+/// Settle the user's home folder for the life of the process. The first call counts.
+pub fn set_home(folder: PathBuf) {
+    let _ = HOME.set(folder);
+}
+
+pub fn home() -> &'static Path {
+    HOME.get().expect("the home folder is settled before anything needs it")
 }
 
 /// An unpredictable name or key, as twice this many hexadecimal digits.
@@ -35,7 +43,7 @@ pub fn short_path(path: &str) -> String {
 /// Expand `~` in a typed path.
 pub fn expand_path(path: &str) -> PathBuf {
     match path.strip_prefix('~') {
-        Some("") => home(),
+        Some("") => home().into(),
         Some(rest) if rest.starts_with('/') => home().join(&rest[1..]),
         _ => path.into(),
     }

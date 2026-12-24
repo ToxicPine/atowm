@@ -28,7 +28,7 @@ use gtk::{gdk, glib, pango};
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     rc::{Rc, Weak},
     time::Duration,
 };
@@ -112,8 +112,8 @@ pub fn dialog(shell: &Shell, task: &Task, projects: &[String]) -> adw::Dialog {
             targets.push(target);
         }
     }
-    let folder = if task.remote().is_some() { atowm_core::home() } else { task.cwd.clone().into() };
-    let mut hosts = vec![Rc::new(Host::local(shell, &folder, projects))];
+    let folder = if task.remote().is_some() { atowm_core::home() } else { Path::new(&task.cwd) };
+    let mut hosts = vec![Rc::new(Host::local(shell, folder, projects))];
     hosts.extend(targets.into_iter().map(|target| Rc::new(Host::remote(shell, target, projects))));
 
     let editor = gtk::TextView::builder()

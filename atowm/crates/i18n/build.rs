@@ -2,6 +2,7 @@
 
 use std::{env, fs, io::Write, path::PathBuf, process::Command};
 
+#[expect(clippy::disallowed_methods, reason = "Cargo sets it for the build")]
 fn main() -> std::io::Result<()> {
     let po = PathBuf::from("../../po");
     println!("cargo:rerun-if-changed={}", po.display());

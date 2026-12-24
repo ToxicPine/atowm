@@ -1,0 +1,12 @@
+# The shell reads its environment once. See `crates/shell/src/environment.rs`.
+disallowed-methods = [
+    { path = "std::env::var", reason = "take it from `Environment`" },
+    { path = "std::env::var_os", reason = "take it from `Environment`" },
+    { path = "std::env::home_dir", reason = "use `atowm_core::home`" },
+    { path = "glib::home_dir", reason = "use `atowm_core::home`" },
+    { path = "glib::user_runtime_dir", reason = "take it from `Environment`" },
+    { path = "glib::user_state_dir", reason = "take it from `Environment`" },
+    { path = "glib::user_config_dir", reason = "take it from `Environment`" },
+    { path = "glib::user_data_dir", reason = "take it from `Environment`" },
+    { path = "glib::system_data_dirs", reason = "take it from `Environment`" },
+]

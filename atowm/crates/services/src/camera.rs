@@ -9,7 +9,13 @@ use crate::{
 use anyhow::{Context, Result};
 use gio::prelude::*;
 use serde_json::Value;
-use std::{collections::HashMap, fs, io::ErrorKind, path::PathBuf, time::Duration};
+use std::{
+    collections::HashMap,
+    fs,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 use zbus::OwnedObjectPath;
 
 const SYSTEMD: Service = Service { bus: Bus::Session, name: "org.freedesktop.systemd1", start: true };
@@ -32,16 +38,14 @@ pub struct Camera {
     pub live: State<Reading<bool>>,
     /// Whether an application receives the screen through the desktop portal.
     pub screen: State<bool>,
-}
-
-/// systemd checks this file whenever the service would start on its own.
-fn switch() -> PathBuf {
-    glib::user_state_dir().join("atowm/camera-disabled")
+    /// systemd checks this file whenever the service would start on its own.
+    switch: PathBuf,
 }
 
 impl Camera {
-    pub fn follow() -> Self {
-        let this = Self::default();
+    /// `state` is the folder that keeps the choice.
+    pub fn follow(state: &Path) -> Self {
+        let this = Self { switch: state.join("camera-disabled"), ..Self::default() };
         let enabled = this.enabled.clone();
         bus::follow(SYSTEMD, read, move |reading| enabled.set(reading));
         let (live, screen) = (this.live.clone(), this.screen.clone());
@@ -58,10 +62,10 @@ impl Camera {
 
     /// The service applies the choice now. The file keeps it after a restart.
     pub async fn enable(&self, on: bool) -> Result<()> {
-        let switch = switch();
+        let switch = &self.switch;
         if on {
             // The service does not start while the file is there.
-            match fs::remove_file(&switch) {
+            match fs::remove_file(switch) {
                 Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.into()),
                 _ => {}
             }
@@ -69,7 +73,7 @@ impl Camera {
         } else {
             SYSTEMD.call(UNIT, STOP, &("replace",)).await?;
             fs::create_dir_all(switch.parent().expect("it is in a folder"))?;
-            fs::write(&switch, "")?;
+            fs::write(switch, "")?;
         }
         Ok(())
     }

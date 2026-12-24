@@ -42,6 +42,8 @@ pub struct Hyprland {
 }
 
 impl Hyprland {
+    /// The session that this process runs in.
+    #[expect(clippy::disallowed_methods, reason = "the start of the shell calls this once")]
     pub fn from_env() -> Result<Self> {
         let var = |name: &str| {
             env::var_os(name)

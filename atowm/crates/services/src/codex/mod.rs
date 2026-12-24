@@ -38,12 +38,6 @@ pub enum Access {
 
 type Home = Option<String>;
 
-fn folder(home: &Home) -> PathBuf {
-    let home = home.clone().map(PathBuf::from);
-    home.or_else(|| std::env::var_os("CODEX_HOME").filter(|path| !path.is_empty()).map(PathBuf::from))
-        .unwrap_or_else(|| atowm_core::home().join(".codex"))
-}
-
 fn sign_in(home: &Home) -> Access {
     let home = home.as_ref().map(|home| format!("CODEX_HOME={} ", glib::shell_quote(home).to_string_lossy()));
     Access::SignedOut { command: format!("{}{} login", home.unwrap_or_default(), client::executable()) }
@@ -54,6 +48,8 @@ fn sign_in(home: &Home) -> Access {
 pub struct Codex {
     pub access: State<Access>,
     homes: Vec<Home>,
+    /// The folder of a configuration without one of its own.
+    usual: PathBuf,
     changed: RefCell<HashMap<PathBuf, Instant>>,
     /// A server refused the saved account. It counts as signed out until the files change.
     rejected: RefCell<Option<Home>>,
@@ -63,8 +59,8 @@ pub struct Codex {
 }
 
 impl Codex {
-    /// None if Take Action is off.
-    pub fn follow(settings: &Settings) -> Option<Rc<Self>> {
+    /// None if Take Action is off. `usual` is the folder that Codex uses by itself.
+    pub fn follow(settings: &Settings, usual: &Path) -> Option<Rc<Self>> {
         if !settings.take_action.enable {
             return None;
         }
@@ -73,6 +69,7 @@ impl Codex {
         let this = Rc::new(Self {
             access: State::default(),
             homes,
+            usual: usual.into(),
             changed: RefCell::default(),
             rejected: RefCell::default(),
             work: RefCell::default(),
@@ -81,7 +78,7 @@ impl Codex {
         });
         for home in &this.homes {
             for name in ["auth.json", "config.toml"] {
-                let file = gio::File::for_path(folder(home).join(name));
+                let file = gio::File::for_path(this.folder(home).join(name));
                 let Ok(monitor) = file.monitor_file(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE)
                 else {
                     continue;
@@ -99,9 +96,14 @@ impl Codex {
         Some(this)
     }
 
+    fn folder(&self, home: &Home) -> PathBuf {
+        home.as_ref().map_or_else(|| self.usual.clone(), PathBuf::from)
+    }
+
     fn touched(self: &Rc<Self>, home: &Home) {
-        self.changed.borrow_mut().insert(folder(home), Instant::now());
-        self.rejected.borrow_mut().take_if(|rejected| folder(rejected) == folder(home));
+        let folder = self.folder(home);
+        self.rejected.borrow_mut().take_if(|rejected| self.folder(rejected) == folder);
+        self.changed.borrow_mut().insert(folder, Instant::now());
         self.refresh();
     }
 
@@ -110,7 +112,7 @@ impl Codex {
         self.access.set(Access::Checking);
         self.rejected.take();
         let now = Instant::now();
-        self.changed.borrow_mut().extend(self.homes.iter().map(|home| (folder(home), now)));
+        self.changed.borrow_mut().extend(self.homes.iter().map(|home| (self.folder(home), now)));
         self.refresh();
     }
 
@@ -151,7 +153,7 @@ impl Codex {
 
     /// Something that used Codex found out that it is signed out.
     pub fn signed_out(self: &Rc<Self>, home: &Option<String>, rejected: bool, started: Instant) {
-        let stale = self.changed.borrow().get(&folder(home)).is_some_and(|changed| started < *changed);
+        let stale = self.changed.borrow().get(&self.folder(home)).is_some_and(|changed| started < *changed);
         if rejected && stale {
             // That was the account before the current one.
             return self.refresh();
@@ -170,7 +172,7 @@ impl Codex {
 
 async fn look(homes: &[Home]) -> Access {
     for home in homes {
-        match check(&atowm_core::home(), home).await {
+        match check(atowm_core::home(), home).await {
             Ok(()) => {}
             Err(Problem::SignedOut { .. }) => return sign_in(home),
             Err(problem) => return Access::Failed(problem),

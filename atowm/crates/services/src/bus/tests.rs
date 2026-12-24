@@ -153,6 +153,7 @@ fn a_reading_follows_the_service_and_never_guesses() {
 #[test]
 #[ignore = "needs the interface files of the services"]
 fn declarations_match_what_the_services_publish() {
+    #[expect(clippy::disallowed_methods, reason = "the check sets it")]
     let folder = std::env::var("ATOWM_DBUS_INTERFACES").expect("ATOWM_DBUS_INTERFACES names a folder");
     let mut interfaces = HashMap::new();
     for file in fs::read_dir(folder).expect("the folder is there") {

@@ -73,8 +73,8 @@ fn locate(name: &str, current: &Path, projects: &[String]) -> Result<PathBuf, Lo
     let mut found: BTreeSet<PathBuf> = known.iter().filter(|path| named(path)).cloned().collect();
     if found.is_empty() {
         let home = home();
-        let beside = known.iter().filter(|path| **path != home).filter_map(|path| path.parent());
-        let parents: BTreeSet<&Path> = beside.chain([current, &home]).collect();
+        let beside = known.iter().filter(|path| *path != home).filter_map(|path| path.parent());
+        let parents: BTreeSet<&Path> = beside.chain([current, home]).collect();
         for parent in parents {
             let children = std::fs::read_dir(parent).into_iter().flatten().flatten();
             found.extend(children.map(|child| child.path()).filter(|path| named(path)));
@@ -225,6 +225,7 @@ mod tests {
 
     #[test]
     fn a_bare_name_must_match_exactly_one_folder() {
+        atowm_core::set_home("/home/test".into());
         let root = std::env::temp_dir().join(format!("atowm-locate-{}", std::process::id()));
         for name in ["one/App", "one/here", "two/app", "two/tool"] {
             std::fs::create_dir_all(root.join(name)).unwrap();

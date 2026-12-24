@@ -269,10 +269,10 @@ impl Host {
         current: &Path,
     ) -> Result<(Location, String), Problem> {
         let settings = &self.shell.settings.autocomplete;
-        let folder = if self.target.is_some() { home() } else { current.into() };
+        let folder = if self.target.is_some() { home() } else { current };
         let question =
             Question { instructions: ROUTING, fields: &FIELDS, context: json!({ "current": current }) };
-        let found = codex::complete(settings, &folder, text, &question).await;
+        let found = codex::complete(settings, folder, text, &question).await;
         let found = found.map_err(|problem| match Problem::codex(problem, &settings.codex_home) {
             Problem::Other(reason) => Problem::Other(tr!(
                 "{reason} Start with /here to use this folder.",

@@ -1,5 +1,6 @@
 //! Start applications in their own process group and learn when they exit.
 
+use crate::environment::PRIVATE;
 use anyhow::{Context, Result};
 use gtk::glib;
 use std::{
@@ -7,12 +8,6 @@ use std::{
     path::Path,
     process::{Command, Stdio},
 };
-
-/// The login screen sets this to 1 when it animates.
-pub const ARRIVAL: &str = "ATOWM_LOGIN_ANIMATION";
-
-/// Variables that belong to the shell and would mislead its children.
-const PRIVATE: [&str; 4] = ["ATOWM_THEME_PATH", "ATOWM_LOG", "GSK_RENDERER", ARRIVAL];
 
 pub fn start(
     command: &[String],

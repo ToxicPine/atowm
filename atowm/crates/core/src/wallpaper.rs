@@ -42,6 +42,11 @@ pub struct Wallpaper {
 pub struct Rule(String, Background);
 
 impl Wallpaper {
+    pub fn colors(&self) -> impl Iterator<Item = &str> {
+        let all = std::iter::once(&self.default).chain(self.outputs.values()).flatten();
+        all.filter_map(|background| background.color.as_deref())
+    }
+
     /// Later rules win. An output goes by its connector or its description.
     pub fn of(&self, rules: &[Rule], connector: &str, description: &str) -> Option<Background> {
         let named = |name: &str| name == connector || (!name.is_empty() && description.starts_with(name));

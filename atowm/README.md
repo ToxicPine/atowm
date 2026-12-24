@@ -68,7 +68,7 @@ Styles stack in this order:
 3. the theme’s palette, as CSS variables
 4. the theme’s `style.css`
 
-The [default theme](themes/adwaita/theme.toml) sets nothing. Its folder’s name is what `theme` selects. To make one of your own, set only what you want to change.
+The default theme, `adwaita`, sets nothing and needs no folder. To make one of your own, set only what you want to change. The folder’s name is what `theme` selects.
 
 ```toml
 color-scheme = "dark"    # leave out to follow the user
@@ -124,7 +124,9 @@ The shell runs on one GTK main loop. Hyprland’s event socket, D-Bus signals, P
 
 [Network](crates/services/src/network) controls go through the `Manager` trait, which NetworkManager implements. Another program, such as iwd, needs an implementation of its own there and nothing in the dialogs. Without a manager, the top bar shows what the kernel knows.
 
-[Session](crates/shell/src/session/mod.rs) owns the catalogue and keeps one named Hyprland workspace per task. It reads the compositor again after an event, then publishes a `View` that the sidebar and bars draw. Shortcuts that depend on the focused workspace wait for that read. If the shell crashes, it starts again and picks up the open windows. If it can’t read its settings or the catalogue, Hyprland shows why, and the shortcut for the session menu logs out.
+The shell reads its settings and [environment](crates/shell/src/environment.rs) once, before it draws anything, and checks them. A mistake there stops it, and Hyprland shows the reason. Code that needs a folder or a variable takes it from `Environment`, and Clippy rejects any other read. While the session runs, it only follows files that should apply at once: your wallpaper file, Codex’s account and the branches of worktrees.
+
+[Session](crates/shell/src/session/mod.rs) owns the catalogue and keeps one named Hyprland workspace per task. It reads the compositor again after an event, then publishes a `View` that the sidebar and bars draw. Shortcuts that depend on the focused workspace wait for that read. If the shell crashes, it starts again and picks up the open windows. If it can’t start at all, the shortcut for the session menu logs out.
 
 GTK draws with the GPU. Without one it would emulate one in memory, so the shell uses GTK’s Cairo renderer there, which needs about a quarter of the memory and opens dialogs as fast. Set `GSK_RENDERER` to choose another.
 

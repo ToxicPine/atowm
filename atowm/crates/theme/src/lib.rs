@@ -22,7 +22,6 @@ use gtk::{gdk, prelude::*};
 use serde::Deserialize;
 use std::{
     collections::HashMap,
-    env,
     fmt::Write,
     fs,
     path::{Path, PathBuf},
@@ -31,7 +30,6 @@ use windows::Windows;
 
 const BASE: &str = include_str!("base.css");
 const DEFAULT: &str = "adwaita";
-const DEFAULT_MANIFEST: &str = include_str!("../../../themes/adwaita/theme.toml");
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -85,21 +83,17 @@ impl Layout {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 struct Manifest {
     /// Overrides the user's light or dark preference.
     color_scheme: Option<Scheme>,
     /// A JSON file with a `ui` object of colour roles.
     palette: Option<String>,
     /// Put a surface with the style class `backdrop` behind the windows.
-    #[serde(default)]
     backdrop: bool,
-    #[serde(default)]
     layout: Layout,
-    #[serde(default)]
     icons: HashMap<Icon, String>,
-    #[serde(default)]
     windows: Windows,
 }
 
@@ -117,21 +111,13 @@ pub struct Theme {
     windows: Windows,
 }
 
-/// User themes come first, then installed ones. `ATOWM_THEME_PATH` outranks both.
-fn directories() -> Vec<PathBuf> {
-    let mut paths: Vec<PathBuf> =
-        env::var_os("ATOWM_THEME_PATH").map(|value| env::split_paths(&value).collect()).unwrap_or_default();
-    let data = std::iter::once(gtk::glib::user_data_dir()).chain(gtk::glib::system_data_dirs());
-    paths.extend(data.map(|path| path.join("atowm/themes")));
-    paths
-}
-
 impl Theme {
-    pub fn load(id: &str) -> Result<Self> {
+    /// Take a theme from the first of these folders that has it.
+    pub fn load(id: &str, folders: &[PathBuf]) -> Result<Self> {
         ensure!(!id.is_empty() && !id.starts_with('.') && !id.contains('/'), "“{id}” is not a theme name");
-        let found = directories()
-            .into_iter()
-            .map(|directory| directory.join(id))
+        let found = folders
+            .iter()
+            .map(|folder| folder.join(id))
             .find(|directory| directory.join("theme.toml").is_file());
         match found {
             Some(directory) => Self::read(&directory)
@@ -143,8 +129,7 @@ impl Theme {
 
     /// Plain libadwaita. It needs no files.
     pub fn fallback() -> Self {
-        let manifest = toml::from_str(DEFAULT_MANIFEST).expect("the default theme is valid");
-        Self::build(manifest, None).expect("the default theme needs no files")
+        Self::build(Manifest::default(), None).expect("the default theme needs no files")
     }
 
     fn read(directory: &Path) -> Result<Self> {
@@ -262,14 +247,13 @@ impl Theme {
 mod tests {
     use super::*;
 
-    /// Every theme here and in `ATOWM_THEME_PATH` loads and only names colours that its palette has.
+    /// Every theme in a package loads and only names colours that its palette has.
     #[test]
-    fn themes_are_complete() {
-        let mut roots = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes")];
-        if let Some(paths) = env::var_os("ATOWM_THEME_PATH") {
-            roots.extend(env::split_paths(&paths));
-        }
-        for entry in roots.iter().flat_map(|root| fs::read_dir(root).unwrap()) {
+    #[ignore = "it needs the folder of a theme package"]
+    #[expect(clippy::disallowed_methods, reason = "the check of the package sets it")]
+    fn packaged_themes_are_complete() {
+        let folder = std::env::var("ATOWM_THEME_PATH").expect("ATOWM_THEME_PATH names a folder");
+        for entry in fs::read_dir(folder).unwrap() {
             let path = entry.unwrap().path();
             let theme = Theme::read(&path).unwrap();
             let style = theme.style.as_ref().map(|path| fs::read_to_string(path).unwrap());
@@ -285,8 +269,9 @@ mod tests {
 
     #[test]
     fn rejects_paths_and_unknown_fields() {
-        assert!(Theme::load("../adwaita").is_err());
-        assert!(Theme::load("missing").is_err());
+        assert!(Theme::load(DEFAULT, &[]).is_ok());
+        assert!(Theme::load("../adwaita", &[]).is_err());
+        assert!(Theme::load("missing", &[]).is_err());
         assert!(toml::from_str::<Manifest>("layout.bar = 3").is_err());
         assert!(toml::from_str::<Manifest>("icons.unheard-of = \"a\"").is_err());
     }

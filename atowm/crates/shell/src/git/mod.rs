@@ -363,6 +363,7 @@ mod tests {
 
     #[test]
     fn never_guesses_between_branches_with_the_same_name() {
+        atowm_core::set_home("/home/test".into());
         let remote =
             |remote: &str, branch: &str| RemoteBranch { remote: remote.into(), branch: branch.into() };
         let repository = Repository {

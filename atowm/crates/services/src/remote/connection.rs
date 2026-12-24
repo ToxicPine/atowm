@@ -85,7 +85,7 @@ pub struct Connection {
 }
 
 impl Connection {
-    fn open(target: Target, login: State<String>) -> Rc<Self> {
+    fn open(target: Target, login: State<String>, pending: Pending) -> Rc<Self> {
         let this = Rc::new(Self {
             target,
             login,
@@ -101,7 +101,7 @@ impl Connection {
             alarm: RefCell::default(),
         });
         this.set_alarm();
-        this.work.replace(Some(Work::spawn(follow(Rc::downgrade(&this)))));
+        this.work.replace(Some(Work::spawn(follow(Rc::downgrade(&this), pending))));
         this
     }
 
@@ -216,12 +216,12 @@ struct Pending {
 }
 
 impl Pending {
-    fn new(target: &Target) -> Self {
+    fn new(folder: &Path, target: &Target) -> Self {
         let port = target.port.map_or_else(|| "None".into(), |port| port.to_string());
         let key = format!("{}\0{port}", target.destination);
         let name = glib::compute_checksum_for_data(glib::ChecksumType::Sha256, key.as_bytes())
             .expect("SHA-256 is always there");
-        let folder = glib::user_runtime_dir().join("atowm-zmx").join(name);
+        let folder = folder.join(name);
         glib::mkdir_with_parents(&folder, 0o700);
         let (changed, changes) = mpsc::unbounded();
         let monitor = gio::File::for_path(&folder)
@@ -342,9 +342,8 @@ async fn connect(
     }
 }
 
-async fn follow(connection: Weak<Connection>) {
+async fn follow(connection: Weak<Connection>, mut pending: Pending) {
     let Some(target) = connection.upgrade().map(|connection| connection.target.clone()) else { return };
-    let mut pending = Pending::new(&target);
     let mut delay = Duration::from_secs(1);
     loop {
         let result = connect(&connection, &target, &mut pending).await;
@@ -363,14 +362,25 @@ async fn follow(connection: Weak<Connection>) {
 }
 
 /// The connections of the whole session.
-#[derive(Default)]
 pub struct Connections {
+    /// Has a folder for each server, with the terminals to end there.
+    pending: PathBuf,
     open: RefCell<HashMap<Target, Rc<Connection>>>,
     idle: RefCell<HashMap<Target, Work>>,
     names: RefCell<HashMap<Target, State<String>>>,
 }
 
 impl Connections {
+    /// `runtime` is where `atowm-ssh` leaves the terminals that it could not end.
+    pub fn new(runtime: &Path) -> Self {
+        Self {
+            pending: runtime.join("atowm-zmx"),
+            open: RefCell::default(),
+            idle: RefCell::default(),
+            names: RefCell::default(),
+        }
+    }
+
     /// The name to show for a server. OpenSSH's configuration can supply the user.
     pub fn login(&self, target: &Target) -> State<String> {
         let endpoint = target.endpoint();
@@ -402,7 +412,8 @@ impl Connections {
         for target in &active {
             self.idle.borrow_mut().remove(target);
             if !self.open.borrow().contains_key(target) {
-                let connection = Connection::open(target.clone(), self.login(target));
+                let connection =
+                    Connection::open(target.clone(), self.login(target), Pending::new(&self.pending, target));
                 self.open.borrow_mut().insert(target.clone(), connection);
             }
         }
