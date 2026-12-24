@@ -185,7 +185,7 @@ fn charge(battery: &Battery) -> String {
         (Charge::Charging, Some(time)) => tr!("{n}%, full in {time}", n = n, time = time),
         (Charge::Charging, None) => tr!("{n}%, charging", n = n),
         (Charge::Discharging, Some(time)) => tr!("{n}%, {time} left", n = n, time = time),
-        (Charge::Discharging, None) => tr!("{n}%", n = n),
+        (Charge::Discharging, None) | (Charge::Unknown, _) => tr!("{n}%", n = n),
         (Charge::Full, _) => tr!("Fully charged"),
         (Charge::Idle, _) => tr!("{n}%, plugged in", n = n),
     }

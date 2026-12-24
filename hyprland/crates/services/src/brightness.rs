@@ -2,12 +2,12 @@
 //! DDC/CI requests over their own cable, through `ddcutil`.
 
 use crate::{
-    Reading, Refusals, State, Work, bus,
+    Reading, Refusals, State, Work,
     process::{self, Failure},
+    session,
 };
 use anyhow::{Context, Result, bail, ensure};
 use futures_util::lock::Mutex;
-use glib::variant::ToVariant;
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -375,15 +375,8 @@ async fn ddcutil(bus: &str, words: &[&str]) -> Result<String> {
 
 async fn dim(folder: &Path, max: u32, level: f64) -> Result<()> {
     let name = folder.file_name().and_then(|name| name.to_str()).context("There is no backlight")?;
-    let session = bus::system(
-        "org.freedesktop.login1",
-        "/org/freedesktop/login1/session/auto",
-        "org.freedesktop.login1.Session",
-    )
-    .await?;
     let value = (level * f64::from(max)).round().max(1.0) as u32;
-    bus::call(&session, "SetBrightness", Some(&("backlight", name, value).to_variant())).await?;
-    Ok(())
+    session::set_brightness(name, value).await
 }
 
 #[cfg(test)]

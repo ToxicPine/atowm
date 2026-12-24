@@ -207,6 +207,7 @@
         };
         login = import ./greeter/check.nix moduleArgs;
         hyprland-session = import ./hyprland/check.nix (moduleArgs // { inherit packages; });
+        hyprland-services = pkgs.callPackage ./hyprland/services-check.nix { inherit (packages) hyprland; };
         sway-rewind = import ./sway-rewind/check.nix (moduleArgs // { inherit packages; });
         modules = import ./check-modules.nix (moduleArgs // { inherit packages; });
       });

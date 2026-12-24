@@ -1,13 +1,26 @@
 //! The default Bluetooth adapter and its connected devices, from BlueZ.
 
-use crate::{Reading, State, bus};
+use crate::{
+    Reading, State,
+    bus::{self, Bus, Error, Reader, Service, Setting, interface},
+};
 use anyhow::{Context, Result};
-use gio::prelude::*;
-use glib::variant::ToVariant;
-use std::{cell::RefCell, rc::Rc};
+
+/// The system starts it with the first adapter.
+const BLUEZ: Service = Service { bus: Bus::System, name: "org.bluez", start: false };
+const POWERED: Setting<bool> = Setting::new("org.bluez.Adapter1", "Powered");
+
+interface! {
+    Radio: "org.bluez.Adapter1" { powered: bool = "Powered" }
+}
+
+interface! {
+    Device: "org.bluez.Device1" { connected: bool = "Connected", name: String = "Alias" }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Adapter {
+    path: String,
     pub powered: bool,
     pub connected: Vec<String>,
 }
@@ -15,75 +28,27 @@ pub struct Adapter {
 #[derive(Clone, Default)]
 pub struct Bluetooth {
     pub state: State<Reading<Adapter>>,
-    objects: Rc<RefCell<Option<gio::DBusObjectManagerClient>>>,
-}
-
-fn interface(object: &gio::DBusObject, name: &str) -> Option<gio::DBusProxy> {
-    DBusObjectExt::interface(object, name)?.downcast().ok()
 }
 
 impl Bluetooth {
     pub fn follow() -> Self {
         let this = Self::default();
-        bus::start(&this.state, "BlueZ", {
-            let this = this.clone();
-            async move {
-                let objects = gio::AsyncInitable::builder::<gio::DBusObjectManagerClient>()
-                    .property("bus-type", gio::BusType::System)
-                    .property("flags", gio::DBusObjectManagerClientFlags::DO_NOT_AUTO_START)
-                    .property("name", "org.bluez")
-                    .property("object-path", "/")
-                    .build_future(glib::Priority::DEFAULT)
-                    .await?;
-                *this.objects.borrow_mut() = Some(objects.clone());
-                let refresh = this.clone();
-                objects.connect_local("interface-proxy-properties-changed", false, move |_| {
-                    refresh.refresh();
-                    None
-                });
-                for signal in ["object-added", "object-removed", "notify::name-owner"] {
-                    let refresh = this.clone();
-                    objects.connect_local(signal, false, move |_| {
-                        refresh.refresh();
-                        None
-                    });
-                }
-                this.refresh();
-                Ok(())
-            }
-        });
+        let state = this.state.clone();
+        bus::follow(BLUEZ, read, move |reading| state.set(reading));
         this
     }
 
-    fn adapter(&self) -> Option<gio::DBusProxy> {
-        let objects = self.objects.borrow().clone()?;
-        let mut adapters: Vec<_> =
-            objects.objects().iter().filter_map(|object| interface(object, "org.bluez.Adapter1")).collect();
-        adapters.sort_by_key(|adapter| adapter.object_path());
-        adapters.into_iter().next()
-    }
-
-    fn refresh(&self) {
-        let Some(adapter) = self.adapter() else {
-            return self.state.set(Reading::Unavailable);
-        };
-        let objects = self.objects.borrow().clone().expect("an adapter came from it");
-        let mut connected: Vec<String> = objects
-            .objects()
-            .iter()
-            .filter_map(|object| interface(object, "org.bluez.Device1"))
-            .filter(|device| bus::property(device, "Connected") == Some(true))
-            .filter_map(|device| bus::property(&device, "Alias"))
-            .collect();
-        connected.sort();
-        self.state.set(Reading::Ready(Adapter {
-            powered: bus::property(&adapter, "Powered").unwrap_or(false),
-            connected,
-        }));
-    }
-
     pub async fn power(&self, on: bool) -> Result<()> {
-        let adapter = self.adapter().context("There is no Bluetooth adapter")?;
-        bus::set_property(&adapter, "Powered", &on.to_variant()).await
+        let path = self.state.with(|state| state.ready().map(|adapter| adapter.path.clone()));
+        Ok(BLUEZ.set(&path.context("There is no Bluetooth adapter")?, POWERED, on).await?)
     }
+}
+
+async fn read(bluez: &Reader) -> bus::Result<Adapter> {
+    let (path, radio) = bluez.all::<Radio>("/").await?.pop_first().ok_or(Error::Absent)?;
+    let devices = bluez.all::<Device>("/").await?.into_values();
+    let mut connected: Vec<String> =
+        devices.filter(|device| device.connected).map(|device| device.name).collect();
+    connected.sort();
+    Ok(Adapter { path, powered: radio.powered, connected })
 }

@@ -136,7 +136,11 @@ Messages are marked with `tr!` and `trn!`, with the English text as the key. The
 
 In the shell, [`ui/kit`](crates/shell/src/ui/kit) has the parts that everything is made of, [`ui/desktop`](crates/shell/src/ui/desktop) what stays on screen, and [`ui/dialogs`](crates/shell/src/ui/dialogs) one file for each dialog.
 
-The shell runs on one GTK main loop. Hyprland’s event socket, D-Bus signals, PipeWire and PulseAudio wake it. Only the brightness of external monitors is read on a timer, once a minute, because their own buttons send no event. Each service publishes a `State` that replays its last reading to new subscribers, so a dialog opens with what is already known. A reading is unknown until the service answers, then ready or unavailable.
+The shell runs on one GTK main loop. Hyprland’s event socket, D-Bus signals, PipeWire and PulseAudio wake it. Only the brightness of external monitors is read on a timer, once a minute, because their own buttons send no event. Each service publishes a `State` that replays its last reading to new subscribers, so a dialog opens with what is already known. A reading is unknown until the service answers, then ready, unavailable or failed.
+
+[`bus`](crates/services/src/bus) is the one place that talks to other D-Bus services. A service declares the properties and methods it uses, with their types, and its `read` function turns them into a reading. That runs again when something it read has changed. A missing or mistyped property is a failure, never “off”. The `hyprland-services` check compares every declaration with the interface files of the packaged services, except for BlueZ, which has none.
+
+[Network](crates/services/src/network) controls go through the `Manager` trait, which NetworkManager implements. Another program, such as iwd, needs an implementation of its own there and nothing in the dialogs. Without a manager, the top bar shows what the kernel knows.
 
 [Session](crates/shell/src/session/mod.rs) owns the catalogue and keeps one named Hyprland workspace per task. It reads the compositor again after an event, then publishes a `View` that the sidebar and bars draw. Shortcuts that depend on the focused workspace wait for that read. If the shell crashes, it starts again and picks up the open windows. If it can’t read its settings or the catalogue, Hyprland shows why, and the shortcut for the session menu logs out.
 

@@ -23,6 +23,10 @@ serde_json.workspace = true
 tracing.workspace = true
 wayland-client.workspace = true
 wayland-protocols.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+zbus_xml.workspace = true
 
 [lints]
 workspace = true

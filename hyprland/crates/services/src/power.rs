@@ -1,9 +1,23 @@
 //! Power profiles, from power-profiles-daemon or a compatible service.
 
-use crate::{Reading, State, bus};
-use anyhow::{Context, Result};
-use glib::variant::ToVariant;
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use crate::{
+    Reading, State,
+    bus::{self, Bus, Error, Reader, Service, Setting, interface},
+};
+use std::collections::HashMap;
+use zbus::OwnedVariant;
+
+const DAEMON: Service =
+    Service { bus: Bus::System, name: "org.freedesktop.UPower.PowerProfiles", start: true };
+const PATH: &str = "/org/freedesktop/UPower/PowerProfiles";
+const ACTIVE: Setting<String> = Setting::new("org.freedesktop.UPower.PowerProfiles", "ActiveProfile");
+
+interface! {
+    Daemon: "org.freedesktop.UPower.PowerProfiles" {
+        active: String = "ActiveProfile",
+        profiles: Vec<HashMap<String, OwnedVariant>> = "Profiles",
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Profile {
@@ -48,56 +62,33 @@ pub struct Profiles {
 #[derive(Clone, Default)]
 pub struct PowerProfiles {
     pub state: State<Reading<Profiles>>,
-    proxy: Rc<RefCell<Option<gio::DBusProxy>>>,
 }
 
 impl PowerProfiles {
     pub fn follow() -> Self {
         let this = Self::default();
-        bus::start(&this.state, "power-profiles-daemon", {
-            let this = this.clone();
-            async move {
-                let mut proxy = bus::system(
-                    "org.freedesktop.UPower.PowerProfiles",
-                    "/org/freedesktop/UPower/PowerProfiles",
-                    "org.freedesktop.UPower.PowerProfiles",
-                )
-                .await?;
-                if !bus::online(&proxy) {
-                    // The name before version 0.20.
-                    proxy = bus::system(
-                        "net.hadess.PowerProfiles",
-                        "/net/hadess/PowerProfiles",
-                        "net.hadess.PowerProfiles",
-                    )
-                    .await?;
-                }
-                bus::follow(&proxy, &this.state, read);
-                *this.proxy.borrow_mut() = Some(proxy);
-                Ok(())
-            }
-        });
+        let state = this.state.clone();
+        bus::follow(DAEMON, read, move |reading| state.set(reading));
         this
     }
 
-    pub async fn select(&self, profile: Profile) -> Result<()> {
-        let proxy = self.proxy.borrow().clone().context("Power profiles are not available")?;
-        bus::set_property(&proxy, "ActiveProfile", &profile.name().to_variant()).await
+    pub async fn select(&self, profile: Profile) -> anyhow::Result<()> {
+        Ok(DAEMON.set(PATH, ACTIVE, profile.name().to_owned()).await?)
     }
 }
 
-fn read(proxy: &gio::DBusProxy) -> Reading<Profiles> {
-    if !bus::online(proxy) {
-        return Reading::Unavailable;
+async fn read(daemon: &Reader) -> bus::Result<Profiles> {
+    let daemon: Daemon = daemon.get(PATH).await?;
+    let mut available = Vec::new();
+    for entry in &daemon.profiles {
+        let name: String = bus::property(entry, "Profiles", "Profile")?;
+        // A profile that this program cannot name is left out. It can still be the active one.
+        available.extend(Profile::parse(&name));
     }
-    let Some(active) = bus::property::<String>(proxy, "ActiveProfile").and_then(|name| Profile::parse(&name))
-    else {
-        return Reading::Unavailable;
-    };
-    let available = bus::property::<Vec<HashMap<String, glib::Variant>>>(proxy, "Profiles")
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|entry| Profile::parse(entry.get("Profile")?.str()?))
-        .collect();
-    Reading::Ready(Profiles { active, available })
+    let active = Profile::parse(&daemon.active)
+        .ok_or_else(|| Error::failed(format!("The power profile {} is unknown", daemon.active)))?;
+    Ok(Profiles { active, available })
 }
+
+#[cfg(test)]
+pub(crate) const USES: &[&[bus::Use]] = &[<Daemon as bus::Interface>::USES, &[ACTIVE.uses()]];

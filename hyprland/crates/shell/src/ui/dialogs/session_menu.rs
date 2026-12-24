@@ -23,7 +23,7 @@ pub fn dialog(shell: &Shell) -> adw::Dialog {
             list: Box::new(move |_| {
                 let mut list = Vec::new();
                 let mut add = |icon, title, question| list.push(choice(&source, icon, title, question));
-                let can = |action| source.login.available.with(|list| list.contains(&action));
+                let can = |action| source.login.offers(action);
                 if can(PowerAction::Suspend) {
                     add(Icon::Suspend, tr!("Suspend"), (Leave::Power(PowerAction::Suspend), None));
                 }

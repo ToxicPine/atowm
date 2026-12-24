@@ -1,14 +1,27 @@
 //! Cameras in PipeWire: whether applications can use them, and whether one does.
 
-use crate::{Reading, State, bus, process};
+use crate::{
+    Reading, State,
+    bus::{self, Bus, Error, Method, Reader, Service, interface},
+    process,
+};
 use anyhow::{Context, Result};
 use gio::prelude::*;
 use serde_json::Value;
-use std::{cell::RefCell, collections::HashMap, io::ErrorKind, path::PathBuf, rc::Rc, time::Duration};
+use std::{collections::HashMap, fs, io::ErrorKind, path::PathBuf, time::Duration};
+use zbus::OwnedObjectPath;
 
-const SYSTEMD: &str = "org.freedesktop.systemd1";
+const SYSTEMD: Service = Service { bus: Bus::Session, name: "org.freedesktop.systemd1", start: true };
+const MANAGER: &str = "/org/freedesktop/systemd1";
 const UNIT: &str = "/org/freedesktop/systemd1/unit/atowm_2dcamera_2eservice";
+const SUBSCRIBE: Method<()> = Method::new("org.freedesktop.systemd1.Manager", "Subscribe");
+const START: Method<(&str,), OwnedObjectPath> = Method::new("org.freedesktop.systemd1.Unit", "Start");
+const STOP: Method<(&str,), OwnedObjectPath> = Method::new("org.freedesktop.systemd1.Unit", "Stop");
 const RETRY: Duration = Duration::from_secs(5);
+
+interface! {
+    Unit: "org.freedesktop.systemd1.Unit" { load: String = "LoadState", active: String = "ActiveState" }
+}
 
 #[derive(Clone, Default)]
 pub struct Camera {
@@ -16,7 +29,6 @@ pub struct Camera {
     pub enabled: State<Reading<bool>>,
     /// Whether an application uses one now.
     pub live: State<Reading<bool>>,
-    unit: Rc<RefCell<Option<gio::DBusProxy>>>,
 }
 
 /// systemd checks this file whenever the service would start on its own.
@@ -27,19 +39,8 @@ fn switch() -> PathBuf {
 impl Camera {
     pub fn follow() -> Self {
         let this = Self::default();
-        bus::start(&this.enabled, "the camera service", {
-            let this = this.clone();
-            async move {
-                let manager =
-                    bus::session(SYSTEMD, "/org/freedesktop/systemd1", &format!("{SYSTEMD}.Manager")).await?;
-                // It only sends unit changes to those who ask.
-                bus::call(&manager, "Subscribe", None).await?;
-                let unit = bus::session(SYSTEMD, UNIT, &format!("{SYSTEMD}.Unit")).await?;
-                bus::follow(&unit, &this.enabled, read);
-                *this.unit.borrow_mut() = Some(unit);
-                Ok(())
-            }
-        });
+        let enabled = this.enabled.clone();
+        bus::follow(SYSTEMD, read, move |reading| enabled.set(reading));
         let live = this.live.clone();
         glib::spawn_future_local(async move {
             loop {
@@ -51,35 +52,48 @@ impl Camera {
         this
     }
 
-    /// The file keeps the choice after a restart. The service applies it now.
+    /// The service applies the choice now. The file keeps it after a restart.
     pub async fn enable(&self, on: bool) -> Result<()> {
-        let unit = self.unit.borrow().clone().context("systemd is not reachable")?;
         let switch = switch();
         if on {
-            match std::fs::remove_file(&switch) {
+            // The service does not start while the file is there.
+            match fs::remove_file(&switch) {
                 Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.into()),
                 _ => {}
             }
+            SYSTEMD.call(UNIT, START, &("replace",)).await?;
         } else {
-            std::fs::create_dir_all(switch.parent().expect("it is in a folder"))?;
-            std::fs::write(&switch, "")?;
+            SYSTEMD.call(UNIT, STOP, &("replace",)).await?;
+            fs::create_dir_all(switch.parent().expect("it is in a folder"))?;
+            fs::write(&switch, "")?;
         }
-        let mode = ("replace",).to_variant();
-        bus::call(&unit, if on { "Start" } else { "Stop" }, Some(&mode)).await?;
         Ok(())
     }
 }
 
-fn read(unit: &gio::DBusProxy) -> Reading<bool> {
-    let text = |name| bus::property::<String>(unit, name).unwrap_or_default();
-    match (text("LoadState").as_str(), text("ActiveState").as_str()) {
-        ("not-found" | "masked", _) => Reading::Unavailable,
-        ("loaded", "active" | "activating" | "reloading") => Reading::Ready(true),
-        ("loaded", "inactive" | "deactivating") => Reading::Ready(false),
-        ("loaded", "failed") => Reading::Failed(String::new()),
-        _ => Reading::Unknown,
+async fn read(systemd: &Reader) -> bus::Result<bool> {
+    if systemd.is_first() {
+        // It only sends unit changes to those who ask. Asking twice is an error without effect.
+        match systemd.call(MANAGER, SUBSCRIBE, &()).await {
+            Err(Error::Failed(reason)) if !reason.contains("already subscribed") => {
+                return Err(Error::Failed(reason));
+            }
+            Err(Error::Absent) => return Err(Error::Absent),
+            _ => {}
+        }
+    }
+    let unit: Unit = systemd.get(UNIT).await?;
+    match (unit.load.as_str(), unit.active.as_str()) {
+        ("not-found" | "masked", _) => Err(Error::Absent),
+        ("loaded", "active" | "activating" | "reloading" | "refreshing") => Ok(true),
+        ("loaded", "inactive" | "deactivating") => Ok(false),
+        (load, active) => Err(Error::failed(format!("atowm-camera.service is {load} and {active}"))),
     }
 }
+
+#[cfg(test)]
+pub(crate) const USES: &[&[bus::Use]] =
+    &[<Unit as bus::Interface>::USES, &[SUBSCRIBE.uses(), START.uses(), STOP.uses()]];
 
 /// Follow PipeWire until its connection ends.
 async fn watch(live: &State<Reading<bool>>) -> Result<()> {

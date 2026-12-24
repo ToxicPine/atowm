@@ -1,4 +1,4 @@
-{ lib, rustPlatform, callPackage, pkg-config, gettext, wrapGAppsHook4
+{ lib, rustPlatform, callPackage, dbus, pkg-config, gettext, wrapGAppsHook4
 , gtk4, gtk4-layer-shell, libadwaita, libpulseaudio, adwaita-icon-theme
 , ddcutil, gitMinimal, kitty, pipewire, pythonSet }:
 let
@@ -22,6 +22,7 @@ in rustPlatform.buildRustPackage {
   '';
   nativeBuildInputs = [ pkg-config gettext wrapGAppsHook4 ];
   buildInputs = [ gtk4 gtk4-layer-shell libadwaita libpulseaudio ];
+  nativeCheckInputs = [ dbus ];
   postInstall = ''
     mkdir -p "$out/share/atowm"
     cp -r themes "$out/share/atowm/themes"

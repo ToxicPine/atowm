@@ -38,6 +38,8 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt", "json", "std"] }
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+zbus = { version = "6.8", default-features = false, features = ["default-rt", "object-manager", "proxy"] }
+zbus_xml = "6"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

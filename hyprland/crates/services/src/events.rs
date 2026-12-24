@@ -77,6 +77,7 @@ fn reading<T>(reading: &Reading<T>, encode: impl FnOnce(&T) -> Value) -> Value {
 /// UPower's own numbers, as the reader expects.
 fn battery(battery: &Battery) -> Value {
     let state = match battery.charge {
+        Charge::Unknown => 0,
         Charge::Charging => 1,
         Charge::Discharging => 2,
         Charge::Full => 4,
