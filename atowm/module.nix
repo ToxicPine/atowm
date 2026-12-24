@@ -23,7 +23,7 @@ let
   settings = pkgs.writeText "atowm.json" (builtins.toJSON {
     inherit (cfg) defaultWorkspacePreset sshHosts workspacePresets;
     inherit (cfg) extendWorkspaces notifications sidebar statusItems topBar;
-    inherit (cfg) autocomplete takeAction clipboard;
+    inherit (cfg) autocomplete takeAction clipboard history projects;
     keybindings = bindings.labels;
     appearance = { inherit (cfg) theme colorScheme; };
     wallpaper = {
@@ -288,6 +288,16 @@ in {
         default = 60;
         description = "Retain entries for this many minutes.";
       };
+    };
+    history.limit = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 200;
+      description = "Maximum launches kept in workspace history. Older ones are dropped at the next save.";
+    };
+    projects.limit = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 100;
+      description = "Maximum saved projects, including SSH addresses. Older ones are dropped at the next save.";
     };
     notifications = {
       visible = lib.mkOption {

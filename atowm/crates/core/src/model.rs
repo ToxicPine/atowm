@@ -10,6 +10,7 @@ use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
+    rc::Rc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -407,10 +408,24 @@ impl TryFrom<SavedTask> for Task {
     }
 }
 
+/// How many launches and projects the catalogue keeps.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    pub history: usize,
+    pub projects: usize,
+}
+
+/// What the user can open again, starting with the newest.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Remembered {
+    pub projects: Vec<String>,
+    pub history: Vec<Launch>,
+}
+
 #[derive(Clone, Debug, Default)]
 struct Contents {
-    projects: Vec<String>,
-    history: Vec<Launch>,
+    /// Most changes leave it alone, so they share it.
+    remembered: Rc<Remembered>,
     appearance: BTreeMap<String, bool>,
     tasks: Vec<Task>,
 }
@@ -418,12 +433,13 @@ struct Contents {
 #[derive(Debug)]
 pub struct Catalogue {
     file: PathBuf,
+    limits: Limits,
     now: Contents,
 }
 
 impl Catalogue {
     /// Refuse a file this version did not write. Saving over it would lose workspaces.
-    pub fn open(directory: &Path) -> Result<Self> {
+    pub fn open(directory: &Path, limits: Limits) -> Result<Self> {
         let file = directory.join("tasks.json");
         let now = match fs::read(&file) {
             Ok(bytes) => Self::restore(&bytes)
@@ -431,14 +447,13 @@ impl Catalogue {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Contents::default(),
             Err(error) => return Err(error).with_context(|| format!("Cannot open {}", file.display())),
         };
-        Ok(Self { file, now })
+        Ok(Self { file, limits, now })
     }
 
     fn restore(bytes: &[u8]) -> Result<Contents> {
         let saved: Saved = serde_json::from_slice(bytes)?;
         Ok(Contents {
-            projects: saved.projects,
-            history: saved.history,
+            remembered: Rc::new(Remembered { projects: saved.projects, history: saved.history }),
             appearance: saved.appearance,
             tasks: saved.tasks.into_iter().map(Task::try_from).collect::<Result<_>>()?,
         })
@@ -457,11 +472,11 @@ impl Catalogue {
     }
 
     pub fn projects(&self) -> &[String] {
-        &self.now.projects
+        &self.now.remembered.projects
     }
 
-    pub fn history(&self) -> &[Launch] {
-        &self.now.history
+    pub fn remembered(&self) -> &Rc<Remembered> {
+        &self.now.remembered
     }
 
     /// Workspaces in the order the sidebar and the number shortcuts use.
@@ -500,10 +515,11 @@ impl Catalogue {
     /// with its entry in the history.
     pub fn add_from(&mut self, task: Task, project: String, entry: Option<Launch>) -> Result<()> {
         self.commit(|now| {
-            now.history.splice(0..0, entry);
+            let remembered = Rc::make_mut(&mut now.remembered);
+            remembered.history.splice(0..0, entry);
             if !project.is_empty() {
-                now.projects.retain(|path| *path != project);
-                now.projects.insert(0, project);
+                remembered.projects.retain(|path| *path != project);
+                remembered.projects.insert(0, project);
             }
             now.tasks.insert(0, task);
             Ok(())
@@ -512,8 +528,14 @@ impl Catalogue {
 
     /// The workspace already exists on screen. Keep it usable even if it cannot be saved.
     pub fn adopt(&mut self, task: Task) -> Result<()> {
-        self.now.tasks.insert(0, task);
-        self.save(&self.now)
+        let saved = self.commit(|now| {
+            now.tasks.insert(0, task.clone());
+            Ok(())
+        });
+        if saved.is_err() {
+            self.now.tasks.insert(0, task);
+        }
+        saved
     }
 
     /// Returns whether anything changed.
@@ -535,8 +557,23 @@ impl Catalogue {
 
     pub fn remember(&mut self, entry: Launch) -> Result<()> {
         self.commit(|now| {
-            now.history.retain(|old| old.origin != entry.origin);
-            now.history.insert(0, entry);
+            let history = &mut Rc::make_mut(&mut now.remembered).history;
+            history.retain(|old| old.origin != entry.origin);
+            history.insert(0, entry);
+            Ok(())
+        })
+    }
+
+    pub fn forget_launch(&mut self, origin: &str) -> Result<()> {
+        self.commit(|now| {
+            Rc::make_mut(&mut now.remembered).history.retain(|entry| entry.origin != origin);
+            Ok(())
+        })
+    }
+
+    pub fn forget_project(&mut self, project: &str) -> Result<()> {
+        self.commit(|now| {
+            Rc::make_mut(&mut now.remembered).projects.retain(|path| path != project);
             Ok(())
         })
     }
@@ -553,6 +590,12 @@ impl Catalogue {
     fn commit(&mut self, change: impl FnOnce(&mut Contents) -> Result<()>) -> Result<()> {
         let mut next = self.now.clone();
         change(&mut next)?;
+        let Limits { history, projects } = self.limits;
+        if next.remembered.history.len() > history || next.remembered.projects.len() > projects {
+            let remembered = Rc::make_mut(&mut next.remembered);
+            remembered.history.truncate(history);
+            remembered.projects.truncate(projects);
+        }
         self.save(&next)?;
         self.now = next;
         Ok(())
@@ -560,8 +603,8 @@ impl Catalogue {
 
     fn save(&self, contents: &Contents) -> Result<()> {
         let data = serde_json::to_vec(&Saved {
-            projects: contents.projects.clone(),
-            history: contents.history.clone(),
+            projects: contents.remembered.projects.clone(),
+            history: contents.remembered.history.clone(),
             appearance: contents.appearance.clone(),
             tasks: contents.tasks.iter().map(SavedTask::from).collect(),
         })?;
@@ -610,6 +653,14 @@ mod tests {
         }
     }
 
+    fn open(folder: &Folder) -> Result<Catalogue> {
+        Catalogue::open(&folder.0, Limits { history: 2, projects: 3 })
+    }
+
+    fn task(project: &str) -> Task {
+        Task::new("Build".into(), project.into(), "/".into()).unwrap()
+    }
+
     impl Drop for Folder {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
@@ -623,7 +674,7 @@ mod tests {
     fn round_trips_an_existing_catalogue() {
         let folder = Folder::new();
         fs::write(folder.0.join("tasks.json"), SAVED).unwrap();
-        let mut catalogue = Catalogue::open(&folder.0).unwrap();
+        let mut catalogue = open(&folder).unwrap();
         let task = &catalogue.tasks()[0];
         assert_eq!(task.section(), Section::Snoozed);
         assert_eq!(task.status(), Some(Status::Complete));
@@ -641,14 +692,14 @@ mod tests {
             SAVED.replace("\"id\":\"0123456789ab\"", "\"id\":\"0123456789a;\""),
         ] {
             fs::write(folder.0.join("tasks.json"), &bad).unwrap();
-            assert!(Catalogue::open(&folder.0).is_err(), "{bad}");
+            assert!(open(&folder).is_err(), "{bad}");
         }
     }
 
     #[test]
     fn a_failed_save_leaves_memory_unchanged() {
         let folder = Folder::new();
-        let mut catalogue = Catalogue::open(&folder.0).unwrap();
+        let mut catalogue = open(&folder).unwrap();
         catalogue.add(catalogue.new_home("Home").unwrap()).unwrap();
         let id = catalogue.tasks()[0].id.clone();
         // Block the pending file with a directory.
@@ -658,6 +709,37 @@ mod tests {
         // Starting a timer needs no write.
         assert!(catalogue.update(&id, Action::Working).unwrap());
         assert_eq!(catalogue.tasks()[0].section(), Section::Working);
+    }
+
+    #[test]
+    fn limits_keep_the_newest_entries_and_wait_for_a_successful_save() {
+        let folder = Folder::new();
+        let file = folder.0.join("tasks.json");
+        let launch = |origin: &str| Launch { origin: origin.into(), ..Launch::from_task(&task("/")) };
+        let kept = |catalogue: &Catalogue| {
+            let saved = catalogue.remembered();
+            (saved.history.iter().map(|it| it.origin.as_str()).collect::<String>(), saved.projects.concat())
+        };
+        let kept_as = |history: &str, projects: &str| (history.to_owned(), projects.to_owned());
+        let mut catalogue = Catalogue::open(&folder.0, Limits { history: 9, projects: 9 }).unwrap();
+        for name in ["a", "b", "c", "d"] {
+            catalogue.add_from(task("/"), format!("/{name}"), Some(launch(name))).unwrap();
+        }
+        let text = fs::read(&file).unwrap();
+
+        let mut catalogue = open(&folder).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), text);
+        let blocked = folder.0.join(format!(".tasks.{}", std::process::id()));
+        fs::create_dir(&blocked).unwrap();
+        assert!(catalogue.remember(launch("e")).is_err());
+        assert_eq!(kept(&catalogue), kept_as("dcba", "/d/c/b/a"));
+        fs::remove_dir(&blocked).unwrap();
+        catalogue.adopt(task("/")).unwrap();
+        assert_eq!(kept(&catalogue), kept_as("dc", "/d/c/b"));
+        catalogue.remember(launch("e")).unwrap();
+        catalogue.add(task("/f")).unwrap();
+        assert_eq!(kept(&catalogue), kept_as("ed", "/f/d/c"));
+        assert_eq!(kept(&open(&folder).unwrap()), kept_as("ed", "/f/d/c"));
     }
 
     #[test]
@@ -684,7 +766,7 @@ mod tests {
     #[test]
     fn the_last_workspace_stays_and_titles_stay_distinct() {
         let folder = Folder::new();
-        let mut catalogue = Catalogue::open(&folder.0).unwrap();
+        let mut catalogue = open(&folder).unwrap();
         catalogue.add(catalogue.new_home("Home").unwrap()).unwrap();
         assert_eq!(catalogue.new_home("Home").unwrap().title, "Home 2");
         let id = catalogue.tasks()[0].id.clone();

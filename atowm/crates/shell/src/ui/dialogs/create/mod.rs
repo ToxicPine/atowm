@@ -15,13 +15,7 @@ use crate::{
 };
 use adw::prelude::*;
 use anyhow::{Result, bail};
-use atowm_core::{
-    expand_path, home,
-    keys::tip,
-    model::{Catalogue, Task},
-    short_path,
-    target::Target,
-};
+use atowm_core::{expand_path, home, keys::tip, model::Task, short_path, target::Target};
 use atowm_i18n::tr;
 use atowm_services::{
     Reading,
@@ -44,7 +38,6 @@ type Titles = Rc<dyn Fn(&str, Option<&str>) -> String>;
 struct Create {
     shell: Shell,
     titles: Titles,
-    projects: Vec<String>,
     dialog: adw::Dialog,
     pages: adw::NavigationView,
     picker: OnceCell<Rc<Picker>>,
@@ -54,11 +47,11 @@ struct Create {
     busy: Cell<bool>,
 }
 
-pub fn dialog(shell: &Shell, catalogue: &Catalogue) -> adw::Dialog {
+pub fn dialog(shell: &Shell, tasks: &[Task]) -> adw::Dialog {
     let pages = adw::NavigationView::new();
     let dialog = frame::dialog(shell, &tr!("New Workspace"), Width::Regular, &pages);
     let taken: Vec<(String, String)> =
-        catalogue.tasks().iter().map(|task| (task.project.clone(), task.title.clone())).collect();
+        tasks.iter().map(|task| (task.project.clone(), task.title.clone())).collect();
     let titles: Titles = Rc::new(move |project, preset| {
         let base = match (Target::parse(project), preset) {
             (Ok(target), _) => remote_title(&target),
@@ -70,17 +63,9 @@ pub fn dialog(shell: &Shell, catalogue: &Catalogue) -> adw::Dialog {
             taken.iter().filter(|(other, _)| other == project).map(|(_, title)| title.as_str()),
         )
     });
-    // The login folder of each server is a place too.
-    let mut projects = catalogue.projects().to_vec();
-    for host in shell.settings.ssh_hosts.iter().map(Target::uri) {
-        if !projects.contains(&host) {
-            projects.push(host);
-        }
-    }
     let create = Rc::new(Create {
         shell: shell.clone(),
         titles,
-        projects,
         dialog: dialog.clone(),
         pages,
         picker: OnceCell::new(),
@@ -150,22 +135,38 @@ impl Create {
             }
         });
         let _ = self.picker.set(Rc::clone(&picker));
-        picker.refresh();
+        let watch = self.shell.remembered.subscribe(picker.refresher());
         // The dialog owns this state, and drops it once it has closed.
-        let owner = RefCell::new(Some(Rc::clone(self)));
+        let owner = RefCell::new(Some((Rc::clone(self), watch)));
         self.dialog.connect_closed(move |_| {
             owner.take();
         });
     }
 
+    /// The places to offer. Only saved ones can be removed.
+    fn projects(self: &Rc<Self>, wanted: impl Fn(&str) -> bool) -> Vec<Choice> {
+        // The login folder of each server is a place too.
+        let hosts: Vec<String> = self.shell.settings.ssh_hosts.iter().map(Target::uri).collect();
+        let saved = self.shell.remembered.with(|saved| saved.projects.clone());
+        let others: Vec<&String> = hosts.iter().filter(|host| !saved.contains(host)).collect();
+        let place = |project: &String| {
+            let mut choice = self.place(project.clone());
+            if !hosts.contains(project) {
+                let (shell, project) = (self.shell.clone(), project.clone());
+                choice.remove = Some(Rc::new(move || shell.send(Msg::ForgetProject(project.clone()))));
+            }
+            choice
+        };
+        saved.iter().chain(others).filter(|project| wanted(project)).map(place).collect()
+    }
+
     fn list(self: &Rc<Self>, query: &str) -> Vec<Choice> {
         if query.starts_with("ssh://") {
-            let mut places: Vec<String> =
-                self.projects.iter().filter(|uri| uri.starts_with(query)).cloned().collect();
-            if Target::parse(query).is_ok() && !places.iter().any(|uri| uri == query) {
-                places.insert(0, query.to_owned());
+            let mut places = self.projects(|uri| uri.starts_with(query) && uri != query);
+            if Target::parse(query).is_ok() {
+                places.insert(0, self.place(query.to_owned()));
             }
-            return places.into_iter().map(|uri| self.place(uri)).collect();
+            return places;
         }
         if is_path(query) {
             return self.folders(query);
@@ -174,8 +175,7 @@ impl Create {
         if query.is_empty() || picker::matches(&tr!("Home"), query) {
             list.push(self.home());
         }
-        let projects = self.projects.iter().filter(|path| picker::matches(path, query));
-        list.extend(projects.map(|path| self.place(path.clone())));
+        list.extend(self.projects(|path| picker::matches(path, query)));
         list
     }
 

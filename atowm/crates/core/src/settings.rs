@@ -2,7 +2,7 @@
 //!
 //! An option that this version does not know is an error, so a typo cannot go unnoticed.
 
-use crate::{keys::Keys, protocol::Side, target::Target, wallpaper::Wallpaper};
+use crate::{keys::Keys, model::Limits, protocol::Side, target::Target, wallpaper::Wallpaper};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Deserializer, de::Error};
 use std::{
@@ -132,6 +132,34 @@ impl Default for Clipboard {
     }
 }
 
+/// Saved launches.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(default)]
+pub struct History {
+    /// Entries to keep.
+    pub limit: usize,
+}
+
+impl Default for History {
+    fn default() -> Self {
+        Self { limit: 200 }
+    }
+}
+
+/// Saved folders and SSH addresses.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(default)]
+pub struct Projects {
+    /// Entries to keep.
+    pub limit: usize,
+}
+
+impl Default for Projects {
+    fn default() -> Self {
+        Self { limit: 100 }
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct TakeAction {
@@ -230,6 +258,8 @@ pub struct Settings {
     pub autocomplete: Autocomplete,
     pub take_action: TakeAction,
     pub clipboard: Clipboard,
+    pub history: History,
+    pub projects: Projects,
     /// Top bar entries of enabled integrations.
     pub status_items: Vec<String>,
     /// The servers to offer, in the user's order. The user can still name any other.
@@ -307,6 +337,10 @@ impl Settings {
             clipboard.limit > 0 && clipboard.max_bytes > 0 && clipboard.minutes > 0,
             "clipboard limits must be positive"
         );
+        ensure!(
+            settings.history.limit > 0 && settings.projects.limit > 0,
+            "history.limit and projects.limit must be positive"
+        );
         for (name, preset) in &settings.workspace_presets {
             for remote in [false, true] {
                 let mut windows = preset.windows(remote).iter().enumerate();
@@ -321,6 +355,10 @@ impl Settings {
             ensure!(settings.workspace_presets.contains_key(name), "{name} is not a workspace preset");
         }
         Ok(settings)
+    }
+
+    pub fn limits(&self) -> Limits {
+        Limits { history: self.history.limit, projects: self.projects.limit }
     }
 
     pub fn preset_names(&self) -> impl Iterator<Item = &str> {
@@ -361,6 +399,8 @@ mod tests {
         assert!(settings.top_bar.clock.show_date && !settings.sidebar.show_toggle_button);
         assert_eq!(settings.appearance.theme, "adwaita");
         assert_eq!(settings.keys().first("launcher"), Some("Alt+F2"));
+        let limits = Settings::parse(r#"{"history":{"limit":7}}"#).unwrap().limits();
+        assert_eq!((limits.history, limits.projects), (7, 100));
         let hosts = Settings::parse(r#"{"sshHosts":["dev","sam@atlas:2222"]}"#).unwrap().ssh_hosts;
         assert_eq!(hosts.iter().map(Target::name).collect::<Vec<_>>(), ["dev", "sam@atlas:2222"]);
         let presets = Settings::parse(
@@ -374,6 +414,7 @@ mod tests {
             r#"{"sidebar":{"width":300}}"#,
             r#"{"sidebar":{"maxDockedRows":0}}"#,
             r#"{"sshHosts":["dev/srv"]}"#,
+            r#"{"history":{"limit":0}}"#,
             r#"{"notifications":{"visible":9,"limit":3}}"#,
             r#"{"appearance":{"colorScheme":"sepia"}}"#,
             r#"{"autocomplete":{"minConfidence":1.5}}"#,

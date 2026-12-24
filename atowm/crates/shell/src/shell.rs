@@ -7,7 +7,7 @@ use crate::{
     session::{Output, View},
     ui::{desktop::guide::Browse, kit::Clocks},
 };
-use atowm_core::{keys::Keys, settings::Settings};
+use atowm_core::{keys::Keys, model::Remembered, settings::Settings};
 use atowm_services::{
     Reading, State,
     audio::Sound,
@@ -48,6 +48,8 @@ pub struct Shared {
     pub sender: relm4::Sender<Msg>,
     /// The workspaces and monitors to draw.
     pub view: State<View>,
+    /// The saved launches and projects to offer.
+    pub remembered: State<Rc<Remembered>>,
     pub sidebar: State<Place>,
     /// The workspaces that have a number, while Super is down.
     pub guide: State<Option<Browse>>,
@@ -97,6 +99,7 @@ impl Shell {
             theme,
             sender,
             view: State::default(),
+            remembered: State::default(),
             sidebar: State::default(),
             guide: State::default(),
             clocks: Clocks::default(),

@@ -155,6 +155,8 @@ pub struct Picker {
     /// Keep the selected entry in view until it has opened.
     follow: Cell<bool>,
     settled: Cell<Option<Instant>>,
+    /// The Delete key, for as long as it is down.
+    held: Cell<Option<u32>>,
 }
 
 /// The field at the top of a dialog that says what to search.
@@ -327,6 +329,7 @@ impl Picker {
             wheel: Cell::default(),
             follow: Cell::default(),
             settled: Cell::default(),
+            held: Cell::default(),
         });
         picker.connect(shell);
         picker.refresh();
@@ -359,8 +362,20 @@ impl Picker {
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         let this: Weak<Self> = Rc::downgrade(self);
-        keys.connect_key_pressed(move |_, key, _, modifiers| {
-            this.upgrade().map_or(glib::Propagation::Proceed, |this| this.key(key, modifiers))
+        keys.connect_key_pressed(move |_, key, code, modifiers| {
+            this.upgrade().map_or(glib::Propagation::Proceed, |this| {
+                if matches!(key, gdk::Key::Delete | gdk::Key::KP_Delete) {
+                    this.delete(code, modifiers)
+                } else {
+                    this.key(key, modifiers)
+                }
+            })
+        });
+        let this = Rc::downgrade(self);
+        keys.connect_key_released(move |_, _, code, _| {
+            if let Some(this) = this.upgrade().filter(|this| this.held.get() == Some(code)) {
+                this.held.set(None);
+            }
         });
         self.page.root.add_controller(keys);
         // A row that appears under a resting pointer must not take the selection.
@@ -497,7 +512,7 @@ impl Picker {
             if self.entries.is_some() {
                 keys.push(("Tab", tr!("Actions")));
             }
-            if choice.remove.is_some() && query.is_empty() {
+            if choice.remove.is_some() {
                 keys.push(("Delete", tr!("Remove")));
             }
         }
@@ -669,13 +684,6 @@ impl Picker {
                 }
                 return glib::Propagation::Stop;
             }
-            gdk::Key::Delete | gdk::Key::KP_Delete if !typing => {
-                let remove = self.selected().and_then(|it| it.borrow::<Choice>().remove.clone());
-                if let Some(remove) = remove {
-                    remove();
-                }
-                return glib::Propagation::Stop;
-            }
             _ => return glib::Propagation::Proceed,
         };
         if last >= 0 {
@@ -687,6 +695,25 @@ impl Picker {
                 self.focus();
             }
             self.select(to.clamp(0, last) as u32);
+        }
+        glib::Propagation::Stop
+    }
+
+    /// Delete edits the search first. Holding it down never goes on to the rows.
+    fn delete(&self, code: u32, modifiers: gdk::ModifierType) -> glib::Propagation {
+        use gdk::ModifierType as Held;
+        let others = Held::SHIFT_MASK | Held::CONTROL_MASK | Held::ALT_MASK | Held::SUPER_MASK;
+        let editing = self.search.as_ref().is_some_and(|entry| {
+            let more = entry.position() < entry.text().chars().count() as i32;
+            entry.focus_child().is_some() && (more || entry.selection_bounds().is_some())
+        });
+        let repeated = self.held.replace(Some(code)) == Some(code);
+        if editing || modifiers.intersects(others) {
+            return glib::Propagation::Proceed;
+        }
+        let remove = self.selected().and_then(|it| it.borrow::<Choice>().remove.clone());
+        if let Some(remove) = remove.filter(|_| !repeated) {
+            remove();
         }
         glib::Propagation::Stop
     }

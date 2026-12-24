@@ -67,6 +67,8 @@ let
       timeoutSeconds = 12;
     };
     clipboard = { enable = true; images = false; limit = 12; minutes = 5; maxBytes = 2048; };
+    history.limit = 30;
+    projects.limit = 20;
     topBar.clock.enable = false;
     topBar.battery.enable = false;
     topBar.keyboard.enable = false;
@@ -151,6 +153,7 @@ assert builtins.all (host: !(builtins.elem packages.action-host host.environment
 assert custom.programs.atowm.clipboard == {
   enable = true; images = false; limit = 12; minutes = 5; maxBytes = 2048;
 };
+assert wm.programs.atowm.history.limit == 200 && wm.programs.atowm.projects.limit == 100;
 assert wm.programs.atowm.statusItems == [ ] && wm.programs.atowm.extraConfig == "";
 assert validLayout [ terminal (terminal // { tabWith = 1; }) ];
 assert !(validLayout [ { remoteCommand = [ "htop" ]; } ]);

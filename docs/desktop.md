@@ -20,7 +20,7 @@ At login, atowm reuses an available, awake Home workspace or creates one if need
 
 For a [remote workspace](remote.md), press **Super+N** and enter `ssh://user@host/path`, or choose a host from `programs.atowm.sshHosts`. The terminal, tab and split shortcuts open [local Kitty with SSH](remote.md#open-a-terminal-over-ssh). On a disconnect, press **Enter** to reconnect, **A** to keep trying or **Q** to close. With zmx, reconnecting resumes the same shell. Closing Kitty asks the server to end that session, even if the request has to wait for SSH to return. Local SSH frontends work with any SSH host. Installing the optional Linux helper adds the remote computer’s applications.
 
-For a local project, press **Super+N** and type a name, abbreviation or directory path. Relative paths start at Home. Highlight a result with **↑ ↓**. Press **Ctrl+Enter** to open the current checkout with the defaults, or **Enter** to review the options first. Choose **None** under **Preset** to start empty. Creating the workspace registers the directory.
+For a local project, press **Super+N** and type a name, abbreviation or directory path. Relative paths start at Home. Highlight a result with **↑ ↓**. Press **Ctrl+Enter** to open the current checkout with the defaults, or **Enter** to review the options first. Choose **None** under **Preset** to start empty. Creating the workspace saves the project for next time. Press **Delete** to [remove a saved project](#saved-history-and-projects) from the list.
 
 You can also choose **Browse** to find a folder in the Workspace dialog. **Select** opens the project options. **Esc** returns to your search and keeps the query.
 
@@ -390,6 +390,19 @@ If a window remains open, finish saving and try again. Branches and worktrees st
 **Super+R** opens history. Search by title, project, branch or path, check the command and press **Enter**. The command runs locally in a fresh workspace. [SSH launches](remote.md#resume-from-history) use `on-remote` to run a program on the host.
 
 Only the controller or its [resume hook](controllers.md#resume-a-session) can save an entry with `atowm remember` or `atowmctl remember`. Closing a workspace leaves history unchanged. Other windows and layouts last only for the session.
+
+### Saved history and projects
+
+atowm keeps the newest launches and projects. These are the NixOS defaults. Entries over a limit are dropped the next time atowm saves.
+
+```nix
+programs.atowm = {
+  history.limit = 200;
+  projects.limit = 100; # folders and SSH addresses
+};
+```
+
+Press **Delete** in history or the project picker to remove the selected entry. In search, it first edits selected text or text after the cursor. This only forgets the entry. Folders, worktrees and open workspaces stay as they are. Home, a typed address and the hosts in `programs.atowm.sshHosts` cannot be removed.
 
 Projects, tasks and history live in `$XDG_STATE_HOME/atowm/tasks.json`. The default state directory is `~/.local/state`. If atowm cannot read the file, it leaves it untouched and shows an error that names it. Log out with **Super+Shift+E** and move the file away to start with an empty list.
 

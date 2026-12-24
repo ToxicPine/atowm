@@ -46,7 +46,9 @@ fn refuse(hyprland: &Hyprland, error: &anyhow::Error) -> ExitCode {
 }
 
 fn load(options: &Options, environment: &Environment) -> Result<(Settings, Catalogue)> {
-    Ok((Settings::load(options.config.as_deref())?, Catalogue::open(&environment.state)?))
+    let settings = Settings::load(options.config.as_deref())?;
+    let catalogue = Catalogue::open(&environment.state, settings.limits())?;
+    Ok((settings, catalogue))
 }
 
 fn run(options: &Options) -> Result<ExitCode> {

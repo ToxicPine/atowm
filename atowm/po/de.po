@@ -159,6 +159,14 @@ msgid "Cannot create a workspace"
 msgstr "Arbeitsbereich kann nicht erstellt werden"
 
 #: crates/shell/src/app.rs
+msgid "Cannot remove the entry"
+msgstr "Eintrag kann nicht entfernt werden"
+
+#: crates/shell/src/app.rs
+msgid "Cannot remove the project"
+msgstr "Projekt kann nicht entfernt werden"
+
+#: crates/shell/src/app.rs
 msgid "Cannot change the sound"
 msgstr "Der Ton kann nicht geändert werden"
 
@@ -1469,15 +1477,6 @@ msgid "Page"
 msgstr "Seite"
 
 #: crates/shell/src/ui/dialogs/history.rs
-msgid "No saved workspaces"
-msgstr "Keine gespeicherten Arbeitsbereiche"
-
-#: crates/shell/src/ui/dialogs/history.rs
-#: crates/shell/src/ui/dialogs/switcher.rs
-msgid "No matching workspaces"
-msgstr "Keine passenden Arbeitsbereiche"
-
-#: crates/shell/src/ui/dialogs/history.rs
 msgid "Workspace History"
 msgstr "Verlauf der Arbeitsbereiche"
 
@@ -1486,8 +1485,17 @@ msgid "Search workspace history"
 msgstr "Verlauf durchsuchen"
 
 #: crates/shell/src/ui/dialogs/history.rs
+msgid "No saved workspaces"
+msgstr "Keine gespeicherten Arbeitsbereiche"
+
+#: crates/shell/src/ui/dialogs/history.rs
 msgid "Restore"
 msgstr "Wiederherstellen"
+
+#: crates/shell/src/ui/dialogs/history.rs
+#: crates/shell/src/ui/dialogs/switcher.rs
+msgid "No matching workspaces"
+msgstr "Keine passenden Arbeitsbereiche"
 
 #: crates/shell/src/ui/dialogs/inbox.rs
 msgid "Search notifications"

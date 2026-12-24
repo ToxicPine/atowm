@@ -103,6 +103,10 @@ pub enum Msg {
     /// Codex's sign-in changed while something waits for it, or it is ready.
     CodexChanged,
     Restore(Box<Launch>),
+    /// Drop the entry that came from this workspace from the history.
+    ForgetLaunch(String),
+    /// Stop offering a folder or address.
+    ForgetProject(String),
     /// Open an application in a workspace, perhaps in a folder of its own.
     Launch {
         task: String,
@@ -292,6 +296,14 @@ impl SimpleComponent for App {
                 Some(Access::Checking) | None => {}
             },
             Msg::Restore(launch) => self.session.restore(&launch),
+            Msg::ForgetLaunch(origin) => {
+                let result = self.session.catalogue.forget_launch(&origin);
+                self.forgot(tr!("Cannot remove the entry"), result);
+            }
+            Msg::ForgetProject(project) => {
+                let result = self.session.catalogue.forget_project(&project);
+                self.forgot(tr!("Cannot remove the project"), result);
+            }
             Msg::Launch { task, command, folder } => self.session.launch_app(&task, command, folder),
             Msg::LaunchRemote { task, desktop, name } => {
                 self.session.launch_remote(&task, &desktop, &name);
@@ -646,10 +658,10 @@ impl App {
     fn dialog(&mut self, action: &str) -> Option<Option<adw::Dialog>> {
         let shell = &self.shell;
         Some(match action {
-            "new" => Some(create::dialog(shell, &self.session.catalogue)),
+            "new" => Some(create::dialog(shell, self.session.catalogue.tasks())),
             "switch" => Some(switcher::dialog(shell)),
             "apps" => launcher::dialog(shell),
-            "history" => Some(history::dialog(shell, self.session.catalogue.history())),
+            "history" => Some(history::dialog(shell)),
             "recover" => Some(recover::dialog(shell, &self.session)),
             "controls" => Some(controls::dialog(shell)),
             "inbox" => Some(inbox::dialog(shell)),
@@ -704,6 +716,13 @@ impl App {
         }
         notice.id = self.codex_notice;
         self.codex_notice = self.shell.notifications.post(notice);
+    }
+
+    fn forgot(&mut self, problem: String, result: Result<()>) {
+        match result {
+            Ok(()) => self.session.publish(),
+            Err(error) => self.shell.report(problem, &error),
+        }
     }
 
     fn toggle_sidebar(&mut self) {

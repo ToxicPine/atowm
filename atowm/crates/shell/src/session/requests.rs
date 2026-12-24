@@ -202,6 +202,8 @@ impl Session {
             }
             launch.branch = self.branches.get(&launch.cwd).unwrap_or_default();
         }
-        self.catalogue.remember(launch)
+        self.catalogue.remember(launch)?;
+        self.publish();
+        Ok(())
     }
 }

@@ -394,6 +394,7 @@ impl Session {
             .collect();
         self.shell.remotes.sync(outputs.iter().filter_map(|output| output.remote.as_ref()));
         self.shell.view.set(View { entries, outputs, layout: self.layout() });
+        self.shell.remembered.set(Rc::clone(self.catalogue.remembered()));
     }
 
     fn layout(&self) -> Option<(String, String)> {
