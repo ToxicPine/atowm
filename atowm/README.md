@@ -1,74 +1,146 @@
-# Desktop shell
+# atowm desktop
 
-From the repository root on Linux, run `nix build ./atowm` or start the shell in an existing Sway session with `nix run ./atowm -- session`. Use [atowm’s Sway build](sway/default.nix) (`nix build .#sway`) for [Super hold and release](sway/hold.patch), [background input](sway/input.c) and [native window control](../docs/controllers.md#native-window-control).
+The desktop is written in Rust with [relm4](https://relm4.org), GTK 4 and libadwaita. It runs on Hyprland, with a [plugin](plugin) for the window layouts.
 
-## Development
+```nix
+programs.atowm = {
+  enable = true;
+  theme = "adwaita"; # or "prophecy"
+  colorScheme = "system"; # or "light", "dark"
+  extraConfig = ''
+    hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 1.5 })
+  '';
+};
+```
 
-Keep the [uv workspace](../pyproject.toml) together. Run `nix develop` at the root, then `nix flake check ./atowm` for type checks, unit tests and a headless Sway session with Kitty.
-
-- [Sway focus patches](sway/upstream/README.md) include standalone reproductions for stock Sway.
-- [Session](src/atowm/session) owns Sway IPC, outputs and focus.
-- [Workspaces](src/atowm/workspaces) renders the [task catalogue](src/atowm/model.py), project picker and history.
-- [UI](src/atowm/ui) provides shared controls and motion. [Theme](src/atowm/theme) holds GTK styles and artwork.
-- [Tray](src/atowm/tray) hosts application status icons and draws their exported menus.
-- [Scopes](src/atowm/scopes) enforces [controller permissions](../docs/controllers.md).
-
-To add a top-bar integration, implement [StatusItem](src/atowm/status/item.py) and [register it](src/atowm/integrations/__init__.py). Publish updates on the GTK thread. One provider serves all monitors. See the [Waterfall module](../skydive/module.nix) for activation and key bindings.
-
-The flake exports the default package, `overlays.default` and `lib.mkPackage pkgs`. The standalone package omits [Take Action](../docs/desktop.md#take-action) and its runtime dependencies by default. Use `(atowm.lib.mkPackage pkgs).override { withTakeAction = true; }` to include them. Supplied package sets must match the PyGObject, Pycairo and netifaces versions in [uv.lock](../uv.lock).
-
-## Keyboard shortcuts
-
-[The Nix catalogue](keybindings.nix) resolves [user overrides](../docs/keybindings.md) into Sway commands and labels for the session. Define window manager actions there and host window controls in [Nested’s catalogue](../nested/keybindings.nix). Both share the same conflict checks. Add each new action to [keyboard help](src/atowm/ui/shortcuts.py) by name.
-
-Native commands run in Sway. Shell actions use the existing `nop atowm-…` binding events and focus queue. The package ships the common Sway settings separately so installed and nested sessions can each include exactly one keymap.
+`extraConfig` is Lua, added after atowm’s [own Hyprland settings](session.nix). The [desktop guide](../docs/desktop.md) covers everyday use, and [atowm in a window](../nested/README.md) how to try it from another desktop.
 
 ## Dialogs
 
-[Overlay](src/atowm/ui/overlay.py) sizes search dialogs, forms, System controls and Help to half the monitor’s logical width, clamped to 588–828 pixels. Set `compact = True` for simple choices and confirmations. These use a third of the width, clamped to 400–480 pixels. Both shrink further to keep 16 pixels clear on each side. Keep the frame width steady when filtering results. Use `Overlay.confirmation` and `confirmation_key` for a compact confirmation with Cancel focused first. VNC notices fit inside the viewer’s tile.
+Dialogs follow the [GNOME guidelines](https://developer.gnome.org/hig/), with one exception for the keyboard.
 
-List a dialog’s controls in `focus_order`, or override `tab_order()` for a changing page. The overlay skips hidden and disabled controls, appends Close and wraps in both directions. Use `selection_index` for arrow, page and endpoint keys. Pass the focused widget so text fields and sliders keep their editing keys. Use [KeyHints](src/atowm/ui/widgets.py) for the ordinary actions and their modifier variants. Use `watch_modifiers` for matching badges.
+| Place | What goes there |
+| --- | --- |
+| Start of the title bar | **Back**, a button that leads somewhere else, such as **Browse**, or the switch for what the dialog shows |
+| End of the title bar | **Close**, and nothing else to press. A spinner beside it while the dialog waits for something |
+| Above the footer | The names of the pages, if there are several. ← and → go from one to the next |
+| Footer | The keys that work now, then the main action |
 
-### Inline completion
+The footer is the exception. The guidelines put the main action at the end of the title bar. Here it sits beside its key.
 
-Call [`ui.autocomplete.complete(text, cwd)`](src/atowm/autocomplete.py) in the worker pool. Read `.suffix` for the optional continuation. To interpret the same draft in one request, pass `instructions`, a mapping of extra `fields` to `str`, `bool` or `int`, and any string `context` the model needs. The result exposes these validated values in `.fields`. [Take Action](src/atowm/workspaces/action.py) uses them to resolve the folder and checkout on the selected computer. Autocomplete always runs locally.
+- There is at most one main action. It never navigates, and it turns insensitive instead of changing its label.
+- The main action finishes the dialog. In a list, choosing a row does that, so the button is for the whole list, such as **Clear All**. It’s destructive if it removes things: red in `adwaita`, the same blue as the others in `prophecy`. Settings that apply at once have no main action.
+- Labels name things. There are no captions that explain a control or what is about to happen, and no summary below a form. Each row shows its own value.
+- An error is a notification. It says what to do and appears above the dialog, even with Do Not Disturb on. Other notifications wait until the dialog closes.
+- An entry with content opens in place when it’s selected, with its actions below. Nothing previews it elsewhere.
+- A question with two or three answers is a standard alert dialog.
 
-For GTK editors, create one [Debounced](src/atowm/ui/debounce.py) per field with the pool, `ui.autocomplete.debounceMs`, a worker function and a GTK callback. Call `schedule(text)` on edits and `cancel()` on clear or dismissal. The callback receives a future for the latest draft. Call `flush(text)` on submission to skip the remaining delay and reuse any matching request already in progress.
+Build dialogs with [`frame::Page`](crates/shell/src/ui/kit/frame.rs). It has one slot for each of these places and no other way to add a button.
 
-The desktop [client](src/atowm/codex/client.py) uses typed request builders generated from `codex app-server generate-json-schema --experimental`. To add a method or field, update [the selected fields](generate_codex.py). From the repository root, regenerate with the pinned CLI using `nix build .#codex-requests && cp result atowm/src/atowm/codex/requests.py`. The Nix `types` check compares that output with the checked-in copy.
+## Top bar
 
-## Startup
+The bar has two ends: the connections, and everything else up to the clock. Each end holds sections, and a section holds items that belong together. [`bar::section`](crates/shell/src/ui/desktop/bar/section.rs) hides a section while all its items are hidden, so new items need no code for gaps or dividers.
 
-`atowm session` validates its [environment](src/atowm/environment.py) before it loads GTK, then its [settings](src/atowm/settings.py) from the file that the Nix module writes. A bad value stops it with an error that names the variable. Both results are immutable and passed to the code that needs them. Add new variables as `Environment` fields. Ruff rejects other environment reads in the shell and [common](../common/src/atowm_common).
+- Every item has the class `bar-item`, which alone sets its height and the space around it. What a button shows is centred.
+- A theme draws dividers with `.bar-section + .bar-section`. GTK skips hidden sections there, so dividers only ever stand between two visible ones. `prophecy` has them, `adwaita` doesn’t.
+- [`Room`](crates/shell/src/ui/desktop/bar/mod.rs) says what fits beside the sidebar, and every item follows it. The bar first tightens its gaps, then drops the date, then shows pictures instead of names. Tray icons that don’t fit move behind one button.
+- While Super is down, the workspace’s title takes the bar’s place. It has the same ends, sections and items, and its text starts at the same place in every workspace.
 
-Nix compiles data that never changes at run time into the packages: the palette, shared UI metrics, keyboard labels and [XKB layout codes](layouts.py).
+## Text and icons
 
-## System state
+Everything with a title uses the same few parts from the [kit](crates/shell/src/ui/kit), so a change to one applies everywhere.
 
-[SystemState](src/atowm/status/state.py) starts once per shell. D-Bus name watches and filtered signals, the existing PipeWire stream, and output events invalidate only the relevant readings. A short timer batches bursts. A slower pass covers missed events and hardware without notifications. Device I/O runs on a dedicated worker pool. GTK owns subscriptions and publishes changes.
+- Lines go from what something is to where it is: project or app, title, what needs attention, then the branch and server.
+- Text has four sizes: details, text, titles and numbers. Give a label libadwaita’s `caption`, nothing, `title-4` or `title-2`, never a size of its own. Weights are normal or bold. `prophecy` sets its four sizes in [one block](themes/prophecy/style.css).
+- Lines are `--line-gap` apart, whether they are [separate labels or one that wraps](crates/shell/src/ui/kit/text.rs). Things on one line are `--word-gap` apart. [base.css](crates/theme/src/base.css) sets both.
+- An icon that comes and goes has a slot of its own, so the text beside it never moves.
+- Red or amber on the first line means that something is urgent.
+- An app’s icon keeps its own colours when it’s large, as in Applications. One as small as text is [symbolic if the app has that](crates/shell/src/ui/kit/pictures.rs), as in the tray and on notifications, and otherwise the usual icon.
 
-A [State](src/atowm/reading.py) immediately replays its last reading to each subscriber. Detach on window destruction. A successful empty query can establish absence. Keep failures and blocked devices distinct from missing hardware. Views request changes through device methods. The shared [device queue](src/atowm/status/device.py) serializes reads, writes and verification across panel lifetimes. Views own only presentation choices, such as which display a brightness slider targets.
+## Themes
 
-[PipeWire](src/atowm/status/capture.py) tracks the live input and output nodes. Only a live graph with no inputs establishes that the microphone is absent. Changes to WirePlumber’s default metadata trigger a fresh routing lookup because the stream can omit deleted keys.
+A theme is a folder with a `theme.toml`. The session looks for `<theme>/theme.toml` in `~/.local/share/atowm/themes`, then in `atowm/themes` in each of the `XDG_DATA_DIRS`. If a theme can’t load, the session starts with the default one and a notification explains the problem.
 
-The [notification feed](src/atowm/notifications/feed.py) derives unread count from inbox history. Do Not Disturb is a separate preference. The bell observes both. Capture activity combines PipeWire, direct recorders and optional integrations once for every output.
+Styles stack in this order:
 
-### Local desktop events
+1. libadwaita’s stylesheet, with the user’s colour scheme and accent colour
+2. [base.css](crates/theme/src/base.css), the shell’s structure, which only refers to libadwaita’s variables and style classes
+3. the theme’s palette, as CSS variables
+4. the theme’s `style.css`
 
-One local reader can subscribe through the per-display [event socket](../common/src/atowm_common/events.py) in the user runtime directory. Its mode is `0600`. Any process running as the same user can receive notification text.
+The [default theme](themes/adwaita/theme.toml) sets nothing. Its folder’s name is what `theme` selects. To make one of your own, set only what you want to change.
 
-The first packet contains the current [session readings](src/atowm/session/topics.py). Subsequent changes replace one reading at a time. These cover Do Not Disturb, capture activity, connectivity and signal strength, confirmed default output level and optional battery. A failed default lookup is distinct from an empty audio graph. Pending volume or routing changes, unread counts, network names, addresses and device error details stay local to the shell.
+```toml
+color-scheme = "dark"    # leave out to follow the user
+palette = "palette.json" # { "ui": { "role": "#rrggbb" } }
 
-Every new notification or replacement generates a separate `notification` event with its ID, source, title, body and urgency. This includes messages suppressed by Do Not Disturb, queued behind others or received while locked. Replacements reuse the ID. Scrolling, hiding and dismissing cards generate no messages. Connecting does not replay the inbox.
+[layout]
+sidebar-width = 280
 
-The [publisher](src/atowm/session/events.py) subscribes only while connected. It coalesces readings until the next GTK idle callback and preserves notification order. A blocked reader is disconnected and can reconnect for fresh readings. Notifications missed during a disconnect are lost. The stream is private to this repository and supplies no control commands.
+[icons]
+branch = "my-branch-symbolic" # from icons/my-branch-symbolic.svg
 
-## Workspace updates
+[windows]
+gap = 4
+active-border = "accent" # or a palette role, or { light = "#…", dark = "#…" }
+```
 
-[Desktops](src/atowm/session/desktops.py) reads workspace changes off the GTK thread and queues focus-dependent shortcuts behind outstanding reads. The [shell](src/atowm/session/shell.py) decides which actions require fresh focus. Privacy shortcuts always run immediately. The Sway subscription resynchronizes on its first tick after startup or reconnection. Explicit commands can require immediate read-back before launching a client or closing a workspace. Fetch fresh trees for pane and tab geometry, since layout changes can occur without a matching event.
+| Key | Contents |
+| --- | --- |
+| `[layout]` | [Where the parts stand and what they contain](crates/theme/src/lib.rs), such as a sidebar of the full height. CSS sets the rest |
+| `[icons]` | A picture for any [icon role](crates/theme/src/icons.rs). The default is Adwaita’s symbolic icon |
+| `[windows]` | [Gaps, borders, corners, background, tabs and titles](crates/theme/src/windows.rs), which Hyprland draws |
+| `backdrop` | `true` adds a surface with the CSS class `backdrop` behind the windows |
 
-[Worktrees](src/atowm/workspaces/worktrees.py) keeps one Git HEAD watch per linked checkout in the workspace catalogue. The rail and switcher subscribe to branch changes. A numbered guide uses a snapshot so the targets stay in place during selection.
+A theme has no code. The style classes to write rules for are in `base.css`, and the [sidebar](crates/shell/src/ui/desktop/sidebar.rs) and [bar](crates/shell/src/ui/desktop/bar/mod.rs) list how theirs nest. Run the session with `GTK_DEBUG=interactive` to look at them live.
 
-[SSH connections](src/atowm/session/ssh.py) follow visible workspaces. Bars and rows subscribe to the connection and login name. Numbered guides use the last known name. The SSH outage timer runs independently of the clock. Remote projects skip local Git discovery.
+[Prophecy](themes/prophecy) uses every part. What CSS can’t draw is an SVG in its [`art`](themes/prophecy/art) folder, with palette roles such as `$enamelLight` for colours. The Nix package renders each one at 1× and 2× and adds the [shared palette](../common/palette.nix).
 
-[Remote applications](src/atowm/session/applications.py) share one desktop catalogue and icon cache per connection. The launcher subscribes while open. SSH login, reconnect and `refresh-apps` start background discovery. The host checks the project directory when launching an app.
+Adwaita’s symbol for running work is a spinner. The session uses a [still ring](crates/theme/resources/icons/scalable/status/atowm-running-symbolic.svg) on the same 16-pixel grid instead. A running task then redraws only when its timer changes.
+
+## Translations
+
+Messages are marked with `tr!` and `trn!`, with the English text as the key. They follow `LANGUAGE` and the locale. After changing a message, run `po/update.sh` and translate the new entries in every `po/*.po`. To add a language, create `po/<language>.po` with `msginit`. The build compiles translations into the binary, and the `session` check fails if one is out of date.
+
+## Code
+
+| Part | Purpose |
+| --- | --- |
+| [core](crates/core) | The task catalogue, settings, shortcuts, SSH addresses and control protocol. No GTK |
+| [hypr](crates/hypr) | Typed Hyprland state, events and commands |
+| [services](crates/services) | Everything outside the shell: audio, network, Bluetooth, battery, displays, cameras, logind, notifications, the tray, the clipboard, Codex, SSH and Skydive |
+| [theme](crates/theme) | Theme files, styles and icons |
+| [i18n](crates/i18n) | Translated messages |
+| [shell](crates/shell) | The session, the control socket and everything on screen |
+| [plugin](plugin) | A Hyprland plugin in C++ with nested splits, tabs and stacks, their titles, and input for windows in the background |
+
+In the shell, [`ui/kit`](crates/shell/src/ui/kit) has the parts that everything is made of, [`ui/desktop`](crates/shell/src/ui/desktop) what stays on screen, and [`ui/dialogs`](crates/shell/src/ui/dialogs) one file for each dialog.
+
+The shell runs on one GTK main loop. Hyprland’s event socket, D-Bus signals, PipeWire and PulseAudio wake it. Only the brightness of external monitors is read on a timer, once a minute, because their own buttons send no event. Each service publishes a `State` that replays its last reading to new subscribers, so a dialog opens with what is already known. A reading is unknown until the service answers, then ready, unavailable or failed.
+
+[`bus`](crates/services/src/bus) is the one place that talks to other D-Bus services. A service declares the properties and methods it uses, with their types, and its `read` function turns them into a reading. That runs again when something it read has changed. A missing or mistyped property is a failure, never “off”. The `services` check compares every declaration with the interface files of the packaged services, except for BlueZ, which has none.
+
+[Network](crates/services/src/network) controls go through the `Manager` trait, which NetworkManager implements. Another program, such as iwd, needs an implementation of its own there and nothing in the dialogs. Without a manager, the top bar shows what the kernel knows.
+
+[Session](crates/shell/src/session/mod.rs) owns the catalogue and keeps one named Hyprland workspace per task. It reads the compositor again after an event, then publishes a `View` that the sidebar and bars draw. Shortcuts that depend on the focused workspace wait for that read. If the shell crashes, it starts again and picks up the open windows. If it can’t read its settings or the catalogue, Hyprland shows why, and the shortcut for the session menu logs out.
+
+GTK draws with the GPU. Without one it would emulate one in memory, so the shell uses GTK’s Cairo renderer there, which needs about a quarter of the memory and opens dialogs as fast. Set `GSK_RENDERER` to choose another.
+
+The [plugin](plugin/src) keeps a tree of splits, tabs and stacks for each workspace and does every change to it in one step, so a command from a controller can’t leave a layout half done. Hyprland only loads a plugin built for its exact version. The NixOS module builds it for `programs.hyprland.package`.
+
+## Development
+
+```sh
+nix develop
+cd atowm
+cargo clippy --workspace --all-targets
+cargo test --workspace
+```
+
+Inside a Hyprland session without another shell, run `ATOWM_THEME_PATH=$PWD/themes cargo run`. `ATOWM_LOG=debug` prints more to stderr as JSON Lines. Prophecy needs its images first:
+
+```sh
+install -m644 $(nix build --no-link --print-out-paths .#default.prophecy)/* themes/prophecy/
+```
+
+`nix build` builds the package, runs the tests and builds the plugin. The `session` check verifies the generated Hyprland configuration and compares the bundled shortcuts with the [catalogue](keybindings.nix).

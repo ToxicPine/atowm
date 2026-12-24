@@ -16,6 +16,6 @@ runCommand "atowm-plugin-check" {
   node ${./opencode/check.mjs} ${opencode}/share/atowm-opencode/server.js
   node ${./opencode/check-legacy.mjs} ${./opencode/atowm.js}
   unset ATOWM_SOCKET ATOWM_TOKEN ATOWM_TASK
-  PYTHONPATH=${../atowm/src} python -m unittest discover -s ${./common/tests} -v
+  PYTHONPATH=${../tools/tests} python -m unittest discover -s ${./common/tests} -v
   touch "$out"
 ''

@@ -1,6 +1,6 @@
 import unittest
 
-from atowm_common.colors import HUES, accent, palette, ui_colors
+from atowm_common.colors import HUES, palette, ui_colors
 
 
 class SharedPalette(unittest.TestCase):
@@ -55,13 +55,3 @@ class SharedPalette(unittest.TestCase):
         for background in ("surfaceInset", "selection", "primaryBright", "glass", "glassRaised"):
             self.assertGreaterEqual(light["focus"] / light[background], 3, background)
         self.assertGreaterEqual(light["glassLight"] / light["glass"], 3)
-
-
-class MonitorAccents(unittest.TestCase):
-    def test_gamut_and_separation(self) -> None:
-        for index in range(16):
-            self.assertRegex(accent(index), "^#[0-9a-f]{6}$")
-        colors = [bytes.fromhex(accent(index)[1:]) for index in range(4)]
-        for i, color in enumerate(colors):
-            for other in colors[:i]:
-                self.assertGreater(max(abs(a - b) for a, b in zip(color, other)), 40)

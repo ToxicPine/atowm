@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 
 import gi
-from atowm_common.gtk import LINE_GAP, NOTICE, load_style, show_truncated, wrap_body
+from atowm_common.gtk import LINE_GAP, NOTICE_WIDTH, load_style, show_truncated, wrap_body
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
@@ -22,7 +22,7 @@ class Message(Gtk.Box):
     def do_get_preferred_width(self) -> tuple[int, int]:
         # Clamp the whole card's natural width so it can still shrink in a narrow tile.
         minimum, natural = Gtk.Box.do_get_preferred_width(self)
-        return minimum, max(minimum, MIN_MESSAGE_WIDTH, min(natural, NOTICE.width))
+        return minimum, max(minimum, MIN_MESSAGE_WIDTH, min(natural, NOTICE_WIDTH))
 
 
 class Pause(Gtk.Revealer):

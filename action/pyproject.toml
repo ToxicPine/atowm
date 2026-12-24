@@ -1,0 +1,10 @@
+[project]
+name = "atowm-action"
+version = "0.1.0"
+description = "Take Action's Codex chats, on the desktop and on SSH hosts"
+requires-python = ">=3.13"
+dependencies = ["atowm-common", "atowm-remote", "atowm-tools", "websockets==16.0"]
+
+[build-system]
+requires = ["uv_build>=0.10,<0.12"]
+build-backend = "uv_build"

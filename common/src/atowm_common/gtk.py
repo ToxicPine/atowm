@@ -1,7 +1,6 @@
-"""GTK 3 styles shared by the desktop and standalone viewer."""
+"""GTK 3 styles for the remote app viewer."""
 
 import json
-from dataclasses import dataclass
 from pathlib import Path
 
 import gi
@@ -12,28 +11,8 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gtk, Pango
 
-
-@dataclass(frozen=True)
-class NoticeStyle:
-    width: int
-    height: int
-    gauge_steps: int
-    top: int
-    right: int
-    shadow_left: int
-    shadow_bottom: int
-    gap: int
-    slide: int
-    reveal_ms: int
-    typing_ms: int
-    typing_limit: int
-
-
 # Nix compiles common/ui.toml, which the greeter shares.
-_theme = json.loads(Path(__file__).with_name("ui.json").read_text())
-
-NOTICE = NoticeStyle(**_theme["notice"])
-VIGNETTE: list[list[float]] = _theme["vignette"]["stops"]
+NOTICE_WIDTH: int = json.loads(Path(__file__).with_name("ui.json").read_text())["notice"]["width"]
 
 LINE_GAP = 4
 BODY_LINE = 18 + LINE_GAP

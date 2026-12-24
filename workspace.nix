@@ -1,4 +1,4 @@
-{ lib, python3, xkeyboard-config, callPackage, callPackages, uv2nix, pyproject-nix, pyproject-build-systems, withTakeAction ? false }:
+{ lib, python3, callPackage, callPackages, uv2nix, pyproject-nix, pyproject-build-systems }:
 let
   workspace = uv2nix.lib.workspace.loadWorkspace { workspaceRoot = ./.; };
   hacks = callPackages pyproject-nix.build.hacks { };
@@ -10,7 +10,6 @@ let
   ) {
     pygobject = python3.pkgs.pygobject3;
     pycairo = python3.pkgs.pycairo;
-    netifaces = python3.pkgs.netifaces;
     websockets = python3.pkgs.websockets;
   };
 
@@ -28,15 +27,7 @@ in (callPackage pyproject-nix.build.packages {
   (workspace.mkPyprojectOverlay { sourcePreference = "wheel"; })
   native
   (final: prev: {
-    atowm = (member prev.atowm ./atowm).overrideAttrs (old: {
-      preBuild = (old.preBuild or "") + ''
-        cp ${callPackage ./art/notice.nix { }}/*.png src/atowm/theme/art/
-        ${python3.interpreter} -I ${./atowm/layouts.py} \
-          ${xkeyboard-config}/share/X11/xkb/rules/evdev.xml > src/atowm/status/layouts.json
-        cp ${builtins.toFile "keybindings.json" (builtins.toJSON
-          (import ./atowm/keybindings.nix { inherit lib; takeAction = withTakeAction; }).labels)} src/atowm/keybindings.json
-      '';
-    });
+    atowm-action = member prev.atowm-action ./action;
     atowm-codex = member prev.atowm-codex ./coding-harness/codex;
     atowm-harness = member prev.atowm-harness ./coding-harness/common;
     atowm-common = (member prev.atowm-common ./common).overrideAttrs (old: {

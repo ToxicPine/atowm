@@ -7,6 +7,6 @@ in runCommand "atowm-meridian" {
   export XDG_CACHE_HOME="$TMPDIR/cache"
   mkdir "$out"
   ${palette.render} < ${./boot-login.svg} > deck.svg
-  cp ${../atowm/src/atowm/theme/art/meridian.png} meridian.png
+  cp ${./meridian.png} meridian.png
   rsvg-convert deck.svg > "$out/deck.png"
 ''

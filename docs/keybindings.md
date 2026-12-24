@@ -63,7 +63,7 @@ reserved as the second key of each immediate guide. For example,
 
 ## Nested sessions
 
-Both [nested packages](../nested/README.md) add **Alt** alternatives to Super
+The [nested package](../nested/README.md) adds **Alt** alternatives to Super
 chords that lack Alt. The bare hold and release work as usual. Keyboard
 layouts follow the host, so the `keyboard` action is disabled.
 
@@ -72,8 +72,8 @@ under **Nested window**. Use `nestedFullscreen` (**Super+Shift+F**) for the
 whole desktop and `fullscreen` (**Super+F**) for the focused app. In Nested,
 `session` (**Super+Shift+E**) exits the window.
 
-Pass shared overrides to both packages and set `nestedFullscreen` only on
-the Nested package. Nix checks for conflicts across both sets of shortcuts,
+Pass shared overrides to the session and the package, and set `nestedFullscreen`
+only on the package. Nix checks for conflicts across both sets of shortcuts,
 including generated Alt alternatives.
 
 ```nix
@@ -101,9 +101,8 @@ remote terminal prompts and application accelerators keep their own controls.
 Title-bar clicks, the floating mouse modifier and the `atowm key` input
 command are independent of global keyboard shortcuts.
 
-Use `programs.atowm.extraSwayConfig` for custom commands, input settings or
-[preset shortcuts](controllers.md#workspace-presets). It is appended last.
-Raw Sway commands can override managed bindings and are outside collision
-checks and generated help. The Hyprland session has
-[`programs.atowm.hyprland.extraConfig`](../hyprland/README.md) for the same
-purpose. Use `keybindings` for changes to listed actions.
+Use `programs.atowm.extraConfig` for custom commands, input settings or
+[preset shortcuts](controllers.md#workspace-presets). It is Lua, added after
+atowm’s [own Hyprland settings](../atowm/session.nix). Its bindings can override
+managed ones and are outside collision checks and generated help. Use
+`keybindings` for changes to listed actions.

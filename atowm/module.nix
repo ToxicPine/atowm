@@ -1,4 +1,4 @@
-{ packageFor }:
+{ packageFor, actionFor }:
 { config, lib, options, pkgs, ... }:
 let
   cfg = config.programs.atowm;
@@ -17,11 +17,20 @@ let
     waterfall = cfg.waterfall.enable;
     session = true;
   };
-  settings = pkgs.writeText "atowm.json" (builtins.toJSON cfg.shared.settings);
-  hostSway = config.programs.sway.package.override {
-    sway-unwrapped = pkgs.callPackage ./sway { };
-  };
-  mesh = "${cfg.package}/share/atowm/mesh.png";
+  # Hyprland only loads plugins that were built for exactly its own version.
+  hyprland = config.programs.hyprland.package;
+  plugin = pkgs.callPackage ./plugin/package.nix { inherit hyprland; };
+  settings = pkgs.writeText "atowm.json" (builtins.toJSON {
+    inherit (cfg) defaultWorkspacePreset workspacePresets;
+    inherit (cfg) notifications sidebar statusItems topBar;
+    inherit (cfg) autocomplete takeAction clipboard;
+    keybindings = bindings.labels;
+    appearance = { inherit (cfg) theme colorScheme; };
+    wallpaper = {
+      default = background cfg.wallpaper;
+      outputs = lib.mapAttrs (_: background) cfg.wallpaper.outputs;
+    };
+  });
   defaultPreset = projects: lib.mkOption {
     type = lib.types.nullOr lib.types.nonEmptyStr;
     default = null;
@@ -35,58 +44,74 @@ let
   };
   wallpaperOptions = defaults: {
     image = lib.mkOption {
-      type = lib.types.nullOr lib.types.path;
+      type = with lib.types; nullOr (either (enum [ "theme" ]) path);
       default = defaults.image;
-      defaultText = if defaults ? outputs then "The session wallpaper" else "The bundled mesh";
-      description = "Wallpaper file, or null for a solid background. An absolute string is read at login.";
+      defaultText = lib.literalExpression (if defaults ? outputs then "config.programs.atowm.wallpaper.image" else ''"theme"'');
+      description = ''
+        Wallpaper file, "theme" for the theme’s own desktop, or null for a solid background.
+        An absolute string is read at login.
+      '';
     };
     mode = lib.mkOption {
       type = lib.types.nullOr (lib.types.enum [ "fill" "fit" "stretch" "center" "tile" ]);
       default = defaults.mode;
       defaultText = lib.literalExpression (if defaults ? outputs then "config.programs.atowm.wallpaper.mode" else "null");
-      description = "Image scaling. Null tiles the bundled mesh and fills the display for other images.";
+      description = "Image scaling. Null fills the display.";
     };
     color = lib.mkOption {
       type = lib.types.nullOr (lib.types.strMatching "#[0-9a-fA-F]{6}");
       default = defaults.color;
       defaultText = lib.literalExpression (if defaults ? outputs then "config.programs.atowm.wallpaper.color" else "null");
-      description = "Solid background or fallback behind the image. Null uses the theme canvas.";
+      description = "Solid background, or the colour behind the image. Null uses the theme’s colour.";
     };
   };
-  # Sway parses the config first, then expands image paths with wordexp.
-  swayString = value: builtins.replaceStrings [ "$" ] [ "$$" ] (builtins.toJSON value);
-  background = output: { image, mode, color, ... }:
-    let
-      base = if color == null then "$atowmCanvas" else color;
-      scale = if mode != null then mode else if image == mesh then "tile" else "fill";
-      source = if image == null then "${base} solid_color"
-        else "${swayString (lib.escapeShellArg "${image}")} ${scale} ${base}";
-    in "output ${swayString output} bg ${source}";
-  swayConfig = pkgs.writeText "atowm-sway.conf" ''
-    include /etc/sway/config.d/nixos.conf
-    include ${cfg.package}/share/atowm/base.conf
-    ${bindings.sway}
-    ${background "*" cfg.wallpaper}
-    ${lib.concatStringsSep "\n" (lib.mapAttrsToList background cfg.wallpaper.outputs)}
-    include ''${XDG_CONFIG_HOME:-$HOME/.config}/atowm/wallpaper.conf
-    exec ${cfg.package}/bin/atowm session --config ${settings}
-    ${cfg.extraSwayConfig}
-  '';
-  start = pkgs.writeShellScriptBin "atowm-session" ''
-    export XDG_CURRENT_DESKTOP=sway
-    exec ${hostSway}/bin/sway --config ${swayConfig} "$@"
-  '';
-  session = pkgs.runCommand "atowm-session" { passthru = { inherit settings; providedSessions = [ "atowm" ]; }; } ''
-    mkdir -p $out/share/wayland-sessions
-    cat > $out/share/wayland-sessions/atowm.desktop <<DESKTOP
-    [Desktop Entry]
-    Name=atowm
-    Comment=Task-oriented Sway desktop
-    Exec=${start}/bin/atowm-session
-    Type=Application
-    DesktopNames=sway
-    DESKTOP
-  '';
+  # Null leaves the desktop to the theme.
+  background = { image, mode, color, ... }:
+    if image == "theme" && color == null then null else {
+      inherit color;
+      image = if image == null || image == "theme" then null else "${image}";
+      mode = if mode == null then "fill" else mode;
+    };
+  target = "atowm-session.target";
+  lua = pkgs.writeText "atowm.lua" (import ./session.nix {
+    inherit lib;
+    inherit (bindings) keysyms;
+    inherit (cfg) extraConfig;
+    plugin = "${plugin}/${plugin.library}";
+    # Services need the display before they start.
+    prepare = "systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE; "
+      + "systemctl --user start ${target}; ";
+    shell = "${lib.getExe' cfg.package "atowm-shell"} --config ${settings}";
+  });
+  start = pkgs.writeShellApplication {
+    name = "atowm-session";
+    runtimeInputs = [ hyprland pkgs.systemd ];
+    text = ''
+      # A session that crashed can leave its target active, and its services with it.
+      # Services that start in every session use the instance to tell which one this is.
+      stop() {
+        systemctl --user stop ${target}
+        systemctl --user unset-environment HYPRLAND_INSTANCE_SIGNATURE
+      }
+      stop
+      trap stop EXIT
+      export XCURSOR_THEME="''${XCURSOR_THEME:-Adwaita}" XCURSOR_SIZE="''${XCURSOR_SIZE:-24}"
+      start-hyprland -- --config ${lua} "$@"
+    '';
+  };
+  session = pkgs.writeTextFile {
+    name = "atowm-session";
+    destination = "/share/wayland-sessions/atowm.desktop";
+    text = ''
+      [Desktop Entry]
+      Name=atowm
+      Comment=Task-oriented desktop
+      Exec=${lib.getExe start}
+      Type=Application
+      DesktopNames=Hyprland
+    '';
+    passthru = { inherit settings lua; providedSessions = [ "atowm" ]; };
+  };
 in {
   options.programs.atowm = {
     enable = lib.mkEnableOption "the atowm Wayland session";
@@ -96,33 +121,30 @@ in {
       default = [ ];
       description = "Top-bar providers contributed by enabled integrations.";
     };
-    shared = lib.mkOption {
-      type = lib.types.raw;
-      internal = true;
-      readOnly = true;
-      default = {
-        inherit bindings;
-        settings = {
-          inherit (cfg) defaultWorkspacePreset workspacePresets;
-          inherit (cfg) notifications sidebar statusItems topBar;
-          inherit (cfg) autocomplete takeAction clipboard;
-          keybindings = bindings.labels;
-        };
-      };
-      description = "What the Sway and Hyprland sessions have in common.";
-    };
     package = lib.mkOption {
       type = lib.types.package;
       default = packageFor pkgs;
-      apply = package: if package ? withTakeAction && package.withTakeAction != cfg.takeAction.enable
-        then package.override { withTakeAction = cfg.takeAction.enable; }
-        else package;
+      defaultText = lib.literalMD "this flake’s package";
       description = "atowm package used by the session.";
+    };
+    theme = lib.mkOption {
+      type = lib.types.strMatching "[^./][^/]*";
+      default = "adwaita";
+      example = "prophecy";
+      description = ''
+        Theme folder name. `adwaita` uses libadwaita’s own styles and icons. `prophecy` is burgundy
+        enamel, steel and glass. Others come from `atowm/themes` in the XDG data directories.
+      '';
+    };
+    colorScheme = lib.mkOption {
+      type = lib.types.enum [ "system" "light" "dark" ];
+      default = "system";
+      description = "Colour scheme for themes that have both. System follows the desktop portal.";
     };
     workspacePresets = import ./workspace-presets.nix { inherit lib; };
     defaultWorkspacePreset.local = defaultPreset "Home and local projects";
     defaultWorkspacePreset.remote = defaultPreset "SSH projects";
-    wallpaper = wallpaperOptions { image = mesh; mode = null; color = null; } // {
+    wallpaper = wallpaperOptions { image = "theme"; mode = null; color = null; } // {
       outputs = lib.mkOption {
         type = lib.types.attrsOf (lib.types.submodule { options = wallpaperOptions cfg.wallpaper; });
         default = { };
@@ -230,17 +252,17 @@ in {
       limit = lib.mkOption {
         type = lib.types.ints.positive;
         default = 50;
-        description = "Maximum entries including pins.";
+        description = "Maximum entries.";
       };
       maxBytes = lib.mkOption {
         type = lib.types.ints.positive;
         default = 32 * 1024 * 1024;
-        description = "Maximum total clipboard payload bytes including pins.";
+        description = "Maximum total clipboard payload bytes.";
       };
       minutes = lib.mkOption {
         type = lib.types.ints.positive;
         default = 60;
-        description = "Retain unpinned entries for this many minutes.";
+        description = "Retain entries for this many minutes.";
       };
     };
     notifications = {
@@ -270,11 +292,11 @@ in {
         See docs/keybindings.md for action names and guide behavior.
       '';
     };
-    extraSwayConfig = lib.mkOption {
+    extraConfig = lib.mkOption {
       type = lib.types.lines;
       default = "";
-      example = lib.literalExpression "''\n  output eDP-1 scale 1.5\n  output DP-1 scale 1.25\n''";
-      description = "Host Sway settings, for example input configuration and per-output scales.";
+      example = lib.literalExpression ''"hl.monitor({ output = 'eDP-1', mode = 'preferred', position = 'auto', scale = 1.5 })"'';
+      description = "Hyprland settings in Lua, added after atowm’s own. Use it for input devices and monitors.";
     };
   };
   config = lib.mkIf cfg.enable {
@@ -286,23 +308,24 @@ in {
       message = "programs.atowm.defaultWorkspacePreset.${kind} must name a configured workspace preset.";
     }) cfg.defaultWorkspacePreset;
     programs.atowm.kitty.enable = lib.mkDefault true;
-    programs.sway.enable = true;
+    programs.hyprland.enable = true;
     services.upower.enable = lib.mkIf cfg.topBar.battery.enable (lib.mkDefault true);
     services.power-profiles-daemon.enable = lib.mkDefault (
       !explicitTlp && !config.services.tlp.pd.enable
       && !config.services.auto-cpufreq.enable && !config.services.tuned.enable
       && !config.hardware.system76.power-daemon.enable
     );
-    # Keep Sway's other utilities and respect explicit package selections.
-    programs.sway.extraPackages = lib.mkDefault
-      (lib.remove pkgs.foot options.programs.sway.extraPackages.default);
+    systemd.user.targets.${lib.removeSuffix ".target" target} = {
+      description = "atowm session";
+      bindsTo = [ "graphical-session.target" ];
+      wants = [ "graphical-session-pre.target" ];
+      after = [ "graphical-session-pre.target" ];
+    };
     systemd.user.services.atowm-polkit-agent = lib.mkIf cfg.polkitAgent.enable {
-      description = "Graphical polkit authentication agent for Sway";
-      wantedBy = [ "sway-session.target" ];
-      partOf = [ "sway-session.target" ];
+      description = "Graphical polkit authentication agent";
+      wantedBy = [ target ];
+      partOf = [ target ];
       serviceConfig = {
-        # GTK can lose the display before Sway's shutdown hook stops the target.
-        ExecCondition = "${pkgs.coreutils}/bin/test -S \${SWAYSOCK}";
         ExecStart = "${pkgs.polkit_gnome}/libexec/polkit-gnome-authentication-agent-1";
         Restart = "on-failure";
         RestartSec = 1;
@@ -334,7 +357,8 @@ in {
       };
     };
     services.displayManager.sessionPackages = [ session ];
-    environment.systemPackages = [ cfg.package start pkgs.kitty ];
+    environment.systemPackages = [ cfg.package start pkgs.adwaita-icon-theme pkgs.kitty ]
+      ++ lib.optional cfg.takeAction.enable (actionFor pkgs);
     fonts.packages = with pkgs; [
       dejavu_fonts orbitron jetbrains-mono
       adwaita-fonts cantarell-fonts

@@ -15,16 +15,9 @@ in {
     programs.atowm.statusItems = [ "waterfall" ];
     environment.etc."xdg/waterfall/style.css".source = theme;
     environment.systemPackages = [ waterfall pkgs.adwaita-icon-theme ];
-    programs.atowm.extraSwayConfig = lib.mkBefore ''
-      for_window [app_id="^io\.github\.ToxicPine\.Waterfall$"] floating enable
-      exec ${waterfall}/bin/waterfall serve
-      ${lib.concatStringsSep "\n" (lib.mapAttrsToList (chord: spec:
-        "bindsym ${lib.optionalString (spec.locked or false) "--locked "}--no-repeat ${chord} exec ${waterfall}/bin/${spec.command}"
-      ) shortcuts)}
-    '';
-    programs.atowm.hyprland.extraConfig = let
+    programs.atowm.extraConfig = let
       toLua = lib.generators.toLua { multiline = false; };
-      chord = lib.replaceStrings [ "Mod4" "Shift" "+" ] [ "SUPER" "SHIFT" " + " ];
+      chord = lib.replaceStrings [ "Super" "Shift" "," "+" ] [ "SUPER" "SHIFT" "comma" " + " ];
       run = command: "hl.dsp.exec_cmd(${toLua "${waterfall}/bin/${command}"})";
     in lib.mkBefore ''
       hl.window_rule({ match = { class = "^io[.]github[.]ToxicPine[.]Waterfall$" }, float = true })

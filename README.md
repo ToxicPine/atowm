@@ -4,10 +4,9 @@
 > [!WARNING]
 > atowm is highly experimental. Expect bugs and breaking changes.
 
-atowm is a task-oriented window manager for NixOS, built on Sway, with a second
-session on [Hyprland](hyprland/README.md). Each workspace
-can report the status of the work being done therein, such as when a task
-finishes or needs your input.
+atowm is a task-oriented window manager for NixOS, built on Hyprland. Each
+workspace can report the status of the work being done therein, such as when a
+task finishes or needs your input.
 
 When you open a new workspace, you can create a Git worktree or choose an
 existing one. Terminals and apps start in that worktree by default.
@@ -18,15 +17,16 @@ without interrupting your work.
 Use it like a regular tiling window manager, or open the sidebar to follow
 several tasks at once.
 
-The brushed steel, burgundy panels and cyan highlights are inspired by 2Advanced
-Prophecy v4.
+It looks like GNOME and follows your light or dark style and accent color. The
+`prophecy` [theme](atowm/README.md#themes) has brushed steel, burgundy panels and
+cyan highlights, inspired by 2Advanced Prophecy v4.
 
 [Try it in a window](#try-it-in-a-window) · [Install on NixOS](#install) ·
 [Desktop guide](docs/desktop.md) · [Remote workspaces](docs/remote.md)
 
 You start on an empty Home workspace. Press `Super+Return` for a terminal, then
-`Super+D` to pick a browser from the app launcher. Sway tiles the two windows
-side by side.
+`Super+D` to pick a browser from the app launcher. atowm tiles the two
+windows side by side.
 
 Press `Super+Shift+N` for a fresh Home workspace. `Super+Space` opens the
 workspace switcher. `Super+Tab` takes you straight back to the browser and
@@ -85,8 +85,8 @@ A second terminal opens on the right. Run `atowm windows` to see both IDs.
 Start [`atowm-opencode`](docs/controllers.md#opencode-example) in the first
 terminal. Try this with a model that can read images.
 
-> Which shortcut opens the workspace switcher? Use `atowm` to search the Sway
-> config in the terminal on the right, then read the result from a screenshot.
+> Which shortcut opens the workspace switcher? Use `atowm` to search the
+> shortcuts in the terminal on the right, then read the result from a screenshot.
 
 ATOWM shows the conversation title and timer and alerts you to approval requests.
 Press `Super+R` to [resume](docs/controllers.md#resume-a-session).
@@ -102,8 +102,7 @@ nix run .#nested
 ```
 
 The [nested session](nested/README.md) keeps its own workspace history and
-shares your files. For the Hyprland session, run `nix run .#nested-hyprland`.
-Press `Super+/` for keyboard shortcuts. If your desktop
+shares your files. Press `Super+/` for keyboard shortcuts. If your desktop
 intercepts one, add `Alt`. Close the window to exit.
 
 ## Install
@@ -134,13 +133,15 @@ place of `my-host`.
 sudo nixos-rebuild switch --flake .#my-host
 ```
 
-Log out and select atowm at login, or run `atowm-session` from a TTY. Plain Sway
-stays available.
+Log out and select atowm at login, or run `atowm-session` from a TTY.
 
 For a full workstation or a fresh install on x86-64 or Arm64, see the
 [workstation guide](docs/workstation.md).
 
-[Configure keyboard shortcuts](docs/keybindings.md) with `programs.atowm.keybindings`.
+[Configure keyboard shortcuts](docs/keybindings.md) with
+`programs.atowm.keybindings`, the [look](atowm/README.md) with
+`programs.atowm.theme` and anything else in Hyprland with
+`programs.atowm.extraConfig`.
 
 ### Optional features
 
@@ -149,7 +150,6 @@ Set `programs.atowm.kitty.enable = false;` to keep your own terminal styling.
 
 | NixOS option (off by default)     | Effect                                                                               |
 | --------------------------------- | ------------------------------------------------------------------------------------ |
-| `programs.atowm.hyprland.enable`  | [A second session on Hyprland with the GNOME look and other themes](hyprland/README.md) |
 | `programs.atowm.plymouth.enable`  | [Boot splash and disk unlock theme](docs/login.md)                                   |
 | `programs.atowm.login.enable`     | [Graphical login with greetd and PAM](docs/login.md)                                 |
 | `programs.atowm.nushell.enable`   | [Nushell as the default shell with its own theme](docs/desktop.md#kitty-and-nushell) |
@@ -170,16 +170,14 @@ extract pixels from the private Zstd tracks.
 ## Development
 
 Run `nix develop` from the repository root and `nix flake check` on Linux. The
+[desktop](atowm/README.md) is a Rust workspace with a Hyprland plugin in C++. The
 [uv workspace](pyproject.toml) shares a lockfile across the
-[desktop](atowm/README.md), [CLI](tools/README.md), [remote host](remote),
-[VNC viewer](viewer),
-[common library](common/src/atowm_common) and the [Kitty](kitty-theme) and
-[Nushell](nushell-theme) theme generators. The
-[Hyprland session](hyprland/README.md) is a separate Rust workspace.
+[CLI](tools/README.md), [Take Action’s helper](action), [remote host](remote),
+[VNC viewer](viewer), [common library](common/src/atowm_common) and the
+[Kitty](kitty-theme) and [Nushell](nushell-theme) theme generators.
 
 Build components separately with `nix build .#remote`, `nix build .#viewer`,
-`nix build .#tools`, `nix build .#hyprland`, `nix build .#nested-hyprland`,
-`nix build .#gtk4-theme`,
+`nix build .#tools`, `nix build .#nested`, `nix build .#gtk4-theme`,
 `nix build .#kitty-theme`, `nix build .#nushell-theme` or
 `nix build .#waterfall`. [Waterfall](skydive/README.md) lives in `skydive/`.
 

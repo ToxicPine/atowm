@@ -1,20 +1,21 @@
 [tool.uv.workspace]
 members = [
-  "atowm", "coding-harness/codex", "coding-harness/common", "common", "remote", "viewer",
+  "action", "coding-harness/codex", "coding-harness/common", "common", "remote", "viewer",
   "tools", "kitty-theme", "nushell-theme",
 ]
 
 [tool.uv.sources]
 atowm-harness = { workspace = true }
 atowm-common = { workspace = true }
+atowm-remote = { workspace = true }
 atowm-tools = { workspace = true }
 atowm-viewer = { workspace = true }
 
 [tool.ty.environment]
 extra-paths = [
   "coding-harness/codex/src", "coding-harness/common/src",
-  "atowm/typings", "atowm/src", "common/src", "remote/src", "viewer/src", "viewer/typings",
-  "tools/src", "kitty-theme", "nushell-theme",
+  "action/src", "common/src", "remote/src", "viewer/src", "viewer/typings",
+  "tools/src", "tools/tests", "kitty-theme", "nushell-theme",
 ]
 python-version = "3.13"
 
@@ -27,20 +28,7 @@ target-version = "py313"
 line-length = 105
 
 [tool.ruff.lint]
-select = ["ANN", "F", "E9", "I", "TID251"]
-
-[tool.ruff.lint.flake8-tidy-imports.banned-api]
-"os.environ".msg = "Read atowm.environment, or add a validated field to Environment."
-"os.environb".msg = "Read atowm.environment, or add a validated field to Environment."
-"os.getenv".msg = "Read atowm.environment, or add a validated field to Environment."
-"pathlib.Path.home".msg = "Use atowm.environment.HOME."
-
-# The ban covers the desktop and the libraries it loads. Terminal commands are
-# separate processes that read their own environment.
-[tool.ruff.lint.per-file-ignores]
-"!{atowm,common}/src/**" = ["TID251"]
-"atowm/src/atowm/environment.py" = ["TID251"]
-"atowm/src/atowm/clipboard/receive.py" = ["TID251"]
+select = ["ANN", "F", "E9", "I"]
 
 [dependency-groups]
 dev = ["ty==0.0.38", "ruff==0.15.14"]

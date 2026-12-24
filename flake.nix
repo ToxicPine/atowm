@@ -52,7 +52,8 @@
         inherit uv2nix pyproject-nix pyproject-build-systems;
       };
       build = path: pkgs: pkgs.callPackage path { pythonSet = workspaceFor pkgs; };
-      packageFor = pkgs: pkgs.callPackage ./atowm/package.nix {
+      packageFor = build ./atowm/package.nix;
+      actionFor = pkgs: pkgs.callPackage ./action/package.nix {
         pythonSet = workspaceFor pkgs;
         codex = cliFor pkgs "codex";
       };
@@ -77,9 +78,15 @@
           plugin = import (./coding-harness + "/${name}/package.nix");
           pythonSet = workspaceFor pkgs;
         };
+      # Every Python package and its type stubs.
+      devEnvFor = pkgs: (workspaceFor pkgs).mkVirtualEnv "atowm-dev" {
+        atowm-action = [ ];
+        atowm-codex = [ ];
+        atowm-harness = [ "opencode" ];
+        pygobject-stubs = [ ];
+      };
       viewerFor = build ./viewer/package.nix;
       toolsFor = build ./tools/package.nix;
-      hyprlandFor = build ./hyprland/package.nix;
       kittyThemeFor = build ./kitty-theme/package.nix;
       nushellThemeFor = build ./nushell-theme/package.nix;
     in {
@@ -89,12 +96,10 @@
         atowm-tools = toolsFor final;
         atowm-remote = remoteFor final;
         atowm-viewer = viewerFor final;
-        atowm-hyprland = hyprlandFor final;
       };
       nixosModules = {
         wm.imports = [
-          (import ./atowm/module.nix { inherit packageFor; })
-          (import ./hyprland/module.nix { packageFor = hyprlandFor; })
+          (import ./atowm/module.nix { inherit packageFor actionFor; })
           self.nixosModules.kitty
           (import ./coding-harness/module.nix { inherit agentNames cliFor agentFor; })
           ./skydive/module.nix
@@ -132,23 +137,17 @@
             nativeBuildInputs = [ (cliFor pkgs "codex") ];
           } ''
             export HOME="$TMPDIR"
-            ${pkgs.python3.interpreter} -I ${./atowm/generate_codex.py} > "$out"
+            ${pkgs.python3.interpreter} -I ${./action/generate_requests.py} > "$out"
           '';
         })
       // lib.optionalAttrs pkgs.stdenv.isLinux {
         default = packageFor pkgs;
-        action-host = (packageFor pkgs).actionHost;
+        action-host = actionFor pkgs;
         remote = remoteFor pkgs;
         viewer = viewerFor pkgs;
-        hyprland = hyprlandFor pkgs;
-        hyprland-plugin = pkgs.callPackage ./hyprland/plugin/package.nix { };
-        sway = pkgs.callPackage ./atowm/sway { };
-        nested-hyprland = pkgs.callPackage ./hyprland/nested/package.nix {
-          inherit (self.packages.${system}) palette;
-          shell = self.packages.${system}.hyprland;
-        };
+        plugin = pkgs.callPackage ./atowm/plugin/package.nix { };
         nested = pkgs.callPackage ./nested/package.nix {
-          inherit (self.packages.${system}) sway palette;
+          inherit (self.packages.${system}) palette;
           atowm = self.packages.${system}.default;
         };
         plymouth = pkgs.callPackage ./plymouth-theme/theme.nix { };
@@ -191,43 +190,36 @@
           inherit (packages) opencode claude-code antigravity;
         };
       } // lib.optionalAttrs pkgs.stdenv.isLinux {
-        inherit (packages) default remote viewer hyprland;
+        inherit (packages) default action-host remote viewer;
         # The Codex daemon reads managed preferences outside the Darwin build sandbox.
         codex = pkgs.callPackage ./coding-harness/codex/check.nix { client = packages.codex; };
         types = pkgs.callPackage ./check-python.nix {
-          inherit (packages.default) devEnv;
+          devEnv = devEnvFor pkgs;
           inherit (packages) codex-requests;
         };
-        sway-focus = pkgs.callPackage ./atowm/sway/upstream/check.nix {
-          sway = pkgs.callPackage ./atowm/sway/upstream { };
-        };
-        session = pkgs.callPackage ./atowm/tests/session.nix {
-          atowm = packages.default;
-          inherit (packages) sway remote viewer;
-        };
         login = import ./greeter/check.nix moduleArgs;
-        hyprland-session = import ./hyprland/check.nix (moduleArgs // { inherit packages; });
-        hyprland-services = pkgs.callPackage ./hyprland/services-check.nix { inherit (packages) hyprland; };
+        session = import ./atowm/check.nix (moduleArgs // { inherit packages; });
+        services = pkgs.callPackage ./atowm/services-check.nix { atowm = packages.default; };
         sway-rewind = import ./sway-rewind/check.nix (moduleArgs // { inherit packages; });
         modules = import ./check-modules.nix (moduleArgs // { inherit packages; });
       });
 
       devShells = each (system: let
         pkgs = nixpkgs.legacyPackages.${system};
-        inherit (self.packages.${system}) remote viewer;
         app = self.packages.${system}.default;
+        devEnv = devEnvFor pkgs;
         inherit (pkgs.stdenv) isLinux;
         python = [ pkgs.uv pkgs.ty pkgs.ruff pkgs.gitMinimal ];
         env = { UV_PYTHON = pkgs.python3.interpreter; UV_PYTHON_DOWNLOADS = "never"; };
       in {
         default = pkgs.mkShell {
           packages = python ++ [ pkgs.nushell ]
-            ++ (if isLinux then [ remote ] ++ app.runtimeTools ++ [ app.devEnv ] else [ pkgs.python3 ]);
-          inputsFrom = lib.optionals isLinux [ app viewer ];
+            ++ (if isLinux then [ devEnv pkgs.clippy pkgs.rustfmt pkgs.hyprland pkgs.shellcheck ] else [ pkgs.python3 ]);
+          inputsFrom = lib.optionals isLinux [ app self.packages.${system}.viewer ];
           env = env // lib.optionalAttrs isLinux {
             UV_NO_SYNC = "1";
-            UV_PROJECT_ENVIRONMENT = "${app.devEnv}";
-            TY_PYTHON = "${app.devEnv}";
+            UV_PROJECT_ENVIRONMENT = "${devEnv}";
+            TY_PYTHON = "${devEnv}";
           };
         };
         tools = pkgs.mkShell { packages = python ++ [ pkgs.python3 ]; inherit env; };
@@ -235,10 +227,6 @@
         waterfall = pkgs.mkShell {
           inputsFrom = [ self.packages.${system}.waterfall ];
           packages = [ pkgs.clippy pkgs.rustfmt ];
-        };
-        hyprland = pkgs.mkShell {
-          inputsFrom = [ self.packages.${system}.hyprland ];
-          packages = [ pkgs.clippy pkgs.rustfmt pkgs.hyprland pkgs.shellcheck ];
         };
       });
     };

@@ -1,0 +1,91 @@
+# Burgundy enamel, steel and glass.
+color-scheme = "dark"
+palette = "palette.json"
+backdrop = true
+
+[layout]
+bar-height = 30
+sidebar-width = 244
+full-height-sidebar = true
+count-digits = 2
+start-titles = true
+show-idle = true
+source-icons = false
+countdown-steps = 18
+
+[icons]
+# The handle is drawn with its arrow.
+collapse = ""
+fold = "prophecy-fold-symbolic"
+unfold = "prophecy-unfold-symbolic"
+branch = "prophecy-branch-symbolic"
+server = "prophecy-server-symbolic"
+running = "prophecy-running-symbolic"
+attention = "prophecy-attention-symbolic"
+complete = "prophecy-complete-symbolic"
+stopped = "prophecy-stopped-symbolic"
+failed = "prophecy-failed-symbolic"
+close = "prophecy-close-symbolic"
+notifications = "prophecy-bell-symbolic"
+controls = "prophecy-sliders-symbolic"
+screencast = "prophecy-screen-symbolic"
+workspaces = "prophecy-workspaces-symbolic"
+launch = "prophecy-launch-symbolic"
+windows = "prophecy-windows-symbolic"
+desktop = "prophecy-screen-symbolic"
+sharing = "prophecy-sharing-symbolic"
+microphone = "prophecy-microphone-symbolic"
+microphone-muted = "prophecy-microphone-off-symbolic"
+camera = "prophecy-camera-symbolic"
+camera-off = "prophecy-camera-off-symbolic"
+# Only Wi-Fi has a picture beside its name.
+offline = ""
+connecting = ""
+wired = ""
+vpn = ""
+mobile = "prophecy-mobile-symbolic"
+restart = "prophecy-recover-symbolic"
+refresh = "prophecy-recover-symbolic"
+wifi = "prophecy-wifi-symbolic"
+bluetooth = "prophecy-bluetooth-symbolic"
+brightness = "prophecy-sun-symbolic"
+volume-high = "prophecy-speaker-symbolic"
+volume-low = "prophecy-speaker-symbolic"
+volume-muted = "prophecy-speaker-muted-symbolic"
+suspend = "prophecy-moon-symbolic"
+log-out = "prophecy-logout-symbolic"
+power-off = "prophecy-power-symbolic"
+notifications-quiet = "prophecy-bell-quiet-symbolic"
+signal-0 = "prophecy-signal-0-symbolic"
+signal-1 = "prophecy-signal-1-symbolic"
+signal-2 = "prophecy-signal-2-symbolic"
+signal-3 = "prophecy-signal-3-symbolic"
+signal-4 = "prophecy-signal-4-symbolic"
+
+[windows]
+gap = 5
+border = 1
+rounding = 0
+shadow = false
+active-border = "enamelEdge"
+inactive-border = "borderSubtle"
+background = "canvas"
+
+[windows.titles]
+single = true
+height = 24
+gap = -1
+spacing = 0
+padding = 9
+border = 1
+rounding = 0
+shade = true
+center = false
+font = "DejaVu Sans"
+font-size = 13
+font-weight = 700
+outline = "enamelLight"
+focused = { edge = "enamelLight", frame = "enamelEdge", face = "enamelRaised", text = "text" }
+selected = { edge = "border", frame = "borderSubtle", face = "surfaceTinted", text = "textSecondary" }
+other = { edge = "borderSubtle", frame = "borderSubtle", face = "surfaceHigh", text = "textMuted" }
+urgent = { edge = "signalWarning", frame = "signalWarning", face = "primaryStrong", text = "textStrong" }

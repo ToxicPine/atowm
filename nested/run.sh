@@ -47,11 +47,9 @@ if [[ -z ${PULSE_SERVER:-} && -S ${XDG_RUNTIME_DIR}/pulse/native ]]; then
 fi
 export XDG_RUNTIME_DIR="${runtime}"
 export XDG_STATE_HOME="${XDG_STATE_HOME:-${HOME}/.local/state}/atowm-nested"
-export XDG_CURRENT_DESKTOP="${ATOWM_COMPOSITOR:?}" XDG_SESSION_DESKTOP="${ATOWM_COMPOSITOR}"
-export DESKTOP_SESSION="${ATOWM_COMPOSITOR}" XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=Hyprland XDG_SESSION_DESKTOP=Hyprland DESKTOP_SESSION=Hyprland XDG_SESSION_TYPE=wayland
 unset KDE_FULL_SESSION DBUS_SESSION_BUS_ADDRESS DBUS_SESSION_BUS_PID DBUS_STARTER_ADDRESS DBUS_STARTER_BUS_TYPE
-unset SWAYSOCK I3SOCK HYPRLAND_INSTANCE_SIGNATURE WAYLAND_SOCKET DISPLAY ATOWM_TOKEN ATOWM_SOCKET ATOWM_TASK ATOWM_CWD
-export WLR_BACKENDS=wayland WLR_WL_OUTPUTS=0
+unset HYPRLAND_INSTANCE_SIGNATURE WAYLAND_SOCKET DISPLAY ATOWM_TOKEN ATOWM_SOCKET ATOWM_TASK ATOWM_CWD
 
 # Own both children so a signal to just the launcher can stop the desktop before
 # removing its sockets. The bus prints its address once it is listening.
@@ -59,7 +57,7 @@ coproc BUS { exec dbus-daemon --config-file="${ATOWM_DBUS_CONFIG:?}" --nofork --
 bus_pid=$!
 IFS= read -r DBUS_SESSION_BUS_ADDRESS <&"${BUS[0]}"
 export DBUS_SESSION_BUS_ADDRESS
-"${ATOWM_COMPOSITOR}" --config "${ATOWM_CONFIG:?}" &
+Hyprland --config "${ATOWM_CONFIG:?}" &
 desktop_pid=$!
 status=0
 wait "${desktop_pid}" || status=$?

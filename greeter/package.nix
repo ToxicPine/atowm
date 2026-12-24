@@ -30,7 +30,7 @@ let
     for icon in ${./ui}/icons/*.svg; do
       ${palette.render} < "$icon" > "$out/icons/$(basename "$icon")"
     done
-    cp ${../atowm/src/atowm/theme/art}/mesh.png "$out/"
+    cp ${../art/mesh.png} "$out/mesh.png"
     cp ${callPackage ../art/notice.nix { }}/*.png "$out/"
     cp ${artwork}/deck.png "$out/"
     printf 'const settings = ' > "$out/Settings.js"

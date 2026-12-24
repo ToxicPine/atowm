@@ -4,10 +4,10 @@ import ../atowm/keybindings.nix {
   option = "nested.keybindings";
 
   # The host manages input layouts. Session exit closes only this window.
-  extendActions = defaults: {
-    keyboard = defaults.keyboard // { enabled = false; };
-    session = { keys = "Super+Shift+E"; command = "exit"; repeat = true; };
-    nestedFullscreen = { keys = "Super+Shift+F"; command = "atowm_nested_fullscreen"; };
+  extendActions = {
+    keyboard = { enabled = false; keys = "Super+Ctrl+Space"; };
+    session = "Super+Shift+E";
+    nestedFullscreen = "Super+Shift+F";
   };
 
   # Hosts can reserve Super chords. Generate fallbacks before checking conflicts.

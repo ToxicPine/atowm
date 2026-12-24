@@ -18,7 +18,7 @@ For SSH projects, [remote terminals and apps](remote.md#report-progress-from-the
 
 New workspaces start empty. Set `programs.atowm.defaultWorkspacePreset.local` for Home and local projects, and `.remote` for SSH projects. Each selects a named preset independently. Leave either unset to start those workspaces empty.
 
-Bind `nop atowm-new NAME` to preselect a different preset. On [Hyprland](../hyprland/README.md), use `hl.bind("SUPER + SHIFT + Y", hl.dsp.event("atowm new NAME"))` in `hyprland.extraConfig`. Press **Shift+Enter** in the project picker to skip the preset once. For local projects, you can also choose **None** under **Preset** while reviewing the checkout.
+Bind the event `atowm new NAME` to preselect a different preset, as below. Press **Shift+Enter** in the project picker to skip the preset once. For local projects, you can also choose **None** under **Preset** while reviewing the checkout.
 
 ```nix
 programs.atowm = {
@@ -38,8 +38,8 @@ programs.atowm = {
       { localApp = "kitty.desktop"; below = 2; }
     ];
   };
-  extraSwayConfig = ''
-    bindsym --no-repeat Mod4+Shift+y nop atowm-new Coding
+  extraConfig = ''
+    hl.bind("SUPER + SHIFT + Y", hl.dsp.event("atowm new Coding"))
   '';
 };
 ```
@@ -156,7 +156,7 @@ This Bash exit hook saves a command to reopen the current checkout in Vim. It ig
 atowmctl lock && trap '
   trap "" HUP
   trap - EXIT
-  exec atowm remember --title "Review sidebar" -- kitty vim atowm/src/atowm/workspaces/rail.py </dev/null >/dev/null 2>&1
+  exec atowm remember --title "Review sidebar" -- kitty vim atowm/crates/shell/src/ui/desktop/sidebar.rs </dev/null >/dev/null 2>&1
 ' HUP EXIT
 ```
 

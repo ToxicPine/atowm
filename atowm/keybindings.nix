@@ -1,70 +1,65 @@
-# Resolve once, before either Sway or the shell sees a shortcut.
+# The names and default keys of every shortcut. `session.nix` says what each one does.
 { lib, overrides ? {}, session ? false, clipboard ? false, takeAction ? false, tray ? true, waterfall ? false
-, extendActions ? _: {}, alternatives ? _: [], option ? "programs.atowm.keybindings" }:
+, extendActions ? {}, alternatives ? _: [], option ? "programs.atowm.keybindings" }:
 let
-  bind = keys: command: { inherit keys command; };
-  action = keys: name: bind keys "nop atowm-${name}";
-  repeat = binding: binding // { repeat = true; };
-  guide = keys: name: (action keys name) // { guide = true; };
-  digits = map toString (lib.range 1 9);
-  directions = { Left = "h"; Down = "j"; Up = "k"; Right = "l"; };
-  resize = {
-    Left = "shrink width"; Right = "grow width";
-    Up = "shrink height"; Down = "grow height";
-  };
+  when = enabled: keys: { inherit enabled keys; };
+  # The guide stays open while its keys are down, and the arrows move through it.
+  guide = keys: { inherit keys; guide = true; };
+  numbers = map toString (lib.range 1 9);
+  directions = { Left = "H"; Down = "J"; Up = "K"; Right = "L"; };
   defaults = {
-    new = action "Super+N" "new";
-    home = action "Super+Shift+N" "home";
-    terminal = action "Super+Enter" "terminal";
-    takeAction = (action "Super+Shift+A" "take-action") // { enabled = takeAction; };
-    launcher = action "Super+D" "apps";
-    help = action "Super+/" "help";
-    horizontal = action "Super+\\" "horizontal";
-    vertical = action "Super+-" "vertical";
-    tab = action "Super+T" "tab";
-    previousTab = repeat (action [ "Super+Left" "Super+[" ] "previous-tab");
-    nextTab = repeat (action [ "Super+Right" "Super+]" ] "next-tab");
-    sidebar = action "Super+B" "sidebar";
-    inbox = action "Super+I" "inbox";
-    controls = action "Super+C" "controls";
-    tray = (action "Super+Y" "tray") // { enabled = tray; };
-    keyboard = action "Super+Ctrl+Space" "keyboard";
-    power = action "Super+Shift+B" "power";
-    microphone = action "Super+M" "microphone";
-    camera = action "Super+V" "camera";
-    switch = action "Super+Space" "switch";
-    back = action "Super+Tab" "back";
-    closeWindow = bind "Super+Q" "kill";
-    closeWorkspace = action "Super+Shift+Q" "close-workspace";
-    history = action "Super+R" "history";
-    recover = action "Super+Shift+R" "recover";
-    fullscreen = bind "Super+F" "fullscreen toggle";
-    floating = bind "Super+Shift+Space" "floating toggle";
-    tabbed = bind "Super+W" "layout tabbed";
-    stacking = bind "Super+S" "layout stacking";
-    split = bind "Super+E" "layout toggle split";
-    focusParent = repeat (bind "Super+A" "focus parent");
-    focusChild = repeat (bind "Super+Z" "focus child");
-    previousWorkspace = repeat (action "Super+Up" "workspace-previous");
-    nextWorkspace = repeat (action "Super+Down" "workspace-next");
-    guideHold = repeat (action "Super" "super-hold");
-    workspaces = guide "Super+G" "workspaces";
-    panes = guide "Super+P" "panes";
-    tabs = guide "Super+Backtick" "tabs";
-    nextPage = action "Super+0" "0";
-    hideNotifications = action "Super+Esc" "hide-notifications";
-    clipboard = (action "Super+Shift+V" "clipboard") // { enabled = clipboard; };
-    session = (action "Super+Shift+E" "session") // { enabled = session; };
-  } // lib.genAttrs (map (n: "workspace${n}") digits) (name:
-    let n = lib.removePrefix "workspace" name; in action "Super+${n}" n
-  ) // lib.concatMapAttrs (dir: key: {
-    "focus${dir}" = repeat (bind "Super+${key}" "focus ${lib.toLower dir}");
-    "move${dir}" = repeat (bind "Super+Shift+${dir}" "move ${lib.toLower dir}");
-    "resize${dir}" = repeat (bind "Super+Ctrl+${dir}" "resize ${resize.${dir}} 24 px or 3 ppt");
+    new = "Super+N";
+    home = "Super+Shift+N";
+    terminal = "Super+Enter";
+    takeAction = when takeAction "Super+Shift+A";
+    launcher = "Super+D";
+    help = "Super+/";
+    horizontal = "Super+\\";
+    vertical = "Super+-";
+    tab = "Super+T";
+    previousTab = [ "Super+Left" "Super+[" ];
+    nextTab = [ "Super+Right" "Super+]" ];
+    sidebar = "Super+B";
+    inbox = "Super+I";
+    controls = "Super+C";
+    tray = when tray "Super+Y";
+    keyboard = "Super+Ctrl+Space";
+    power = "Super+Shift+B";
+    microphone = "Super+M";
+    camera = "Super+V";
+    switch = "Super+Space";
+    back = "Super+Tab";
+    closeWindow = "Super+Q";
+    closeWorkspace = "Super+Shift+Q";
+    history = "Super+R";
+    recover = "Super+Shift+R";
+    fullscreen = "Super+F";
+    floating = "Super+Shift+Space";
+    tabbed = "Super+W";
+    stacking = "Super+S";
+    split = "Super+E";
+    focusParent = "Super+A";
+    focusChild = "Super+Z";
+    previousWorkspace = "Super+Up";
+    nextWorkspace = "Super+Down";
+    guideHold = "Super";
+    workspaces = guide "Super+G";
+    panes = guide "Super+P";
+    tabs = guide "Super+Backtick";
+    nextPage = "Super+0";
+    hideNotifications = "Super+Esc";
+    clipboard = when clipboard "Super+Shift+V";
+    session = when session "Super+Shift+E";
+  } // lib.listToAttrs (map (n: lib.nameValuePair "workspace${n}" "Super+${n}") numbers)
+  // lib.concatMapAttrs (direction: key: {
+    "focus${direction}" = "Super+${key}";
+    "move${direction}" = "Super+Shift+${direction}";
+    "resize${direction}" = "Super+Ctrl+${direction}";
   }) directions;
-  actions = defaults // extendActions defaults;
+  actions = lib.mapAttrs (_: action: { enabled = true; guide = false; }
+    // (if builtins.isAttrs action then action else { keys = action; })) (defaults // extendActions);
 
-  # Accept a bounded vocabulary of keysyms. No user-supplied Sway fragments.
+  # Accept a bounded vocabulary of keysyms, so an override can never become part of the configuration.
   modifiers = { super = "Super"; mod4 = "Super"; alt = "Alt"; mod1 = "Alt";
     ctrl = "Ctrl"; control = "Ctrl"; shift = "Shift"; };
   symbols = {
@@ -83,8 +78,6 @@ let
     (names ++ builtins.attrNames symbols))
     // lib.mapAttrs' (label: sym: lib.nameValuePair (lib.toLower sym) label) symbols
     // { "`" = "Backtick"; "−" = "-"; page_up = "PageUp"; page_down = "PageDown"; };
-  swayKey = key: ({ Super = "Mod4"; Alt = "Mod1"; } // symbols).${key} or
-    (if builtins.stringLength key == 1 then lib.toLower key else key);
   parse = name: chord:
     let
       fail = throw "${option}.${name}: invalid shortcut '${chord}'";
@@ -92,7 +85,7 @@ let
       raw = map (s: modifiers.${s} or fail) (lib.init parts);
       mods = builtins.filter (m: builtins.elem m raw) [ "Super" "Alt" "Ctrl" "Shift" ];
       key = aliases.${lib.last parts} or fail;
-      momentary = actions.${name}.guide or false
+      momentary = actions.${name}.guide
         || builtins.elem name [ "previousWorkspace" "nextWorkspace" "nextPage" ]
         || builtins.match "workspace[1-9]" name != null;
     in if name == "guideHold" then
@@ -100,36 +93,22 @@ let
     else if builtins.length raw != builtins.length mods then fail
     else if momentary && !(builtins.elem "Super" mods) then
       throw "${option}.${name}: keep Super in '${chord}' for guide release"
-    else if actions.${name}.guide or false && builtins.elem key [ "Left" "Right" "Up" "Down" "Enter" ] then fail
+    else if actions.${name}.guide && builtins.elem key [ "Left" "Right" "Up" "Down" "Enter" ] then fail
     else mods ++ [ key ];
-  resolve = name: spec:
+  resolve = name: action:
     let
-      value = overrides.${name} or spec.keys;
+      value = overrides.${name} or action.keys;
       chords = if value == null then [] else lib.toList value;
       keys = map (parse name) chords;
     in if value == [] then throw "${option}.${name}: use null to disable"
-      else builtins.deepSeq keys (if spec.enabled or true then keys ++ lib.concatMap alternatives keys else []);
+      else builtins.deepSeq keys (if action.enabled then keys ++ lib.concatMap alternatives keys else []);
   resolved = lib.mapAttrs resolve actions;
-  entry = name: spec: keys: {
-    inherit name;
-    chord = lib.concatMapStringsSep "+" swayKey keys;
-    command = spec.command;
-    flags = lib.optionalString (!(spec.repeat or false)) "--no-repeat ";
-  };
-  # Explicit multi-key chords must precede the single-key fallback in Sway.
-  navigation = lib.concatLists (lib.mapAttrsToList (name: spec:
-    lib.optionals (spec.guide or false) (lib.concatMap (keys:
-      map (key: entry name {
-        repeat = key != "Enter";
-        command = "nop atowm-guide-" + (if key == "Enter" then "accept"
-          else if builtins.elem key [ "Up" "Left" ] then "previous" else "next");
-      } (keys ++ [ key ])) [ "Left" "Up" "Right" "Down" "Enter" ]) resolved.${name})
-  ) actions);
-  bindings = navigation ++ lib.concatLists (lib.mapAttrsToList (name: spec:
-    map (entry name spec) resolved.${name}) actions);
-  grouped = lib.groupBy (binding: binding.chord) (bindings ++ lib.optionals waterfall
-    (map (chord: { name = "Waterfall"; inherit chord; }) (builtins.attrNames (import ../skydive/shortcuts.nix))));
-  conflicts = lib.filterAttrs (_: owners: builtins.length owners > 1) grouped;
+
+  shortcuts = lib.concatLists (lib.mapAttrsToList (name: map (keys: { inherit name keys; })) resolved)
+    ++ lib.optionals waterfall (map (chord: { name = "Waterfall"; keys = lib.splitString "+" chord; })
+      (builtins.attrNames (import ../skydive/shortcuts.nix)));
+  conflicts = lib.filterAttrs (_: owners: builtins.length owners > 1)
+    (lib.groupBy (shortcut: lib.concatStringsSep "+" shortcut.keys) shortcuts);
   unknown = lib.subtractLists (builtins.attrNames actions) (builtins.attrNames overrides);
   check = if unknown != [] then throw "Unknown ${option}: ${lib.concatStringsSep ", " unknown}"
     else if conflicts != {} then throw ("Conflicting ${option}: " +
@@ -137,9 +116,6 @@ let
         "${chord} (${lib.concatMapStringsSep ", " (o: o.name) owners})") conflicts))
     else true;
 in assert check; {
-  sway = lib.concatMapStrings (b: "bindsym ${b.flags}${b.chord} ${b.command}\n") bindings
-    # Release also completes quick workspace steps when bare hold is disabled.
-    + "bindsym --release Mod4 nop atowm-super-release\n";
   labels = lib.mapAttrs (_: map (lib.concatStringsSep "+")) resolved;
   # The same chords as lists of modifiers and keysyms.
   keysyms = lib.mapAttrs (_: map (map (key: symbols.${key} or key))) resolved;

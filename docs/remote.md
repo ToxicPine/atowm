@@ -355,7 +355,8 @@ another run.
 - **Super+Q** or closing a local tab sends one normal close request to the
   focused window in the remote display. The viewer stays available for a
   save prompt, a veto or another window. For apps with several windows,
-  use the app’s own Quit command to close all of them.
+  use the app’s own Quit command to close all of them. Each window fills
+  the view, and **Alt+Tab** goes to the next one.
 - Closing the workspace requests close on its remote windows too. If any
   windows remain open, atowm keeps the workspace.
 - If the picture is frozen or reconnecting, closing the window shows
@@ -418,14 +419,15 @@ needs the updated `atowm-remote` helper.
 
 Each new launch uses its random display ID as the request key. Each
 deliberate close gets a fresh key. The host reserves the key before asking
-systemd to launch or Sway to close. A second copy of the same request gets
+systemd to launch or the app to close. A second copy of the same request gets
 the saved answer or a “pending” response while the first is running. Reusing
 the key with different arguments fails. The host releases the database lock
-before talking to systemd or Sway so a slow app can't block other requests.
+before talking to systemd or the display so a slow app can't block other
+requests.
 
 This gives **at most one attempt per retained key**. A request can still
-get lost before it arrives. A successful close receipt means Sway accepted
-the request. The app can still ask you to save or decline to quit. The
+get lost before it arrives. A successful close receipt means the display passed
+on the request. The app can still ask you to save or decline to quit. The
 viewer checks separately whether the display ended.
 
 Ordinary launches and closes need no extra round trip. If a reply is lost,
@@ -479,13 +481,14 @@ in the background until the picture returns or the host confirms the app ended.
 ## What runs on the server
 
 SSH starts `atowm-remote` on demand. For a new app it asks systemd to start
-a private headless Sway display with a separate session bus. The helper
+a private headless display with a separate session bus. [labwc](https://labwc.github.io)
+runs it, needs no GPU and reads none of your own labwc settings. The helper
 records the launch result, then hands the same SSH connection to VNC.
 If the display takes more than ten seconds to appear, or an older helper
 only acknowledges the launch, the viewer attaches separately. Only the
 first connection can start the app.
 
-Sway runs `atowm-remote-host` from the same package.
+labwc runs `atowm-remote-host` from the same package.
 This helper watches the app’s windows even while the viewer is disconnected.
 If WayVNC exits, the helper restarts it and restores the current window title.
 The app keeps running. After the last window closes, the helper exits and
