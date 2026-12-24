@@ -24,6 +24,10 @@ pub fn set_class(widget: &impl IsA<gtk::Widget>, class: &str, on: bool) {
     }
 }
 
+pub fn children(widget: &impl IsA<gtk::Widget>) -> Vec<gtk::Widget> {
+    std::iter::successors(widget.first_child(), WidgetExt::next_sibling).collect()
+}
+
 /// Keep something, such as a subscription, for as long as a widget exists.
 pub fn keep(widget: &impl IsA<gtk::Widget>, kept: impl std::any::Any) {
     widget.connect_map(move |_| {

@@ -193,6 +193,26 @@ impl Row {
         self.detail.get().is_some_and(|detail| detail.actions.child_focus(gtk::DirectionType::TabForward))
     }
 
+    fn buttons(&self) -> Vec<gtk::Widget> {
+        let strip = self.detail.get().map(|detail| &detail.actions);
+        let mut buttons: Vec<_> = strip.into_iter().flat_map(super::children).collect();
+        if !buttons.is_empty() {
+            let choices = super::children(&buttons.remove(0));
+            buttons.splice(0..0, choices);
+        }
+        buttons
+    }
+
+    /// Which button has the focus.
+    pub fn focused(&self) -> Option<usize> {
+        self.buttons().iter().position(WidgetExt::has_focus)
+    }
+
+    /// Returns whether the button is there already.
+    pub fn focus_button(&self, index: usize) -> bool {
+        self.buttons().get(index).is_some_and(|button| button.is_mapped() && button.grab_focus())
+    }
+
     /// The position in a text that is too long to show at once.
     pub fn overflow(&self) -> Option<gtk::Adjustment> {
         let text = self.detail.get()?.text.as_ref()?.vadjustment();
