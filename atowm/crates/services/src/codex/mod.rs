@@ -1,8 +1,8 @@
 //! Codex: whether it can work, inline suggestions, and chats that wait for their terminal.
 
+mod chat;
 mod client;
 mod complete;
-mod stage;
 
 use crate::{State, Work};
 use atowm_core::settings::Settings;
@@ -16,9 +16,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub use chat::{Chat, Skill, skills, title};
 pub use client::{Problem, executable};
 pub use complete::{Completion, Question, complete};
-pub use stage::{Skill, SkillInput, archive, skills, stage, title};
 
 const PATIENCE: Duration = Duration::from_secs(25);
 /// A keyring can take a new sign-in without changing a file.

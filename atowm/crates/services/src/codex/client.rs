@@ -31,6 +31,8 @@ pub enum Problem {
     Unexpected,
     /// This chosen skill is not the one that the folder has now.
     Skill(String),
+    /// Something else wrote to the chat, so it is not ours to change any more.
+    Taken,
     /// What Codex said.
     Failed(String),
 }

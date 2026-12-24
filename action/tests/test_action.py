@@ -1,13 +1,43 @@
+import asyncio
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
-from uuid import uuid4
 
-from atowm_action.chats import SKILL
+from atowm_action.chats import SKILL, Taken, take_back
+from atowm_action.codex import Server
 from atowm_action.plan import DraftError, Location, Plan, locate, resolve
 from atowm_action.projects import git
-from atowm_action.terminal import START, Attachment, Pending
+
+
+class Chat(Server):
+    """What a server has saved about one chat."""
+
+    def __init__(
+        self, waiting: list[str], turns: list[list[dict[str, str]]], *, open: bool = False
+    ) -> None:
+        self.waiting, self.turns, self.open = waiting, turns, open
+
+    async def call(self, request: dict[str, Any]) -> dict[str, Any]:
+        params = request["params"]
+        match request["method"]:
+            case "thread/queue/list":
+                return dict(data=[dict(id=f"q-{key}", clientUserMessageId=key) for key in self.waiting])
+            case "thread/turns/list":
+                return dict(data=[dict(id=str(n), items=items) for n, items in enumerate(self.turns)])
+            case "thread/queue/delete":
+                self.waiting.remove(params["queuedSubmissionId"].removeprefix("q-"))
+                return dict(deleted=True)
+            case "thread/resume" if self.open:
+                raise ValueError("thread already has an active writer")
+            case "thread/revert":
+                self.turns = self.turns[: int(params["beforeTurnId"])]
+        return {}
+
+
+def message(key: str) -> dict[str, str]:
+    return dict(type="userMessage", clientId=key)
 
 
 class TakeAction(unittest.TestCase):
@@ -22,7 +52,7 @@ class TakeAction(unittest.TestCase):
             previous.rmdir()
             # A folder disappearing after preview must never silently redirect a launch.
             with self.assertRaises(ValueError):
-                Plan(path, detail, base, "Fix it").stage({})
+                Plan(path, detail, base, "Fix it").stage("ours", {}, lambda _: "chat")
             self.assertEqual(resolve(gone, current, [], previous)[0], current)
 
     def test_project_lookup_rejects_ambiguous_names_and_missing_paths(self) -> None:
@@ -61,7 +91,7 @@ class TakeAction(unittest.TestCase):
             tempfile.TemporaryDirectory() as tmp,
             patch("atowm_action.projects.HOME", Path(tmp).resolve()),
             patch("atowm_action.plan.run"),
-            patch("atowm_action.plan.stage", side_effect=[TimeoutError("offline"), (str(uuid4()), [])]),
+            patch("atowm_action.plan.submit", side_effect=[TimeoutError("offline"), None]),
         ):
             root = Path(tmp).resolve() / "repo"
             root.mkdir()
@@ -91,42 +121,36 @@ class TakeAction(unittest.TestCase):
             git(remote, "add", ".")
             git(remote, *commit)
             with self.assertRaisesRegex(ValueError, "offline"):
-                plan.stage({})
+                plan.stage("ours", {}, lambda _: "chat")
             remote.rename(offline)
             folder.rmdir()
             git(root, "update-ref", "-d", "refs/remotes/origin/main")
-            cwd, _, _ = plan.stage({})
+            cwd, _ = plan.stage("ours", {}, lambda _: "chat")
             self.assertEqual((cwd / "file").read_text(), "updated")
             branches = git(root, "branch", "--format=%(refname:short)", "--list", "atowm/*")
             assert plan.tree
             self.assertEqual(branches.splitlines(), [f"atowm/{plan.tree.task_id}"])
 
-    def test_only_a_loaded_tui_can_start_the_staged_turn_once(self) -> None:
-        target, other = str(uuid4()), str(uuid4())
-        pending = Pending(target, [dict(type="skill", name="fix", path="/fix")])
+    def test_only_our_own_unanswered_request_is_taken_back(self) -> None:
+        def empty(chat: Chat) -> bool:
+            asyncio.run(take_back(chat, "chat", "ours"))
+            return not chat.waiting and not chat.turns
 
-        def resume(thread: str) -> Attachment:
-            client = Attachment(pending)
-            client.outgoing(dict(id=1, method="thread/resume", params=dict(threadId=thread)))
-            client.switched(dict(id=1, result=dict(thread=dict(id=thread))))
-            return client
-
-        def start() -> dict:
-            return dict(
-                id=2,
-                method="turn/start",
-                params=dict(threadId=target, input=[dict(type="text", text=START)], model="chosen"),
-            )
-
-        with self.assertRaises(ValueError):
-            resume(other).outgoing(start())
-        client = resume(target)
-        request = start()
-        self.assertTrue(client.outgoing(request))
-        self.assertEqual(request["params"], dict(threadId=target, input=pending.skills, model="chosen"))
-        # A disconnect before the reply must not replay the staged work.
-        with self.assertRaises(ValueError):
-            resume(target).outgoing(start())
-        client.outgoing(dict(id=3, method="thread/start"))
-        client.switched(dict(id=3, result=dict(thread=dict(id=other))))
-        self.assertEqual(client.session, other)
+        self.assertTrue(empty(Chat([], [])))
+        self.assertTrue(empty(Chat(["ours"], [])))
+        self.assertTrue(empty(Chat([], [[message("ours")]])))
+        answer = dict(type="agentMessage")
+        for waiting, turns in (
+            (["theirs"], []),
+            (["ours", "theirs"], []),
+            ([], [[message("theirs")]]),
+            ([], [[message("ours"), answer]]),
+            ([], [[message("ours")], [message("theirs")]]),
+            ([], [[]]),
+        ):
+            chat = Chat(list(waiting), list(turns))
+            with self.subTest(waiting=waiting, turns=turns), self.assertRaises(Taken):
+                empty(chat)
+            self.assertEqual((chat.waiting, chat.turns), (waiting, turns))
+        with self.assertRaises(Taken):
+            empty(Chat([], [[message("ours")]], open=True))

@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from uuid import UUID
 
 from atowm_common.projects import DirectoryError, DirectoryIssue
 
-from atowm_action.chats import stage
+from atowm_action.chats import Taken, submit
 from atowm_action.codex import Server, SignedOut, run
 from atowm_action.environment import HOME
 from atowm_action.projects import (
@@ -125,7 +125,8 @@ class Plan:
             self.tree = error.tree
             raise
 
-    def stage(self, picked: dict[str, Path]) -> tuple[Path, str, list[dict[str, str]]]:
+    def stage(self, key: str, picked: dict[str, Path], chat: Callable[[Path], str]) -> tuple[Path, str]:
+        """Leave the request in the dialog's chat, which `chat` finds or creates."""
         if self.tree is None and directory(self.folder) != self.folder:
             raise ValueError("The destination changed. Check the location and try again.")
         if self.base:
@@ -140,9 +141,10 @@ class Plan:
             raise ValueError("The checkout changed. Check the location and try again.")
         try:
             cwd = self.tree.cwd() if self.tree else self.folder
-            thread, skills = stage(cwd, self.prompt, picked)
-            return cwd, str(UUID(thread)), skills
-        except (SignedOut, DirectoryError):
+            thread = chat(cwd)
+            submit(cwd, thread, key, self.prompt, picked)
+            return cwd, thread
+        except (SignedOut, DirectoryError, Taken):
             raise
         except (OSError, ValueError) as error:
             if self.tree:

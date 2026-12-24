@@ -15,8 +15,9 @@ use atowm_core::{
     target::Target,
 };
 use atowm_i18n::tr;
-use atowm_services::codex::{self, Question, Skill, SkillInput};
+use atowm_services::codex::{self, Chat, Question, Skill};
 use draft::{Command, Mistake, parse};
+use gtk::glib;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
@@ -24,6 +25,7 @@ use std::{
     collections::BTreeMap,
     fmt,
     path::{Path, PathBuf},
+    rc::Rc,
     time::Instant,
 };
 
@@ -50,6 +52,8 @@ pub enum Problem {
         started: Instant,
         saved: Option<String>,
     },
+    /// Something else uses the dialog's chat.
+    Taken,
     Other(String),
 }
 
@@ -57,6 +61,7 @@ impl fmt::Display for Problem {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Draft(reason) | Self::Other(reason) => out.write_str(reason),
+            Self::Taken => out.write_str(&tr!("Open Take Action again to use a new one.")),
             Self::SignedOut { saved, .. } => {
                 out.write_str(&tr!("Codex needs a new sign-in."))?;
                 saved.iter().try_for_each(|saved| write!(out, " {saved}"))
@@ -87,6 +92,7 @@ impl Problem {
             codex::Problem::Skill(name) => {
                 return Self::Draft(tr!("Choose ${name} again. This folder has another one.", name = name));
             }
+            codex::Problem::Taken => return Self::Taken,
             other => explain(&other),
         })
     }
@@ -100,6 +106,7 @@ pub fn explain(problem: &codex::Problem) -> String {
         codex::Problem::Stopped => tr!("Codex stopped. Check its installation and your sign-in."),
         codex::Problem::Unexpected => tr!("Codex gave no usable answer. Try again."),
         codex::Problem::Question => tr!("Codex asked something. Run it in a terminal to answer."),
+        codex::Problem::Taken => tr!("Another app is using this chat."),
         codex::Problem::Failed(reason) => reason.clone(),
     }
 }
@@ -150,7 +157,6 @@ impl Tree {
 struct Staged {
     folder: PathBuf,
     thread: String,
-    skills: Vec<SkillInput>,
 }
 
 /// A saved chat and the workspace to show it in.
@@ -160,7 +166,6 @@ pub struct Prepared {
     /// The project to remember. The chat itself can be in a new worktree.
     pub project: String,
     pub command: Vec<String>,
-    thread: String,
 }
 
 /// A request to a server whose answer got lost. Asking again with the same key is safe.
@@ -169,7 +174,7 @@ struct Pending {
     request: serde_json::Value,
 }
 
-/// Where a request can run: here, or on one server.
+/// Where a request can run: here, or on one server. All attempts of a dialog share one chat.
 pub struct Host {
     shell: Shell,
     pub target: Option<Target>,
@@ -177,6 +182,9 @@ pub struct Host {
     /// Folders of saved projects on this host.
     projects: Vec<String>,
     trees: RefCell<Vec<(PathBuf, Base, Tree)>>,
+    chat: Chat,
+    /// The server may have made the chat.
+    asked: Cell<bool>,
     pending: RefCell<Option<Pending>>,
     staging: Cell<bool>,
 }
@@ -206,6 +214,8 @@ impl Host {
             start,
             projects,
             trees: RefCell::default(),
+            chat: Chat::new(shell.settings.take_action.codex_home.clone()),
+            asked: Cell::default(),
             pending: RefCell::default(),
             staging: Cell::default(),
         }
@@ -313,7 +323,7 @@ impl Host {
         self.tree(plan).map(|tree| tree.folder())
     }
 
-    /// Save the request in a new chat, in a new worktree if the plan wants one.
+    /// Leave the request in the chat, in a new worktree if the plan wants one.
     pub async fn prepare(
         &self,
         plan: &Plan,
@@ -336,7 +346,6 @@ impl Host {
         let program = [
             "atowm-take-action".to_owned(),
             staged.thread.clone(),
-            serde_json::to_string(&staged.skills)?,
             // A server uses its own Codex configuration.
             match &self.target {
                 Some(_) => json!({ "enable": false }),
@@ -373,34 +382,45 @@ impl Host {
         };
         command.splice(1..1, ["--class".to_owned(), "atowm-action".to_owned()]);
         task.title = task.title.trim().into();
-        Ok(Prepared { task, project, command, thread: staged.thread })
-    }
-
-    /// The user will not ask again, so the server can forget an unconfirmed request.
-    pub fn abandon(&self) {
-        if self.staging.get() {
-            return;
-        }
-        if let (Some(target), Some(pending)) = (&self.target, self.pending.take()) {
-            self.forget(target.clone(), pending.key);
-        }
+        Ok(Prepared { task, project, command })
     }
 
     pub fn unconfirmed(&self) -> bool {
         self.pending.borrow().is_some()
     }
-}
 
-/// Nobody can open the chat, so do not leave it in Codex's list.
-pub async fn discard(shell: &Shell, prepared: &Prepared) -> Result<(), Problem> {
-    match prepared.task.remote() {
-        Some(target) => remote::archive(shell, &target, &prepared.thread).await,
-        None => {
-            let home = &shell.settings.take_action.codex_home;
-            let archived =
-                codex::archive(Path::new(&prepared.task.cwd), &prepared.thread, home.as_deref()).await;
-            archived.map_err(|problem| Problem::codex(problem, home))
+    /// Whether an earlier attempt may have left a request in the chat.
+    pub fn begun(&self) -> bool {
+        self.chat.started() || self.asked.get()
+    }
+
+    /// Wait until something else uses the chat.
+    pub async fn taken(&self) {
+        match &self.target {
+            Some(target) => self.remote_taken(target).await,
+            None => self.chat.taken().await,
         }
+    }
+
+    /// Nobody will open the chat, so do not leave it in Codex.
+    pub fn withdraw(self: Rc<Self>) {
+        if self.staging.get() || !self.begun() {
+            return;
+        }
+        glib::spawn_future_local(async move {
+            let withdrawn = match &self.target {
+                Some(target) => self.remote_withdraw(target).await,
+                None => {
+                    let home = &self.options().codex_home;
+                    self.chat.withdraw().await.map_err(|problem| Problem::codex(problem, home))
+                }
+            };
+            if let Err(problem) = withdrawn
+                && problem != Problem::Taken
+            {
+                tracing::warn!(%problem, "cannot delete an unstarted chat");
+            }
+        });
     }
 }
 

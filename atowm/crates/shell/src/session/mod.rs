@@ -8,7 +8,7 @@ mod remote;
 mod requests;
 
 use crate::{
-    action::{self, Prepared},
+    action::Prepared,
     app::Msg,
     branch::Branches,
     control::{Control, Scopes},
@@ -502,24 +502,15 @@ impl Session {
     }
 
     /// Open a Codex chat in a workspace of its own, while the user stays in this one.
-    pub fn start_action(&mut self, prepared: Prepared) {
+    pub fn start_action(&mut self, prepared: Prepared) -> Result<()> {
         let task = &prepared.task;
         // A server's terminal cannot save its own command before the connection stands.
         let entry = task.remote().map(|_| Launch::from_task(task));
-        if let Err(error) = self.catalogue.add_from(task.clone(), prepared.project.clone(), entry) {
-            self.shell.report(tr!("Cannot create a workspace"), &error);
-            let shell = self.shell.clone();
-            glib::spawn_future_local(async move {
-                if let Err(problem) = action::discard(&shell, &prepared).await {
-                    let title = tr!("An unstarted chat stays in Codex");
-                    shell.send(Msg::Problem(title, problem.to_string()));
-                }
-            });
-            return;
-        }
+        self.catalogue.add_from(task.clone(), prepared.project, entry)?;
         let action = task.remote().is_none();
         self.launch(launch::Job { action, ..launch::Job::new(&task.id, prepared.command) });
         self.publish();
+        Ok(())
     }
 
     pub fn restore(&mut self, launch: &Launch) {

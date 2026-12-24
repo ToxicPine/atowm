@@ -9,7 +9,6 @@ use crate::{
 use atowm_core::target::Target;
 use atowm_i18n::tr;
 use atowm_services::{codex::Skill, remote};
-use gtk::glib;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::{
@@ -21,6 +20,8 @@ use std::{
 const LOOK: Duration = Duration::from_secs(40);
 /// It can include a fetch and a large checkout.
 const PREPARE: Duration = Duration::from_secs(150);
+/// The server's helper gives up a little earlier, so that it never stays behind.
+const WATCH: Duration = Duration::from_secs(330);
 
 fn odd() -> Problem {
     Problem::Other(tr!("The server sent no usable answer."))
@@ -81,14 +82,10 @@ async fn question(shell: &Shell, target: &Target, message: Value) -> Result<Valu
     let error = || reply["error"].as_str().map(String::from);
     match reply["status"].as_str() {
         Some("ok") => Ok(reply),
+        Some("taken") => Err(Problem::Taken),
         Some("draft") => Err(error().map_or_else(odd, Problem::Draft)),
         _ => Err(error().map_or_else(odd, Problem::Other)),
     }
-}
-
-pub(super) async fn archive(shell: &Shell, target: &Target, thread: &str) -> Result<(), Problem> {
-    let message = json!({ "op": "archive", "path": target.path, "session": thread });
-    question(shell, target, message).await.map(drop)
 }
 
 impl Host {
@@ -149,7 +146,9 @@ impl Host {
         };
         self.pending.replace(Some(Pending { key: key.clone(), request: request.clone() }));
         let mut message = request;
-        (message["op"], message["key"]) = ("prepare".into(), key.into());
+        (message["op"], message["key"], message["chat"]) =
+            ("prepare".into(), key.into(), self.chat.key.as_str().into());
+        self.asked.set(true);
         // The same key gives the same answer, so another Start cannot send the request twice.
         let again = |reason: &str| {
             Problem::Other(tr!("{reason} Start again to ask for the result.", reason = sentence(reason)))
@@ -159,11 +158,7 @@ impl Host {
         let error = reply["error"].as_str();
         match reply["status"].as_str() {
             Some("ok") => {
-                let staged = Staged {
-                    folder: folder(&reply["cwd"])?,
-                    thread: read(&reply["session"])?,
-                    skills: read(&reply["skills"])?,
-                };
+                let staged = Staged { folder: folder(&reply["cwd"])?, thread: read(&reply["session"])? };
                 let tree = tree(&reply["tree"])?;
                 // Until the whole reply makes sense, another Start must ask about the same request.
                 self.pending.take();
@@ -172,10 +167,13 @@ impl Host {
                 }
                 Ok(staged)
             }
-            Some("error") => {
+            Some(status @ ("error" | "taken")) => {
                 self.pending.take();
                 if let Some(tree) = tree(&reply["tree"])? {
                     self.keep(plan, tree);
+                }
+                if status == "taken" {
+                    return Err(Problem::Taken);
                 }
                 Err(error.map_or_else(odd, |error| Problem::Other(error.into())))
             }
@@ -184,14 +182,21 @@ impl Host {
         }
     }
 
-    pub(super) fn forget(&self, target: Target, key: String) {
-        let shell = self.shell.clone();
-        glib::spawn_future_local(async move {
-            let message = json!({ "op": "abandon", "key": key });
-            if let Err(error) = question(&shell, &target, message).await {
-                tracing::warn!(%error, "cannot abandon a request");
+    pub(super) async fn remote_taken(&self, target: &Target) {
+        let message = json!({ "op": "watch", "chat": self.chat.key });
+        loop {
+            match ask(&self.shell, target, &message, WATCH).await {
+                Ok(reply) if reply["status"] == "taken" => return,
+                Ok(reply) if reply["status"] == "ok" => {}
+                // The next request looks again.
+                _ => std::future::pending().await,
             }
-        });
+        }
+    }
+
+    pub(super) async fn remote_withdraw(&self, target: &Target) -> Result<(), Problem> {
+        let message = json!({ "op": "withdraw", "chat": self.chat.key });
+        question(&self.shell, target, message).await.map(drop)
     }
 }
 

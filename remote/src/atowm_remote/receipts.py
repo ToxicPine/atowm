@@ -33,7 +33,7 @@ def database() -> Iterator[sqlite3.Connection]:
 
 
 def identity(session: str, op: str, key: str) -> tuple[str, str, str]:
-    if op not in ("start", "close", "prepare") or not re.fullmatch("[a-f0-9]{32}", key):
+    if op not in ("start", "close", "prepare", "chat") or not re.fullmatch("[a-f0-9]{32}", key):
         raise ValueError("Invalid request ID")
     return session, op, key
 

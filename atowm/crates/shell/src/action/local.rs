@@ -195,9 +195,8 @@ impl Host {
         names.sort();
         names.dedup();
         let home = &self.options().codex_home;
-        let staged = codex::stage(&folder, &plan.prompt, &names, &picked, home.as_deref()).await;
-        match staged {
-            Ok((thread, skills)) => Ok(Staged { folder, thread, skills }),
+        match self.chat.submit(&folder, &plan.prompt, &names, &picked).await {
+            Ok(thread) => Ok(Staged { folder, thread }),
             Err(problem) => Err(remember(Problem::codex(problem, home), tree.as_ref())),
         }
     }
@@ -211,7 +210,7 @@ fn remember(problem: Problem, tree: Option<&Tree>) -> Problem {
         Problem::SignedOut { home, rejected, started, .. } => {
             Problem::SignedOut { home, rejected, started, saved: Some(text) }
         }
-        Problem::Draft(reason) => Problem::Draft(reason),
+        Problem::Draft(_) | Problem::Taken => problem,
         Problem::Other(reason) => Problem::Other(format!("{} {text}", super::sentence(&reason))),
     }
 }

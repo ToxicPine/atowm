@@ -91,6 +91,10 @@ msgstr "Der Worktree liegt in {folder}."
 msgid "The folder has changed. Check it, then start again."
 msgstr "Der Ordner hat sich geändert. Prüfen Sie ihn und starten Sie erneut."
 
+#: crates/shell/src/action/mod.rs
+msgid "Open Take Action again to use a new one."
+msgstr "Öffnen Sie „Aufgabe starten“ erneut, um einen neuen zu verwenden."
+
 #: crates/shell/src/action/mod.rs crates/shell/src/session/requests.rs
 msgid "Codex needs a new sign-in."
 msgstr "Codex benötigt eine neue Anmeldung."
@@ -120,6 +124,10 @@ msgstr "Codex hat keine brauchbare Antwort gegeben. Versuchen Sie es erneut."
 msgid "Codex asked something. Run it in a terminal to answer."
 msgstr ""
 "Codex hat eine Frage. Starten Sie es in einem Terminal, um zu antworten."
+
+#: crates/shell/src/action/mod.rs
+msgid "Another app is using this chat."
+msgstr "Eine andere App verwendet diesen Chat."
 
 #: crates/shell/src/action/mod.rs
 #, rust-format
@@ -382,10 +390,6 @@ msgstr "Der Arbeitsbereich kann nicht geöffnet werden"
 #, rust-format
 msgid "There is no preset named {name}."
 msgstr "Es gibt keine Vorlage namens {name}."
-
-#: crates/shell/src/session/mod.rs
-msgid "An unstarted chat stays in Codex"
-msgstr "Ein nicht begonnener Chat bleibt in Codex"
 
 #: crates/shell/src/session/mod.rs
 msgid "Cannot restore the workspace"
@@ -939,6 +943,10 @@ msgstr "Codex würde woanders laufen"
 #: crates/shell/src/ui/dialogs/composer.rs
 msgid "Cannot start Codex"
 msgstr "Codex kann nicht gestartet werden"
+
+#: crates/shell/src/ui/dialogs/composer.rs
+msgid "Another app is using this chat"
+msgstr "Eine andere App verwendet diesen Chat"
 
 #: crates/shell/src/ui/dialogs/composer.rs
 msgid "Saved worktree"

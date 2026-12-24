@@ -78,9 +78,11 @@ For a new worktree, name a local branch or a known remote branch such as `origin
 
 Check **Target**, then press **Enter** or click **Start**. If it shows no destination, pressing **Start** explains why. If a pending check changes the destination, review the new details and press **Enter** again to confirm. No checkout is created during preview. The form stays in place with its controls disabled while the workspace is created.
 
-If staging fails after Codex returns a chat ID or atowm can’t save the workspace, atowm asks Codex to archive the unstarted chat. The dialog stays open. If a worktree was created, **Target** shows its saved path. Press **Enter** to retry in that checkout without another fetch. If the display disconnects during creation, atowm finishes the accepted request or reports the error.
+Each dialog uses one Codex chat, which it creates on the first **Start**. The request waits in that chat until the workspace’s terminal opens it. If anything fails before then, the dialog stays open. The next **Start** takes the unanswered request back and leaves the new one in the same chat. If a worktree was created, **Target** shows its saved path and the retry uses that checkout without another fetch. Closing the dialog deletes a chat that never started. If the display disconnects during creation, atowm finishes the accepted request or reports the error.
 
-The new workspace appears in the sidebar while you stay where you are. Codex stages the request and opens its terminal UI. You may see “Start the staged request.” in the terminal. The model receives your original request once. If Codex asks you to trust a checkout or sign in, open that workspace to answer. History resumes the conversation without resubmitting the request.
+Atowm never changes a chat that holds anything but its own unanswered request. If another Codex client opens or writes to it, the form locks and a notification says so. You can still copy the draft. Open Take Action again to use a new chat.
+
+The new workspace appears in the sidebar while you stay where you are, and Codex starts the request in its terminal UI. If Codex asks you to trust a checkout or sign in, open that workspace to answer. History resumes the conversation without resubmitting the request.
 
 ### Codex and autocomplete settings
 

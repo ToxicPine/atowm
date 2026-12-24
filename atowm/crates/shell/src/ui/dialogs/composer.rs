@@ -23,6 +23,7 @@ use atowm_services::{
     codex::{Access, Codex, Skill},
 };
 use atowm_theme::Icon;
+use futures_channel::oneshot;
 use gtk::{gdk, glib, pango};
 use std::{
     cell::{Cell, RefCell},
@@ -83,6 +84,10 @@ struct Composer {
     /// The preview has begun, so another request would only repeat it.
     looking: Cell<bool>,
     busy: Cell<bool>,
+    /// Something else uses the chat, so nothing here can continue it.
+    taken: Cell<bool>,
+    /// Notices that, once an attempt has failed.
+    guard: RefCell<Option<Work>>,
     opening: RefCell<Option<Work>>,
     preview: RefCell<Option<Work>>,
     listing: RefCell<Option<(PathBuf, Work)>>,
@@ -148,6 +153,8 @@ pub fn dialog(shell: &Shell, task: &Task, projects: &[String]) -> adw::Dialog {
         requested: Cell::default(),
         looking: Cell::default(),
         busy: Cell::default(),
+        taken: Cell::default(),
+        guard: RefCell::default(),
         opening: RefCell::default(),
         preview: RefCell::default(),
         listing: RefCell::default(),
@@ -180,7 +187,10 @@ pub fn dialog(shell: &Shell, task: &Task, projects: &[String]) -> adw::Dialog {
     let owner = RefCell::new(Some((Rc::clone(&composer), watch)));
     dialog.connect_closed(move |_| {
         if let Some((composer, _)) = owner.take() {
-            composer.host.borrow().abandon();
+            composer.guard.take();
+            if !composer.busy.get() {
+                composer.leave();
+            }
         }
     });
     composer.list_targets(task.remote().map_or(0, |_| 1));
@@ -242,10 +252,7 @@ impl Composer {
 
         // The widgets hold the composer weakly. The dialog holds it for as long as it is open.
         let buffer = self.editor.buffer();
-        buffer.connect_changed(self.run(|this| {
-            this.host.borrow().abandon();
-            this.changed();
-        }));
+        buffer.connect_changed(self.run(Self::changed));
         buffer.connect_cursor_position_notify(self.run(Self::suggest));
         self.start.connect_clicked(self.run(Self::submit));
         self.target.connect_selected_notify(self.run(Self::select_target));
@@ -305,7 +312,7 @@ impl Composer {
     /// Whether a draft can be previewed and started now.
     fn available(&self) -> bool {
         let known = self.host.borrow().target.is_none() || self.home.borrow().is_some();
-        self.ready() && !self.address.is_visible() && known
+        self.ready() && !self.taken.get() && !self.address.is_visible() && known
     }
 
     /// The chosen server did not answer.
@@ -360,7 +367,6 @@ impl Composer {
 
     fn select_target(self: &Rc<Self>) {
         let chosen = self.hosts.borrow().get(self.target.selected() as usize).cloned();
-        self.host.borrow().abandon();
         self.opening.take();
         self.home.take();
         self.skills.take();
@@ -376,6 +382,7 @@ impl Composer {
         };
         self.place.replace(Place { folder: host.start.clone(), detail: String::new() });
         self.host.replace(Rc::clone(&host));
+        self.watch_chat();
         self.changed();
         let this = Rc::downgrade(self);
         self.opening.replace(Some(Work::spawn(async move {
@@ -509,7 +516,7 @@ impl Composer {
 
     fn access_changed(self: &Rc<Self>) {
         self.shell.send(Msg::CodexChanged);
-        if self.busy.get() {
+        if self.busy.get() || self.taken.get() {
             return;
         }
         let saved = self.plan.borrow().as_ref().is_some_and(|plan| self.host.borrow().saved(plan).is_some());
@@ -525,7 +532,7 @@ impl Composer {
     }
 
     fn recheck(self: &Rc<Self>) {
-        if self.busy.get() {
+        if self.busy.get() || self.taken.get() {
             return;
         }
         if !self.ready() {
@@ -547,6 +554,7 @@ impl Composer {
             }
             return;
         };
+        self.guard.take();
         self.busy.set(true);
         self.fields.set_sensitive(false);
         self.show();
@@ -554,37 +562,80 @@ impl Composer {
         let (this, host, picked) =
             (Rc::clone(self), Rc::clone(&self.host.borrow()), self.picked.borrow().clone());
         glib::spawn_future_local(async move {
-            let result = host.prepare(&plan, &picked).await;
+            let result = match host.prepare(&plan, &picked).await {
+                Ok(prepared) => this.open(prepared).await,
+                Err(problem) => Err(problem),
+            };
             this.busy.set(false);
             this.fields.set_sensitive(true);
-            this.finished(&host, result);
+            this.finished(host, result);
         });
     }
 
-    fn finished(self: &Rc<Self>, host: &Host, result: Result<Prepared, Problem>) {
+    /// Open the workspace. Until it exists, the request can still be taken back.
+    async fn open(&self, prepared: Prepared) -> Result<(), Problem> {
+        let (reply, opened) = oneshot::channel();
+        self.shell.send(Msg::Action(Box::new(prepared), reply));
+        opened.await.unwrap_or_else(|_| Err(anyhow::anyhow!("The desktop is closing"))).map_err(Problem::from)
+    }
+
+    fn finished(self: &Rc<Self>, host: Rc<Host>, result: Result<(), Problem>) {
         let open = self.dialog.is_mapped();
         match result {
-            Ok(prepared) => {
-                self.shell.send(Msg::Action(Box::new(prepared)));
+            Ok(()) => {
+                // The workspace has the chat now.
+                self.hosts.borrow_mut().retain(|other| !Rc::ptr_eq(other, &host));
                 if open {
                     self.shell.dismiss();
+                } else {
+                    self.leave();
                 }
             }
+            Err(Problem::Taken) if open => self.freeze(),
             Err(problem) if open => {
                 let saved = self.plan.borrow().as_ref().is_some_and(|plan| host.saved(plan).is_some());
                 if !saved && !host.unconfirmed() {
                     // Look again. What was true for the last preview is not any more.
                     self.changed();
                 }
+                self.editor.grab_focus();
                 self.show();
                 self.failed(tr!("Cannot start Codex"), &problem);
-                self.editor.grab_focus();
+                self.watch_chat();
             }
             Err(problem) => {
-                host.abandon();
+                self.leave();
                 self.shell.send(Msg::Problem(tr!("Cannot start Codex"), problem.to_string()));
             }
         }
+    }
+
+    /// The dialog has closed, so nobody will open its unstarted chats.
+    fn leave(&self) {
+        self.hosts.take().into_iter().for_each(Host::withdraw);
+    }
+
+    /// Notice if something else uses the chat before the next attempt.
+    fn watch_chat(self: &Rc<Self>) {
+        let (this, host) = (Rc::downgrade(self), Rc::clone(&self.host.borrow()));
+        let work = host.begun().then(|| {
+            Work::spawn(async move {
+                host.taken().await;
+                if let Some(this) = this.upgrade() {
+                    this.freeze();
+                }
+            })
+        });
+        self.guard.replace(work);
+    }
+
+    /// The draft can still be copied, but not sent.
+    fn freeze(self: &Rc<Self>) {
+        self.taken.set(true);
+        self.target.set_sensitive(false);
+        self.editor.set_editable(false);
+        self.changed();
+        self.report(tr!("Another app is using this chat"), Problem::Taken.to_string());
     }
 
     // What the user sees.
@@ -631,7 +682,10 @@ impl Composer {
             if self.available() {
                 hints.push(("Enter", tr!("Start")));
             }
-            hints.extend([("Shift+Enter", tr!("New line")), ("Esc", tr!("Close"))]);
+            if self.editor.is_editable() {
+                hints.push(("Shift+Enter", tr!("New line")));
+            }
+            hints.push(("Esc", tr!("Close")));
         }
         self.hints.set(hints);
     }

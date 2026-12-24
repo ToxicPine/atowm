@@ -63,10 +63,14 @@ during submission, a notification appears and the form unlocks. Press
 **Start** again with the unchanged draft to reuse the same request ID.
 The host can return the saved chat without creating another checkout.
 
-Editing the draft or changing targets makes the next **Start** a new
-request. When you edit, switch targets or close the form, the desktop
-tries to archive any abandoned chat. A disconnected host may keep an
-unstarted chat or worktree. Only the workspace terminal starts a model turn.
+An edited draft is a new request, but it goes to
+[the same chat](desktop.md#take-action). The host remembers which chat
+belongs to the form, even if its first reply got lost, and takes back an
+unanswered request before it adds the next one. While a failed form is
+open, the host also reports if another Codex client starts using the chat.
+Closing the form deletes a chat that never started. A disconnected host may
+keep an unstarted chat or worktree. Only the workspace terminal starts a
+model turn.
 
 ## If a project won't open
 
@@ -451,7 +455,7 @@ reserving the key and saving the answer can leave an unfinished entry.
 After 30 seconds the helper reports that outcome as unknown. Older helpers
 and expired receipts can also leave the outcome unknown.
 
-Take Action also uses these receipts for staging. Ending the same
+Take Action also uses these receipts for its requests and chats. Ending the same
 uniquely named zmx session twice is safe. A resize sends the latest size
 and a menu refresh reads current state. A controller report could overwrite
 newer progress and a saved command could run a job twice, so the desktop

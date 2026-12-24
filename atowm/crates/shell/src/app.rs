@@ -42,6 +42,7 @@ use atowm_services::{
     session::PowerAction,
 };
 use atowm_theme::{Scheme, Theme};
+use futures_channel::oneshot;
 use gtk::{gdk, gio, glib};
 use relm4::{Component, ComponentController, ComponentParts, ComponentSender, Controller, SimpleComponent};
 use std::collections::HashMap;
@@ -95,8 +96,8 @@ pub enum Msg {
     Confirm(adw::AlertDialog),
     Close(String),
     Create(Box<Task>, Start),
-    /// Take Action saved a chat. Its workspace opens in the background.
-    Action(Box<Prepared>),
+    /// Take Action's chat has its request. The workspace opens in the background.
+    Action(Box<Prepared>, oneshot::Sender<Result<()>>),
     /// Codex's sign-in changed while something waits for it, or it is ready.
     CodexChanged,
     Restore(Box<Launch>),
@@ -301,7 +302,7 @@ impl SimpleComponent for App {
                     self.shell.report(tr!("Cannot create a workspace"), &error);
                 }
             }
-            Msg::Action(prepared) => self.session.start_action(*prepared),
+            Msg::Action(prepared, reply) => drop(reply.send(self.session.start_action(*prepared))),
             Msg::CodexChanged => match self.shell.codex.as_ref().map(|codex| codex.access.get()) {
                 Some(Access::Ready) => {
                     self.shell.notifications.remove(self.codex_notice, Reason::Withdrawn);
