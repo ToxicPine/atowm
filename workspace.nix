@@ -33,8 +33,6 @@ in (callPackage pyproject-nix.build.packages {
     atowm-common = (member prev.atowm-common ./common).overrideAttrs (old: {
       preBuild = (old.preBuild or "") + ''
         cp ${callPackage ./common/palette.nix { }} src/atowm_common/palette.json
-        cp ${builtins.toFile "ui.json" (builtins.toJSON
-          (builtins.fromTOML (builtins.readFile ./common/ui.toml)))} src/atowm_common/ui.json
       '';
     });
     atowm-remote = member prev.atowm-remote ./remote;

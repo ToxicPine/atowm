@@ -214,6 +214,10 @@ impl Session {
             ("ATOWM_CWD", task.cwd.clone()),
         ];
         environment.extend(task.remote().iter().flat_map(|target| target.environment()));
+        if launch.viewer.is_some() {
+            let style = self.control.viewer_style().to_string_lossy().into_owned();
+            environment.push(("ATOWM_VIEWER_STYLE", style));
+        }
         environment.extend(channel.iter().map(|channel| ("WAYLAND_DISPLAY", channel.display.clone())));
         let without = if channel.is_some() { &FOREIGN[..] } else { &[] };
         let folder = launch.folder.as_deref().unwrap_or(&task.cwd);

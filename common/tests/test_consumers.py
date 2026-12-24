@@ -16,8 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 class Consumers(unittest.TestCase):
     def test_ui_color_references(self) -> None:
         for pattern, reference in (
-            ("viewer/src/atowm_viewer/*.css", r"@([a-zA-Z_]\w*)"),
-            ("common/src/atowm_common/*.css", r"@([a-zA-Z_]\w*)"),
+            ("atowm/themes/prophecy/viewer.css", r"@([a-zA-Z_]\w*)"),
             ("greeter/ui/*.qml", r"Theme\.colors\.(\w+)"),
         ):
             paths = list(ROOT.glob(pattern))

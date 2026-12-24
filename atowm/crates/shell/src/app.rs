@@ -168,7 +168,6 @@ impl SimpleComponent for App {
 
         let session = Session::start(shell.clone(), init.hyprland.clone(), init.catalogue, init.control);
         let style = adw::StyleManager::for_display(&display);
-        session.style(shell.theme.compositor(&display));
         for property in ["dark", "accent-color"] {
             let input = input.clone();
             style.connect_notify_local(Some(property), move |_, _| {
@@ -254,6 +253,7 @@ impl SimpleComponent for App {
         if let Some(problem) = init.problem {
             input.emit(Msg::Problem(tr!("Using the default theme"), problem));
         }
+        model.style();
         ComponentParts { model, widgets: () }
     }
 
@@ -360,10 +360,11 @@ impl App {
         }
     }
 
-    /// Hyprland draws the borders and titles, so it needs the colours too.
+    /// Hyprland and the remote windows' viewer need the colours too.
     fn style(&self) {
-        let display = gdk::Display::default().expect("GTK has started");
-        self.session.style(self.shell.theme.compositor(&display));
+        let widget = self.sidebar.widget();
+        let theme = &self.shell.theme;
+        self.session.style(theme.compositor(&WidgetExt::display(widget)), &theme.viewer(widget));
     }
 
     fn compositor(&mut self, event: Event) {

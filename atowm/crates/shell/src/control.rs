@@ -109,6 +109,11 @@ impl Control {
         &self.directory
     }
 
+    /// The stylesheet for viewers of remote windows.
+    pub fn viewer_style(&self) -> PathBuf {
+        self.directory.join("viewer.css")
+    }
+
     pub fn socket(&self) -> String {
         self.directory.join("control").to_string_lossy().into_owned()
     }

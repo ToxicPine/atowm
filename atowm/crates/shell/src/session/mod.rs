@@ -618,9 +618,13 @@ impl Session {
         self.commands.run(tr!("Cannot log out"), vec![Dispatch::Exit]);
     }
 
-    /// Style the window frames to match the theme.
-    pub fn style(&self, code: String) {
-        self.run_layout(code);
+    /// Style the window frames and the remote windows' viewer to match the theme.
+    pub fn style(&self, frames: String, viewer: &str) {
+        self.run_layout(frames);
+        // Open viewers read it again. Replacing it as a whole never shows them a part of it.
+        if let Err(error) = glib::file_set_contents(self.control.viewer_style(), viewer.as_bytes()) {
+            tracing::warn!(%error, "cannot style remote windows");
+        }
     }
 
     fn run_layout(&self, code: String) {

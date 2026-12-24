@@ -92,6 +92,8 @@ active-border = "accent" # or a palette role, or { light = "#…", dark = "#…"
 | `[windows]` | [Gaps, borders, corners, background, tabs and titles](crates/theme/src/windows.rs), which Hyprland draws |
 | `backdrop` | `true` adds a surface with the CSS class `backdrop` behind the windows |
 
+Remote windows open in a [viewer](../viewer) that runs on GTK 3. The session writes it a stylesheet with libadwaita’s current colours, the palette’s roles as named colours and the theme’s `viewer.css`, if there is one. Its [messages](../viewer/src/atowm_viewer/status.css), such as **Reconnecting**, then match the desktop and change with it.
+
 A theme has no code. The style classes to write rules for are in `base.css`, and the [sidebar](crates/shell/src/ui/desktop/sidebar.rs) and [bar](crates/shell/src/ui/desktop/bar/mod.rs) list how theirs nest. Run the session with `GTK_DEBUG=interactive` to look at them live.
 
 [Prophecy](themes/prophecy) uses every part. What CSS can’t draw is an SVG in its [`art`](themes/prophecy/art) folder, with palette roles such as `$enamelLight` for colours. The Nix package renders each one at 1× and 2× and adds the [shared palette](../common/palette.nix).

@@ -1,0 +1,80 @@
+/* The remote window viewer. It runs on GTK 3, where palette roles are named colours. */
+#viewer {
+  background: @canvas;
+  font: 13px "DejaVu Sans", sans-serif;
+}
+#viewer #veil { background: alpha(@scrim, .58); }
+#viewer #veil.empty { background: @canvas; }
+
+/* The notification face, with a ribbed rail that can grow with wrapped text. */
+#viewer #message {
+  border-radius: 0;
+  padding: 0;
+  border: 1px solid @shadow;
+  background:
+    repeating-linear-gradient(135deg, @enamelRaised, @enamelRaised 2px,
+      @enamel 2px, @enamel 4px, @enamelShade 4px, @enamelShade 5px)
+      left center / 12px 100% no-repeat,
+    repeating-linear-gradient(to bottom, alpha(@scrim, .13), alpha(@scrim, .13) 1px,
+      transparent 1px, transparent 3px),
+    linear-gradient(110deg, @surfaceHigh, @surfaceInset 75%, @surfaceRaised);
+  box-shadow: inset 0 1px @enamelLight, inset 0 -1px @enamelEdge,
+    inset 1px 0 @enamelLight, inset -1px 0 @border, 0 3px 14px alpha(@scrim, .6);
+}
+#viewer #statusRow {
+  margin-left: 12px;
+  border-left: 1px solid @shadow;
+  padding: 10px 14px;
+  box-shadow: inset 1px 0 @enamelEdge;
+}
+#viewer spinner {
+  min-width: 18px;
+  min-height: 18px;
+  color: @info;
+  -gtk-icon-shadow: 0 0 4px alpha(@accentBright, .4);
+}
+#viewer #heading, #viewer #detail {
+  color: @text;
+  text-shadow: 0 1px @shadow;
+}
+#viewer #heading { min-height: 18px; font-size: 14px; font-weight: bold; }
+#viewer #detail { font-size: 12px; }
+#viewer .noticeActions {
+  margin-left: 12px;
+  background:
+    repeating-linear-gradient(to bottom, alpha(@shadow, .16), alpha(@shadow, .16) 1px,
+      transparent 1px, transparent 3px),
+    @glass;
+  box-shadow: inset 3px 0 @info, inset 0 -1px @glassEdge;
+}
+#viewer .noticeChoices { margin: 0 0 0 15px; }
+#viewer .noticeChoices button {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 0;
+  box-shadow: none;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0 11px;
+  outline: none;
+  transition: background-color 90ms ease-out;
+}
+#viewer .noticeChoices button label {
+  color: @glassText;
+  font-size: 12px;
+  font-weight: bold;
+  text-shadow: 0 1px @glassDeep;
+}
+#viewer .noticeChoices button:hover label,
+#viewer .noticeChoices button:focus label,
+#viewer .noticeChoices button:active label { color: @glassHighlight; }
+#viewer .noticeChoices button:hover {
+  background: @glassRaised;
+  border-color: @glassLight;
+}
+#viewer .noticeChoices button:focus {
+  border-color: @focus;
+  background: @glassDeep;
+  box-shadow: 0 0 4px alpha(@accentBright, .32);
+}
+#viewer .noticeChoices button:active { background: @glassDeep; }

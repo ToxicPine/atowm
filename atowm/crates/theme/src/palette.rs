@@ -30,6 +30,11 @@ impl Palette {
         gdk::RGBA::parse(value).ok().with_context(|| format!("“{value}” is not a colour"))
     }
 
+    /// The same for GTK 3, which has named colours instead of variables.
+    pub fn named_colors(&self) -> String {
+        self.ui.iter().map(|(role, value)| format!("@define-color {role} {value};\n")).collect()
+    }
+
     /// Each role becomes a variable of the same name.
     pub fn css(&self) -> String {
         if self.is_empty() {

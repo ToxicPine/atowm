@@ -18,11 +18,13 @@ pub use icons::Icon;
 pub use palette::Palette;
 
 use anyhow::{Context, Result, bail, ensure};
-use gtk::gdk;
+use gtk::{gdk, prelude::*};
 use serde::Deserialize;
 use std::{
     collections::HashMap,
-    env, fs,
+    env,
+    fmt::Write,
+    fs,
     path::{Path, PathBuf},
 };
 use windows::Windows;
@@ -107,6 +109,8 @@ pub struct Theme {
     scheme: Option<Scheme>,
     base: String,
     style: Option<PathBuf>,
+    /// Rules for the remote window viewer, which runs on GTK 3.
+    viewer: Option<PathBuf>,
     icon_directory: Option<PathBuf>,
     icons: HashMap<Icon, String>,
     palette: Palette,
@@ -163,6 +167,7 @@ impl Theme {
             base: format!("{BASE}\n{}\n{}", layout.css(), palette.css()),
             layout,
             style: directory.map(|path| path.join("style.css")).filter(|path| path.is_file()),
+            viewer: directory.map(|path| path.join("viewer.css")).filter(|path| path.is_file()),
             icon_directory: directory.map(|path| path.join("icons")).filter(|path| path.is_dir()),
             icons: manifest.icons,
             palette,
@@ -212,6 +217,29 @@ impl Theme {
     pub fn compositor(&self, display: &gdk::Display) -> String {
         let style = adw::StyleManager::for_display(display);
         self.windows.lua(&self.palette, style.is_dark(), &style.accent_color_rgba())
+    }
+
+    /// A GTK 3 stylesheet for the remote window viewer, with the colours that this widget has now.
+    pub fn viewer(&self, widget: &impl IsA<gtk::Widget>) -> String {
+        // GTK 4 still knows libadwaita's variables as named colours, with their current values.
+        #[allow(deprecated)]
+        let color = |name: &str| widget.style_context().lookup_color(name);
+        let shared = [
+            ("theme_bg_color", "window_bg_color"),
+            ("theme_base_color", "popover_bg_color"),
+            ("theme_fg_color", "popover_fg_color"),
+            ("theme_selected_bg_color", "accent_bg_color"),
+        ];
+        let mut css = String::new();
+        for (name, color) in shared.iter().filter_map(|(name, source)| Some((name, color(source)?))) {
+            writeln!(css, "@define-color {name} {color};").expect("writing to a string cannot fail");
+        }
+        css.push_str(&self.palette.named_colors());
+        if let Some(path) = &self.viewer {
+            let uri = gtk::gio::File::for_path(path).uri();
+            writeln!(css, "@import url(\"{uri}\");").expect("writing to a string cannot fail");
+        }
+        css
     }
 
     /// The stripe of the workspace on the monitor with this position in the session.
