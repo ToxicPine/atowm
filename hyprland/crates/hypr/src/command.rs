@@ -57,19 +57,16 @@ impl Dispatch {
     }
 }
 
-pub struct Lua;
-
-impl Lua {
-    pub(crate) fn sequence(commands: &[Dispatch]) -> String {
-        let mut code = String::from(
-            "local function run(d) local r = hl.dispatch(d) \
-             if r and r.ok == false then error(r.error, 0) end end",
-        );
-        for command in commands {
-            write!(code, " run({})", command.lua()).expect("writing to a string cannot fail");
-        }
-        code
+/// Run every command in order. The first failure ends it.
+pub(crate) fn sequence(commands: &[Dispatch]) -> String {
+    let mut code = String::from(
+        "local function run(d) local r = hl.dispatch(d) \
+         if r and r.ok == false then error(r.error, 0) end end",
+    );
+    for command in commands {
+        write!(code, " run({})", command.lua()).expect("writing to a string cannot fail");
     }
+    code
 }
 
 /// Drop Hyprland's prefixes and stack traces from an error reply.

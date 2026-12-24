@@ -1,9 +1,6 @@
 //! Read-only suggestions. The model sees the draft as data and has no tools.
 
-use super::{
-    Problem,
-    client::{failed, with_server},
-};
+use super::{Problem, client::with_server};
 use atowm_core::settings::Autocomplete;
 use serde_json::{Map, Value, json};
 use std::{path::Path, time::Duration};
@@ -62,7 +59,7 @@ pub async fn complete(
                 "notify": [],
             },
         });
-        let thread = server.call("thread/start", thread).await?["thread"]["id"].take();
+        let thread = id(&server.call("thread/start", thread).await?["thread"])?;
         let draft = json!({ "text": text, "context": question.context }).to_string();
         let turn = json!({
             "threadId": thread,
@@ -70,11 +67,15 @@ pub async fn complete(
             "outputSchema": schema,
             "input": [{ "type": "text", "text": draft }],
         });
-        let turn = server.call("turn/start", turn).await?["turn"]["id"].take();
-        server.answer(thread.as_str().unwrap_or_default(), turn.as_str().unwrap_or_default()).await
+        let turn = id(&server.call("turn/start", turn).await?["turn"])?;
+        server.answer(&thread, &turn).await
     });
-    read(&work.await?, question.fields, settings.min_confidence)
-        .ok_or_else(|| failed("Unexpected suggestion"))
+    read(&work.await?, question.fields, settings.min_confidence).ok_or(Problem::Unexpected)
+}
+
+/// Without one, nothing would ever match and the wait would only end with the time limit.
+fn id(object: &Value) -> Result<String, Problem> {
+    object["id"].as_str().map(String::from).ok_or(Problem::Unexpected)
 }
 
 fn read(answer: &str, wanted: &[(&str, &str)], least: f64) -> Option<Completion> {

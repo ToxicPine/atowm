@@ -2,7 +2,7 @@
 
 use super::{
     PATIENCE, Problem,
-    client::{Server, failed, with_server},
+    client::{Server, with_server},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -37,7 +37,7 @@ pub fn title(prompt: &str) -> String {
 
 async fn list(server: &Server, folder: &Path) -> Result<BTreeMap<String, Skill>, Problem> {
     let found = server.call("skills/list", json!({ "cwds": [folder] })).await?;
-    let groups = found["data"].as_array().ok_or_else(|| failed("Unexpected list of skills"))?;
+    let groups = found["data"].as_array().ok_or(Problem::Unexpected)?;
     let skills = groups.iter().filter_map(|group| group["skills"].as_array()).flatten();
     let skills = skills.filter(|skill| skill["enabled"] == true).filter_map(|skill| {
         let text = |name: &str| skill[name].as_str().filter(|text| !text.is_empty());
@@ -84,7 +84,7 @@ pub async fn stage(
         // The server already runs in the folder. Naming it again could mark it as trusted, and a
         // sandbox set here would stay with the chat.
         let thread = server.call("thread/start", json!({})).await?;
-        let thread = thread["thread"]["id"].as_str().ok_or_else(|| failed("Codex made no chat"))?.to_owned();
+        let thread = thread["thread"]["id"].as_str().ok_or(Problem::Unexpected)?.to_owned();
         *created.borrow_mut() = Some(thread.clone());
         let message = json!({
             "type": "message", "role": "user", "content": [{ "type": "input_text", "text": prompt }],

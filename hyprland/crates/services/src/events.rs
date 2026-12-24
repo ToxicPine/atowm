@@ -43,7 +43,7 @@ const MAX_WAITING: usize = 128;
 /// What a reader hears about.
 pub struct Sources {
     pub battery: State<Reading<Battery>>,
-    pub camera: State<bool>,
+    pub camera: State<Reading<bool>>,
     pub link: State<Reading<Link>>,
     pub notifications: Notifications,
     /// Something records the screen.
@@ -109,7 +109,42 @@ fn arrival(notice: &Notice) -> Value {
     })
 }
 
-type Topic = (&'static str, Box<dyn Fn() -> Value>);
+type Changed = Rc<dyn Fn()>;
+type Watch = dyn Fn(&Changed) -> Vec<Subscription>;
+
+/// Something that has a state.
+struct Topic {
+    name: &'static str,
+    value: Box<dyn Fn() -> Value>,
+    /// Runs the callback for each change of what the value depends on.
+    watch: Box<Watch>,
+}
+
+impl Topic {
+    fn new(
+        name: &'static str,
+        value: impl Fn() -> Value + 'static,
+        watch: impl Fn(&Changed) -> Vec<Subscription> + 'static,
+    ) -> Self {
+        Self { name, value: Box::new(value), watch: Box::new(watch) }
+    }
+
+    /// One that shows a single state.
+    fn of<T: Clone + PartialEq + 'static>(
+        name: &'static str,
+        state: &State<T>,
+        encode: impl Fn(&T) -> Value + 'static,
+    ) -> Self {
+        let source = state.clone();
+        let watched = state.clone();
+        Self::new(name, move || source.with(&encode), move |changed| vec![on(&watched, changed)])
+    }
+}
+
+fn on<T: Clone + PartialEq + 'static>(state: &State<T>, changed: &Changed) -> Subscription {
+    let changed = Rc::clone(changed);
+    state.subscribe(move |_| changed())
+}
 
 struct Reader {
     socket: OwnedFd,
@@ -175,29 +210,30 @@ impl Events {
 }
 
 fn topics(sources: &Sources) -> Vec<Topic> {
-    let (levels, link, sound) = (sources.battery.clone(), sources.link.clone(), sources.sound.clone());
-    let (camera, screen, microphone) =
-        (sources.camera.clone(), sources.screen.clone(), sources.sound.clone());
-    let (quiet, waterfall) = (sources.notifications.quiet.clone(), sources.waterfall.clone());
-    let live = |on: bool| json!({"state": "ready", "value": on});
+    let (camera, screen) = (sources.camera.clone(), sources.screen.clone());
+    let (sound, waterfall) = (sources.sound.clone(), sources.waterfall.clone());
+    let watched = (camera.clone(), screen.clone(), sound.clone(), waterfall.clone());
+    let capture = Topic::new(
+        "capture",
+        move || {
+            let mic = sound.with(|audio| reading(audio, |audio| audio.recording.into()));
+            let camera = camera.with(|live| reading(live, |live| (*live).into()));
+            let screen = screen.get() || waterfall.with(|status| status.phase == Phase::Sharing);
+            json!({"screen": {"state": "ready", "value": screen}, "mic": mic, "camera": camera})
+        },
+        move |changed| {
+            let (camera, screen, sound, waterfall) = &watched;
+            vec![on(camera, changed), on(screen, changed), on(sound, changed), on(waterfall, changed)]
+        },
+    );
     vec![
-        ("quiet", Box::new(move || quiet.get().into())),
-        ("network", Box::new(move || link.with(|it| reading(it, network)))),
-        (
-            "capture",
-            Box::new(move || {
-                let mic = microphone.with(|audio| reading(audio, |audio| audio.recording.into()));
-                let screen = screen.get() || waterfall.with(|status| status.phase == Phase::Sharing);
-                json!({"screen": live(screen), "mic": mic, "camera": live(camera.get())})
-            }),
-        ),
-        (
-            "volume",
-            Box::new(move || {
-                sound.with(|audio| audio.ready().map_or_else(|| reading(audio, |_| Value::Null), volume))
-            }),
-        ),
-        ("battery", Box::new(move || levels.with(|it| reading(it, battery)))),
+        Topic::of("quiet", &sources.notifications.quiet, |quiet| (*quiet).into()),
+        Topic::of("network", &sources.link, |link| reading(link, network)),
+        capture,
+        Topic::of("volume", &sources.sound, |audio| {
+            audio.ready().map_or_else(|| reading(audio, |_| Value::Null), volume)
+        }),
+        Topic::of("battery", &sources.battery, |level| reading(level, battery)),
     ]
 }
 
@@ -249,7 +285,7 @@ impl Shared {
             watch: Some(watch),
             _subscriptions: Vec::new(),
         });
-        let first: BTreeMap<_, _> = self.topics.iter().map(|(name, value)| (*name, value())).collect();
+        let first: BTreeMap<_, _> = self.topics.iter().map(|topic| (topic.name, (topic.value)())).collect();
         let sent = self.send(json!({"time": time, "event": "shell", "state": first}));
         if let Some(reader) = &mut *self.reader.borrow_mut() {
             reader.last = first;
@@ -265,31 +301,18 @@ impl Shared {
     }
 
     fn subscribe(self: &Rc<Self>) -> Vec<Subscription> {
-        fn follow<T: Clone + PartialEq + 'static>(
-            shared: &Rc<Shared>,
-            name: &'static str,
-            state: &State<T>,
-        ) -> Subscription {
-            let weak = Rc::downgrade(shared);
-            state.subscribe(move |_| {
+        let watch = |topic: &Topic| {
+            let (weak, name) = (Rc::downgrade(self), topic.name);
+            let changed: Changed = Rc::new(move || {
                 if let Some(shared) = weak.upgrade() {
                     shared.queue(|reader| {
                         reader.changed.insert(name, now());
                     });
                 }
-            })
-        }
-        let sources = &self.sources;
-        vec![
-            follow(self, "quiet", &sources.notifications.quiet),
-            follow(self, "network", &sources.link),
-            follow(self, "capture", &sources.screen),
-            follow(self, "capture", &sources.camera),
-            follow(self, "capture", &sources.sound),
-            follow(self, "capture", &sources.waterfall),
-            follow(self, "volume", &sources.sound),
-            follow(self, "battery", &sources.battery),
-        ]
+            });
+            (topic.watch)(&changed)
+        };
+        self.topics.iter().flat_map(watch).collect()
     }
 
     fn queue(self: &Rc<Self>, add: impl FnOnce(&mut Reader)) {
@@ -319,7 +342,7 @@ impl Shared {
         ensure!(messages.len() <= MAX_WAITING, "too many messages at once");
         let mut packets: Vec<_> =
             messages.into_iter().map(|(time, value)| (time, "notification", value)).collect();
-        for (name, value) in &self.topics {
+        for Topic { name, value, .. } in &self.topics {
             let Some(time) = changed.get(name) else { continue };
             let value = value();
             let mut slot = self.reader.borrow_mut();

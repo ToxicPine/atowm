@@ -70,7 +70,7 @@ impl Menu {
             },
         );
         *this.signal.borrow_mut() = Some(signal);
-        *this.work.borrow_mut() = Some(Work(glib::spawn_future_local(follow(Rc::downgrade(&this), changes))));
+        this.work.replace(Some(Work::spawn(follow(Rc::downgrade(&this), changes))));
         this
     }
 

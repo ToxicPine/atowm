@@ -108,10 +108,10 @@ impl Default for Notifications {
 pub struct Clipboard {
     pub enable: bool,
     pub images: bool,
-    /// Entries, including pinned ones.
+    /// Entries to keep.
     pub limit: usize,
     pub max_bytes: usize,
-    /// How long to keep entries that are not pinned.
+    /// How long to keep an entry.
     pub minutes: u64,
 }
 

@@ -4,8 +4,8 @@
 //! the server share it, so they need no login of their own.
 
 use crate::{
-    State, Work,
-    remote::{self, Problem, RemoteApp},
+    State, Work, process,
+    remote::{self, Kind, Problem, RemoteApp},
 };
 use anyhow::{Context, Result};
 use atowm_core::target::Target;
@@ -82,6 +82,8 @@ pub struct Connection {
     /// Someone installed an application while the list was on its way.
     again: Cell<bool>,
     work: RefCell<Option<Work>>,
+    /// Calls the server unreachable unless it answers in time.
+    alarm: RefCell<Option<Work>>,
 }
 
 impl Connection {
@@ -98,10 +100,23 @@ impl Connection {
             busy: Cell::default(),
             again: Cell::default(),
             work: RefCell::default(),
+            alarm: RefCell::default(),
         });
-        let work = glib::spawn_future_local(follow(Rc::downgrade(&this)));
-        *this.work.borrow_mut() = Some(Work(work));
+        this.set_alarm();
+        this.work.replace(Some(Work::spawn(follow(Rc::downgrade(&this)))));
         this
+    }
+
+    fn set_alarm(self: &Rc<Self>) {
+        let this = Rc::downgrade(self);
+        self.alarm.replace(Some(Work::spawn(async move {
+            glib::timeout_future(UNREACHABLE).await;
+            if let Some(this) = this.upgrade()
+                && this.link.get() == Link::Connecting
+            {
+                this.link.set(Link::Unreachable);
+            }
+        })));
     }
 
     /// The socket of the shared connection, while there is one.
@@ -116,14 +131,16 @@ impl Connection {
         self.read_menu();
     }
 
-    fn disconnected(&self, reason: &str) {
+    fn disconnected(self: &Rc<Self>, problem: Problem) {
         self.reading.take();
         self.busy.set(false);
         self.again.set(false);
         if self.control.take().is_some() {
+            // Later failures belong to the same outage.
             self.link.set(Link::Connecting);
+            self.set_alarm();
         }
-        self.menu.set(Menu::Failed(Problem { kind: remote::Kind::Connection, detail: reason.into() }));
+        self.menu.set(Menu::Failed(problem));
     }
 
     /// Read the list again. Requests during a read cause one more read, not one each.
@@ -141,7 +158,7 @@ impl Connection {
         let Some(control) = self.control() else { return };
         self.busy.set(true);
         let this = Rc::downgrade(self);
-        let work = glib::spawn_future_local(async move {
+        let work = Work::spawn(async move {
             loop {
                 let Some(connection) = this.upgrade() else { return };
                 connection.load(&control).await;
@@ -150,7 +167,7 @@ impl Connection {
                 }
             }
         });
-        *self.reading.borrow_mut() = Some(Work(work));
+        self.reading.replace(Some(work));
     }
 
     async fn load(&self, control: &str) {
@@ -282,12 +299,12 @@ async fn appears(path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Connect, and keep the connection until it fails. Returns what SSH said and whether it worked.
+/// Connect, and keep the connection until it fails. Returns whether it worked, and what ended it.
 async fn connect(
     connection: &Weak<Connection>,
     target: &Target,
     pending: &mut Pending,
-) -> Result<(bool, String)> {
+) -> Result<(bool, Problem)> {
     let folder = Folder(
         glib::mkdtemp(glib::tmp_dir().join("atowm-ssh-XXXXXX")).context("Cannot make a folder for SSH")?,
     );
@@ -295,15 +312,13 @@ async fn connect(
     let path = control.to_string_lossy().into_owned();
     let options = ["-M", "-N", "-oControlPersist=no", "-oForkAfterAuthentication=no"];
     let flags = gio::SubprocessFlags::STDOUT_SILENCE | gio::SubprocessFlags::STDERR_PIPE;
-    let child = remote::spawn(&target.ssh(&options, Some(&path), None), flags)?;
+    let command = target.ssh(&options, Some(&path), None);
+    let child = process::spawn(&process::launcher(flags), &command)?;
     let errors = child.0.stderr_pipe().context("no error output")?;
     let ended = async {
-        let first = errors.read_bytes_future(512, glib::Priority::DEFAULT).await;
-        let said = first.map(|bytes| String::from_utf8_lossy(&bytes).trim().to_owned()).unwrap_or_default();
-        // Keep reading, or a talkative client would block.
-        while errors.read_bytes_future(4096, glib::Priority::DEFAULT).await.is_ok_and(|it| !it.is_empty()) {}
+        let said = process::last_words(&errors).await;
         let _ = child.0.wait_future().await;
-        said
+        Problem { kind: Kind::Connection, detail: said }
     }
     .fuse();
     pin_mut!(ended);
@@ -311,9 +326,11 @@ async fn connect(
         let login = glib::future_with_timeout(LOGIN, appears(&control));
         pin_mut!(login);
         match futures_util::future::select(&mut ended, login).await {
-            Either::Left((said, _)) => return Ok((false, said)),
+            Either::Left((problem, _)) => return Ok((false, problem)),
             Either::Right((Ok(result), _)) => result?,
-            Either::Right((Err(_), _)) => return Ok((false, String::new())),
+            Either::Right((Err(_), _)) => {
+                return Ok((false, Problem { kind: Kind::TimedOut, detail: String::new() }));
+            }
         }
     }
     if let Some(connection) = connection.upgrade() {
@@ -322,7 +339,7 @@ async fn connect(
     let deliver = pending.follow(target, &path);
     pin_mut!(deliver);
     match futures_util::future::select(ended, deliver).await {
-        Either::Left((said, _)) => Ok((true, said)),
+        Either::Left((problem, _)) => Ok((true, problem)),
         Either::Right(_) => unreachable!("it never returns"),
     }
 }
@@ -331,37 +348,20 @@ async fn follow(connection: Weak<Connection>) {
     let Some(target) = connection.upgrade().map(|connection| connection.target.clone()) else { return };
     let mut pending = Pending::new(&target);
     let mut delay = Duration::from_secs(1);
-    let mut alarm = Some(alarm(&connection));
     loop {
-        let (worked, said) = match connect(&connection, &target, &mut pending).await {
-            Ok(result) => result,
-            Err(error) => (false, format!("{error:#}")),
-        };
+        let result = connect(&connection, &target, &mut pending).await;
+        let (worked, problem) = result.unwrap_or_else(|error| {
+            (false, Problem { kind: Kind::Connection, detail: format!("{error:#}") })
+        });
         let Some(current) = connection.upgrade() else { return };
-        current.disconnected(&said);
+        current.disconnected(problem);
         drop(current);
         if worked {
-            // Later failures belong to the same outage.
             delay = Duration::from_secs(1);
-            alarm = Some(self::alarm(&connection));
         }
         glib::timeout_future(delay).await;
         delay = SLOWEST_RETRY.min(delay * 2);
-        let _ = &alarm;
     }
-}
-
-/// Report the server as unreachable unless it answers in time.
-fn alarm(connection: &Weak<Connection>) -> Work {
-    let connection = connection.clone();
-    Work(glib::spawn_future_local(async move {
-        glib::timeout_future(UNREACHABLE).await;
-        if let Some(connection) = connection.upgrade()
-            && connection.link.get() == Link::Connecting
-        {
-            connection.link.set(Link::Unreachable);
-        }
-    }))
 }
 
 /// The connections of the whole session.
@@ -415,24 +415,22 @@ impl Connections {
         };
         for target in unused {
             let (this, server) = (Rc::downgrade(self), target.clone());
-            let work = glib::spawn_future_local(async move {
+            let work = Work::spawn(async move {
                 glib::timeout_future(IDLE).await;
                 if let Some(this) = this.upgrade() {
                     this.open.borrow_mut().remove(&server);
                     this.idle.borrow_mut().remove(&server);
                 }
             });
-            self.idle.borrow_mut().insert(target, Work(work));
+            self.idle.borrow_mut().insert(target, work);
         }
     }
 }
 
 async fn user(target: &Target) -> String {
-    let flags = gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE;
-    let found = async {
-        let child = remote::spawn(&target.ssh(&["-G"], None, None), flags).ok()?;
-        let (output, _) = child.0.communicate_utf8_future(None).await.ok()?;
-        output?.lines().find_map(|line| line.strip_prefix("user ")).map(String::from)
-    };
-    found.await.unwrap_or_else(|| glib::user_name().to_string_lossy().into_owned())
+    let output = process::run(&target.ssh(&["-G"], None, None), &[], "", Some(LOGIN)).await;
+    let found = output
+        .ok()
+        .and_then(|output| output.text.lines().find_map(|line| line.strip_prefix("user ")).map(String::from));
+    found.unwrap_or_else(|| glib::user_name().to_string_lossy().into_owned())
 }

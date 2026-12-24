@@ -1,7 +1,10 @@
 //! The brightness of each display. A built-in panel has a backlight in the kernel. Monitors take
 //! DDC/CI requests over their own cable, through `ddcutil`.
 
-use crate::{Reading, State, Work, bus, remote};
+use crate::{
+    Reading, Refusals, State, Work, bus,
+    process::{self, Failure},
+};
 use anyhow::{Context, Result, bail, ensure};
 use futures_util::lock::Mutex;
 use glib::variant::ToVariant;
@@ -12,7 +15,7 @@ use std::{
     io::{Read, Seek},
     os::fd::AsRawFd,
     path::{Path, PathBuf},
-    rc::Rc,
+    rc::{Rc, Weak},
     time::Duration,
 };
 
@@ -60,6 +63,7 @@ impl Drop for Panel {
 #[derive(Clone, Default)]
 pub struct Brightness {
     pub displays: State<Vec<Display>>,
+    pub refusals: Refusals,
     panels: Rc<RefCell<HashMap<String, Rc<Panel>>>>,
     /// Some graphics cards mix up requests to several monitors.
     cable: Rc<Mutex<()>>,
@@ -70,6 +74,12 @@ fn number(file: &mut File) -> Option<u32> {
     file.rewind().ok()?;
     file.read_to_string(&mut text).ok()?;
     text.trim().parse().ok()
+}
+
+/// More than one would be a guess.
+fn only<T>(found: impl IntoIterator<Item = T>) -> Option<T> {
+    let mut found = found.into_iter();
+    found.next().filter(|_| found.next().is_none())
 }
 
 fn folders(root: &Path) -> Vec<PathBuf> {
@@ -106,9 +116,8 @@ impl Kernel {
     }
 
     fn control(&self, wanted: &str) -> Option<Control> {
-        let mut found: Vec<_> = self.connectors().into_iter().filter(|path| output(path) == wanted).collect();
-        // Two cards can have a connector of the same name. Never guess between them.
-        let connector = found.pop().filter(|_| found.is_empty())?;
+        // Two cards can have a connector of the same name.
+        let connector = only(self.connectors().into_iter().filter(|path| output(path) == wanted))?;
         if builtin(wanted) {
             let folder = self.backlight(&connector)?;
             let max = number(&mut File::open(folder.join("max_brightness")).ok()?).filter(|max| *max > 0)?;
@@ -120,7 +129,6 @@ impl Kernel {
 
     /// Drivers register a backlight under its connector, under the graphics card, or on their own.
     fn backlight(&self, connector: &Path) -> Option<PathBuf> {
-        let only = |mut found: Vec<PathBuf>| found.pop().filter(|_| found.is_empty());
         let providers: Vec<(PathBuf, PathBuf)> = folders(&self.backlights)
             .into_iter()
             .filter_map(|path| Some((path.canonicalize().ok()?, path)))
@@ -136,11 +144,7 @@ impl Kernel {
         if !direct.is_empty() {
             return only(direct);
         }
-        // From here on, more than one panel or backlight would be a guess.
-        let panels = self.connectors().into_iter().filter(|path| builtin(output(path))).count();
-        if panels != 1 {
-            return None;
-        }
+        only(self.connectors().into_iter().filter(|path| builtin(output(path))))?;
         let card = connector.file_name()?.to_str()?.split('-').next()?;
         let near =
             self.drm.join(card).join("device").canonicalize().map(|card| under(&card)).unwrap_or_default();
@@ -152,26 +156,27 @@ fn bus_of(connector: &Path) -> Option<String> {
     let adapter = match connector.join("ddc").canonicalize() {
         Ok(adapter) => adapter,
         Err(_) => {
-            let mut found: Vec<_> = folders(connector)
-                .into_iter()
-                .filter(|path| {
-                    path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("i2c-"))
-                })
-                .collect();
-            found.pop().filter(|_| found.is_empty())?
+            let is_bus = |path: &PathBuf| {
+                path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("i2c-"))
+            };
+            only(folders(connector).into_iter().filter(is_bus))?
         }
     };
     let bus = adapter.file_name()?.to_str()?.strip_prefix("i2c-")?;
     bus.bytes().all(|byte| byte.is_ascii_digit()).then(|| bus.to_owned())
 }
 
-/// `VCP 10 C 75 100`: the current value and the highest one.
-fn vcp(text: &str) -> Option<(u32, u32)> {
-    text.lines().find_map(|line| {
+/// `VCP 10 C 75 100`: the current value and the highest one. None if it has no brightness.
+fn vcp(text: &str) -> Result<Option<(u32, u32)>> {
+    if text.lines().any(|line| line == "VCP 10 ERR") {
+        return Ok(None);
+    }
+    let found = text.lines().find_map(|line| {
         let mut words = line.strip_prefix("VCP 10 C ")?.split(' ').map(str::parse);
         let (value, max) = (words.next()?.ok()?, words.next()?.ok()?);
         (max > 0 && value <= max).then_some((value, max))
-    })
+    });
+    found.context("The display gave an unknown answer").map(Some)
 }
 
 impl Brightness {
@@ -215,48 +220,59 @@ impl Brightness {
         self.panels.borrow_mut().insert(output.clone(), Rc::clone(&panel));
         match &panel.control {
             Control::Backlight { folder, max } => {
-                let watched = self.watch(&output, folder, *max);
+                let watched = self.watch(&output, &panel, folder, *max);
                 match watched {
                     Ok(source) => panel.watch.set(Some(source)),
                     Err(error) => self.publish(&output, Reading::Failed(error.to_string())),
                 }
             }
             Control::Ddc { .. } => {
-                let (this, weak) = (self.clone(), Rc::downgrade(&panel));
-                let work = glib::spawn_future_local(async move {
-                    let mut pause = RECHECK;
-                    while let Some(panel) = weak.upgrade() {
-                        if !panel.writing.get() {
-                            let answer = this.ask(&panel, None).await;
-                            pause = if answer.is_ok() { RECHECK } else { (pause * 2).min(GIVE_UP) };
-                            if !panel.writing.get() {
-                                this.publish(&output, this.read(answer));
-                            }
-                        }
-                        drop(panel);
-                        glib::timeout_future(pause).await;
-                    }
-                });
-                *panel.work.borrow_mut() = Some(Work(work));
+                panel.work.replace(Some(self.poll(output, Rc::downgrade(&panel), Duration::ZERO)));
             }
         }
     }
 
+    fn poll(&self, output: String, panel: Weak<Panel>, first: Duration) -> Work {
+        let (this, mut pause) = (self.clone(), first);
+        Work::spawn(async move {
+            loop {
+                if !pause.is_zero() {
+                    glib::timeout_future(pause).await;
+                }
+                pause = pause.max(RECHECK);
+                let Some(panel) = panel.upgrade() else { return };
+                if panel.writing.get() {
+                    continue;
+                }
+                let answer = this.ask(&panel, None).await;
+                pause = if answer.is_ok() { RECHECK } else { (pause * 2).min(GIVE_UP) };
+                if !panel.writing.get() {
+                    this.settle(&output, answer);
+                }
+            }
+        })
+    }
+
     /// The kernel reports every change, whoever made it.
-    fn watch(&self, output: &str, folder: &Path, max: u32) -> Result<glib::SourceId> {
+    fn watch(&self, output: &str, panel: &Rc<Panel>, folder: &Path, max: u32) -> Result<glib::SourceId> {
         let mut file = File::open(folder.join("actual_brightness"))?;
         let (this, output) = (self.clone(), output.to_owned());
-        let publish = move |value: u32| {
-            this.publish(&output, Reading::Ready(f64::from(value) / f64::from(max)));
-        };
-        publish(number(&mut file).context("The backlight reported no level")?);
+        let level = move |value: u32| Reading::Ready(f64::from(value) / f64::from(max));
+        this.publish(&output, level(number(&mut file).context("The backlight reported no level")?));
+        let panel = Rc::downgrade(panel);
         // sysfs signals a changed attribute as priority data.
         let fd = file.as_raw_fd();
         Ok(glib_unix::unix_fd_add_local(fd, glib::IOCondition::PRI, move |_, _| {
             if let Some(value) = number(&mut file) {
-                publish(value);
+                this.publish(&output, level(value));
+                return glib::ControlFlow::Continue;
             }
-            glib::ControlFlow::Continue
+            // Without its device the file stays readable for ever.
+            this.publish(&output, Reading::Unavailable);
+            if let Some(panel) = panel.upgrade() {
+                panel.watch.take();
+            }
+            glib::ControlFlow::Break
         }))
     }
 
@@ -268,14 +284,20 @@ impl Brightness {
         });
     }
 
-    fn read(&self, answer: Result<f64>) -> Reading<f64> {
-        answer.map_or_else(
-            |error| {
-                tracing::debug!(%error, "a monitor did not report its brightness");
-                Reading::Failed(error.to_string())
-            },
-            Reading::Ready,
-        )
+    /// A monitor can miss a request, so an error does not replace the last level.
+    fn settle(&self, output: &str, answer: Result<Reading<f64>>) {
+        match answer {
+            Ok(level) => self.publish(output, level),
+            Err(error) => {
+                tracing::debug!(%error, output, "a monitor did not report its brightness");
+                let known = self.displays.with(|displays| {
+                    displays.iter().any(|it| it.output == output && it.level.ready().is_some())
+                });
+                if !known {
+                    self.publish(output, Reading::Failed(error.to_string()));
+                }
+            }
+        }
     }
 
     /// Keep one write in flight, so a drag sends only its latest position.
@@ -292,53 +314,63 @@ impl Brightness {
                 match &panel.control {
                     Control::Backlight { folder, max } => {
                         if let Err(error) = dim(folder, *max, level).await {
-                            tracing::warn!(%error, "cannot change the brightness");
+                            this.refusals.report(error);
                         }
                     }
                     Control::Ddc { .. } => {
                         let answer = this.ask(&panel, Some(level)).await;
                         let newer = panel.wanted.take();
                         if newer.is_none() {
-                            this.publish(&output, this.read(answer));
+                            if let Err(error) = &answer {
+                                this.refusals.report(error);
+                            }
+                            this.settle(&output, answer);
                         }
                         panel.wanted.set(newer);
                     }
                 }
             }
             panel.writing.set(false);
+            if matches!(panel.control, Control::Ddc { .. }) {
+                // It had stopped asking so often if the monitor was away.
+                panel.work.replace(Some(this.poll(output, Rc::downgrade(&panel), RECHECK)));
+            }
         });
     }
 
     /// Read a monitor's brightness, after setting it if asked to.
-    async fn ask(&self, panel: &Panel, level: Option<f64>) -> Result<f64> {
+    async fn ask(&self, panel: &Panel, level: Option<f64>) -> Result<Reading<f64>> {
         let Control::Ddc { bus, connector, edid } = &panel.control else { bail!("Not a monitor") };
         let _turn = self.cable.lock().await;
         // The bus outlives the monitor. Never dim one that took its place.
         ensure!(fs::read(connector.join("edid")).is_ok_and(|now| now == *edid), "The display has changed");
-        let read = || async {
-            let text = ddcutil(bus, &["getvcp", "10"]).await?;
-            vcp(&text).context("The display gave an unknown answer")
-        };
+        let read = || async { ddcutil(bus, &["getvcp", "10"]).await };
         if let Some(level) = level {
             let max = match panel.range.get() {
-                0 => read().await?.1,
+                0 => match vcp(&read().await?)? {
+                    Some((_, max)) => max,
+                    None => return Ok(Reading::Unavailable),
+                },
                 max => max,
             };
             let value = (level * f64::from(max)).round().max(1.0) as u32;
             ddcutil(bus, &["--noverify", "setvcp", "10", &value.to_string()]).await?;
         }
-        let (value, max) = read().await?;
+        let Some((value, max)) = vcp(&read().await?)? else { return Ok(Reading::Unavailable) };
         panel.range.set(max);
-        Ok(f64::from(value) / f64::from(max))
+        Ok(Reading::Ready(f64::from(value) / f64::from(max)))
     }
 }
 
 async fn ddcutil(bus: &str, words: &[&str]) -> Result<String> {
-    let command = [&["env", "LC_ALL=C", "ddcutil", "--bus", bus, "--terse"], words].concat();
-    let command: Vec<String> = command.into_iter().map(String::from).collect();
-    let (code, output, errors) = remote::run(&command, String::new(), PATIENCE).await?;
-    ensure!(code == 0, "{}", errors.lines().next().unwrap_or("ddcutil failed"));
-    Ok(output)
+    let command = [&["ddcutil", "--bus", bus, "--terse"], words].concat();
+    let output = match process::run(&command, &[("LC_ALL", "C")], "", Some(PATIENCE)).await {
+        Err(Failure::TimedOut) => bail!("The display did not answer"),
+        output => output?,
+    };
+    let unsupported = output.text.contains("VCP 10 ERR");
+    ensure!(output.code == 0 || unsupported, "{}", output.errors.lines().next().unwrap_or("ddcutil failed"));
+    Ok(output.text)
 }
 
 async fn dim(folder: &Path, max: u32, level: f64) -> Result<()> {
@@ -396,7 +428,8 @@ mod tests {
         assert_eq!(kernel.control("DP-1"), None);
         fs::remove_dir_all(root).unwrap();
 
-        assert_eq!(vcp("VCP 10 C 75 100\n"), Some((75, 100)));
-        assert_eq!(vcp("VCP 10 ERR\n"), None);
+        assert_eq!(vcp("VCP 10 C 75 100\n").unwrap(), Some((75, 100)));
+        assert_eq!(vcp("VCP 10 ERR\n").unwrap(), None);
+        assert!(vcp("").is_err());
     }
 }

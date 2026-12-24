@@ -8,14 +8,21 @@ mod event;
 mod state;
 mod tree;
 
-pub use command::{Dispatch, Lua, quote};
+pub use command::{Dispatch, quote};
 pub use event::Event;
 pub use state::{Keyboard, Monitor, Snapshot, Window, Workspace};
 pub use tree::{Node, Rect};
 
 use anyhow::{Context, Result, bail, ensure};
 use gio::prelude::*;
-use std::{env, io::Write, net::Shutdown, os::unix::net::UnixStream, path::PathBuf, time::Duration};
+use std::{
+    env,
+    io::{Read, Write},
+    net::Shutdown,
+    os::unix::net::UnixStream,
+    path::PathBuf,
+    time::Duration,
+};
 
 /// The layout plugin's own reason for not doing something. Nothing changed.
 #[derive(Debug, PartialEq, Eq)]
@@ -51,19 +58,24 @@ impl Hyprland {
         Ok(Self { directory })
     }
 
-    async fn request(&self, text: &str) -> Result<Vec<u8>> {
-        // Hyprland stops everything until a new client has said what it wants. Do that at once, or
-        // GTK could meanwhile wait for Hyprland. A local socket takes a request without blocking.
+    fn ask(&self, text: &str) -> Result<UnixStream> {
         let mut stream = UnixStream::connect(self.directory.join(".socket.sock"))?;
         stream.write_all(text.as_bytes())?;
         stream.shutdown(Shutdown::Write)?;
-        let connection = gio::Socket::from_fd(stream.into())?.connection_factory_create_connection();
+        Ok(stream)
+    }
+
+    /// Hyprland repeats what applications call themselves, and that can be any bytes.
+    async fn request(&self, text: &str) -> Result<String> {
+        // Hyprland stops everything until a new client has said what it wants. Do that at once, or
+        // GTK could meanwhile wait for Hyprland. A local socket takes a request without blocking.
+        let connection = gio::Socket::from_fd(self.ask(text)?.into())?.connection_factory_create_connection();
         let input = connection.input_stream();
         let mut reply = Vec::new();
         loop {
             let chunk = input.read_bytes_future(64 * 1024, glib::Priority::DEFAULT).await?;
             if chunk.is_empty() {
-                return Ok(reply);
+                return Ok(String::from_utf8_lossy(&reply).into_owned());
             }
             reply.extend_from_slice(&chunk);
         }
@@ -80,7 +92,7 @@ impl Hyprland {
         if commands.is_empty() {
             return Ok(());
         }
-        self.eval(&Lua::sequence(commands)).await
+        self.eval(&command::sequence(commands)).await
     }
 
     /// Select an XKB layout on every keyboard, by its position.
@@ -94,7 +106,7 @@ impl Hyprland {
 
     /// Ask atowm's layout plugin. Fails with [`Refused`] if the plugin said no.
     pub async fn layout(&self, words: &str) -> Result<String> {
-        let reply = String::from_utf8(self.request(&format!("atowm {words}")).await?)?;
+        let reply = self.request(&format!("atowm {words}")).await?;
         if let Some(reason) = reply.strip_prefix("error: ") {
             bail!(Refused(reason.trim_end().into()));
         }
@@ -104,8 +116,14 @@ impl Hyprland {
 
     async fn command(&self, text: &str) -> Result<()> {
         let reply = self.request(text).await?;
-        let reply = String::from_utf8_lossy(&reply);
         ensure!(reply.trim() == "ok", "{}", command::explain(&reply));
+        Ok(())
+    }
+
+    /// Show a message without any surface, for a shell that cannot start. This waits for Hyprland.
+    pub fn alarm(&self, text: &str) -> Result<()> {
+        let line = text.replace(['\n', '\0'], " ");
+        self.ask(&format!("notify 3 600000 0 {line}"))?.read_to_end(&mut Vec::new())?;
         Ok(())
     }
 

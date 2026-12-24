@@ -5,7 +5,7 @@ mod wayland;
 
 pub use history::{Clip, Kind};
 
-use crate::{State, Work};
+use crate::{Reading, State, Work};
 use atowm_core::settings::Clipboard as Policy;
 use futures_util::StreamExt;
 use history::History;
@@ -26,66 +26,69 @@ struct Inner {
 
 #[derive(Clone, Default)]
 pub struct Clipboard {
-    pub board: State<Board>,
-    /// Missing while the history is off or the compositor does not support it.
-    inner: Rc<RefCell<Option<Rc<Inner>>>>,
+    /// Unavailable while the history is off.
+    pub board: State<Reading<Board>>,
+    inner: Option<Rc<Inner>>,
 }
 
 impl Clipboard {
     pub fn follow(policy: Policy) -> Self {
-        let this = Self::default();
+        let mut this = Self::default();
         if !policy.enable {
+            this.board.set(Reading::Unavailable);
             return this;
         }
         let (connection, mut copies) = match wayland::connect(policy) {
             Ok(connection) => connection,
             Err(error) => {
-                tracing::error!(error = %format!("{error:#}"), "cannot follow the clipboard");
+                this.board.set(Reading::Failed(format!("{error:#}")));
                 return this;
             }
         };
-        *this.inner.borrow_mut() = Some(Rc::new(Inner {
+        this.inner = Some(Rc::new(Inner {
             history: RefCell::new(History::new(policy)),
             connection,
             expiry: RefCell::default(),
         }));
+        this.board.set(Reading::Ready(Board::default()));
         let owner = this.clone();
         glib::spawn_future_local(async move {
             while let Some(clip) = copies.next().await {
                 owner.change(|history| history.add(clip));
             }
+            // The compositor ended the connection. The thread has logged why.
+            owner.board.set(Reading::Failed(String::new()));
         });
         this
     }
 
-    pub fn works(&self) -> bool {
-        self.inner.borrow().is_some()
-    }
-
     fn change(&self, change: impl FnOnce(&mut History)) {
-        let Some(inner) = self.inner.borrow().clone() else { return };
+        let Some(inner) = self.inner.as_ref().filter(|_| self.board.with(|board| board.ready().is_some()))
+        else {
+            return;
+        };
         let (board, next) = {
             let mut history = inner.history.borrow_mut();
             change(&mut history);
             history.prune(Instant::now());
             (Board { clips: history.clips.clone(), paused: history.paused }, history.next_expiry())
         };
-        self.board.set(board);
+        self.board.set(Reading::Ready(board));
         // Wake only when an entry is due.
         *inner.expiry.borrow_mut() = next.map(|at| self.clone().expire(at));
     }
 
     fn expire(self, at: Instant) -> Work {
-        Work(glib::spawn_future_local(async move {
+        Work::spawn(async move {
             glib::timeout_future(at.saturating_duration_since(Instant::now())).await;
             // The next one takes the place of this one, so let it end first.
             glib::idle_add_local_once(move || self.change(|_| {}));
-        }))
+        })
     }
 
     /// Copy an entry again.
     pub fn restore(&self, clip: &Rc<Clip>) {
-        if let Some(inner) = self.inner.borrow().as_ref() {
+        if let Some(inner) = &self.inner {
             inner.connection.offer(clip.mime, clip.data.clone());
         }
         self.change(|history| history.touch(clip.id));

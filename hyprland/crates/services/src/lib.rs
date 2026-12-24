@@ -15,6 +15,7 @@ pub mod events;
 pub mod network;
 pub mod notifications;
 pub mod power;
+pub mod process;
 pub mod remote;
 pub mod session;
 pub mod ssh;
@@ -22,10 +23,16 @@ mod state;
 pub mod tray;
 pub mod waterfall;
 
-pub use state::{Reading, State, Subscription};
+pub use state::{Reading, Refusals, State, Subscription};
 
 /// Stops its work when dropped.
-pub struct Work(pub glib::JoinHandle<()>);
+pub struct Work(glib::JoinHandle<()>);
+
+impl Work {
+    pub fn spawn(work: impl Future<Output = ()> + 'static) -> Self {
+        Self(glib::spawn_future_local(work))
+    }
+}
 
 impl Drop for Work {
     fn drop(&mut self) {

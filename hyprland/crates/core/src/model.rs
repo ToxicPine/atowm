@@ -2,13 +2,13 @@
 //!
 //! The catalogue uses the Sway desktop's `tasks.json`, so both sessions show the same workspaces.
 
-use crate::{home, short_path, target::Target};
+use crate::{home, random_hex, short_path, target::Target};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fs,
-    io::{Read, Write},
+    io::Write,
     path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -96,12 +96,6 @@ pub struct Task {
     pub run: Run,
 }
 
-fn new_id() -> Result<String> {
-    let mut bytes = [0; 6];
-    fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
-    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
-}
-
 fn clip(text: &str, limit: usize) -> String {
     text.trim().chars().take(limit).collect()
 }
@@ -135,7 +129,7 @@ pub fn terminal_command(project: &str, command: &[String]) -> Vec<String> {
 impl Task {
     pub fn new(title: String, project: String, cwd: String) -> Result<Self> {
         Ok(Self {
-            id: new_id()?,
+            id: random_hex(6)?,
             command: terminal_command(&project, &[]),
             title,
             project,
@@ -499,12 +493,14 @@ impl Catalogue {
 
     pub fn add(&mut self, task: Task) -> Result<()> {
         let project = task.project.clone();
-        self.add_from(task, project)
+        self.add_from(task, project, None)
     }
 
-    /// Add a workspace that is in another checkout than the project to remember.
-    pub fn add_from(&mut self, task: Task, project: String) -> Result<()> {
+    /// Add a workspace that is in another checkout than the project to remember, perhaps together
+    /// with its entry in the history.
+    pub fn add_from(&mut self, task: Task, project: String, entry: Option<Launch>) -> Result<()> {
         self.commit(|now| {
+            now.history.splice(0..0, entry);
             if !project.is_empty() {
                 now.projects.retain(|path| *path != project);
                 now.projects.insert(0, project);
@@ -607,7 +603,7 @@ mod tests {
 
     impl Folder {
         fn new() -> Self {
-            let path = std::env::temp_dir().join(format!("atowm-test-{}", new_id().unwrap()));
+            let path = std::env::temp_dir().join(format!("atowm-test-{}", random_hex(6).unwrap()));
             fs::create_dir(&path).unwrap();
             Self(path)
         }

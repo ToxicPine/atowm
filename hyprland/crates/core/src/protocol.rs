@@ -291,18 +291,27 @@ fn operation(op: &str, fields: &mut Fields) -> Result<Operation> {
             open(fields, side)?
         }
         "capture" => Operation::Capture(fields.window("window")?),
-        _ => Operation::Window(fields.window("window")?, window(op, fields)?),
+        "wm" | "swap" | "place" | "resize" | "key" | "type" | "click" | "drag" | "scroll" => {
+            let id = fields.window("window")?;
+            Operation::Window(id, window(op, id, fields)?)
+        }
+        _ => bail!("Unknown operation"),
     })
 }
 
-fn window(op: &str, fields: &mut Fields) -> Result<WindowCommand> {
+fn window(op: &str, id: u64, fields: &mut Fields) -> Result<WindowCommand> {
+    let other = |fields: &mut Fields, name| {
+        let other = fields.window(name)?;
+        ensure!(other != id, "Expected two different windows");
+        Ok(other)
+    };
     Ok(match op {
         "wm" => action(&required(fields.text("action")?)?)?,
-        "swap" => WindowCommand::Edit(format!("swap {}", fields.window("other")?)),
+        "swap" => WindowCommand::Edit(format!("swap {}", other(fields, "other")?)),
         "place" => {
             let positions = ["left", "right", "above", "below", "tab"];
             let position = fields.one_of("position", &positions).context("Invalid window position")?;
-            WindowCommand::Edit(format!("place {} {}", required(position)?, fields.window("anchor")?))
+            WindowCommand::Edit(format!("place {} {}", required(position)?, other(fields, "anchor")?))
         }
         "resize" => WindowCommand::Edit(format!("resize {}", required(fields.number("percent", 1, 99)?)?)),
         "key" => keys(required(fields.words("command")?)?)?,
@@ -331,31 +340,6 @@ fn window(op: &str, fields: &mut Fields) -> Result<WindowCommand> {
     })
 }
 
-/// Names whose other requirements would otherwise hide that the operation does not exist.
-const WINDOW_OPERATIONS: [&str; 9] =
-    ["wm", "swap", "place", "resize", "key", "type", "click", "drag", "scroll"];
-const OPERATIONS: [&str; 19] = [
-    "lock",
-    "unlock",
-    "status",
-    "windows",
-    "tree",
-    "refresh-apps",
-    "close",
-    "title",
-    "working",
-    "idle",
-    "complete",
-    "stopped",
-    "failed",
-    "ack",
-    "attention",
-    "remember",
-    "codex-sign-in",
-    "tab",
-    "split",
-];
-
 impl Request {
     pub fn parse(line: &[u8]) -> Result<Self> {
         ensure!(line.len() <= MAX_REQUEST_BYTES, "Request too large");
@@ -364,15 +348,9 @@ impl Request {
         };
         let mut fields = Fields(fields);
         let op = fields.text("op")?.unwrap_or_default();
-        let known = OPERATIONS.contains(&op.as_str()) || WINDOW_OPERATIONS.contains(&op.as_str());
-        ensure!(known || op == "capture", "Unknown operation");
         let token = fields.text("token")?.unwrap_or_default();
         let operation = operation(&op, &mut fields)?;
         fields.end(&op)?;
-        if let Operation::Window(window, WindowCommand::Edit(edit)) = &operation {
-            let other = edit.rsplit(' ').next().filter(|_| !edit.starts_with("resize"));
-            ensure!(other != Some(window.to_string().as_str()), "Expected two different windows");
-        }
         Ok(Self { token, operation })
     }
 }

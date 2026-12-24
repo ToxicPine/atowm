@@ -195,6 +195,11 @@ impl Drop for Item {
 }
 
 impl Item {
+    /// Its address on the bus, which no other item has.
+    pub fn key(&self) -> String {
+        format!("{}{}", self.name, self.path)
+    }
+
     pub(super) fn new(bus: &gio::DBusConnection, link: Link, name: String, path: String) -> Rc<Self> {
         let (changed, changes) = mpsc::unbounded();
         let this = Rc::new(Self {
@@ -236,8 +241,7 @@ impl Item {
                 }
             },
         ));
-        let work = glib::spawn_future_local(follow(Rc::downgrade(&this), changes));
-        *this.work.borrow_mut() = Some(Work(work));
+        this.work.replace(Some(Work::spawn(follow(Rc::downgrade(&this), changes))));
         this
     }
 

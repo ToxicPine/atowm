@@ -68,7 +68,9 @@ pub struct Notice {
     pub id: u32,
     pub origin: Origin,
     pub app: String,
-    /// An icon name or a file path.
+    /// The name of its desktop entry, if the sender gave one.
+    pub desktop: String,
+    /// The name of an icon, or the path of a picture.
     pub icon: String,
     pub summary: String,
     pub body: String,
@@ -89,6 +91,7 @@ impl Notice {
             id: 0,
             origin,
             app: String::new(),
+            desktop: String::new(),
             icon: String::new(),
             summary: summary.into(),
             body: body.into(),
@@ -99,6 +102,11 @@ impl Notice {
             time: 0,
             unread: true,
         }
+    }
+
+    /// Whether choosing it leads somewhere.
+    pub fn opens(&self) -> bool {
+        self.default_action().is_some() || matches!(self.origin, Origin::Workspace(_))
     }
 
     pub fn default_action(&self) -> Option<&str> {
@@ -185,7 +193,7 @@ impl Notifications {
 
     fn call(&self, sender: &str, method: &str, arguments: &Variant) -> Result<Option<Variant>> {
         Ok(match method {
-            "GetCapabilities" => Some((vec!["actions", "body", "icon-static", "persistence"],).to_variant()),
+            "GetCapabilities" => Some((vec!["actions", "body", "persistence"],).to_variant()),
             "GetServerInformation" => Some(("atowm", "atowm", env!("CARGO_PKG_VERSION"), "1.2").to_variant()),
             "Notify" => {
                 let notice = parse(sender, arguments)?;
@@ -316,7 +324,6 @@ fn parse(sender: &str, arguments: &Variant) -> Result<Notice> {
     let (app, replaces, icon, summary, body, actions, hints, timeout) =
         arguments.get::<Notify>().ok_or_else(|| anyhow::anyhow!("Invalid notification"))?;
     let text = |name: &str| hints.get(name).and_then(|value| value.get::<String>());
-    let image = text("image-path").or_else(|| text("image_path"));
     let urgency = match hints.get("urgency").and_then(|value| value.get::<u8>()) {
         Some(0) => Urgency::Low,
         Some(2) => Urgency::Critical,
@@ -325,7 +332,8 @@ fn parse(sender: &str, arguments: &Variant) -> Result<Notice> {
     Ok(Notice {
         id: replaces,
         app: clip(&app, 80),
-        icon: image.or_else(|| Some(icon).filter(|icon| !icon.is_empty())).unwrap_or_default(),
+        desktop: text("desktop-entry").unwrap_or_default(),
+        icon,
         urgency,
         actions: actions.chunks_exact(2).take(8).map(|pair| (pair[0].clone(), clip(&pair[1], 80))).collect(),
         lifetime: match timeout {

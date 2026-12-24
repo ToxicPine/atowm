@@ -1,6 +1,6 @@
 //! Default speakers and microphone, from PipeWire's or PulseAudio's sound server.
 
-use crate::{Reading, State};
+use crate::{Reading, Refusals, State};
 use libpulse_binding as pulse;
 use libpulse_glib_binding::Mainloop;
 use pulse::{
@@ -29,7 +29,7 @@ pub struct Endpoint {
     /// From 0 to 1, or higher if another program amplifies it.
     pub volume: f64,
     pub muted: bool,
-    channels: u8,
+    channels: ChannelVolumes,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -65,9 +65,16 @@ struct Connection {
     _mainloop: Mainloop,
 }
 
+type Done = Box<dyn FnMut(bool)>;
+
 /// The answers to one round of questions.
 struct Draft {
     audio: RefCell<Audio>,
+    /// The sources that applications record.
+    recorded: RefCell<Vec<u32>>,
+    microphones: RefCell<Vec<u32>>,
+    /// A list did not arrive, which is not the same as an empty one.
+    failed: Cell<bool>,
     waiting: Cell<u32>,
 }
 
@@ -83,6 +90,7 @@ struct Inner {
 #[derive(Clone, Default)]
 pub struct Sound {
     pub state: State<Reading<Audio>>,
+    pub refusals: Refusals,
     inner: Rc<Inner>,
 }
 
@@ -158,7 +166,11 @@ impl Sound {
         glib::timeout_add_local_once(Duration::from_secs(1 << failures), move || this.connect());
     }
 
+    /// libpulse aborts on requests to a server that is not ready.
     fn with(&self, run: impl FnOnce(&mut Context)) {
+        if !self.inner.ready.get() {
+            return;
+        }
         if let Some(connection) = &mut *self.inner.connection.borrow_mut() {
             run(&mut connection.context);
         }
@@ -177,7 +189,13 @@ impl Sound {
     fn read(&self) {
         self.inner.reading.set(true);
         self.inner.dirty.set(false);
-        let round = Rc::new(Draft { audio: RefCell::default(), waiting: Cell::new(5) });
+        let round = Rc::new(Draft {
+            audio: RefCell::default(),
+            recorded: RefCell::default(),
+            microphones: RefCell::default(),
+            failed: Cell::default(),
+            waiting: Cell::new(5),
+        });
         self.with(|context| {
             let introspect = context.introspect();
             // PipeWire can leave the default's name out of its server information, but it always
@@ -204,24 +222,25 @@ impl Sound {
                     label: sink.description.as_deref().unwrap_or_default().into(),
                     volume: fraction(&sink.volume),
                     muted: sink.mute,
-                    channels: sink.volume.len(),
+                    channels: sink.volume,
                 }),
-                _ => this.answered(&draft),
+                end => this.listed(&draft, &end),
             });
             let (this, draft) = (self.clone(), Rc::clone(&round));
             introspect.get_source_info_list(move |entry| match entry {
                 // Every output also has a monitor source. It is not a microphone.
                 ListResult::Item(source) if source.monitor_of_sink.is_none() => {
+                    draft.microphones.borrow_mut().push(source.index);
                     draft.audio.borrow_mut().inputs.push(Endpoint {
                         name: source.name.as_deref().unwrap_or_default().into(),
                         label: source.description.as_deref().unwrap_or_default().into(),
                         volume: fraction(&source.volume),
                         muted: source.mute,
-                        channels: source.volume.len(),
+                        channels: source.volume,
                     });
                 }
                 ListResult::Item(_) => {}
-                _ => this.answered(&draft),
+                end => this.listed(&draft, &end),
             });
             let (this, draft) = (self.clone(), Rc::clone(&round));
             introspect.get_source_output_info_list(move |entry| match entry {
@@ -231,12 +250,19 @@ impl Sound {
                         matches!(id.as_str(), "org.PulseAudio.pavucontrol" | "org.gnome.VolumeControl")
                     });
                     if !stream.corked && !meter {
-                        draft.audio.borrow_mut().recording = true;
+                        draft.recorded.borrow_mut().push(stream.source);
                     }
                 }
-                _ => this.answered(&draft),
+                end => this.listed(&draft, &end),
             });
         });
+    }
+
+    fn listed<T>(&self, draft: &Draft, end: &ListResult<T>) {
+        if matches!(end, ListResult::Error) {
+            draft.failed.set(true);
+        }
+        self.answered(draft);
     }
 
     fn answered(&self, draft: &Draft) {
@@ -245,31 +271,58 @@ impl Sound {
             return;
         }
         self.inner.reading.set(false);
-        self.state.set(Reading::Ready(draft.audio.take()));
+        if !draft.failed.get() {
+            let mut audio = draft.audio.take();
+            // Recording what a speaker plays leaves the microphone alone.
+            let microphones = draft.microphones.borrow();
+            audio.recording = draft.recorded.borrow().iter().any(|source| microphones.contains(source));
+            self.state.set(Reading::Ready(audio));
+        } else if self.state.with(|reading| reading.ready().is_none()) {
+            self.state.set(Reading::Failed(self.reason()));
+        }
         if self.inner.dirty.get() {
             self.changed();
         }
     }
 
+    fn reason(&self) -> String {
+        let connection = self.inner.connection.borrow();
+        connection.as_ref().and_then(|it| it.context.errno().to_string()).unwrap_or_default()
+    }
+
+    /// Runs when the server has answered a change. A refusal puts the slider back.
+    fn done(&self) -> impl FnMut(bool) + 'static {
+        let this = self.clone();
+        move |worked| {
+            if !worked {
+                let this = this.clone();
+                glib::idle_add_local_once(move || {
+                    this.refusals.report(this.reason());
+                    this.changed();
+                });
+            }
+        }
+    }
+
     pub fn set_volume(&self, direction: Direction, volume: f64) {
         self.on_default(direction, |context, endpoint| {
-            let mut volumes = ChannelVolumes::default();
-            let level = Volume((volume.clamp(0.0, 1.0) * f64::from(Volume::NORMAL.0)) as u32);
-            volumes.set(endpoint.channels.max(1), level);
-            let mut introspect = context.introspect();
+            // Keep the balance between the channels.
+            let mut volumes = endpoint.channels;
+            volumes.scale(Volume((volume.clamp(0.0, 1.0) * f64::from(Volume::NORMAL.0)) as u32));
+            let (mut introspect, done) = (context.introspect(), Some(Box::new(self.done()) as Done));
             match direction {
-                Direction::Output => introspect.set_sink_volume_by_name(&endpoint.name, &volumes, None),
-                Direction::Input => introspect.set_source_volume_by_name(&endpoint.name, &volumes, None),
+                Direction::Output => introspect.set_sink_volume_by_name(&endpoint.name, &volumes, done),
+                Direction::Input => introspect.set_source_volume_by_name(&endpoint.name, &volumes, done),
             };
         });
     }
 
     pub fn mute(&self, direction: Direction, muted: bool) {
         self.on_default(direction, |context, endpoint| {
-            let mut introspect = context.introspect();
+            let (mut introspect, done) = (context.introspect(), Some(Box::new(self.done()) as Done));
             match direction {
-                Direction::Output => introspect.set_sink_mute_by_name(&endpoint.name, muted, None),
-                Direction::Input => introspect.set_source_mute_by_name(&endpoint.name, muted, None),
+                Direction::Output => introspect.set_sink_mute_by_name(&endpoint.name, muted, done),
+                Direction::Input => introspect.set_source_mute_by_name(&endpoint.name, muted, done),
             };
         });
     }
@@ -277,8 +330,8 @@ impl Sound {
     pub fn select(&self, direction: Direction, name: &str) {
         self.with(|context| {
             match direction {
-                Direction::Output => context.set_default_sink(name, |_| {}),
-                Direction::Input => context.set_default_source(name, |_| {}),
+                Direction::Output => context.set_default_sink(name, self.done()),
+                Direction::Input => context.set_default_source(name, self.done()),
             };
         });
     }

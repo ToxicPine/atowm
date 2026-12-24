@@ -116,24 +116,37 @@ impl Codex {
 
     /// Check again. A newer check replaces one that is still running.
     fn refresh(self: &Rc<Self>) {
-        self.busy.set(true);
+        self.watch(Duration::ZERO);
+    }
+
+    /// Look after a pause, and again until Codex is ready.
+    fn watch(self: &Rc<Self>, mut pause: Duration) {
+        self.busy.set(pause.is_zero());
         let this = Rc::downgrade(self);
-        let work = glib::spawn_future_local(async move {
+        let work = Work::spawn(async move {
             loop {
-                let Some(homes) = this.upgrade().map(|this| this.homes.clone()) else { return };
+                if !std::mem::replace(&mut pause, RETRY).is_zero() {
+                    glib::timeout_future(RETRY).await;
+                }
+                let Some(homes) = this.upgrade().map(|this| {
+                    this.busy.set(true);
+                    this.homes.clone()
+                }) else {
+                    return;
+                };
                 let access = look(&homes).await;
                 let Some(codex) = this.upgrade() else { return };
                 let rejected = codex.rejected.borrow().as_ref().map(sign_in);
                 codex.busy.set(false);
-                codex.access.set(rejected.filter(|_| access == Access::Ready).unwrap_or(access));
-                if codex.access.get() == Access::Ready {
+                // Only a changed file can bring back a rejected account, so looking again is no use.
+                let settled = access == Access::Ready;
+                codex.access.set(rejected.filter(|_| settled).unwrap_or(access));
+                if settled {
                     return;
                 }
-                drop(codex);
-                glib::timeout_future(RETRY).await;
             }
         });
-        *self.work.borrow_mut() = Some(Work(work));
+        self.work.replace(Some(work));
     }
 
     /// Something that used Codex found out that it is signed out.
@@ -149,6 +162,8 @@ impl Codex {
         self.access.set(sign_in(home));
         if stale || self.busy.get() {
             self.refresh();
+        } else if !rejected {
+            self.watch(RETRY);
         }
     }
 }

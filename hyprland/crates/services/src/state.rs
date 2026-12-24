@@ -25,6 +25,14 @@ impl<T> Reading<T> {
         }
     }
 
+    /// Why there is nothing to show.
+    pub fn reason(&self) -> Option<&str> {
+        match self {
+            Self::Failed(reason) => Some(reason),
+            _ => None,
+        }
+    }
+
     pub fn map<U>(self, change: impl FnOnce(T) -> U) -> Reading<U> {
         match self {
             Self::Unknown => Reading::Unknown,
@@ -38,7 +46,8 @@ impl<T> Reading<T> {
 type Watcher<T> = Rc<dyn Fn(&T)>;
 
 struct Inner<T> {
-    value: RefCell<T>,
+    /// Shared, so that telling an observer does not copy a long list.
+    value: RefCell<Rc<T>>,
     next: Cell<u64>,
     watchers: RefCell<Vec<(u64, Watcher<T>)>>,
 }
@@ -61,28 +70,33 @@ impl<T: Default> Default for State<T> {
 impl<T> State<T> {
     pub fn new(value: T) -> Self {
         Self(Rc::new(Inner {
-            value: RefCell::new(value),
+            value: RefCell::new(Rc::new(value)),
             next: Cell::new(0),
             watchers: RefCell::new(Vec::new()),
         }))
     }
 
     pub fn with<R>(&self, read: impl FnOnce(&T) -> R) -> R {
-        read(&self.0.value.borrow())
+        read(&self.now())
+    }
+
+    /// Observers can set the value again while they look at this one.
+    fn now(&self) -> Rc<T> {
+        Rc::clone(&self.0.value.borrow())
     }
 }
 
 impl<T: Clone + PartialEq + 'static> State<T> {
     pub fn get(&self) -> T {
-        self.0.value.borrow().clone()
+        T::clone(&self.now())
     }
 
     /// Notify observers if the value changed.
     pub fn set(&self, value: T) {
-        if *self.0.value.borrow() == value {
+        if *self.now() == value {
             return;
         }
-        *self.0.value.borrow_mut() = value;
+        self.0.value.replace(Rc::new(value));
         self.notify();
     }
 
@@ -97,8 +111,7 @@ impl<T: Clone + PartialEq + 'static> State<T> {
         let watchers = self.0.watchers.borrow().clone();
         for (id, watcher) in watchers {
             if self.0.watchers.borrow().iter().any(|(other, _)| *other == id) {
-                let value = self.get();
-                watcher(&value);
+                watcher(&self.now());
             }
         }
     }
@@ -106,8 +119,7 @@ impl<T: Clone + PartialEq + 'static> State<T> {
     /// Call `watcher` now and after each change, until the subscription is dropped.
     #[must_use = "dropping the subscription stops the updates"]
     pub fn subscribe(&self, watcher: impl Fn(&T) + 'static) -> Subscription {
-        let value = self.get();
-        watcher(&value);
+        watcher(&self.now());
         let id = self.0.next.get();
         self.0.next.set(id + 1);
         self.0.watchers.borrow_mut().push((id, Rc::new(watcher)));
@@ -117,6 +129,28 @@ impl<T: Clone + PartialEq + 'static> State<T> {
                 inner.watchers.borrow_mut().retain(|(other, _)| *other != id);
             }
         })))
+    }
+}
+
+/// Changes that a service could not make, for a notification. A reason counts again each time.
+#[derive(Clone, Default)]
+pub struct Refusals(State<(u32, String)>);
+
+impl Refusals {
+    pub(crate) fn report(&self, reason: impl std::fmt::Display) {
+        self.0.update(|(count, last)| {
+            *count = count.wrapping_add(1);
+            *last = reason.to_string();
+        });
+    }
+
+    pub fn subscribe(&self, watcher: impl Fn(&str) + 'static) -> Subscription {
+        let seen = Cell::new(self.0.with(|(count, _)| *count));
+        self.0.subscribe(move |(count, reason)| {
+            if seen.replace(*count) != *count {
+                watcher(reason);
+            }
+        })
     }
 }
 

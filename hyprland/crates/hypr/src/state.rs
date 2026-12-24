@@ -26,20 +26,26 @@ pub struct Workspace {
     pub id: i64,
     pub name: String,
     pub monitor: String,
+    #[serde(rename = "hasfullscreen")]
+    pub fullscreen: bool,
 }
 
-fn hexadecimal<'de, D: Deserializer<'de>>(source: D) -> Result<u64, D::Error> {
-    let text = String::deserialize(source)?;
-    u64::from_str_radix(text.trim_start_matches("0x"), 16).map_err(D::Error::custom)
+/// The address of a window, or its number.
+pub(crate) fn hexadecimal(text: &str) -> Result<u64, std::num::ParseIntError> {
+    u64::from_str_radix(text.trim_start_matches("0x"), 16)
+}
+
+fn read_hexadecimal<'de, D: Deserializer<'de>>(source: D) -> Result<u64, D::Error> {
+    hexadecimal(&String::deserialize(source)?).map_err(D::Error::custom)
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Window {
     /// Never reused, and small enough for every client. The layout plugin uses it too.
-    #[serde(rename = "stableId", deserialize_with = "hexadecimal")]
+    #[serde(rename = "stableId", deserialize_with = "read_hexadecimal")]
     pub id: u64,
-    #[serde(deserialize_with = "hexadecimal")]
+    #[serde(deserialize_with = "read_hexadecimal")]
     pub address: u64,
     pub workspace: WorkspaceRef,
     pub monitor: i64,
@@ -77,9 +83,9 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    pub(crate) fn parse(reply: &[u8]) -> Result<Self> {
-        fn next<T: for<'a> Deserialize<'a>>(source: &mut &[u8]) -> Result<T> {
-            let mut stream = serde_json::Deserializer::from_slice(source).into_iter::<T>();
+    pub(crate) fn parse(reply: &str) -> Result<Self> {
+        fn next<T: for<'a> Deserialize<'a>>(source: &mut &str) -> Result<T> {
+            let mut stream = serde_json::Deserializer::from_str(source).into_iter::<T>();
             let value = stream.next().context("Hyprland sent an incomplete reply")??;
             let read = stream.byte_offset();
             *source = &source[read..];
@@ -98,12 +104,10 @@ impl Snapshot {
         self.monitors.iter().find(|monitor| monitor.focused)
     }
 
-    /// The most recently focused window in a workspace.
-    pub fn active_window(&self, workspace: &str) -> Option<&Window> {
-        self.windows
-            .iter()
-            .filter(|window| window.workspace.name == workspace)
-            .min_by_key(|window| window.focus_order)
+    /// Whether a window fills the whole monitor.
+    pub fn covered(&self, monitor: &Monitor) -> bool {
+        let shown = &monitor.active_workspace.name;
+        self.workspaces.iter().any(|workspace| workspace.name == *shown && workspace.fullscreen)
     }
 
     pub fn on<'a>(&'a self, workspace: &'a str) -> impl Iterator<Item = &'a Window> {
@@ -121,11 +125,12 @@ mod tests {
 
     #[test]
     fn reads_a_batched_reply() {
-        let reply = br#"[{"id":0,"name":"eDP-1","x":0,"y":0,"width":1600,"height":1000,"focused":true,
+        let reply = r#"[{"id":0,"name":"eDP-1","x":0,"y":0,"width":1600,"height":1000,"focused":true,
             "activeWorkspace":{"id":-1337,"name":"atowm-0123456789ab"}}]
 
 
-[{"id":-1337,"name":"atowm-0123456789ab","monitor":"eDP-1","monitorID":0,"windows":2}]
+[{"id":-1337,"name":"atowm-0123456789ab","monitor":"eDP-1","monitorID":0,"windows":2,
+  "hasfullscreen":true}]
 
 
 [{"address":"0xa1","stableId":"1a","workspace":{"id":-1337,"name":"atowm-0123456789ab"},
@@ -137,8 +142,9 @@ mod tests {
 {"mice":[],"keyboards":[{"name":"k","layout":"us,de","active_keymap":"German","active_layout_index":1,"main":true}]}"#;
         let state = Snapshot::parse(reply).unwrap();
         assert_eq!(state.focused_monitor().unwrap().name, "eDP-1");
-        assert_eq!(state.active_window("atowm-0123456789ab").unwrap().id, 0x1b);
+        assert!(state.covered(state.focused_monitor().unwrap()));
+        assert_eq!(state.on("atowm-0123456789ab").map(|window| window.id).collect::<Vec<_>>(), [0x1a, 0x1b]);
         assert_eq!(state.keyboards[0].active_layout_index, 1);
-        assert!(Snapshot::parse(b"[]").is_err());
+        assert!(Snapshot::parse("[]").is_err());
     }
 }

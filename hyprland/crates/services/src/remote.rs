@@ -1,10 +1,11 @@
 //! Requests to `atowm-remote` on a server. One JSON line each way over SSH.
 
+use crate::process::{self, Failure};
 use anyhow::Result;
 use atowm_core::target::{RemoteSession, Target};
 use gio::prelude::*;
 use serde_json::{Value, json};
-use std::{collections::HashSet, ffi::OsStr, fmt, time::Duration};
+use std::{collections::HashSet, fmt, time::Duration};
 
 const PATIENCE: Duration = Duration::from_secs(12);
 /// A project check must not hold up a new workspace.
@@ -42,6 +43,17 @@ impl fmt::Display for Problem {
 
 impl std::error::Error for Problem {}
 
+impl From<Failure> for Problem {
+    fn from(failure: Failure) -> Self {
+        match failure {
+            Failure::NotStarted(reason) => problem(Kind::Refused, reason),
+            Failure::TimedOut => problem(Kind::TimedOut, ""),
+            Failure::TooLong => problem(Kind::Unclear, ""),
+            Failure::Broken(reason) => problem(Kind::Connection, reason),
+        }
+    }
+}
+
 fn problem(kind: Kind, detail: impl Into<String>) -> Problem {
     Problem { kind, detail: detail.into() }
 }
@@ -58,50 +70,6 @@ pub struct RemoteApp {
     pub icon: Option<String>,
 }
 
-/// Ends with its owner, so abandoning a request also ends its SSH process.
-pub(crate) struct Child(pub gio::Subprocess);
-
-impl Drop for Child {
-    fn drop(&mut self) {
-        self.0.force_exit();
-    }
-}
-
-pub(crate) fn spawn(command: &[String], flags: gio::SubprocessFlags) -> Result<Child, glib::Error> {
-    let launcher = gio::SubprocessLauncher::new(flags);
-    // Even an overbroad SendEnv must not forward a controller's token.
-    for name in glib::listenv() {
-        if name.to_string_lossy().starts_with("ATOWM_") {
-            launcher.unsetenv(name);
-        }
-    }
-    let command: Vec<&OsStr> = command.iter().map(OsStr::new).collect();
-    launcher.spawn(&command).map(Child)
-}
-
-/// The exit code and the output, or nothing if the command could not start or took too long.
-pub(crate) async fn run(
-    command: &[String],
-    input: String,
-    patience: Duration,
-) -> Result<(i32, String, String), Problem> {
-    let flags = gio::SubprocessFlags::STDIN_PIPE
-        | gio::SubprocessFlags::STDOUT_PIPE
-        | gio::SubprocessFlags::STDERR_PIPE;
-    let child = spawn(command, flags).map_err(|error| problem(Kind::Refused, error.message()))?;
-    let input = glib::Bytes::from_owned(input.into_bytes());
-    let talk = child.0.communicate_future(Some(&input));
-    let (output, errors) = glib::future_with_timeout(patience, talk)
-        .await
-        .map_err(|_| problem(Kind::TimedOut, ""))?
-        .map_err(|error| problem(Kind::Connection, error.message()))?;
-    let text = |bytes: Option<glib::Bytes>| {
-        bytes.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default()
-    };
-    let code = if child.0.has_exited() { child.0.exit_status() } else { -1 };
-    Ok((code, text(output), text(errors)))
-}
-
 fn read(text: &str) -> Result<Value, Problem> {
     let unclear = |detail: &str| problem(Kind::Unclear, detail);
     let reply: Value = serde_json::from_str(text).map_err(|_| unclear("Invalid reply from atowm-remote"))?;
@@ -115,17 +83,28 @@ fn read(text: &str) -> Result<Value, Problem> {
     }
 }
 
-/// Ask once. Only `Refused` and `Missing` prove that nothing happened.
-async fn request(target: &Target, control: Option<&str>, message: Value) -> Result<Value, Problem> {
-    let command = target.ssh(&[], control, Some("atowm-remote"));
-    let (code, output, errors) = run(&command, format!("{message}\n"), PATIENCE).await?;
-    let detail: String = errors.trim().chars().take(512).collect();
-    match code {
-        0 => read(&output),
+/// Run one of atowm's helpers on a server, and return what it answered.
+async fn ask(
+    target: &Target,
+    control: Option<&str>,
+    helper: &str,
+    message: &Value,
+    patience: Duration,
+) -> Result<String, Problem> {
+    let command = target.ssh(&[], control, Some(helper));
+    let output = process::run(&command, &[], &format!("{message}\n"), Some(patience)).await?;
+    let detail: String = output.errors.chars().take(512).collect();
+    match output.code {
+        0 => Ok(output.text),
         126 | 127 => Err(problem(Kind::Missing, detail)),
         255 => Err(problem(Kind::Connection, detail)),
         _ => Err(problem(Kind::Unclear, detail)),
     }
+}
+
+/// Ask once. Only `Refused` and `Missing` prove that nothing happened.
+async fn request(target: &Target, control: Option<&str>, message: Value) -> Result<Value, Problem> {
+    read(&ask(target, control, "atowm-remote", &message, PATIENCE).await?)
 }
 
 /// Ask Take Action's helper. The reply says itself what became of the request.
@@ -135,16 +114,8 @@ pub async fn action(
     message: &Value,
     patience: Duration,
 ) -> Result<Value, Problem> {
-    let command = target.ssh(&[], control, Some("atowm-action-host"));
-    let (code, output, errors) = run(&command, message.to_string(), patience).await?;
-    let detail: String = errors.trim().chars().take(512).collect();
-    match code {
-        0 => serde_json::from_str(&output)
-            .map_err(|_| problem(Kind::Unclear, "Invalid reply from atowm-action-host")),
-        126 | 127 => Err(problem(Kind::Missing, detail)),
-        255 => Err(problem(Kind::Connection, detail)),
-        _ => Err(problem(Kind::Unclear, detail)),
-    }
+    let answer = ask(target, control, "atowm-action-host", message, patience).await?;
+    serde_json::from_str(&answer).map_err(|_| problem(Kind::Unclear, "Invalid reply from atowm-action-host"))
 }
 
 /// Text from a server can become a label or a program argument.
@@ -278,11 +249,11 @@ pub async fn check_folder(target: &Target, control: Option<&str>) -> Option<Fold
     }
     let script = format!("sh -c '{ENTER}'");
     let command = target.ssh(&[], control, Some(&script));
-    let (code, output, _) = run(&command, format!("{}\n", target.path), GLANCE).await.ok()?;
-    if output.trim() != "atowm-check" {
+    let output = process::run(&command, &[], &format!("{}\n", target.path), Some(GLANCE)).await.ok()?;
+    if output.text.trim() != "atowm-check" {
         return None;
     }
-    match code {
+    match output.code {
         70 => Some(FolderProblem::Missing),
         71 => Some(FolderProblem::NotAFolder),
         72 => Some(FolderProblem::Denied),
@@ -297,8 +268,8 @@ pub(crate) async fn end_terminals(target: &Target, control: &str, sessions: &[St
     let commands: Vec<String> = sessions.iter().map(|name| format!("zmx kill {name}")).collect();
     let script = format!("sh -c '{}'", commands.join("; "));
     let command = target.ssh(&[], Some(control), Some(&script));
-    let result = run(&command, String::new(), PATIENCE).await;
-    matches!(result, Ok((code, ..)) if (0..255).contains(&code))
+    let result = process::run(&command, &[], "", Some(PATIENCE)).await;
+    result.is_ok_and(|output| (0..255).contains(&output.code))
 }
 
 #[cfg(test)]
@@ -317,6 +288,18 @@ mod tests {
 
     #[test]
     fn a_picture_must_have_the_right_size() {
+        let pack = |size: usize| {
+            let target = gio::MemoryOutputStream::new_resizable();
+            let deflate = gio::ZlibCompressor::new(gio::ZlibCompressorFormat::Zlib, -1);
+            let stream = gio::ConverterOutputStream::new(&target, &deflate);
+            stream.write_all(&vec![7; size], gio::Cancellable::NONE).unwrap();
+            stream.close(gio::Cancellable::NONE).unwrap();
+            target.steal_as_bytes()
+        };
+        assert_eq!(unpack(&pack(ICON_BYTES)).map(|pixels| pixels.len()), Some(ICON_BYTES));
+        for size in [0, ICON_BYTES - 1, ICON_BYTES + 1, 20 * ICON_BYTES] {
+            assert_eq!(unpack(&pack(size)), None, "{size}");
+        }
         assert_eq!(unpack(&glib::Bytes::from_static(b"not compressed")), None);
     }
 }

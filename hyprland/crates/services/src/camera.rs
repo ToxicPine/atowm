@@ -1,12 +1,10 @@
 //! Cameras in PipeWire: whether applications can use them, and whether one does.
 
-use crate::{Reading, State, bus, remote::Child};
+use crate::{Reading, State, bus, process};
 use anyhow::{Context, Result};
 use gio::prelude::*;
 use serde_json::Value;
-use std::{
-    cell::RefCell, collections::HashMap, ffi::OsStr, io::ErrorKind, path::PathBuf, rc::Rc, time::Duration,
-};
+use std::{cell::RefCell, collections::HashMap, io::ErrorKind, path::PathBuf, rc::Rc, time::Duration};
 
 const SYSTEMD: &str = "org.freedesktop.systemd1";
 const UNIT: &str = "/org/freedesktop/systemd1/unit/atowm_2dcamera_2eservice";
@@ -17,7 +15,7 @@ pub struct Camera {
     /// Whether applications can use the cameras. Unavailable without the user service.
     pub enabled: State<Reading<bool>>,
     /// Whether an application uses one now.
-    pub live: State<bool>,
+    pub live: State<Reading<bool>>,
     unit: Rc<RefCell<Option<gio::DBusProxy>>>,
 }
 
@@ -45,10 +43,8 @@ impl Camera {
         let live = this.live.clone();
         glib::spawn_future_local(async move {
             loop {
-                if let Err(error) = watch(&live).await {
-                    tracing::debug!(%error, "cannot read PipeWire");
-                }
-                live.set(false);
+                let ended = watch(&live).await.err();
+                live.set(Reading::Failed(ended.map_or_else(String::new, |error| format!("{error:#}"))));
                 glib::timeout_future(RETRY).await;
             }
         });
@@ -86,10 +82,9 @@ fn read(unit: &gio::DBusProxy) -> Reading<bool> {
 }
 
 /// Follow PipeWire until its connection ends.
-async fn watch(live: &State<bool>) -> Result<()> {
+async fn watch(live: &State<Reading<bool>>) -> Result<()> {
     let flags = gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE;
-    let command = ["pw-dump", "--monitor", "--no-colors"].map(OsStr::new);
-    let child = Child(gio::Subprocess::newv(&command, flags)?);
+    let child = process::spawn(&process::launcher(flags), &["pw-dump", "--monitor", "--no-colors"])?;
     let output = gio::DataInputStream::new(&child.0.stdout_pipe().context("no output")?);
     let mut nodes = HashMap::new();
     let mut batch = String::new();
@@ -100,7 +95,7 @@ async fn watch(live: &State<bool>) -> Result<()> {
             for object in serde_json::from_str::<Vec<Value>>(&batch)? {
                 apply(&mut nodes, &object);
             }
-            live.set(nodes.values().any(|used| *used));
+            live.set(Reading::Ready(nodes.values().any(|used| *used)));
             batch.clear();
         }
     }

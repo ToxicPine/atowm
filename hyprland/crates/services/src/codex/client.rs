@@ -1,10 +1,10 @@
 //! A private Codex app-server for one operation. It speaks JSON Lines on its standard streams.
 
+use crate::process;
 use gio::prelude::*;
 use serde_json::{Value, json};
 use std::{
     cell::Cell,
-    ffi::OsStr,
     fmt,
     path::Path,
     time::{Duration, Instant},
@@ -27,6 +27,8 @@ pub enum Problem {
     Stopped,
     /// It asked something that only its terminal can show.
     Question,
+    /// Its answer was not what the protocol promises.
+    Unexpected,
     /// This chosen skill is not the one that the folder has now.
     Skill(String),
     /// What Codex said.
@@ -74,15 +76,6 @@ pub struct Server {
     started: Instant,
 }
 
-/// Abandoning an operation also ends its server.
-struct Child(gio::Subprocess);
-
-impl Drop for Child {
-    fn drop(&mut self) {
-        self.0.force_exit();
-    }
-}
-
 /// Start a server in a folder, run one operation on it and let it finish.
 pub(super) async fn with_server<T>(
     folder: &Path,
@@ -90,26 +83,23 @@ pub(super) async fn with_server<T>(
     patience: Duration,
     operation: impl AsyncFnOnce(&Server) -> Result<T, Problem>,
 ) -> Result<T, Problem> {
-    let launcher = gio::SubprocessLauncher::new(
+    // Without a grant for a workspace, tools that Codex runs cannot act on one.
+    let launcher = process::launcher(
         gio::SubprocessFlags::STDIN_PIPE
             | gio::SubprocessFlags::STDOUT_PIPE
             | gio::SubprocessFlags::STDERR_SILENCE,
     );
     launcher.set_cwd(folder);
-    // Tools that Codex runs must never hold a grant for a workspace.
-    for name in glib::listenv().iter().filter(|name| name.to_string_lossy().starts_with("ATOWM_")) {
-        launcher.unsetenv(name);
-    }
     if let Some(home) = home {
         launcher.setenv("CODEX_HOME", home, true);
     }
-    let command = [executable(), "app-server", "--stdio"].map(OsStr::new);
+    let command = [executable(), "app-server", "--stdio"];
     if glib::find_program_in_path(command[0]).is_none() {
         return Err(Problem::Missing);
     }
-    let child = Child(launcher.spawn(&command).map_err(|error| failed(error.message()))?);
+    let child = process::spawn(&launcher, &command).map_err(failed)?;
     let (Some(input), Some(output)) = (child.0.stdin_pipe(), child.0.stdout_pipe()) else {
-        return Err(failed("Codex has no standard streams"));
+        return Err(Problem::Stopped);
     };
     let server = Server {
         input,
@@ -141,7 +131,7 @@ impl Server {
     async fn receive(&self) -> Result<Value, Problem> {
         let line = self.output.read_line_future(glib::Priority::DEFAULT).await;
         let line = line.map_err(|error| failed(error.message()))?.ok_or(Problem::Stopped)?;
-        let message: Value = serde_json::from_slice(&line).map_err(failed)?;
+        let message: Value = serde_json::from_slice(&line).map_err(|_| Problem::Unexpected)?;
         if message.get("method").is_some() && message.get("id").is_some() {
             return Err(Problem::Question);
         }
@@ -168,14 +158,14 @@ impl Server {
         if self.openai.get() && unauthorized(error) {
             return Problem::SignedOut { rejected: true, started: self.started };
         }
-        failed(error["message"].as_str().filter(|text| !text.is_empty()).unwrap_or("Codex could not do this"))
+        error["message"].as_str().filter(|text| !text.is_empty()).map_or(Problem::Unexpected, failed)
     }
 
     /// Fail unless Codex has the account that its provider needs. This never uses the network.
     pub(super) async fn require_access(&self) -> Result<(), Problem> {
         let account = self.call("account/read", json!({ "refreshToken": false })).await?;
         let Some(required) = account["requiresOpenaiAuth"].as_bool() else {
-            return Err(failed("Unexpected answer to account/read"));
+            return Err(Problem::Unexpected);
         };
         self.openai.set(required);
         if required && account["account"].is_null() {
