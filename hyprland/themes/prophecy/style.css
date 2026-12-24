@@ -388,6 +388,8 @@ viewswitcherbar { margin: 0 22px 0 16px; background: var(--glass); box-shadow: i
 viewswitcherbar actionbar > revealer > box { padding: 1px 0 0; background: none; box-shadow: none; }
 viewswitcherbar viewswitcher { margin: 0; border-spacing: 0; }
 viewswitcherbar button.toggle { padding: 4px 0; color: var(--glassText); background: none; }
+viewswitcherbar button.toggle label { font-size: 12px; }
+viewswitcherbar button.toggle image { -gtk-icon-size: 18px; }
 viewswitcherbar button.toggle:hover { background: var(--glassRaised); }
 viewswitcherbar button.toggle:checked { color: var(--glassHighlight); background: var(--glassRaised); box-shadow: inset 0 2px var(--info); }
 

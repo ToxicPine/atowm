@@ -76,9 +76,11 @@ icons! {
     Restart = "system-reboot-symbolic",
     PowerOff = "system-shutdown-symbolic",
     // Pages of the shortcuts.
-    Workspaces = "view-grid-symbolic",
-    Launch = "view-app-grid-symbolic",
+    Workspaces = "preferences-desktop-multitasking-symbolic",
+    Launch = "window-new-symbolic",
     Windows = "view-dual-symbolic",
+    Desktop = "video-display-symbolic",
+    Sharing = "screen-shared-symbolic",
     // Places to open.
     Home = "user-home-symbolic",
     Folder = "folder-symbolic",

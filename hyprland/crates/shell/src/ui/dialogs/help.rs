@@ -135,7 +135,7 @@ fn sections(shell: &Shell) -> Vec<Section> {
             ],
         },
         Section {
-            icon: Icon::Display,
+            icon: Icon::Desktop,
             title: tr!("Desktop"),
             groups: vec![
                 group(
@@ -168,7 +168,7 @@ fn sections(shell: &Shell) -> Vec<Section> {
         let rows = skydive::shortcuts(shell).into_iter();
         let rows = rows.map(|(key, text)| Shortcut { keys: vec![key.into()], text }).collect();
         let groups = vec![(String::new(), rows)];
-        sections.push(Section { icon: Icon::Screencast, title: "Skydive".into(), groups });
+        sections.push(Section { icon: Icon::Sharing, title: "Skydive".into(), groups });
     }
     for section in &mut sections {
         section.groups.retain(|(_, rows)| !rows.is_empty());

@@ -212,6 +212,8 @@ row .target { border-spacing: 6px; }
 .control-panel .tile:checked { background-color: var(--accent-bg-color); color: var(--accent-fg-color); }
 .control-panel .tile:checked:hover { background-color: color-mix(in srgb, var(--accent-bg-color), currentColor 10%); }
 .control-panel .level { border-spacing: 6px; min-height: 42px; }
+/* Without a choice, it only names the device. */
+.level .device > button:disabled { filter: none; }
 .device-row { border-spacing: 12px; min-width: 160px; }
 .control-panel .level.muted scale { opacity: var(--dim-opacity); }
 

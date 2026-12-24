@@ -40,11 +40,13 @@ pub fn dialog(shell: &Shell) -> adw::Dialog {
         tiles.append(&cell);
         watches.extend(watch);
     }
-    let (row, watch) = brightness(shell);
+    // The sliders end at the same place, and so do the menus beside them.
+    let menus = gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal);
+    let (row, watch) = brightness(shell, &menus);
     content.append(&row);
     watches.extend(watch);
     for direction in [Direction::Output, Direction::Input] {
-        let (row, watch) = volume(shell, direction);
+        let (row, watch) = volume(shell, direction, &menus);
         content.append(&row);
         watches.push(watch);
     }
@@ -257,11 +259,11 @@ impl Level {
     }
 }
 
-fn brightness(shell: &Shell) -> (gtk::Box, Vec<Subscription>) {
+fn brightness(shell: &Shell, menus: &gtk::SizeGroup) -> (gtk::Box, Vec<Subscription>) {
     let level = Level::new(shell, Icon::Brightness, &tr!("Brightness"));
     level.button.set_can_target(false);
     level.button.set_focusable(false);
-    let (show, root, menu) = (level.show(), level.root.clone(), Menu::new(&level.root));
+    let (show, root, menu) = (level.show(), level.root.clone(), Menu::new(&level.root, menus));
     // It starts with the display that has the keyboard.
     let focused = shell.view.with(|view| view.focused_output().map(|output| output.name.clone()));
     let wanted = State::new(focused);
@@ -279,7 +281,7 @@ fn brightness(shell: &Shell) -> (gtk::Box, Vec<Subscription>) {
                 .or(displays.first());
             *shown.borrow_mut() = current.map(|display| display.output.clone());
             root.set_visible(current.is_some());
-            let Some(current) = current else { return };
+            let Some(current) = current else { return menu.clear() };
             root.set_sensitive(current.level.ready().is_some());
             root.set_tooltip_text(match &current.level {
                 Reading::Failed(reason) => Some(reason),
@@ -311,13 +313,13 @@ fn brightness(shell: &Shell) -> (gtk::Box, Vec<Subscription>) {
     (level.root, watches)
 }
 
-fn volume(shell: &Shell, direction: Direction) -> (gtk::Box, Subscription) {
+fn volume(shell: &Shell, direction: Direction, menus: &gtk::SizeGroup) -> (gtk::Box, Subscription) {
     let (icon, title) = match direction {
         Direction::Output => (Icon::VolumeHigh, tr!("Volume")),
         Direction::Input => (Icon::Microphone, tr!("Microphone")),
     };
     let level = Level::new(shell, icon, &title);
-    let menu = Menu::new(&level.root);
+    let menu = Menu::new(&level.root, menus);
 
     let current: Rc<Cell<bool>> = Rc::default();
     let (show, root, button) = (level.show(), level.root.clone(), level.button.clone());
@@ -325,7 +327,7 @@ fn volume(shell: &Shell, direction: Direction) -> (gtk::Box, Subscription) {
     let watch = shell.sound.state.subscribe(move |reading: &Reading<Audio>| {
         let endpoint = reading.ready().and_then(|audio| audio.current(direction));
         root.set_visible(endpoint.is_some());
-        let (Some(audio), Some(endpoint)) = (reading.ready(), endpoint) else { return };
+        let (Some(audio), Some(endpoint)) = (reading.ready(), endpoint) else { return menu.clear() };
         muted.set(endpoint.muted);
         show(endpoint.volume.min(1.0));
         set_class(&root, "muted", endpoint.muted);
@@ -355,10 +357,12 @@ fn volume(shell: &Shell, direction: Direction) -> (gtk::Box, Subscription) {
     (level.root, watch)
 }
 
-/// Which of several devices a slider moves.
+/// The device that a slider moves, and a menu of the others. While any slider has a choice of
+/// devices, they all name theirs, so that they stay equally long.
 struct Menu {
     button: gtk::MenuButton,
     name: gtk::Label,
+    all: gtk::SizeGroup,
 }
 
 struct MenuItem {
@@ -369,23 +373,39 @@ struct MenuItem {
 }
 
 impl Menu {
-    fn new(root: &gtk::Box) -> Self {
+    fn new(root: &gtk::Box, all: &gtk::SizeGroup) -> Self {
         let button = gtk::MenuButton::builder()
-            .always_show_arrow(true)
             .css_classes(["flat", "device"])
+            .sensitive(false)
+            .visible(false)
             .valign(gtk::Align::Center)
             .build();
         let name = label("", &["caption"]);
-        name.set_max_width_chars(16);
-        name.set_width_chars(10);
+        // The same width for every name. A longer one ends in an ellipsis.
+        name.set_width_chars(14);
+        name.set_max_width_chars(14);
         button.set_child(Some(&name));
         root.append(&button);
-        Self { button, name }
+        all.add_widget(&button);
+        Self { button, name, all: all.clone() }
+    }
+
+    fn clear(&self) {
+        self.offer(false);
+    }
+
+    fn offer(&self, choice: bool) {
+        self.button.set_sensitive(choice);
+        self.button.set_always_show_arrow(choice);
+        let all = self.all.widgets();
+        let shown = all.iter().any(|button| button.get_sensitive());
+        for button in all {
+            button.set_visible(shown);
+        }
     }
 
     fn fill(&self, items: Vec<MenuItem>, choose: impl Fn(&str) + 'static) {
-        // One device leaves nothing to choose.
-        self.button.set_visible(items.len() > 1);
+        self.offer(items.len() > 1);
         let current = items.iter().find(|item| item.chosen).map(|item| item.label.as_str());
         self.name.set_text(current.unwrap_or_default());
         self.button.set_tooltip_text(current);
