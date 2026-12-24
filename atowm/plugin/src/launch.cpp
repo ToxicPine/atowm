@@ -200,7 +200,7 @@ Launch* launchOf(wl_client* client) {
 }
 
 PHLWORKSPACE workspaceNamed(const std::string& name) {
-    if (const auto found = g_pCompositor->getWorkspaceByName(name))
+    if (const auto found = partNamed(name))
         return found;
     const auto monitor = Desktop::focusState()->monitor();
     const auto fresh = getWorkspaceIDNameFromString("name:" + name);
@@ -276,7 +276,7 @@ Reply reserve(const std::string& workspace, const Words& words) {
     }
     auto launch = std::make_unique<Launch>(channel);
     launch->anchor = id;
-    launch->workspace = workspace;
+    launch->workspace = (*anchor)->m_workspace->m_name;
     launch->monitor = (*anchor)->m_workspace->monitorID();
     launch->side = mode->second;
     launch->fork = words[3] == "fork";

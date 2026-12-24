@@ -6,6 +6,8 @@ use serde::{Deserialize, Deserializer, de::Error};
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct WorkspaceRef {
     pub id: i64,
+    /// Without the monitor that this part of an extended workspace belongs to.
+    #[serde(deserialize_with = "read_whole")]
     pub name: String,
 }
 
@@ -24,10 +26,19 @@ pub struct Monitor {
 #[serde(rename_all = "camelCase")]
 pub struct Workspace {
     pub id: i64,
+    #[serde(deserialize_with = "read_whole")]
     pub name: String,
     pub monitor: String,
     #[serde(rename = "hasfullscreen")]
     pub fullscreen: bool,
+}
+
+/// On all monitors but the first, a part of an extended workspace is called `WORKSPACE@MONITOR`.
+/// `spread` in the layout plugin makes them. To everyone else, they are the same workspace.
+fn read_whole<'de, D: Deserializer<'de>>(source: D) -> Result<String, D::Error> {
+    let mut name = String::deserialize(source)?;
+    name.truncate(name.find('@').unwrap_or(name.len()));
+    Ok(name)
 }
 
 /// The address of a window, or its number.
@@ -106,8 +117,8 @@ impl Snapshot {
 
     /// Whether a window fills the whole monitor.
     pub fn covered(&self, monitor: &Monitor) -> bool {
-        let shown = &monitor.active_workspace.name;
-        self.workspaces.iter().any(|workspace| workspace.name == *shown && workspace.fullscreen)
+        let shown = monitor.active_workspace.id;
+        self.workspaces.iter().any(|workspace| workspace.id == shown && workspace.fullscreen)
     }
 
     pub fn on<'a>(&'a self, workspace: &'a str) -> impl Iterator<Item = &'a Window> {
@@ -135,8 +146,8 @@ mod tests {
 
 [{"address":"0xa1","stableId":"1a","workspace":{"id":-1337,"name":"atowm-0123456789ab"},
   "floating":false,"monitor":0,"class":"kitty","title":"one","pid":7,"focusHistoryID":1},
- {"address":"0xb2","stableId":"1b","workspace":{"id":-1337,"name":"atowm-0123456789ab"},
-  "floating":false,"monitor":0,"class":"kitty","title":"two","pid":8,"focusHistoryID":0}]
+ {"address":"0xb2","stableId":"1b","workspace":{"id":-1338,"name":"atowm-0123456789ab@DP-1"},
+  "floating":false,"monitor":1,"class":"kitty","title":"two","pid":8,"focusHistoryID":0}]
 
 
 {"mice":[],"keyboards":[{"name":"k","layout":"us,de","active_keymap":"German","active_layout_index":1,"main":true}]}"#;

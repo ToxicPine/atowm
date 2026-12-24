@@ -55,10 +55,24 @@ std::optional<T> number(std::string_view text) {
 }
 
 // A window that must still be in the workspace that the caller owns.
+// A workspace that extends over several monitors has a part on each. All but the first are called
+// `WORKSPACE@MONITOR`. Callers only know the first name, which stands for all of them.
+inline std::string_view wholeName(std::string_view part) {
+    return part.substr(0, part.find('@'));
+}
+
+// The part that has the user's attention, or else the first one.
+inline PHLWORKSPACE partNamed(const std::string& name) {
+    const auto monitor = Desktop::focusState()->monitor();
+    if (monitor && monitor->m_activeWorkspace && wholeName(monitor->m_activeWorkspace->m_name) == name)
+        return monitor->m_activeWorkspace;
+    return g_pCompositor->getWorkspaceByName(name);
+}
+
 inline std::expected<PHLWINDOW, std::string> windowIn(const std::string& workspace, const std::string& id) {
     const auto value = number<uint64_t>(id);
     const auto window = value ? windowOf(*value) : nullptr;
-    if (!window || !window->m_workspace || window->m_workspace->m_name != workspace)
+    if (!window || !window->m_workspace || wholeName(window->m_workspace->m_name) != workspace)
         return fail("This window is not in the workspace");
     return window;
 }

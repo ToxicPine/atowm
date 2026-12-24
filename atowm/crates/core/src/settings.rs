@@ -229,6 +229,8 @@ pub struct Settings {
     pub top_bar: TopBar,
     pub wallpaper: Wallpaper,
     pub notifications: Notifications,
+    /// Every monitor shows the same workspace, with windows of its own.
+    pub extend_workspaces: bool,
     /// Runs in a window of another desktop, which keeps power and keyboard layouts to itself.
     pub nested: bool,
     keybindings: Option<HashMap<String, Vec<String>>>,

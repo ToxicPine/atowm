@@ -133,7 +133,7 @@ Wi-Fi and Mobile Data use NetworkManager. Bluetooth uses the first BlueZ adapter
 
 The sidebar starts collapsed on the leftmost monitor. Click the button at the start of the top bar or press **Super+B** to expand or collapse it. Both controls save your choice. When it’s collapsed, windows use the full width.
 
-**Super+Space** opens the workspace switcher on the focused monitor. Search by title, project, branch or status. Results update if a linked worktree changes branch while you search. Selecting a visible workspace moves focus to its monitor.
+**Super+Space** opens the workspace switcher on the focused monitor. Search by title, project, branch or status. Results update if a linked worktree changes branch while you search. See [Several monitors](#several-monitors) for which one a workspace opens on.
 
 **Active** starts open. Pinned tasks appear above it. Working and snoozed tasks appear near the bottom. Folding a section keeps every on-screen workspace visible, with a mark for each monitor. A still ring marks ongoing work. The timer shows seconds for the first minute, then whole minutes, then hours and minutes. An amber mark means an app needs input.
 
@@ -238,9 +238,21 @@ Letter shortcuts follow the active layout. For example, on a Russian layout the 
 
 In a nested desktop, switch layouts on the host.
 
-## Display scaling
+## Several monitors
 
-Each display can have its own scale, including fractional ones. Without a setting, Hyprland picks one that suits the display. Run `hyprctl monitors` for connector names and try a scale live.
+Each monitor shows a workspace of its own. A workspace you open appears on the monitor you’re on. If another monitor already shows it, focus moves there. To move a workspace to another monitor, show something else first, then open it there.
+
+Press **Super** with **H J K L** to move between monitors past the outermost window. Add **Shift** and use the arrow keys to take the window or selection with you, into the workspace on that monitor.
+
+To use all monitors for one task, let each workspace extend over them. They then switch, snooze and close together, and a new monitor joins the current workspace. When you unplug one, its windows return to the first monitor.
+
+```nix
+programs.atowm.extendWorkspaces = true;
+```
+
+### Arrange and scale
+
+New monitors extend the desktop to the right, at a scale that suits them. Each can have its own, including fractional ones. Run `hyprctl monitors` for connector names and try a scale live.
 
 ```sh
 hyprctl eval "hl.monitor({ output = 'eDP-1', mode = 'preferred', position = 'auto', scale = 1.5 })"
@@ -251,11 +263,12 @@ To keep it across logins, add the monitors to your NixOS configuration.
 ```nix
 programs.atowm.extraConfig = ''
   hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 1.5 })
-  hl.monitor({ output = "DP-1", mode = "preferred", position = "auto-right", scale = 1.25 })
+  hl.monitor({ output = "DP-1", mode = "preferred", position = "auto-left", scale = 1.25 })
+  hl.monitor({ output = "HDMI-A-1", mirror = "eDP-1" })
 '';
 ```
 
-Positions use logical pixels, so a 3840×2160 display at 1.5 is 2560 wide. The desktop and GTK 4 apps draw at the exact scale.
+`mirror` repeats another monitor instead of extending the desktop. Positions use logical pixels, so a 3840×2160 display at 1.5 is 2560 wide. The desktop and GTK 4 apps draw at the exact scale.
 
 ## Wallpaper
 
@@ -410,9 +423,9 @@ Text entries hold up to 256 KiB of UTF-8 and restore byte for byte. Images must 
 
 Switching workspaces keeps previews and their timers running. A dialog or keyboard guide hides the stack and pauses its timers. When it closes, existing previews resume with their remaining time and new arrivals get their full duration. Messages you read in the inbox, dismiss or acknowledge stay out of the stack.
 
-Hover to pause the preview timers. With reduced motion enabled, previews show the full text immediately and skip the moving countdown. They expire on the same schedule.
+Previews appear in the order they arrive. When more arrive than `visible` allows, the edges of their cards look out below the last one, and move up as earlier ones expire. Scroll or click the edges to browse in either direction. Each timer only runs while its preview is on screen. Hover to pause them. With reduced motion enabled, previews show the full text immediately and skip the moving countdown. They expire on the same schedule.
 
-Scroll to browse the stack. **Super+Esc** hides previews and **Super+I** opens the notification inbox. Search or use **↑ ↓** to select a message. As in the clipboard history, it opens in place.
+**Super+Esc** or a right-click hides all previews and **Super+I** opens the notification inbox. Search or use **↑ ↓** to select a message. As in the clipboard history, it opens in place.
 
 Press **Enter** to run the default action. **Tab** and **Shift+Tab** cycle through search, the message’s actions, its dismiss button and **Clear All**. The focused action scrolls into view. Press **Enter** to activate it, or use **Delete** to dismiss the selected message. In the search field, **Delete** edits the query when text is selected or follows the cursor.
 

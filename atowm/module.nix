@@ -22,7 +22,7 @@ let
   plugin = pkgs.callPackage ./plugin/package.nix { inherit hyprland; };
   settings = pkgs.writeText "atowm.json" (builtins.toJSON {
     inherit (cfg) defaultWorkspacePreset workspacePresets;
-    inherit (cfg) notifications sidebar statusItems topBar;
+    inherit (cfg) extendWorkspaces notifications sidebar statusItems topBar;
     inherit (cfg) autocomplete takeAction clipboard;
     keybindings = bindings.labels;
     appearance = { inherit (cfg) theme colorScheme; };
@@ -150,6 +150,11 @@ in {
         default = { };
         description = "Wallpaper overrides by output name or identifier. Omitted fields inherit the session settings.";
       };
+    };
+    extendWorkspaces = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Extend each workspace over all monitors, which then switch together. By default, each monitor shows a workspace of its own.";
     };
     sidebar = {
       maxDockedRows = lib.mkOption {

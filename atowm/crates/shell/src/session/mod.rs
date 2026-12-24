@@ -118,6 +118,17 @@ impl Commands {
         });
     }
 
+    /// Ask the layout plugin for a change. `title` says what failed.
+    fn change(&self, title: String, words: String) {
+        let answer = self.layout(words);
+        let shell = self.shell.clone();
+        glib::spawn_future_local(async move {
+            if let Err(error) = answer.await {
+                shell.report(title, &error);
+            }
+        });
+    }
+
     /// Ask the layout plugin. The request goes out even if nobody waits for the answer.
     fn layout(&self, words: String) -> impl Future<Output = Result<String>> + 'static {
         let (sender, answer) = oneshot::channel();
@@ -251,9 +262,16 @@ impl Session {
 
     fn apply(&mut self, mut snapshot: Snapshot) {
         let mut renames = Vec::new();
+        // A new monitor gets a part of the workspace on the others, and none of its own.
+        let extend = self.shell.settings.extend_workspaces;
+        let known = |name: &str| self.catalogue.by_workspace(name).is_some();
+        let shown = snapshot.monitors.iter().any(|monitor| known(&monitor.active_workspace.name));
         for workspace in &mut snapshot.workspaces {
             if workspace.name.starts_with("special") || self.catalogue.by_workspace(&workspace.name).is_some()
             {
+                continue;
+            }
+            if extend && (shown || !renames.is_empty()) {
                 continue;
             }
             // The last look may have named it already, and the compositor is about to.
@@ -282,8 +300,18 @@ impl Session {
                 self.outputs.push(monitor.name.clone());
             }
         }
+        let monitors = |snapshot: &Snapshot| -> Vec<_> {
+            snapshot.monitors.iter().map(|monitor| monitor.name.clone()).collect()
+        };
+        let moved = monitors(&self.snapshot) != monitors(&snapshot);
         self.snapshot = snapshot;
         self.visit();
+        if let Some(name) = self.current().map(Task::workspace)
+            && (moved || self.snapshot.monitors.iter().any(|it| it.active_workspace.name != name))
+            && let Some(words) = self.spread(&name)
+        {
+            self.commands.quietly(words);
+        }
         self.find_new_windows();
         self.publish();
     }
@@ -397,11 +425,30 @@ impl Session {
 
     pub fn open(&mut self, id: &str) {
         let Some(task) = self.catalogue.task(id) else { return };
-        self.commands.run(tr!("Cannot open the workspace"), vec![Dispatch::Workspace(task.workspace())]);
+        let (title, name) = (tr!("Cannot open the workspace"), task.workspace());
+        match self.spread(&name) {
+            Some(words) => self.commands.change(title, words),
+            // One on another monitor stays there, and any other comes to the user.
+            None if self.snapshot.monitors.iter().any(|monitor| monitor.active_workspace.name == name) => {
+                self.commands.run(title, vec![Dispatch::Workspace(name)]);
+            }
+            None => self.commands.run(title, vec![Dispatch::BringWorkspace(name)]),
+        }
         if task.snoozed {
             self.change(id, Action::Wake);
         }
         self.read();
+    }
+
+    /// The request to show a workspace on every monitor, if the user wants that. The one that came
+    /// first has the workspace itself, and keeps it when others come and go.
+    fn spread(&self, workspace: &str) -> Option<String> {
+        if !self.shell.settings.extend_workspaces {
+            return None;
+        }
+        let connected = |name: &&String| self.snapshot.monitors.iter().any(|it| it.name == **name);
+        let first = self.outputs.iter().find(connected)?;
+        Some(format!("spread {workspace} {first}"))
     }
 
     pub fn open_previous(&mut self) {

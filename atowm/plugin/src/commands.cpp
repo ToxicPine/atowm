@@ -248,7 +248,7 @@ Reply closeWindow(const std::string& workspace, const Words& words) {
     auto* client = clientOf(*window);
     const auto pid = (*window)->getPID();
     for (const auto& other : g_pCompositor->m_windows) {
-        if (other->m_isMapped && other->m_workspace != (*window)->m_workspace &&
+        if (other->m_isMapped && other->m_workspace && wholeName(other->m_workspace->m_name) != workspace &&
             (clientOf(other) == client || other->getPID() == pid))
             return fail("Application has windows outside this workspace");
     }
@@ -260,7 +260,7 @@ Reply closeWindow(const std::string& workspace, const Words& words) {
 class Json {
   public:
     static std::string tree(const std::string& name) {
-        const auto workspace = g_pCompositor->getWorkspaceByName(name);
+        const auto workspace = partNamed(name);
         auto* tiles = Tiles::of(workspace);
         Json json;
         std::string nodes, floating, recent;
@@ -355,6 +355,53 @@ class Json {
             window->isFullscreen() ? 1 : 0, id, request.empty() ? "null" : request);
     }
 };
+
+PHLWORKSPACE makeOn(const PHLMONITOR& monitor, const std::string& name) {
+    if (const auto found = g_pCompositor->getWorkspaceByName(name)) {
+        g_pCompositor->moveWorkspaceToMonitor(found, monitor, true);
+        return found;
+    }
+    const auto fresh = getWorkspaceIDNameFromString("name:" + name);
+    return fresh.id == WORKSPACE_INVALID ? nullptr : g_pCompositor->createNewWorkspace(fresh.id, monitor->m_id, fresh.name, false);
+}
+
+// Show one workspace on every monitor, in a single frame and without touching the pointer. The first
+// monitor has the workspace itself. Windows from a monitor that has gone return to it.
+Reply spread(const std::string& name, const std::string& first) {
+    if (name.contains('@'))
+        return fail("Expected a whole workspace");
+    std::map<std::string, PHLMONITOR> parts;
+    for (const auto& monitor : g_pCompositor->m_monitors) {
+        if (monitor->m_enabled && !monitor->isMirror())
+            parts[monitor->m_name == first ? name : name + "@" + monitor->m_name] = monitor;
+    }
+    if (!parts.contains(name))
+        return fail("Unknown monitor " + first);
+    const auto focused = Desktop::focusState()->monitor();
+    std::map<std::string, PHLWORKSPACE> workspaces;
+    for (const auto& [part, monitor] : parts) {
+        if (!(workspaces[part] = makeOn(monitor, part)))
+            return fail("Cannot create a workspace");
+    }
+    for (const auto& [part, monitor] : parts)
+        monitor->changeWorkspace(workspaces[part], false, true, monitor != focused);
+
+    const auto whole = workspaces[name];
+    std::vector<PHLWORKSPACE> stranded;
+    for (const auto& other : g_pCompositor->getWorkspacesCopy()) {
+        if (other->m_name != name && wholeName(other->m_name) == name && !parts.contains(other->m_name))
+            stranded.push_back(other);
+    }
+    for (const auto& other : stranded) {
+        if (auto* tiles = Tiles::of(other); tiles && !tiles->tree().empty())
+            moveTo(*tiles, tiles->tree().root(), whole);
+        for (const auto& window : std::vector(g_pCompositor->m_windows)) {
+            if (window->m_isMapped && window->m_workspace == other)
+                g_pCompositor->moveWindowToWorkspaceSafe(window, whole);
+        }
+    }
+    return OK;
+}
 
 Reply onWindow(const std::string& workspace, const Words& words) {
     const auto window = windowIn(workspace, words[0]);
@@ -465,6 +512,8 @@ Reply request(const Words& words) {
     const auto name = words.empty() ? "" : words[0];
     if (name == "tree" && words.size() == 2)
         return Json::tree(words[1]);
+    if (name == "spread" && words.size() == 3)
+        return spread(words[1], words[2]);
     if (name == "renderer" && words.size() == 1)
         return renderer();
     if (name == "expect")

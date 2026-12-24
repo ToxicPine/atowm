@@ -24,6 +24,8 @@ pub fn quote(text: &str) -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Dispatch {
     Workspace(String),
+    /// Show a workspace on the focused monitor, wherever it was before.
+    BringWorkspace(String),
     RenameWorkspace {
         id: i64,
         name: String,
@@ -44,6 +46,10 @@ impl Dispatch {
             Self::Workspace(name) => {
                 format!("hl.dsp.focus({{ workspace = {} }})", quote(&format!("name:{name}")))
             }
+            Self::BringWorkspace(name) => format!(
+                "hl.dsp.focus({{ workspace = {}, on_current_monitor = true }})",
+                quote(&format!("name:{name}"))
+            ),
             Self::RenameWorkspace { id, name } => {
                 format!("hl.dsp.workspace.rename({{ workspace = \"{id}\", name = {} }})", quote(name))
             }
