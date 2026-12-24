@@ -21,7 +21,7 @@ let
   hyprland = config.programs.hyprland.package;
   plugin = pkgs.callPackage ./plugin/package.nix { inherit hyprland; };
   settings = pkgs.writeText "atowm.json" (builtins.toJSON {
-    inherit (cfg) defaultWorkspacePreset workspacePresets;
+    inherit (cfg) defaultWorkspacePreset sshHosts workspacePresets;
     inherit (cfg) extendWorkspaces notifications sidebar statusItems topBar;
     inherit (cfg) autocomplete takeAction clipboard;
     keybindings = bindings.labels;
@@ -146,6 +146,19 @@ in {
       type = lib.types.enum [ "system" "light" "dark" ];
       default = "system";
       description = "Colour scheme for themes that have both. System follows the desktop portal.";
+    };
+    sshHosts = lib.mkOption {
+      type = lib.types.listOf (lib.types.strMatching
+        "([A-Za-z0-9._][A-Za-z0-9._-]*@)?([A-Za-z0-9._][A-Za-z0-9._-]*|\\[[0-9A-Fa-f:.]+])(:[1-9][0-9]*)?");
+      apply = lib.unique;
+      default = [ ];
+      example = [ "dev" "sam@build.example:2222" ];
+      description = ''
+        SSH hosts to offer for workspaces and Take Action, in this order. Any other host
+        still works when you type its address.
+        Write each one as [user@]host[:port]. Host names can be aliases from the SSH
+        configuration, which also sets keys, jump hosts and every other detail.
+      '';
     };
     workspacePresets = import ./nix/workspace-presets.nix { inherit lib; };
     defaultWorkspacePreset.local = defaultPreset "Home and local projects";

@@ -2,9 +2,9 @@
 //!
 //! An option that this version does not know is an error, so a typo cannot go unnoticed.
 
-use crate::{keys::Keys, protocol::Side, wallpaper::Wallpaper};
+use crate::{keys::Keys, protocol::Side, target::Target, wallpaper::Wallpaper};
 use anyhow::{Context, Result, ensure};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer, de::Error};
 use std::{
     collections::{BTreeMap, HashMap},
     path::Path,
@@ -232,6 +232,9 @@ pub struct Settings {
     pub clipboard: Clipboard,
     /// Top bar entries of enabled integrations.
     pub status_items: Vec<String>,
+    /// The servers to offer, in the user's order. The user can still name any other.
+    #[serde(deserialize_with = "hosts")]
+    pub ssh_hosts: Vec<Target>,
     /// In alphabetical order.
     workspace_presets: BTreeMap<String, Preset>,
     default_workspace_preset: DefaultPreset,
@@ -245,6 +248,14 @@ pub struct Settings {
     /// Runs in a window of another desktop, which keeps power and keyboard layouts to itself.
     pub nested: bool,
     keybindings: Option<HashMap<String, Vec<String>>>,
+}
+
+fn hosts<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Target>, D::Error> {
+    let names = Vec::<String>::deserialize(deserializer)?;
+    let host = |name: &String| {
+        Target::host_only(name).map_err(|error| D::Error::custom(format!("sshHosts: {name}: {error}")))
+    };
+    names.iter().map(host).collect()
 }
 
 impl Settings {
@@ -350,6 +361,8 @@ mod tests {
         assert!(settings.top_bar.clock.show_date && !settings.sidebar.show_toggle_button);
         assert_eq!(settings.appearance.theme, "adwaita");
         assert_eq!(settings.keys().first("launcher"), Some("Alt+F2"));
+        let hosts = Settings::parse(r#"{"sshHosts":["dev","sam@atlas:2222"]}"#).unwrap().ssh_hosts;
+        assert_eq!(hosts.iter().map(Target::name).collect::<Vec<_>>(), ["dev", "sam@atlas:2222"]);
         let presets = Settings::parse(
             r#"{"workspacePresets":{"Dev":{"remote":[{"localCommand":["nvim"]},{"remoteApp":"x","below":1}]}},
                 "defaultWorkspacePreset":{"remote":"Dev"}}"#,
@@ -360,6 +373,7 @@ mod tests {
         for bad in [
             r#"{"sidebar":{"width":300}}"#,
             r#"{"sidebar":{"maxDockedRows":0}}"#,
+            r#"{"sshHosts":["dev/srv"]}"#,
             r#"{"notifications":{"visible":9,"limit":3}}"#,
             r#"{"appearance":{"colorScheme":"sepia"}}"#,
             r#"{"autocomplete":{"minConfidence":1.5}}"#,

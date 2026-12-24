@@ -906,28 +906,37 @@ msgid "Take Action"
 msgstr "Aufgabe starten"
 
 #: crates/shell/src/ui/dialogs/composer/mod.rs
+msgid "This computer"
+msgstr "Dieser Computer"
+
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "Target"
 msgstr "Ziel"
 
 #: crates/shell/src/ui/dialogs/composer/mod.rs
-msgid "ssh:// address"
-msgstr "ssh://-Adresse"
+msgid "SSH host or address"
+msgstr "SSH-Host oder -Adresse"
+
+#: crates/shell/src/ui/dialogs/composer/mod.rs
+msgid "Other Host"
+msgstr "Anderer Host"
+
+#: crates/shell/src/ui/dialogs/composer/mod.rs
+#: crates/shell/src/ui/kit/confirm.rs
+msgid "Cancel"
+msgstr "Abbrechen"
+
+#: crates/shell/src/ui/dialogs/composer/mod.rs
+msgid "Use Host"
+msgstr "Host verwenden"
 
 #: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "Task for Codex"
 msgstr "Aufgabe für Codex"
 
 #: crates/shell/src/ui/dialogs/composer/mod.rs
-msgid "This computer"
-msgstr "Dieser Computer"
-
-#: crates/shell/src/ui/dialogs/composer/mod.rs
-msgid "Add a server…"
-msgstr "Server hinzufügen …"
-
-#: crates/shell/src/ui/dialogs/composer/mod.rs
-msgid "Cannot use this address"
-msgstr "Diese Adresse kann nicht verwendet werden"
+msgid "Other Host…"
+msgstr "Anderer Host …"
 
 #: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "Cannot use this target"
@@ -1591,8 +1600,8 @@ msgstr[0] "{n} Server kann nicht geprüft werden"
 msgstr[1] "{n} Server können nicht geprüft werden"
 
 #: crates/shell/src/ui/dialogs/recover.rs
-msgid "No SSH servers"
-msgstr "Keine SSH-Server"
+msgid "No SSH hosts"
+msgstr "Keine SSH-Hosts"
 
 #: crates/shell/src/ui/dialogs/recover.rs
 msgid "No windows to recover"
@@ -1664,10 +1673,6 @@ msgstr "{n} s"
 #, rust-format
 msgid "{n}m"
 msgstr "{n} min"
-
-#: crates/shell/src/ui/kit/confirm.rs
-msgid "Cancel"
-msgstr "Abbrechen"
 
 #: crates/shell/src/ui/kit/confirm.rs
 #, rust-format

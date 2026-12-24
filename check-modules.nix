@@ -45,6 +45,7 @@ let
     kitty.enable = false;
     polkitAgent.enable = false;
     keybindings = { launcher = [ "Super+Y" "Alt+F2" ]; history = null; };
+    sshHosts = [ "dev" "sam@build.example:2222" "dev" ];
     defaultWorkspacePreset = { local = "Dev"; remote = "Monitor"; };
     workspacePresets.Monitor.remote = [ { remoteCommand = [ "htop" ]; } ];
     workspacePresets.Dev = {
@@ -156,6 +157,12 @@ assert !(validLayout [ { remoteCommand = [ "htop" ]; } ]);
 assert !(validLayout [ (terminal // { localApp = "kitty.desktop"; }) ]);
 assert !(validLayout [ terminal (terminal // { below = 2; }) ]);
 assert !(validLayout [ terminal (terminal // { tabWith = 1; size = 50; }) ]);
+assert wm.programs.atowm.sshHosts == [ ];
+assert custom.programs.atowm.sshHosts == [ "dev" "sam@build.example:2222" ];
+assert builtins.all (host: !(builtins.tryEval (builtins.deepSeq (evaluate modules.wm {
+  enable = true;
+  sshHosts = [ host ];
+}).programs.atowm.sshHosts true)).success) [ "ssh://dev" "dev/srv" "-oProxyCommand=x" "dev:0" "" ];
 assert wm.programs.atowm.workspacePresets == {};
 assert wm.programs.atowm.defaultWorkspacePreset == { local = null; remote = null; };
 assert custom.programs.atowm.defaultWorkspacePreset == { local = "Dev"; remote = "Monitor"; };

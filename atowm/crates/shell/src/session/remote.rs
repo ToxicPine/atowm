@@ -83,21 +83,6 @@ impl Session {
         self.launch(Job { viewer: Some(window), ..Job::new(&id, command) });
     }
 
-    /// Every server that a workspace, a project or the history mentions.
-    pub fn servers(&self) -> Vec<Target> {
-        let tasks = self.catalogue.tasks().iter().map(|task| &task.project);
-        let saved = self.catalogue.history().iter().map(|launch| &launch.project);
-        let mut servers: Vec<Target> = Vec::new();
-        for uri in tasks.chain(self.catalogue.projects()).chain(saved) {
-            if let Ok(target) = Target::parse(uri).map(|target| target.endpoint())
-                && !servers.contains(&target)
-            {
-                servers.push(target);
-            }
-        }
-        servers
-    }
-
     /// The address as the user wrote it, if the project is known.
     fn project_uri(&self, target: &Target) -> String {
         let known =

@@ -54,8 +54,11 @@ struct Composer {
     codex: Rc<Codex>,
     dialog: adw::Dialog,
     projects: Vec<String>,
-    /// One for each row of the list. The last row, which asks for an address, has none.
-    hosts: RefCell<Vec<Rc<Host>>>,
+    /// One for each row: this computer, the user's servers, and at most one other that is in use.
+    /// The last row, which asks for another, has none.
+    hosts: RefCell<Vec<(String, Rc<Host>)>>,
+    row: Cell<usize>,
+    filling: Cell<bool>,
     host: RefCell<Rc<Host>>,
     /// Where a draft without a location runs, once that is certain.
     home: RefCell<Option<Place>>,
@@ -86,7 +89,6 @@ struct Composer {
 
     fields: gtk::Box,
     target: adw::ComboRow,
-    address: adw::EntryRow,
     editor: gtk::TextView,
     /// What the editor could say, drawn after its text.
     ghost: gtk::Label,
@@ -105,16 +107,16 @@ pub fn dialog(shell: &Shell, task: &Task, projects: &[String]) -> adw::Dialog {
     let page = Page::new(shell, &tr!("Take Action"), "", &fields, &hints, Some(&start));
     let dialog = frame::dialog(shell, &tr!("Take Action"), Width::Regular, &page.root);
 
-    let known = std::iter::once(&task.project).chain(projects);
-    let mut targets: Vec<Target> = Vec::new();
-    for target in known.filter_map(|uri| Target::parse(uri).ok()) {
-        if !targets.contains(&target) {
-            targets.push(target);
-        }
-    }
+    // On each server, start in the current workspace's folder or in the last project there.
+    let known: Vec<Target> =
+        std::iter::once(&task.project).chain(projects).filter_map(|uri| Target::parse(uri).ok()).collect();
+    let servers = &shell.settings.ssh_hosts;
     let folder = if task.remote().is_some() { atowm_core::home() } else { Path::new(&task.cwd) };
-    let mut hosts = vec![Rc::new(Host::local(shell, folder, projects))];
-    hosts.extend(targets.into_iter().map(|target| Rc::new(Host::remote(shell, target, projects))));
+    let mut hosts = vec![(tr!("This computer"), Rc::new(Host::local(shell, folder, projects)))];
+    hosts.extend(servers.iter().map(|host| {
+        let start = known.iter().find(|target| target.endpoint() == *host).unwrap_or(host);
+        (host.name(), Rc::new(Host::remote(shell, start.clone(), projects)))
+    }));
 
     let editor = gtk::TextView::builder()
         .accepts_tab(false)
@@ -132,8 +134,10 @@ pub fn dialog(shell: &Shell, task: &Task, projects: &[String]) -> adw::Dialog {
         codex,
         dialog: dialog.clone(),
         projects: projects.to_vec(),
-        host: RefCell::new(Rc::clone(&hosts[0])),
+        host: RefCell::new(Rc::clone(&hosts[0].1)),
         hosts: RefCell::new(hosts),
+        row: Cell::new(0),
+        filling: Cell::new(false),
         home: RefCell::default(),
         place: RefCell::default(),
         plan: RefCell::default(),
@@ -152,11 +156,6 @@ pub fn dialog(shell: &Shell, task: &Task, projects: &[String]) -> adw::Dialog {
         listing: RefCell::default(),
         fields,
         target: adw::ComboRow::builder().title(tr!("Target")).use_markup(false).subtitle_lines(2).build(),
-        address: adw::EntryRow::builder()
-            .title(tr!("ssh:// address"))
-            .show_apply_button(true)
-            .visible(false)
-            .build(),
         editor,
         ghost: label("", &["ghost"]),
         token,
@@ -185,15 +184,39 @@ pub fn dialog(shell: &Shell, task: &Task, projects: &[String]) -> adw::Dialog {
             }
         }
     });
-    composer.list_targets(task.remote().map_or(0, |_| 1));
+    match task.remote() {
+        Some(target) => composer.use_target(target),
+        None => composer.list_targets(0),
+    }
     dialog.set_focus(Some(&composer.editor));
     dialog
 }
 
-fn target_name(target: &Target) -> String {
-    let server = target.endpoint().uri();
-    let server = server.trim_start_matches("ssh://");
-    if target.path.is_empty() { server.into() } else { format!("{server}  ·  {}", target.path) }
+/// Ask for a server that is not in the list.
+fn ask_target(run: impl Fn(Target) + 'static) -> adw::AlertDialog {
+    let address = adw::EntryRow::builder().title(tr!("SSH host or address")).activates_default(true).build();
+    let group = adw::PreferencesGroup::new();
+    group.add(&address);
+    let dialog = adw::AlertDialog::new(Some(&tr!("Other Host")), None);
+    dialog.set_extra_child(Some(&group));
+    dialog.add_responses(&[("cancel", &tr!("Cancel")), ("use", &tr!("Use Host"))]);
+    dialog.set_response_appearance("use", adw::ResponseAppearance::Suggested);
+    dialog.set_response_enabled("use", false);
+    dialog.set_default_response(Some("use"));
+    dialog.set_close_response("cancel");
+    dialog.set_focus(Some(&address));
+    let this = dialog.downgrade();
+    address.connect_changed(move |address| {
+        if let Some(this) = this.upgrade() {
+            this.set_response_enabled("use", Target::typed(&address.text()).is_ok());
+        }
+    });
+    dialog.connect_response(Some("use"), move |_, _| {
+        if let Ok(target) = Target::typed(&address.text()) {
+            run(target);
+        }
+    });
+    dialog
 }
 
 /// The default rows cut a folder off at the end, where addresses differ most.
@@ -223,7 +246,6 @@ impl Composer {
         self.target.set_list_factory(Some(&target_rows(&self.shell, &self.target, false)));
         let group = adw::PreferencesGroup::new();
         group.add(&self.target);
-        group.add(&self.address);
         self.fields.append(&group);
         self.editor.update_property(&[gtk::accessible::Property::Label(&tr!("Task for Codex"))]);
         self.ghost.set_can_target(false);
@@ -247,8 +269,7 @@ impl Composer {
         buffer.connect_changed(self.run(Self::changed));
         buffer.connect_cursor_position_notify(self.run(Self::suggest));
         self.start.connect_clicked(self.run(Self::submit));
-        self.target.connect_selected_notify(self.run(Self::select_target));
-        self.address.connect_apply(self.run(Self::add_target));
+        self.target.connect_selected_notify(self.run(Self::target_changed));
         self.editor.connect_has_focus_notify(self.run(|this| this.show_hints()));
         let this = Rc::downgrade(self);
         self.list.connect_row_activated(move |_, row| {
@@ -304,12 +325,12 @@ impl Composer {
     /// Whether a draft can be previewed and started now.
     fn available(&self) -> bool {
         let known = self.host.borrow().target.is_none() || self.home.borrow().is_some();
-        self.ready() && !self.taken.get() && !self.address.is_visible() && known
+        self.ready() && !self.taken.get() && known
     }
 
     /// The chosen server did not answer.
     fn is_lost(&self) -> bool {
-        !self.connecting.get() && !self.address.is_visible() && self.home.borrow().is_none()
+        !self.connecting.get() && self.home.borrow().is_none()
     }
 
     fn text(&self) -> String {
@@ -326,52 +347,71 @@ impl Composer {
 
     // Targets.
 
-    fn list_targets(self: &Rc<Self>, selected: usize) {
+    fn list_targets(self: &Rc<Self>, row: usize) {
         let names: Vec<String> = {
             let hosts = self.hosts.borrow();
-            let names = hosts.iter().map(|host| host.target.as_ref().map(target_name));
-            names
-                .map(|name| name.unwrap_or_else(|| tr!("This computer")))
-                .chain([tr!("Add a server…")])
-                .collect()
+            hosts.iter().map(|(name, _)| name.clone()).chain([tr!("Other Host…")]).collect()
         };
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        // A new model selects its first row for a moment.
+        self.filling.set(true);
         self.target.set_model(Some(&gtk::StringList::new(&names)));
-        self.target.set_selected(selected as u32);
+        self.target.set_selected(row as u32);
+        self.filling.set(false);
+        self.row.set(row);
         self.select_target();
     }
 
-    fn add_target(self: &Rc<Self>) {
-        let target = match Target::parse(self.address.text().trim()) {
-            Ok(target) => target,
-            Err(error) => return self.report(tr!("Cannot use this address"), error.to_string()),
-        };
-        let known = self.hosts.borrow().iter().position(|host| host.target.as_ref() == Some(&target));
-        let index = known.unwrap_or_else(|| {
-            let mut hosts = self.hosts.borrow_mut();
-            hosts.push(Rc::new(Host::remote(&self.shell, target, &self.projects)));
-            hosts.len() - 1
+    fn target_changed(self: &Rc<Self>) {
+        let row = self.target.selected() as usize;
+        if self.filling.get() || row == self.row.get() {
+            return;
+        }
+        if row < self.hosts.borrow().len() {
+            self.row.set(row);
+            return self.select_target();
+        }
+        // The list keeps its choice until there is another.
+        self.target.set_selected(self.row.get() as u32);
+        let this = Rc::downgrade(self);
+        let ask = ask_target(move |target| {
+            if let Some(this) = this.upgrade() {
+                this.use_target(target);
+                this.editor.grab_focus();
+            }
         });
-        self.address.set_text("");
-        self.list_targets(index);
-        self.editor.grab_focus();
+        ask.present(Some(&self.dialog));
+    }
+
+    /// Work on this server, whether or not it is one of the user's.
+    fn use_target(self: &Rc<Self>, target: Target) {
+        let listed = 1 + self.shell.settings.ssh_hosts.len();
+        let server = Some(target.endpoint());
+        let row = {
+            let mut hosts = self.hosts.borrow_mut();
+            let same = |(_, host): &(String, Rc<Host>)| host.target.as_ref().map(Target::endpoint) == server;
+            let row = hosts.iter().take(listed).position(same).unwrap_or(listed);
+            // Another folder on the server replaces its first one.
+            if hosts.get(row).is_none_or(|(_, host)| host.target.as_ref() != Some(&target)) {
+                let host = (target.name(), Rc::new(Host::remote(&self.shell, target, &self.projects)));
+                match hosts.get_mut(row) {
+                    Some(entry) => std::mem::replace(entry, host).1.withdraw(),
+                    None => hosts.push(host),
+                }
+            }
+            row
+        };
+        self.list_targets(row);
     }
 
     fn select_target(self: &Rc<Self>) {
-        let chosen = self.hosts.borrow().get(self.target.selected() as usize).cloned();
+        let host = Rc::clone(&self.hosts.borrow()[self.row.get()].1);
         self.opening.take();
         self.home.take();
         self.skills.take();
         self.listing.take();
         self.picked.borrow_mut().clear();
-        self.address.set_visible(chosen.is_none());
-        self.connecting.set(chosen.as_ref().is_some_and(|host| host.target.is_some()));
-        let Some(host) = chosen else {
-            self.place.take();
-            self.changed();
-            self.address.grab_focus();
-            return;
-        };
+        self.connecting.set(host.target.is_some());
         self.place.replace(Place { folder: host.start.clone(), detail: String::new() });
         self.host.replace(Rc::clone(&host));
         self.watch_chat();
@@ -578,7 +618,7 @@ impl Composer {
         match result {
             Ok(()) => {
                 // The workspace has the chat now.
-                self.hosts.borrow_mut().retain(|other| !Rc::ptr_eq(other, &host));
+                self.hosts.borrow_mut().retain(|(_, other)| !Rc::ptr_eq(other, &host));
                 if open {
                     self.shell.dismiss();
                 } else {
@@ -606,7 +646,7 @@ impl Composer {
 
     /// The dialog has closed, so nobody will open its unstarted chats.
     fn leave(&self) {
-        self.hosts.take().into_iter().for_each(Host::withdraw);
+        self.hosts.take().into_iter().for_each(|(_, host)| host.withdraw());
     }
 
     /// Notice if something else uses the chat before the next attempt.

@@ -73,6 +73,18 @@ impl Target {
         })
     }
 
+    /// Read what a user typed: an address, or the same without `ssh://`.
+    pub fn typed(text: &str) -> Result<Self> {
+        let text = text.trim();
+        if text.contains("://") { Self::parse(text) } else { Self::parse(&format!("ssh://{text}")) }
+    }
+
+    /// Read a server as `ssh` takes it: `[user@]host[:port]`.
+    pub fn host_only(text: &str) -> Result<Self> {
+        ensure!(!text.contains('/'), "Use [user@]host[:port]");
+        Self::parse(&format!("ssh://{text}"))
+    }
+
     /// The same server, without the folder. Workspaces on it share one connection.
     pub fn endpoint(&self) -> Self {
         Self { path: String::new(), ..self.clone() }
@@ -185,7 +197,11 @@ mod tests {
         assert_eq!(target.uri(), "ssh://me@build.example:2222/srv/my%20app");
         assert_eq!(Target::parse(&Target::parse("ssh://[::1]:22").unwrap().uri()).unwrap().port, Some(22));
         assert_eq!(Target::parse("ssh://[::1]:22").unwrap().destination, "::1");
+        assert_eq!(Target::host_only("me@build.example:2222").unwrap(), target.endpoint());
         assert_eq!(target.name(), "me@build.example:2222");
+        assert!(Target::host_only("dev/srv").is_err());
+        assert_eq!(Target::typed(" dev/srv ").unwrap(), Target::parse("ssh://dev/srv").unwrap());
+        assert!(Target::typed("").is_err() && Target::typed("http://dev").is_err());
         for bad in [
             "ssh://-oProxyCommand=x",
             "ssh://host:0",

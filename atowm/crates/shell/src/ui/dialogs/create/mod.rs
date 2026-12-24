@@ -70,10 +70,17 @@ pub fn dialog(shell: &Shell, catalogue: &Catalogue) -> adw::Dialog {
             taken.iter().filter(|(other, _)| other == project).map(|(_, title)| title.as_str()),
         )
     });
+    // The login folder of each server is a place too.
+    let mut projects = catalogue.projects().to_vec();
+    for host in shell.settings.ssh_hosts.iter().map(Target::uri) {
+        if !projects.contains(&host) {
+            projects.push(host);
+        }
+    }
     let create = Rc::new(Create {
         shell: shell.clone(),
         titles,
-        projects: catalogue.projects().to_vec(),
+        projects,
         dialog: dialog.clone(),
         pages,
         picker: OnceCell::new(),

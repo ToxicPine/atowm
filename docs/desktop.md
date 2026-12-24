@@ -18,7 +18,7 @@ Home and project workspaces stay in the sidebar after you close their last windo
 
 At login, atowm reuses an available, awake Home workspace or creates one if needed. You can rename, pin, snooze or close it like any other workspace.
 
-For a [remote workspace](remote.md), press **Super+N** and enter `ssh://user@host/path`. The terminal, tab and split shortcuts open [local Kitty with SSH](remote.md#open-a-terminal-over-ssh). On a disconnect, press **Enter** to reconnect, **A** to keep trying or **Q** to close. With zmx, reconnecting resumes the same shell. Closing Kitty asks the server to end that session, even if the request has to wait for SSH to return. Local SSH frontends work with any SSH host. Installing the optional Linux helper adds the remote computer’s applications.
+For a [remote workspace](remote.md), press **Super+N** and enter `ssh://user@host/path`, or choose a host from `programs.atowm.sshHosts`. The terminal, tab and split shortcuts open [local Kitty with SSH](remote.md#open-a-terminal-over-ssh). On a disconnect, press **Enter** to reconnect, **A** to keep trying or **Q** to close. With zmx, reconnecting resumes the same shell. Closing Kitty asks the server to end that session, even if the request has to wait for SSH to return. Local SSH frontends work with any SSH host. Installing the optional Linux helper adds the remote computer’s applications.
 
 For a local project, press **Super+N** and type a name, abbreviation or directory path. Relative paths start at Home. Highlight a result with **↑ ↓**. Press **Ctrl+Enter** to open the current checkout with the defaults, or **Enter** to review the options first. Choose **None** under **Preset** to start empty. Creating the workspace registers the directory.
 
@@ -55,7 +55,7 @@ Set `programs.atowm.takeAction.enable = true;` in NixOS, rebuild and restart the
 
 Press **Super+Shift+A** in any workspace. The desktop tracks Codex sign-in in the background. If you’re signed out, the editor stays closed and a notification shows the login command. On a packaged desktop, run `atowm-action-codex login`, setting `CODEX_HOME` as shown if needed. Press the shortcut again after signing in. If a keyring change goes unnoticed, choose **Recheck** in the notification inbox.
 
-**Target** starts on the current workspace’s computer and folder. Choose **This computer**, select a saved SSH workspace or choose **Add a server…** and enter an [SSH address](remote.md#take-action-over-ssh). Switching targets keeps your draft and checks the new destination before enabling **Start**.
+**Target** starts on the current workspace’s computer and folder. Choose **This computer**, one of your [SSH hosts](remote.md#take-action-over-ssh) or **Other Host…** to enter an address. Switching targets keeps your draft and checks the new destination before enabling **Start**.
 
 Describe a task in the editor. Try “In atowm, fix the flaky sidebar test in a new worktree from main.” Use **Shift+Enter** for another line.
 

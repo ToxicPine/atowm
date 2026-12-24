@@ -155,6 +155,7 @@ Set `programs.atowm.kitty.enable = false;` to keep your own terminal styling.
 | `programs.atowm.nushell.enable`   | [Nushell as the default shell with its own theme](docs/desktop.md#kitty-and-nushell) |
 | `programs.atowm.clipboard.enable` | [Search and restore recent text and images](docs/desktop.md#clipboard-history)       |
 | `programs.atowm.takeAction.enable` | [Take Action and its private Codex runtime](docs/desktop.md#take-action) (enabled by default on the workstation) |
+| `programs.atowm.sshHosts`         | [SSH hosts to offer for workspaces and Take Action](docs/remote.md)                  |
 | `programs.atowm.waterfall.enable` | [Skydive screen sharing and remote control](docs/desktop.md#skydive)                 |
 
 Disable any other display manager before enabling the login module.

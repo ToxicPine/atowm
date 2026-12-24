@@ -38,7 +38,7 @@ pub fn dialog(shell: &Shell, session: &Session) -> adw::Dialog {
     let project = session.current().and_then(|task| task.remote());
     let servers = match &project {
         Some(target) => vec![target.endpoint()],
-        None => session.servers(),
+        None => shell.settings.ssh_hosts.clone(),
     };
     let known = session.catalogue.tasks().iter().filter_map(|task| task.remote());
     let homes = known.filter_map(|target| {
@@ -136,7 +136,7 @@ impl Scan {
         } else if !problems.is_empty() {
             trn!("Cannot check {n} server", "Cannot check {n} servers", problems.len())
         } else if servers == 0 {
-            tr!("No SSH servers")
+            tr!("No SSH hosts")
         } else if self.found.borrow().is_empty() {
             tr!("No windows to recover")
         } else {

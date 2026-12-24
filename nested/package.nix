@@ -1,8 +1,8 @@
 # The session in a window of another Wayland desktop.
 { lib, callPackage, symlinkJoin, writeText, writeTextFile, runtimeShell, shellcheck-minimal
 , hyprland, aquamarine, libdecor, dbus, kitty, adwaita-icon-theme
-, atowm, palette, keybindings ? { }, theme ? "adwaita", themePackages ? [ ]
-, colorScheme ? "system" }:
+, atowm, palette, keybindings ? { }, sshHosts ? [ ]
+, theme ? "adwaita", themePackages ? [ ], colorScheme ? "system" }:
 let
   # The Cairo plugin shares the host connection, and the colours follow libadwaita's header bars.
   frame = libdecor.overrideAttrs (old: {
@@ -33,6 +33,7 @@ let
     nested = true;
     appearance = { inherit theme colorScheme; };
     keybindings = bindings.labels;
+    inherit sshHosts;
   });
   config = writeText "atowm-nested.lua" (import ../atowm/nix/session.nix {
     inherit lib;
