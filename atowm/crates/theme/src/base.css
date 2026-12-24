@@ -178,7 +178,6 @@ listview.entries > row { padding: 0; }
 .unfolding .picture { padding: 4px 0; }
 .unfolding picture { border-radius: 6px; }
 .unfolding.code .subject, .unfolding.code .message { font-family: monospace; }
-.unfolding.code .subject { font-weight: normal; }
 .unfolded { border-spacing: 8px; }
 /* The actions are the entry's last line, not buttons on top of it. The names stand under the title. */
 .unfolded-actions { min-height: 40px; padding: 0 4px 0 3px; border-top: 1px solid var(--border-color); }

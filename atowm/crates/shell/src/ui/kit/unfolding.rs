@@ -34,6 +34,8 @@ pub struct Entry {
     pub source: String,
     pub time: String,
     pub title: String,
+    /// The title names the entry. Otherwise it is the start of its text.
+    pub heading: bool,
     /// The text goes on after the title.
     pub more: bool,
     pub classes: Vec<&'static str>,
@@ -67,6 +69,9 @@ impl Row {
     pub fn new(shell: &Shell, entry: Rc<Entry>, choose: Run, remove: Option<Run>) -> Self {
         let headline = Headline::new(entry.icon.as_deref(), &entry.source, &entry.time, "");
         headline.root.add_css_class("headline");
+        if !entry.heading {
+            headline.title.remove_css_class("heading");
+        }
         let revealer =
             gtk::Revealer::builder().transition_type(gtk::RevealerTransitionType::SlideDown).build();
         let root =

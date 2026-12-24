@@ -452,13 +452,15 @@ listview.entries > row { padding: 0; }
 .unfolding.unread:not(.open) { box-shadow: inset 2px 0 var(--primaryHighlight); }
 .unfolding .headline { padding: 10px 14px; }
 .unfolding.open.has-content .headline { padding-bottom: var(--line-gap); }
+/* A copy goes on after its first line. */
+.unfolding.clip.open.has-content .headline { padding-bottom: 2px; }
 .unfolding .subject { color: var(--textStrong); }
 .unfolding .content { margin: 0 4px 0 14px; }
 .unfolding picture { border-radius: 0; }
 .paragraph { line-height: 19px; }
 .unfolding .message { margin-right: 10px; color: var(--glassText); }
-.unfolding.code .subject, .unfolding.code .message { font-family: "JetBrains Mono", monospace; font-weight: normal; color: var(--textStrong); }
-.unfolding.open .subject { color: var(--glassHighlight); }
+.unfolding.code .subject, .unfolding.code .message { font-family: "JetBrains Mono", monospace; }
+.unfolding.open .subject, .unfolding.clip .message { color: var(--glassHighlight); }
 .unfolding.open .time { color: var(--glassText); }
 .unfolded { border-spacing: 10px; }
 /* The stripe of the selected row stays in sight. */

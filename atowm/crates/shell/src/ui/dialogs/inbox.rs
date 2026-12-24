@@ -115,6 +115,7 @@ fn choice(shell: &Shell, notice: Rc<Notice>, seen: &Rc<RefCell<HashSet<u32>>>) -
             source: source(&notice),
             time: time(&notice),
             title: notice.summary.clone(),
+            heading: true,
             more: false,
             classes,
             content: Box::new(move |clipped| {
