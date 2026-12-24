@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import stat
+import zlib
 from pathlib import Path
 from typing import NamedTuple
 
 import gi
-from atowm_common import icons
 from atowm_common.colors import rgb
 from atowm_common.desktop import GioUnix, installed
 
@@ -16,6 +17,9 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk
+
+SIZE = 144  # The desktop's largest icon at 2×.
+BATCH = 24
 
 
 def theme_name() -> str:
@@ -48,7 +52,7 @@ class Artwork:
         if not icon:
             return None
         try:
-            info = self.theme.lookup_by_gicon(icon, icons.SIZE, Gtk.IconLookupFlags.FORCE_SIZE)
+            info = self.theme.lookup_by_gicon(icon, SIZE, Gtk.IconLookupFlags.FORCE_SIZE)
             if not info or not (path := info.get_filename()):
                 return None
             attrs = Path(path).stat()
@@ -62,21 +66,24 @@ class Artwork:
 
 
 def render(info: Gtk.IconInfo) -> str:
-    size = icons.SIZE
     # GTK tints symbolic artwork for the dark desktop and leaves full color intact.
     image, _ = info.load_symbolic(Gdk.RGBA(*rgb("textStrong"), 1))
-    canvas = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, size, size)
+    canvas = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, SIZE, SIZE)
     if not canvas:
         raise ValueError("Could not render icon")
     canvas.fill(0)
     w, h = image.get_width(), image.get_height()
-    image.copy_area(0, 0, w, h, canvas, (size - w) // 2, (size - h) // 2)
-    return icons.pack(canvas.get_pixels())
+    image.copy_area(0, 0, w, h, canvas, (SIZE - w) // 2, (SIZE - h) // 2)
+    # Lossless. Only fixed-size RGBA pixels cross to the desktop.
+    pixels = canvas.get_pixels()
+    if len(pixels) != SIZE * SIZE * 4:
+        raise ValueError("Unexpected icon dimensions")
+    return base64.b64encode(zlib.compress(pixels, 3)).decode("ascii")
 
 
 def fetch(desktops: str) -> dict[str, str]:
     wanted = set(desktops.split("\n"))
-    if "" in wanted or len(wanted) > icons.BATCH:
+    if "" in wanted or len(wanted) > BATCH:
         raise ValueError("Invalid icon request")
     # Only entries visible in this user's menu can name a file. Recompute
     # the revision so a change since discovery cannot poison an older key.

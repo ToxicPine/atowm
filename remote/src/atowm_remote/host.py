@@ -1,4 +1,4 @@
-"""Supervise one application display inside its private Sway session."""
+"""Supervise one application display inside its private compositor."""
 
 from __future__ import annotations
 
@@ -11,18 +11,18 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from atowm_common import sway
 from atowm_common.cli import Parser, fail
 from atowm_common.desktop import command
 
-from atowm_remote.server import application
+from atowm_remote.server import SOCKET, application
+from atowm_remote.toplevels import Toplevels, Window
 
 STARTUP_TIMEOUT = 45
 LAST_WINDOW_GRACE = 1.5
 
 
-def caption(windows: list[sway.Node], fallback: str) -> str:
-    name = next((w.get("name") for w in windows if w.get("focused")), None)
+def caption(windows: list[Window], fallback: str) -> str:
+    name = next((window.title for window in windows if window.focused), None)
     # WayVNC's desktop-name control field holds 256 bytes including the NUL.
     title = " ".join((name or "").split()) or fallback
     return title.encode()[:255].decode(errors="ignore")
@@ -70,25 +70,20 @@ class WayVNC:
 
 
 def host() -> None:
-    """Run inside the new Sway. Track its actual windows, including forked apps."""
-    Parser(description="Supervise a private atowm display inside Sway.").parse_args()
-    if not all(
-        k in os.environ for k in ("RUNTIME_DIRECTORY", "ATOWM_DESKTOP", "ATOWM_PROJECT", "SWAYSOCK")
-    ):
+    """Run inside the new compositor. Track its actual windows, including forked apps."""
+    Parser(description="Supervise a private atowm display.").parse_args()
+    if not all(k in os.environ for k in ("RUNTIME_DIRECTORY", "ATOWM_DESKTOP", "ATOWM_PROJECT")):
         fail("Run inside an atowm remote display")
     directory = Path(os.environ["RUNTIME_DIRECTORY"])
     desktop = os.environ["ATOWM_DESKTOP"]
     app = application(desktop)
-    sway.use(os.environ["SWAYSOCK"])
-    (directory / "ipc").symlink_to(os.environ["SWAYSOCK"])
+    display = Toplevels(directory / SOCKET)
+    os.environ["XDG_RUNTIME_DIR"] = str(directory.parent)
+    os.environ["WAYLAND_DISPLAY"] = f"{directory.name}/{SOCKET}"
     info = dict(desktop=desktop, name=app.get_display_name(), path=os.environ["ATOWM_PROJECT"])
     pending = directory / "pending"
     pending.write_text(json.dumps(info))
     pending.rename(directory / "app.json")
-    events = subprocess.Popen(
-        ["swaymsg", "-m", "-r", "-t", "subscribe", '["window"]'], stdout=subprocess.PIPE
-    )
-    assert events.stdout
     child = None
     if app.get_commandline():
         child = subprocess.Popen(command(app), cwd=app.get_string("Path") or None)
@@ -96,26 +91,26 @@ def host() -> None:
         app.launch([], None)
 
     # Allow slow starts and short gaps between a splash screen and the main
-    # window. Re-check the tree on events instead of relying on a launcher PID.
+    # window. Re-check the windows on events instead of relying on a launcher PID.
     expires: float | None = time.monotonic() + STARTUP_TIMEOUT
     server = WayVNC(directory, info["name"])
     title = info["name"]
-    next_query = 0.0
+    next_read = 0.0
     while True:
         if expires is None:
             server.sync(title)
         elif server.process is None and child and child.poll():
             return
-        if select.select([events.stdout], [], [], 1)[0]:
-            # Coalesce animated titles before forking to read the current tree.
-            if (delay := next_query - time.monotonic()) > 0:
+        if select.select([display], [], [], 1)[0]:
+            # Coalesce animated titles.
+            if (delay := next_read - time.monotonic()) > 0:
                 time.sleep(delay)
-            if not os.read(events.stdout.fileno(), 65536):
+            if not display.read():
                 return
         elif expires is None:
             continue
-        next_query = time.monotonic() + 0.15
-        windows = sway.windows(sway.query("get_tree"))
+        next_read = time.monotonic() + 0.15
+        windows = display.windows
         if windows:
             title = caption(windows, info["name"])
             expires = None

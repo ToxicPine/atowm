@@ -14,13 +14,15 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
-from atowm_common import sway
 from atowm_common.desktop import GioUnix, GLib, description, installed, keywords
 from atowm_common.projects import DirectoryError, check_directory
 from atowm_common.protocol import DISPLAY_ID, OutcomeUnknown
 
 from atowm_remote import receipts
 from atowm_remote.receipts import Reply
+from atowm_remote.toplevels import Toplevels
+
+SOCKET = "wayland-0"  # The first name a compositor tries, in a directory of its own.
 
 
 def application(desktop: str) -> GioUnix.DesktopAppInfo:
@@ -111,9 +113,16 @@ def start(directory: Path, desktop: str, path: str) -> None:
             "--",
             shutil.which("dbus-run-session") or "dbus-run-session",
             "--",
-            "sway",
-            "-c",
-            str(Path(__file__).with_name("remote.conf")),
+            # The compositor names its socket wayland-0, where stray clients of the account look
+            # first. Keep it in the private directory. The host puts the variable back for the app.
+            "env",
+            f"XDG_RUNTIME_DIR={directory}",
+            "labwc",
+            "-C",
+            str(Path(__file__).with_name("display")),
+            "-S",
+            # labwc closes standard input, so the app would inherit whatever is opened next.
+            "sh -c 'exec atowm-remote-host </dev/null'",
         ],
         check=True,
         stderr=subprocess.PIPE,
@@ -224,13 +233,12 @@ def mutate(directory: Path, message: dict[str, str]) -> Reply:
         return dict(status="ok")
     if not directory.is_dir():
         return dict(status="gone")
-    # Target the current leaf once, never the compositor or a whole subtree.
-    sway.use(str(directory / "ipc"))
-    windows = sway.windows(sway.query("get_tree"))
-    focused = next((w for w in windows if w.get("focused")), None)
-    if not focused:
-        raise ValueError("No focused remote window")
-    sway.edit(f"[con_id={focused['id']}] kill")
+    with Toplevels(directory / SOCKET) as display:
+        windows = display.windows
+        focused = next((window for window in windows if window.focused), None)
+        if not focused:
+            raise ValueError("No focused remote window")
+        display.close(focused)
     return dict(status="ok", last_window=len(windows) == 1)
 
 

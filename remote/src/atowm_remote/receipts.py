@@ -84,7 +84,7 @@ def once(message: dict[str, str], perform: Callable[[], Reply]) -> Reply:
                 (MAX_RESULTS, now - UNFINISHED),
             )
 
-        # Never hold the database lock while calling systemd or Sway. A crash
+        # Never hold the database lock while calling systemd or the display. A crash
         # here leaves a reservation, not permission to act on a new window.
         reply = perform()
         try:
