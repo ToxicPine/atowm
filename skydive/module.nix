@@ -7,12 +7,26 @@ let
     cat ${gtkTheme}/share/atowm/gtk4.css ${./theme.css} > "$out"
   '';
   shortcuts = import ./shortcuts.nix;
+  toml = pkgs.formats.toml { };
+  settings = pkgs.runCommand "waterfall-config.toml" { } ''
+    ${waterfall}/bin/waterfall --check-config ${toml.generate "config.toml" cfg.waterfall.settings}
+    cp ${toml.generate "config.toml" cfg.waterfall.settings} "$out"
+  '';
 in {
-  options.programs.atowm.waterfall.enable =
-    lib.mkEnableOption "Waterfall Skydive sharing, status and shortcuts";
+  options.programs.atowm.waterfall = {
+    enable = lib.mkEnableOption "Waterfall Skydive sharing, status and shortcuts";
+    settings = lib.mkOption {
+      type = toml.type;
+      default = { };
+      example = { hidden_workspaces = true; };
+      description = "Defaults for Waterfall’s config.toml. Preferences override them for each user. All monitors are shared unless this sets `monitors`.";
+    };
+  };
 
   config = lib.mkIf (cfg.enable && cfg.waterfall.enable) {
     programs.atowm.statusItems = [ "waterfall" ];
+    programs.atowm.waterfall.settings.monitors = lib.mkDefault "all";
+    environment.etc."xdg/waterfall/config.toml".source = settings;
     environment.etc."xdg/waterfall/style.css".source = theme;
     environment.systemPackages = [ waterfall pkgs.adwaita-icon-theme ];
     programs.atowm.extraConfig = let

@@ -6,17 +6,20 @@ pub mod gnome;
 mod input;
 pub(crate) mod monitor;
 pub(crate) mod overlay;
+mod overview;
 pub(crate) mod portal;
 pub(crate) mod route;
+mod workspace;
 use route::{Capabilities, Route};
 
-use monitor::Monitor;
+use monitor::{DisplayTarget, Monitor};
 use overlay::OutputTarget;
 
 use super::{Input, Opened, display::Compositor};
-use crate::{options::Options, renderer::Renderer};
+use crate::{options::Options, protocol::Screen, renderer::Renderer};
 use anyhow::{Context, Result};
 pub(super) use input::WaylandInput;
+use tokio::sync::watch;
 
 /// One response per virtual input command, plus the initial readiness signal.
 #[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -84,10 +87,12 @@ pub(super) async fn open(opts: &Options, compositor: Compositor) -> Result<Opene
             Some(opened.input),
         )
     } else {
-        (Monitor::detect_with(compositor, &monitors).await?, None)
+        (Monitor::detect(compositor, opts).await?, None)
     };
+    let (mut input, capture) = WaylandInput::for_route(route, monitor, portal_input);
+    let monitor = input.monitor().clone();
     let renderer = if opts.overlay() {
-        match open_overlay(&monitor, opts).await {
+        match open_overlay(&monitor, input.display(), opts).await {
             Ok(renderer) => Some(renderer),
             Err(error) => {
                 tracing::warn!(?compositor, io_kind = ?crate::failure::io_kind(&error), causes = error.chain().count(), "Ink overlay unavailable");
@@ -97,25 +102,33 @@ pub(super) async fn open(opts: &Options, compositor: Compositor) -> Result<Opene
     } else {
         None
     };
-    let screen = monitor.screen;
-    let (mut input, capture) = WaylandInput::for_route(route, monitor, portal_input);
     input
         .prepare()
         .await
         .context(crate::backend::ControlUnavailable::Input)?;
-    Ok((screen, capture, renderer, Input::Wayland(Box::new(input))))
+    Ok((
+        monitor.screen,
+        capture,
+        renderer,
+        Input::Wayland(Box::new(input)),
+    ))
 }
 
-async fn open_overlay(monitor: &Monitor, opts: &Options) -> Result<Renderer> {
+async fn open_overlay(
+    monitor: &Monitor,
+    display: watch::Receiver<Option<DisplayTarget>>,
+    opts: &Options,
+) -> Result<Renderer> {
     let scale = opts.loaded_config.ink_text_scale.unwrap_or(100);
-    let make_ink = || {
-        crate::ink::Ink::with_typewriter(
-            monitor.screen.width,
-            monitor.screen.height,
-            opts.typewriter_enabled(),
-        )
-        .with_text_scale(scale)
+    let typewriter = opts.typewriter_enabled();
+    let ink_for = move |screen: Screen| {
+        crate::ink::Ink::with_typewriter(screen.width, screen.height, typewriter)
+            .with_text_scale(scale)
     };
+    if monitor.overview.is_some() {
+        return Renderer::overview(display, ink_for).await;
+    }
+    let make_ink = || ink_for(monitor.screen);
     if monitor.compositor == Compositor::GnomeWayland {
         return Renderer::gnome_dbus(make_ink(), monitor.logical_rect)
             .await

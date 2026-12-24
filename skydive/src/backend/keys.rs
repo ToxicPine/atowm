@@ -220,6 +220,24 @@ pub fn wtype_key(key: &str) -> String {
     }
 }
 
+/// The exact XKB name of a key or character.
+pub fn xkb_key(key: &str) -> String {
+    let lower = key.to_ascii_lowercase();
+    let mut chars = key.chars();
+    match (chars.next(), chars.next()) {
+        (Some('\n' | '\r'), None) => "Return".into(),
+        (Some('\t'), None) => "Tab".into(),
+        (Some(character), None) => format!("U{:04X}", u32::from(character)),
+        _ => match lower.as_str() {
+            "left_bracket" => "bracketleft".into(),
+            "right_bracket" => "bracketright".into(),
+            "minus" | "equal" | "plus" | "semicolon" | "apostrophe" | "grave" | "backslash"
+            | "comma" | "period" | "slash" | "bracketleft" | "bracketright" => lower,
+            _ => wtype_key(lower.strip_prefix("arrow").unwrap_or(&lower)),
+        },
+    }
+}
+
 pub fn scroll(cmd: &serde_json::Value) -> (i32, i32) {
     let axis = |fields: &[&str]| ticks(fields.iter().find_map(|k| cmd[*k].as_f64()).unwrap_or(0.0));
     (axis(&["dx", "delta_x"]), axis(&["dy", "delta_y", "y"]))

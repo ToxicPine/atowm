@@ -84,7 +84,8 @@ pub enum Monitors {
     Focused,
     /// The primary monitor, falling back to the focused output.
     Primary,
-    /// Every active monitor, combined in its physical layout.
+    /// Every active monitor. Hyprland shows one at a time with thumbnails of the others, and other
+    /// desktops combine them in their physical layout.
     All,
     /// A specific monitor selected by 1-based index, device/output name, or friendly name.
     Select(String),
@@ -247,6 +248,10 @@ impl Options {
 
     pub fn monitors(&self) -> Monitors {
         self.loaded_config.monitors.clone().unwrap_or_default()
+    }
+
+    pub fn hidden_workspaces(&self) -> bool {
+        self.loaded_config.hidden_workspaces.unwrap_or(false)
     }
 
     pub fn portal_input(&self) -> PortalInputMode {

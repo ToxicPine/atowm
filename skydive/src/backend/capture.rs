@@ -219,11 +219,11 @@ pub(crate) fn prepare_frame_from_rgba(
     Ok(frame)
 }
 
-pub(super) fn prepare_frame_from_ppm(
+/// The image in this size, and the size it had.
+pub(super) fn image_from_ppm(
     data: Vec<u8>,
-    screen: Screen,
-    dimensions: Option<Dimensions>,
-) -> Result<VideoFrame> {
+    (width, height): (u32, u32),
+) -> Result<(RgbImage, (u32, u32))> {
     use image::{ImageDecoder, codecs::pnm::PnmDecoder};
     let decoder = PnmDecoder::new(std::io::Cursor::new(data)).context("Reading grim PPM header")?;
     let source = decoder.dimensions();
@@ -234,13 +234,22 @@ pub(super) fn prepare_frame_from_ppm(
         "Invalid capture dimensions"
     );
     let image = image::DynamicImage::from_decoder(decoder).context("Decoding grim PPM frame")?;
-    let rgb = if source == (screen.width, screen.height) {
+    let rgb = if source == (width, height) {
         image.into_rgb8()
     } else {
         image
-            .resize_exact(screen.width, screen.height, FilterType::Triangle)
+            .resize_exact(width, height, FilterType::Triangle)
             .into_rgb8()
     };
+    Ok((rgb, source))
+}
+
+pub(super) fn prepare_frame_from_ppm(
+    data: Vec<u8>,
+    screen: Screen,
+    dimensions: Option<Dimensions>,
+) -> Result<VideoFrame> {
+    let (rgb, source) = image_from_ppm(data, (screen.width, screen.height))?;
     let frame = finish_rgb_frame(rgb)?;
     if let Some(size) = dimensions {
         *size.write().unwrap() = source;

@@ -2,17 +2,33 @@
 //! the wlroots screencopy protocol can capture a pinned output through grim.
 use super::monitor::Monitor;
 use crate::{
-    backend::capture::prepare_frame_from_ppm,
+    backend::capture::{image_from_ppm, prepare_frame_from_ppm},
     frame::VideoFrame,
     process::{command, media_output},
 };
 use anyhow::{Result, ensure};
+use image::RgbImage;
 use std::time::Duration;
+
+const LIMIT: Duration = Duration::from_millis(1500);
+
+/// A picture of one output or window, in exactly this size.
+pub(super) async fn grim(target: &[&str], scale: f64, size: (u32, u32)) -> Result<RgbImage> {
+    let mut cmd = command("grim");
+    cmd.args(target)
+        .args(["-t", "ppm", "-s", &scale.to_string(), "-"]);
+    let bytes = media_output(&mut cmd, LIMIT).await?;
+    let (image, _) = tokio::task::spawn_blocking(move || image_from_ppm(bytes, size)).await??;
+    Ok(image)
+}
 
 impl Monitor {
     pub(in crate::backend) async fn frame(&self) -> Result<VideoFrame> {
         if let Some(portal) = &self.portal {
             return portal.frame(self.screen, self.dimensions.clone()).await;
+        }
+        if let Some(overview) = &self.overview {
+            return overview.frame().await;
         }
         ensure!(
             !self.compositor.uses_portal(),
@@ -39,7 +55,7 @@ impl Monitor {
                 .arg("-s")
                 .arg(scale().to_string());
         }
-        let bytes = media_output(cmd.arg("-"), Duration::from_millis(1500)).await?;
+        let bytes = media_output(cmd.arg("-"), LIMIT).await?;
         let screen = self.screen;
         let dimensions =
             (self.output.is_none() && self.outputs.is_empty()).then(|| self.dimensions.clone());

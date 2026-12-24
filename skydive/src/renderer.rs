@@ -1,17 +1,22 @@
 //! Keep rendering and platform overlay handles on one dedicated thread.
 //! Acknowledge requests after the overlay commits the change.
-use std::{thread, time::Duration};
+use std::{collections::HashMap, thread, time::Duration};
 
 use anyhow::{Context, Result, bail};
+use futures_util::future::{select_all, try_join_all};
 use serde_json::Value;
 use tokio::runtime::Handle;
 use tokio::{
-    sync::{mpsc, oneshot},
+    sync::{mpsc, oneshot, watch},
     time::timeout,
 };
 
 use crate::ink::{Ink, View};
-use crate::{backend::wayland::overlay::OutputTarget, ink::Tone};
+use crate::{
+    backend::wayland::{monitor::DisplayTarget, overlay::OutputTarget},
+    ink::Tone,
+    protocol::Screen,
+};
 
 /// Keep safety events distinct from labels and confirmation prompts even when
 /// they have the same tone or an empty message.
@@ -40,6 +45,96 @@ pub(crate) enum Request {
     Visible(bool, oneshot::Sender<Result<()>>),
     Reset(oneshot::Sender<Result<()>>),
     Typewriter(bool, oneshot::Sender<Result<()>>),
+}
+
+fn shown_output(display: &mut watch::Receiver<Option<DisplayTarget>>) -> Option<(String, Screen)> {
+    let target = display.borrow_and_update();
+    let monitor = &target.as_ref()?.monitor;
+    Some((monitor.output.clone()?, monitor.area()))
+}
+
+/// One overlay on each monitor that has been in the large view. Drawings stay on the monitor that
+/// they were made for.
+struct Overlays<F> {
+    make_ink: F,
+    open: HashMap<String, Renderer>,
+    current: String,
+    status: Option<(String, StatusKind)>,
+    typewriter: Option<bool>,
+    visible: bool,
+}
+
+impl<F: Fn(Screen) -> Ink> Overlays<F> {
+    async fn show(&mut self, name: String, area: Screen) -> Result<()> {
+        // Unplugging a monitor closes its overlay.
+        self.open.retain(|_, overlay| !overlay.is_closed());
+        if name == self.current && self.open.contains_key(&name) {
+            return Ok(());
+        }
+        let before = std::mem::replace(&mut self.current, name.clone());
+        if let Some(before) = self.open.get(&before) {
+            before.status("", Tone::Info).await?;
+        }
+        if !self.open.contains_key(&name) {
+            let target = OutputTarget::Name(name.clone());
+            let overlay = Renderer::wayland((self.make_ink)(area), Some(target)).await?;
+            overlay.set_visible(self.visible).await?;
+            if let Some(enabled) = self.typewriter {
+                overlay.set_typewriter(enabled).await?;
+            }
+            self.open.insert(name, overlay);
+        }
+        if let Some((text, kind)) = &self.status {
+            self.here()?.display_status(text, *kind).await?;
+        }
+        Ok(())
+    }
+
+    fn here(&self) -> Result<&Renderer> {
+        let overlay = self.open.get(&self.current);
+        overlay.context("No overlay on this monitor")
+    }
+
+    async fn answer(&mut self, request: Request) {
+        let all = self.open.values();
+        let (result, reply) = match request {
+            Request::Apply(cmd, reply) if cmd["type"] == "annotations.clear" => {
+                let results = try_join_all(all.map(|overlay| overlay.apply(&cmd))).await;
+                (results.map(drop), reply)
+            }
+            Request::Apply(cmd, reply) => {
+                let result = match self.here() {
+                    Ok(overlay) => overlay.apply(&cmd).await,
+                    Err(error) => Err(error),
+                };
+                (result, reply)
+            }
+            Request::Status(text, kind, reply) => {
+                let result = match self.here() {
+                    Ok(overlay) => overlay.display_status(&text, kind).await,
+                    Err(error) => Err(error),
+                };
+                self.status = Some((text, kind));
+                (result, reply)
+            }
+            Request::Typewriter(enabled, reply) => {
+                let results = try_join_all(all.map(|o| o.set_typewriter(enabled))).await;
+                self.typewriter = Some(enabled);
+                (results.map(drop), reply)
+            }
+            Request::Visible(visible, reply) => {
+                let results = try_join_all(all.map(|o| o.set_visible(visible))).await;
+                self.visible = visible;
+                (results.map(drop), reply)
+            }
+            Request::Reset(reply) => {
+                let results = try_join_all(all.map(Renderer::reset)).await;
+                self.status = None;
+                (results.map(drop), reply)
+            }
+        };
+        let _ = reply.send(result);
+    }
 }
 
 #[derive(Clone)]
@@ -138,8 +233,6 @@ impl Renderer {
     }
 
     fn fan_out(children: Vec<Self>) -> Self {
-        use futures_util::future::{select_all, try_join_all};
-
         let (renderer, mut requests) = Self::channel();
         tokio::spawn(async move {
             loop {
@@ -178,6 +271,48 @@ impl Renderer {
             }
         });
         renderer
+    }
+
+    /// Overlays that follow the large view of an overview from one monitor to the next.
+    pub(crate) async fn overview(
+        mut display: watch::Receiver<Option<DisplayTarget>>,
+        make_ink: impl Fn(Screen) -> Ink + Send + Sync + 'static,
+    ) -> Result<Self> {
+        let (name, area) = shown_output(&mut display).context("No monitor to draw on")?;
+        let mut overlays = Overlays {
+            make_ink,
+            open: HashMap::new(),
+            current: String::new(),
+            status: None,
+            typewriter: None,
+            visible: true,
+        };
+        overlays.show(name, area).await?;
+        let (renderer, mut requests) = Self::channel();
+        tokio::spawn(async move {
+            loop {
+                let request = tokio::select! {
+                    changed = display.changed() => match changed {
+                        Ok(()) => None,
+                        Err(_) => break,
+                    },
+                    request = requests.recv() => match request {
+                        Some(request) => Some(request),
+                        None => break,
+                    },
+                };
+                // While a hidden workspace is in view, the last monitor shows the replies.
+                if let Some((name, area)) = shown_output(&mut display)
+                    && let Err(error) = overlays.show(name, area).await
+                {
+                    crate::failure::report("moving the overlay", None, &error);
+                }
+                if let Some(request) = request {
+                    overlays.answer(request).await;
+                }
+            }
+        });
+        Ok(renderer)
     }
 
     async fn wayland_view(

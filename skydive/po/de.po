@@ -504,6 +504,9 @@ msgstr "Antworten abschnittsweise einblenden."
 msgid "Monitor (focused, all, or output name)"
 msgstr "Bildschirm (focused, all oder Ausgabename)"
 
+msgid "Share Hidden Workspaces"
+msgstr "Verborgene Arbeitsbereiche teilen"
+
 msgid "Frames per Second (up to 30)"
 msgstr "Bilder pro Sekunde (bis zu 30)"
 

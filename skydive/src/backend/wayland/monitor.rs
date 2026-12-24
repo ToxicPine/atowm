@@ -1,5 +1,8 @@
 //! Wayland output selection and the mapping between stream and desktop coordinates.
-use super::portal::{PortalCapture, PortalOpenResult};
+use super::{
+    overview::Overview,
+    portal::{PortalCapture, PortalOpenResult},
+};
 use crate::{
     backend::{
         capture::{Dimensions, scale_screen},
@@ -7,7 +10,7 @@ use crate::{
     },
     cursor::Cursor,
     ink::View,
-    options::Monitors,
+    options::{Monitors, Options},
     process::run,
     protocol::Screen,
 };
@@ -18,7 +21,7 @@ use std::{
     collections::BTreeMap,
     sync::{Arc, RwLock},
 };
-type Rect = (i32, i32, u32, u32);
+pub(super) type Rect = (i32, i32, u32, u32);
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum OutputTransform {
     Normal,
@@ -62,6 +65,8 @@ pub struct Monitor {
     pub screen: Screen,
     /// Outputs inside `logical_rect` when one capture spans several of them.
     pub outputs: Vec<OutputRect>,
+    /// Set when the picture has thumbnails beside the view of this output.
+    pub(super) overview: Option<Overview>,
 
     pub(super) portal: Option<PortalCapture>,
 }
@@ -81,6 +86,7 @@ impl Monitor {
                 ink: false,
             },
             outputs: Vec::new(),
+            overview: None,
             portal: None,
         }
     }
@@ -96,15 +102,21 @@ impl Monitor {
             dimensions: Arc::new(RwLock::new(opened.dimensions)),
             screen: opened.screen,
             outputs: Vec::new(),
+            overview: None,
             portal: Some(opened.capture.clone()),
         }
     }
 
-    pub async fn detect_with(compositor: Compositor, monitors: &Monitors) -> Result<Self> {
+    pub async fn detect(compositor: Compositor, opts: &Options) -> Result<Self> {
+        let monitors = &opts.monitors();
         match compositor {
             Compositor::Hyprland => {
                 let data = run("hyprctl", &["monitors", "-j"]).await?;
-                Self::hyprland(&serde_json::from_str(&data)?, monitors)
+                let outputs = serde_json::from_str(&data)?;
+                match Overview::open(opts, &outputs).await? {
+                    Some(overview) => overview.monitor(),
+                    None => Self::hyprland(&outputs, monitors),
+                }
             }
             Compositor::Niri => {
                 let target = Self::focused_output().await?;
@@ -129,7 +141,7 @@ impl Monitor {
         }
     }
 
-    fn hyprland_rect(target: &Value) -> Result<(&str, Rect)> {
+    pub(super) fn hyprland_rect(target: &Value) -> Result<(&str, Rect)> {
         let name = target["name"].as_str().context("Missing monitor name")?;
         let scale = target["scale"].as_f64().unwrap_or(1.0);
         ensure!(scale.is_finite() && scale > 0.0, "Invalid monitor scale");
@@ -148,42 +160,18 @@ impl Monitor {
         Ok((name, (coordinate("x")?, coordinate("y")?, w, h)))
     }
 
-    fn hyprland(list: &Value, monitors: &Monitors) -> Result<Self> {
+    pub(super) fn hyprland(list: &Value, monitors: &Monitors) -> Result<Self> {
         let outputs = list.as_array().context("No Hyprland outputs")?;
         let target = outputs
             .iter()
             .find(|v| v["focused"] == true)
             .or_else(|| outputs.first())
             .context("No Hyprland monitor")?;
-        let (name, (x, y, w, h)) = Self::hyprland_rect(target)?;
+        let (name, rect) = Self::hyprland_rect(target)?;
         match monitors {
-            Monitors::Focused | Monitors::Primary => Ok(Self::grim_output(GrimOutput {
-                compositor: Compositor::Hyprland,
-                name,
-                offset: (x, y),
-                dimensions: (w, h),
-                screen: scale_screen(w, h)?,
-                transform: OutputTransform::Normal,
-            })),
-            Monitors::All => {
-                let shown = outputs
-                    .iter()
-                    .filter(|v| {
-                        v["disabled"] != true && v["mirrorOf"].as_str().is_none_or(|m| m == "none")
-                    })
-                    .map(Self::hyprland_rect)
-                    .collect::<Result<Vec<_>>>()?;
-                if shown.len() < 2 {
-                    return Ok(Self::grim_output(GrimOutput {
-                        compositor: Compositor::Hyprland,
-                        name,
-                        offset: (x, y),
-                        dimensions: (w, h),
-                        screen: scale_screen(w, h)?,
-                        transform: OutputTransform::Normal,
-                    }));
-                }
-                Self::layout(Compositor::Hyprland, &shown, name)
+            // An overview shows all of them, starting here.
+            Monitors::Focused | Monitors::Primary | Monitors::All => {
+                Self::whole_output(Compositor::Hyprland, name, rect)
             }
             Monitors::Select(selector) => {
                 let active: Vec<(&str, Rect)> = outputs
@@ -203,21 +191,14 @@ impl Monitor {
                             .flatten()
                             .and_then(|idx| idx.checked_sub(1).and_then(|i| active.get(i)))
                     });
-                let Some((picked_name, (px, py, pw, ph))) = picked else {
+                let Some((name, rect)) = picked else {
                     let names: Vec<_> = active.iter().map(|(n, _)| *n).collect();
                     bail!(
                         "Hyprland monitor {trimmed:?} not found; available monitors: {}",
                         names.join(", ")
                     );
                 };
-                Ok(Self::grim_output(GrimOutput {
-                    compositor: Compositor::Hyprland,
-                    name: picked_name,
-                    offset: (*px, *py),
-                    dimensions: (*pw, *ph),
-                    screen: scale_screen(*pw, *ph)?,
-                    transform: OutputTransform::Normal,
-                }))
+                Self::whole_output(Compositor::Hyprland, name, *rect)
             }
         }
     }
@@ -276,31 +257,19 @@ impl Monitor {
                 active.push(parsed);
             }
         }
-        let (focused_name, (fx, fy, fw, fh), _) = active
+        let (focused_name, focused_rect, _) = active
             .iter()
             .find(|(_, _, focused)| *focused)
             .or_else(|| active.first())
             .copied()
             .context("No enabled Umbriel output")?;
         match monitors {
-            Monitors::Focused | Monitors::Primary => Ok(Self::grim_output(GrimOutput {
-                compositor: Compositor::Umbriel,
-                name: focused_name,
-                offset: (fx, fy),
-                dimensions: (fw, fh),
-                screen: scale_screen(fw, fh)?,
-                transform: OutputTransform::Normal,
-            })),
+            Monitors::Focused | Monitors::Primary => {
+                Self::whole_output(Compositor::Umbriel, focused_name, focused_rect)
+            }
             Monitors::All => {
                 if active.len() < 2 {
-                    return Ok(Self::grim_output(GrimOutput {
-                        compositor: Compositor::Umbriel,
-                        name: focused_name,
-                        offset: (fx, fy),
-                        dimensions: (fw, fh),
-                        screen: scale_screen(fw, fh)?,
-                        transform: OutputTransform::Normal,
-                    }));
+                    return Self::whole_output(Compositor::Umbriel, focused_name, focused_rect);
                 }
                 let shown: Vec<(&str, Rect)> = active
                     .iter()
@@ -321,21 +290,14 @@ impl Monitor {
                             .flatten()
                             .and_then(|idx| idx.checked_sub(1).and_then(|i| active.get(i)))
                     });
-                let Some((picked_name, (px, py, pw, ph), _)) = picked else {
+                let Some((name, rect, _)) = picked else {
                     let names: Vec<_> = active.iter().map(|(n, _, _)| *n).collect();
                     bail!(
                         "Umbriel monitor {trimmed:?} not found; available monitors: {}",
                         names.join(", ")
                     );
                 };
-                Ok(Self::grim_output(GrimOutput {
-                    compositor: Compositor::Umbriel,
-                    name: picked_name,
-                    offset: (*px, *py),
-                    dimensions: (*pw, *ph),
-                    screen: scale_screen(*pw, *ph)?,
-                    transform: OutputTransform::Normal,
-                }))
+                Self::whole_output(Compositor::Umbriel, name, *rect)
             }
         }
     }
@@ -401,6 +363,9 @@ impl Monitor {
     }
 
     pub(crate) fn describe_layout(&self) -> Option<String> {
+        if let Some(overview) = &self.overview {
+            return Some(overview.describe());
+        }
         let views = self.views();
         if views.len() < 2 {
             return None;
@@ -489,6 +454,22 @@ impl Monitor {
         }))
     }
 
+    /// An output that the compositor reports in logical pixels, already rotated.
+    pub(super) fn whole_output(
+        compositor: Compositor,
+        name: &str,
+        (x, y, width, height): Rect,
+    ) -> Result<Self> {
+        Ok(Self::grim_output(GrimOutput {
+            compositor,
+            name,
+            offset: (x, y),
+            dimensions: (width, height),
+            screen: scale_screen(width, height)?,
+            transform: OutputTransform::Normal,
+        }))
+    }
+
     fn grim_output(output: GrimOutput<'_>) -> Self {
         let GrimOutput {
             compositor,
@@ -515,12 +496,28 @@ impl Monitor {
             dimensions: Arc::new(RwLock::new((w, h))),
             screen,
             outputs: Vec::new(),
+            overview: None,
             portal: None,
         }
     }
 
+    /// The part of the picture that shows the output, from its top left corner.
+    pub(crate) fn area(&self) -> Screen {
+        match (&self.overview, self.logical_rect) {
+            (Some(overview), Some(rect)) => {
+                let (width, height) = overview.fit(rect);
+                Screen {
+                    width,
+                    height,
+                    ..self.screen
+                }
+            }
+            _ => self.screen,
+        }
+    }
+
     pub fn position(&self, cursor: Cursor) -> (i32, i32) {
-        let (x, y) = cursor.scale(self.screen, *self.dimensions.read().unwrap());
+        let (x, y) = cursor.scale(self.area(), *self.dimensions.read().unwrap());
         let offset = self.offset;
         (x.saturating_add(offset.0), y.saturating_add(offset.1))
     }
@@ -549,18 +546,18 @@ mod tests {
     }
 
     #[test]
-    fn all_hyprland_monitors_share_one_signed_layout() -> Result<()> {
+    fn all_umbriel_monitors_share_one_signed_layout() -> Result<()> {
+        let output = |name: &str, (x, y): (i32, i32), (width, height): (u32, u32), focused| {
+            json!({
+                "name": name, "enabled": true, "focused": focused,
+                "position": {"x": x, "y": y}, "logical_size": {"width": width, "height": height}
+            })
+        };
         let list = json!([
-            {"focused":true,"name":"DP-1","width":3440,"height":1440,"scale":1.0,"x":0,"y":0},
-            {"name":"HDMI-A-1","width":2880,"height":1620,"scale":1.5,"x":760,"y":-1080},
-            {"name":"DP-3","width":1920,"height":1080,"x":0,"y":0,"mirrorOf":"DP-1"},
-            {"name":"DP-4","width":1920,"height":1080,"x":9000,"y":0,"disabled":true},
+            output("DP-1", (0, 0), (3440, 1440), true),
+            output("HDMI-A-1", (760, -1080), (1920, 1080), false),
         ]);
-        let focused = Monitor::hyprland(&list, &Monitors::Focused)?;
-        assert_eq!(focused.output.as_deref(), Some("DP-1"));
-        assert!(focused.outputs.is_empty() && focused.describe_layout().is_none());
-
-        let all = Monitor::hyprland(&list, &Monitors::All)?;
+        let all = Monitor::umbriel(&list, &Monitors::All)?;
         assert_eq!(all.output, None);
         assert_eq!(all.logical_rect, Some((0, -1080, 3440, 2520)));
         assert_eq!((all.screen.width, all.screen.height), (984, 720));
@@ -589,13 +586,6 @@ mod tests {
         assert!(
             layout.contains("HDMI-A-1 (x 217..767, y 0..309)"),
             "{layout}"
-        );
-
-        let single = json!([{"focused":true,"name":"DP-1","width":1920,"height":1080}]);
-        assert!(
-            Monitor::hyprland(&single, &Monitors::All)?
-                .outputs
-                .is_empty()
         );
         Ok(())
     }

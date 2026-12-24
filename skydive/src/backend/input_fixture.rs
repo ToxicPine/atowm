@@ -65,6 +65,10 @@ case "$*" in
     'monitors -j')
         if test -f monitors; then exec "$CAT" monitors; fi
         echo '[{"focused":true,"name":"DP-1","width":3440,"height":1440}]' ;;
+    'clients -j') exec "$CAT" clients ;;
+    'atowm renderer') if test -f tree; then echo hardware; else echo "unknown request"; fi ;;
+    'atowm tree '*) exec "$CAT" tree ;;
+    'atowm '*) echo ok ;;
     '-j binds') echo '[{"key":"T","modmask":72,"description":"Toggle scratchpad","arg":"private"}]' ;;
     'dispatch hl.dsp.'*)
         if test -f lua-dispatch-reply; then exec "$CAT" lua-dispatch-reply; fi

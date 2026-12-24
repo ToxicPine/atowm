@@ -68,6 +68,8 @@ pub(crate) struct Display {
     pub session_type: Option<String>,
     pub sway: bool,
     pub hyprland: bool,
+    /// Where Hyprland reports changes of windows, workspaces and monitors.
+    pub hyprland_events: Option<PathBuf>,
     pub inherited_socket: bool,
     pub niri: Option<PathBuf>,
     pub umbriel: Option<PathBuf>,
@@ -123,6 +125,10 @@ impl Environment {
             session_type: string("XDG_SESSION_TYPE")?,
             sway: nonempty("SWAYSOCK").is_some(),
             hyprland: nonempty("HYPRLAND_INSTANCE_SIGNATURE").is_some(),
+            hyprland_events: runtime_dir
+                .as_ref()
+                .zip(nonempty("HYPRLAND_INSTANCE_SIGNATURE"))
+                .map(|(dir, name)| dir.join("hypr").join(name).join(".socket2.sock")),
             inherited_socket: text("WAYLAND_SOCKET")?
                 .map(|socket| {
                     socket

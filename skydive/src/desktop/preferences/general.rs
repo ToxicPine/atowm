@@ -69,6 +69,14 @@ impl Preferences {
                 Ok(())
             },
         );
+        if compositor == Compositor::Hyprland {
+            self.switch(
+                &g,
+                tr("Share Hidden Workspaces"),
+                cfg.hidden_workspaces.unwrap_or(false),
+                |c, v| c.hidden_workspaces = Some(v),
+            );
+        }
         self.field(
             &g,
             tr("Frames per Second (up to 30)"),
