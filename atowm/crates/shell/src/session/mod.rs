@@ -10,6 +10,7 @@ mod requests;
 use crate::{
     action::Prepared,
     app::Msg,
+    apps::App,
     control::{Control, Scopes},
     git::Branches,
     shell::Shell,
@@ -394,7 +395,17 @@ impl Session {
             .collect();
         self.shell.remotes.sync(outputs.iter().filter_map(|output| output.remote.as_ref()));
         self.shell.view.set(View { entries, outputs, layout: self.layout() });
+        self.shell.focused_app.set(self.focused_app());
         self.shell.remembered.set(Rc::clone(self.catalogue.remembered()));
+    }
+
+    /// Nothing if the workspace is empty, although some window had the focus last.
+    fn focused_app(&self) -> String {
+        let monitor = self.snapshot.monitors.iter().find(|monitor| monitor.focused);
+        let windows =
+            monitor.into_iter().flat_map(|monitor| self.snapshot.on(&monitor.active_workspace.name));
+        let mut focused = windows.filter(|window| window.focus_order == 0);
+        focused.next().map(|window| window.class.clone()).unwrap_or_default()
     }
 
     fn layout(&self) -> Option<(String, String)> {
@@ -603,6 +614,23 @@ impl Session {
 
     pub fn raise(&self, address: u64) {
         self.commands.run(tr!("Cannot show the window"), vec![Dispatch::FocusWindow(address)]);
+    }
+
+    /// Go to the window of an application that had the focus last, or open one here.
+    pub fn open_app(&mut self, app: &App) {
+        let windows = self.snapshot.windows.iter().filter(|window| app.has_window(&window.class));
+        if let Some(window) = windows.min_by_key(|window| window.focus_order) {
+            let (address, workspace) = (window.address, window.workspace.name.clone());
+            let snoozed = self.catalogue.by_workspace(&workspace).filter(|task| task.snoozed);
+            if let Some(id) = snoozed.map(|task| task.id.clone()) {
+                self.change(&id, Action::Wake);
+            }
+            return self.raise(address);
+        }
+        let task = self.current().map(|task| task.id.clone());
+        if let (Some(task), Some(command)) = (task, app.command.clone()) {
+            self.launch_app(&task, command, app.folder.clone());
+        }
     }
 
     /// The same as the shortcut that the compositor runs itself.

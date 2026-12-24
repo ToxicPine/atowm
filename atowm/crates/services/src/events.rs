@@ -106,7 +106,7 @@ fn arrival(notice: &Notice) -> Value {
     };
     json!({
         "id": notice.id, "source": clip(source, 128), "title": clip(&notice.summary, 512),
-        "body": clip(&notice.body, 16384), "urgent": notice.urgency == Urgency::Critical,
+        "body": clip(&notice.body.text(), 16384), "urgent": notice.urgency == Urgency::Critical,
     })
 }
 

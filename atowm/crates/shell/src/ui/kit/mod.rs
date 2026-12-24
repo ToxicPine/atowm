@@ -12,7 +12,7 @@ pub mod workspace;
 
 pub use clock::Clocks;
 pub use surface::{activation_token, arrive, attach, monitor_of, monitor_width, surface};
-pub use text::{Headline, align, empty, filler, label, line, lines, paragraph};
+pub use text::{Headline, align, empty, label, line, lines, paragraph};
 
 use adw::prelude::*;
 

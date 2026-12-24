@@ -206,6 +206,10 @@ msgid "Cannot power off"
 msgstr "Ausschalten nicht möglich"
 
 #: crates/shell/src/app.rs
+msgid "Cannot open the link"
+msgstr "Der Link lässt sich nicht öffnen"
+
+#: crates/shell/src/app.rs
 msgid "The sound server is not running."
 msgstr "Der Audioserver läuft nicht."
 

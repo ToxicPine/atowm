@@ -177,6 +177,9 @@ listview.entries > row { padding: 0; }
 .unfolding undershoot { background: none; box-shadow: none; }
 .unfolding .picture { padding: 4px 0; }
 .unfolding picture { border-radius: 6px; }
+.illustrated { border-spacing: 12px; }
+.illustrated .content { margin: 0; }
+.thumbnail { border-radius: 6px; }
 .unfolding.code .subject, .unfolding.code .message { font-family: monospace; }
 .unfolded { border-spacing: 8px; }
 /* The actions are the entry's last line, not buttons on top of it. The names stand under the title. */
@@ -232,14 +235,16 @@ row .target { border-spacing: 6px; }
 .stack-edge:hover .second { --sheet-shade: 13%; }
 .stack-edge:hover .third { --sheet-shade: 17%; }
 .notice {
-  min-width: 338px;
-  padding: 12px 14px;
-  border-spacing: 12px;
+  min-width: 366px;
   border-radius: 15px;
   background-color: var(--popover-bg-color);
   color: var(--popover-fg-color);
   box-shadow: 0 0 0 1px var(--popover-shade-color), 0 2px 8px var(--shade-color);
 }
+.notice .face { padding: 12px 14px; }
+.notice .gauge { margin: 12px 0 12px 14px; }
+.notice .unfolded-actions { padding: 0 6px 0 5px; }
+.notice undershoot { background: none; box-shadow: none; }
 /* It reaches into the padding, so the first line is no higher than its text. */
 .notice .close { min-width: 24px; min-height: 24px; margin: -5px -6px -5px 0; padding: 0; }
 .notice .close:hover { background-color: color-mix(in srgb, currentColor 12%, transparent); }

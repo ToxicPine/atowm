@@ -16,6 +16,8 @@ pub struct App {
     pub description: String,
     /// As GIO writes icons down.
     icon: Option<String>,
+    /// What its windows call themselves, if that is not its ID.
+    class: Option<String>,
     /// Nothing if its desktop entry makes no sense.
     pub command: Option<Vec<String>>,
     /// The folder that its desktop entry asks for.
@@ -58,21 +60,24 @@ impl Apps {
     }
 
     /// The application that a notification comes from, by its desktop entry or else its name.
-    pub fn sender(&self, id: &str, name: &str) -> Option<gio::Icon> {
-        let named = || self.list.with(|list| list.iter().find(|app| app.name == name)?.icon());
-        self.icon(id).or_else(named)
+    pub fn sender(&self, id: &str, name: &str) -> Option<Rc<App>> {
+        let named = || self.list.with(|list| list.iter().find(|app| app.name == name).cloned());
+        entry(id).map(|info| Rc::new(app(&info))).or_else(named)
     }
 
     /// The icon for the ID that a window gives itself. It usually names a desktop entry.
     pub fn icon(&self, id: &str) -> Option<gio::Icon> {
-        let name = id.strip_suffix(".desktop").unwrap_or(id);
-        if name.is_empty() || name.contains('/') {
-            return None;
-        }
-        [name, &name.to_lowercase()]
-            .into_iter()
-            .find_map(|name| DesktopAppInfo::new(&format!("{name}.desktop"))?.icon())
+        entry(id)?.icon()
     }
+}
+
+/// The desktop entry with this ID, or in lower case.
+fn entry(id: &str) -> Option<DesktopAppInfo> {
+    let name = id.strip_suffix(".desktop").unwrap_or(id);
+    if name.is_empty() || name.contains('/') {
+        return None;
+    }
+    [name, &name.to_lowercase()].into_iter().find_map(|name| DesktopAppInfo::new(&format!("{name}.desktop")))
 }
 
 /// Match names first, then whole words anywhere, then any text.
@@ -95,6 +100,14 @@ pub fn command(desktop: &str) -> Result<Vec<String>> {
     app(&info).command.context("its desktop entry has no command")
 }
 
+/// The command that opens a web address in the user's browser.
+pub fn browser(address: &str) -> Result<Vec<String>> {
+    let scheme = address.split_once(':').context("not an address")?.0;
+    let info = gio::AppInfo::default_for_uri_scheme(scheme).and_downcast::<DesktopAppInfo>();
+    let info = info.context("no application opens web pages")?;
+    run(&info, &info.display_name(), Some(address)).context("its desktop entry has no command")
+}
+
 fn app(info: &DesktopAppInfo) -> App {
     let name = info.display_name().to_string();
     let generic = info.generic_name().map(String::from).unwrap_or_default();
@@ -103,7 +116,8 @@ fn app(info: &DesktopAppInfo) -> App {
     App {
         id: info.id().map(String::from).unwrap_or_default(),
         icon: info.icon().and_then(|icon| IconExt::to_string(&icon)).map(String::from),
-        command: run(info, &name),
+        class: info.startup_wm_class().map(String::from),
+        command: run(info, &name, None),
         folder: info.string("Path").map(String::from).filter(|path| !path.is_empty()),
         works_remotely: info.has_key(REMOTE_BACKEND) && info.boolean(REMOTE_BACKEND),
         haystack: format!("{name} {generic} {keywords} {description}").to_lowercase(),
@@ -112,9 +126,9 @@ fn app(info: &DesktopAppInfo) -> App {
     }
 }
 
-fn run(info: &DesktopAppInfo, name: &str) -> Option<Vec<String>> {
+fn run(info: &DesktopAppInfo, name: &str, address: Option<&str>) -> Option<Vec<String>> {
     let arguments = glib::shell_parse_argv(info.commandline()?).ok()?;
-    let mut command = expand(arguments.iter().map(|text| text.to_string_lossy().into_owned()), name);
+    let mut command = expand(arguments.iter().map(|text| text.to_string_lossy().into_owned()), name, address);
     if info.boolean("Terminal") {
         command.splice(0..0, [atowm_core::model::TERMINAL.into(), "--".into()]);
     }
@@ -126,16 +140,27 @@ impl App {
         rank(&self.name, &self.haystack, query)
     }
 
+    /// Whether a window that calls itself this belongs to it.
+    pub fn has_window(&self, class: &str) -> bool {
+        let id = self.id.strip_suffix(".desktop").unwrap_or(&self.id);
+        !class.is_empty()
+            && [Some(id), self.class.as_deref()]
+                .into_iter()
+                .flatten()
+                .any(|own| own.eq_ignore_ascii_case(class))
+    }
+
     pub fn icon(&self) -> Option<gio::Icon> {
         gio::Icon::for_string(self.icon.as_ref()?).ok()
     }
 }
 
-/// Fill in the desktop entry's field codes for a launch without files.
-fn expand(arguments: impl Iterator<Item = String>, name: &str) -> Vec<String> {
+/// Fill in the desktop entry's field codes for a launch without files, but perhaps with an address.
+fn expand(arguments: impl Iterator<Item = String>, name: &str, mut address: Option<&str>) -> Vec<String> {
     let mut out = Vec::new();
     for argument in arguments {
         match argument.as_str() {
+            "%u" | "%U" if address.is_some() => out.extend(address.take().map(str::to_owned)),
             "%f" | "%F" | "%u" | "%U" | "%i" | "%k" | "%d" | "%D" | "%n" | "%N" | "%v" | "%m" => {}
             "%c" => out.push(name.to_owned()),
             _ => {
@@ -152,6 +177,7 @@ fn expand(arguments: impl Iterator<Item = String>, name: &str) -> Vec<String> {
             }
         }
     }
+    out.extend(address.map(str::to_owned));
     out
 }
 
@@ -161,8 +187,12 @@ mod tests {
 
     #[test]
     fn expands_field_codes() {
-        let expanded = |list: &[&str]| expand(list.iter().map(|text| text.to_string()), "My App");
+        let with =
+            |list: &[&str], address| expand(list.iter().map(|text| text.to_string()), "My App", address);
+        let expanded = |list| with(list, None);
         assert_eq!(expanded(&["app", "--name", "%c", "%U"]), ["app", "--name", "My App"]);
         assert_eq!(expanded(&["app", "--file=%f", "100%%"]), ["app", "--file=", "100%"]);
+        assert_eq!(with(&["web", "%U", "--new"], Some("https://a")), ["web", "https://a", "--new"]);
+        assert_eq!(with(&["web"], Some("https://a")), ["web", "https://a"]);
     }
 }

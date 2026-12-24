@@ -2,6 +2,7 @@
 
 use crate::{
     action::Prepared,
+    apps,
     control::{Control, Reply},
     environment::Environment,
     session::{Channel, Session, Start},
@@ -46,7 +47,7 @@ use atowm_theme::{Scheme, Theme};
 use futures_channel::oneshot;
 use gtk::{gdk, gio, glib};
 use relm4::{Component, ComponentController, ComponentParts, ComponentSender, Controller, SimpleComponent};
-use std::collections::HashMap;
+use std::{collections::HashMap, rc::Rc};
 
 pub struct Init {
     pub environment: Environment,
@@ -123,7 +124,11 @@ pub enum Msg {
     Power(PowerAction),
     LogOut,
     Layout(usize),
-    Notice(u32, String),
+    /// The user chose an action of a notification, or the notification itself.
+    Notice(u32, Option<String>),
+    OpenApp(Rc<apps::App>),
+    /// Open a web address.
+    Browse(String),
     Dismiss,
     PromptClosed(u32),
     Monitors,
@@ -312,7 +317,9 @@ impl SimpleComponent for App {
             Msg::Power(action) => self.power(action),
             Msg::LogOut => self.session.log_out(),
             Msg::Layout(index) => self.session.select_layout(index),
-            Msg::Notice(id, action) => self.open_notice(id, &action),
+            Msg::Notice(id, action) => self.open_notice(id, action),
+            Msg::OpenApp(app) => self.session.open_app(&app),
+            Msg::Browse(address) => self.browse(&address),
             Msg::Dismiss => self.prompts.dismiss(),
             Msg::PromptClosed(serial) => {
                 if self.prompts.closed(serial) {
@@ -485,18 +492,39 @@ impl App {
         });
     }
 
-    fn open_notice(&mut self, id: u32, action: &str) {
+    fn open_notice(&mut self, id: u32, button: Option<String>) {
         let Some(notice) = self.shell.notifications.find(id) else { return };
         if let Origin::Workspace(task) = &notice.origin {
             self.session.open(&task.clone());
         }
-        if action == RECHECK
+        if button.as_deref() == Some(RECHECK)
             && let Some(codex) = &self.shell.codex
         {
             codex.recheck();
         }
-        let token = activation_token();
-        self.shell.notifications.activate(id, action, token.as_deref());
+        // The inbox shows how a resident notification changes.
+        let stays = notice.resident && button.is_some();
+        let action = button.or_else(|| notice.default.clone());
+        let app = inbox::sender(&self.shell, &notice);
+        if let (None, Some(app)) = (&action, &app) {
+            self.session.open_app(app);
+            self.shell.notifications.visited(&notice);
+        }
+        let (token, shell) = (activation_token(), self.shell.clone());
+        self.shell.notifications.activate(id, action.as_deref(), token.as_deref(), move || {
+            app.into_iter().for_each(|app| shell.send(Msg::OpenApp(app)));
+        });
+        if !stays {
+            self.prompts.dismiss();
+        }
+    }
+
+    fn browse(&mut self, address: &str) {
+        let Some(task) = self.session.current().map(|task| task.id.clone()) else { return };
+        match apps::browser(address) {
+            Ok(command) => self.session.launch_app(&task, command, None),
+            Err(error) => self.shell.report(tr!("Cannot open the link"), &error),
+        }
         self.prompts.dismiss();
     }
 

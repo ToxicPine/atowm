@@ -19,6 +19,7 @@ pub mod power;
 pub mod process;
 pub mod remote;
 pub mod screencast;
+pub mod sounds;
 mod state;
 pub mod tray;
 pub mod waterfall;

@@ -23,6 +23,7 @@ use atowm_services::{
     power::PowerProfiles,
     remote::Connections,
     screencast::Screencast,
+    sounds::Sounds,
     tray::Tray,
     waterfall::Waterfall,
 };
@@ -56,6 +57,8 @@ pub struct Shared {
     pub clocks: Clocks,
     pub apps: Apps,
     pub notifications: Notifications,
+    /// What the focused window calls its application.
+    pub focused_app: State<String>,
     pub battery: State<Reading<Battery>>,
     pub bluetooth: Bluetooth,
     pub brightness: Brightness,
@@ -67,6 +70,8 @@ pub struct Shared {
     pub network: Network,
     pub power: PowerProfiles,
     pub sound: Sound,
+    /// Short ones, for events.
+    pub sounds: Sounds,
     pub screencast: Screencast,
     pub tray: Tray,
     pub waterfall: Waterfall,
@@ -105,6 +110,7 @@ impl Shell {
             clocks: Clocks::default(),
             apps: Apps::follow(),
             notifications: Notifications::new(settings.notifications.limit),
+            focused_app: State::default(),
             battery: battery::follow(),
             bluetooth: Bluetooth::follow(),
             brightness: Brightness::default(),
@@ -115,6 +121,7 @@ impl Shell {
             network: Network::follow(),
             power: PowerProfiles::follow(),
             sound: Sound::follow(),
+            sounds: Sounds::new(&environment.data),
             screencast: Screencast::default(),
             tray: Tray::default(),
             waterfall: Waterfall::default(),

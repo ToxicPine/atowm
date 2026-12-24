@@ -611,6 +611,9 @@ impl Picker {
     fn grow(&self) {
         let width = if self.view.width() > 0 { self.view.width() } else { -1 };
         let (_, height, _, _) = self.view.measure(gtk::Orientation::Vertical, width);
+        // `GtkListView` measures its rows as if no text wrapped, then shows them at full height.
+        let shown = self.scroll.vadjustment();
+        let height = if shown.upper() > shown.page_size() { shown.upper() as i32 } else { height };
         if self.page.root.is_mapped() && height > self.scroll.min_content_height() {
             self.scroll.set_min_content_height(height.min(GROWN));
         }

@@ -1,7 +1,7 @@
 //! List entries that open in place. The selected one shows its content and what to do with it.
 
 use super::{Headline, paragraph};
-use crate::shell::Shell;
+use crate::{app::Msg, shell::Shell};
 use adw::prelude::*;
 use atowm_core::keys::tip;
 use atowm_i18n::tr;
@@ -149,28 +149,8 @@ impl Row {
         if let Some(content) = &content {
             lines.append(content);
         }
-        let strip = gtk::Box::builder().css_classes(["unfolded-actions"]).build();
-        let actions = gtk::Box::builder().css_classes(["choices"]).hexpand(true).build();
-        let button = |text: &str, run: &Run| {
-            // A line of long names shrinks in place.
-            let name = gtk::Label::builder()
-                .label(text)
-                .ellipsize(pango::EllipsizeMode::End)
-                .max_width_chars(32)
-                .build();
-            let button = gtk::Button::builder().child(&name).css_classes(["text-button", "flat"]).build();
-            let run = Rc::clone(run);
-            button.connect_clicked(move |_| run());
-            actions.append(&button);
-            button
-        };
-        if let Some(main) = &self.entry.main {
-            button(main, &self.choose).add_css_class("main");
-        }
-        for (text, run) in &self.entry.actions {
-            button(text, run);
-        }
-        strip.append(&actions);
+        let main = self.entry.main.as_ref().map(|main| (main.as_str(), &self.choose));
+        let strip = actions(main, &self.entry.actions);
         if let Some(remove) = &self.remove {
             let button = gtk::Button::builder()
                 .icon_name(&self.icon)
@@ -184,7 +164,11 @@ impl Row {
         }
         lines.append(&strip);
         self.revealer.set_child(Some(&lines));
-        let text = content.and_then(|content| content.first_child()).and_downcast();
+        let text = content.and_then(|content| {
+            let text =
+                if content.has_css_class("illustrated") { content.last_child() } else { Some(content) };
+            text?.first_child().and_downcast()
+        });
         Detail { text, actions: strip }
     }
 
@@ -254,7 +238,10 @@ mod lines {
                 return scroll.measure(orientation, size);
             }
             let height = scroll.child().map_or(0, |content| content.measure(orientation, size).1);
-            (height.min(LINES * LINE), height.min(LINES * LINE), -1, -1)
+            // Without a width, a parent asks for the least that any width can need.
+            let lines = if size < 0 { 1 } else { LINES };
+            let height = height.min(lines * LINE);
+            (height, height, -1, -1)
         }
 
         fn allocate(&self, widget: &gtk::Widget, width: i32, height: i32, baseline: i32) {
@@ -271,20 +258,76 @@ glib::wrapper! {
     pub struct Lines(ObjectSubclass<lines::Lines>) @extends gtk::LayoutManager;
 }
 
+/// A line of buttons for what to do with something. `main` has the accent.
+pub fn actions(main: Option<(&str, &Run)>, others: &[(String, Run)]) -> gtk::Box {
+    let strip = gtk::Box::builder().css_classes(["unfolded-actions"]).build();
+    let actions = gtk::Box::builder().css_classes(["choices"]).hexpand(true).build();
+    let button = |text: &str, run: &Run| {
+        // A line of long names shrinks in place.
+        let name = gtk::Label::builder()
+            .label(text)
+            .ellipsize(pango::EllipsizeMode::End)
+            .max_width_chars(32)
+            .build();
+        let button = gtk::Button::builder().child(&name).css_classes(["text-button", "flat"]).build();
+        let run = Rc::clone(run);
+        button.connect_clicked(move |_| run());
+        actions.append(&button);
+        button
+    };
+    if let Some((text, run)) = main {
+        button(text, run).add_css_class("main");
+    }
+    for (text, run) in others {
+        button(text, run);
+    }
+    strip.append(&actions);
+    strip
+}
+
+/// Pango gives an empty line its own height.
+fn even(text: &str) -> String {
+    let lines: Vec<_> = text.lines().map(|line| if line.is_empty() { " " } else { line }).collect();
+    lines.join("\n")
+}
+
 /// A few lines of text that scroll if there are more.
 pub fn text(text: &str) -> gtk::Widget {
     let end = text.char_indices().nth(LONGEST_TEXT).map(|(at, _)| at);
     let shown = end.map_or_else(|| text.to_owned(), |end| format!("{}…", &text[..end]));
-    // Pango gives an empty line its own height.
-    let lines: Vec<_> = shown.lines().map(|line| if line.is_empty() { " " } else { line }).collect();
-    let body = paragraph(&lines.join("\n"), &["message"]);
+    few_lines(&paragraph(&even(&shown), &["message"]))
+}
+
+/// The same for Pango markup, in which a link opens in the browser.
+pub fn marked_up(shell: &Shell, markup: &str) -> gtk::Widget {
+    let body = paragraph("", &["message"]);
+    body.set_markup(&even(markup));
+    let shell = shell.clone();
+    body.connect_activate_link(move |_, address| {
+        shell.send(Msg::Browse(address.to_owned()));
+        glib::Propagation::Stop
+    });
+    few_lines(&body)
+}
+
+/// A picture with what belongs to it on its right.
+pub fn illustrated(picture: &gtk::Image, text: Option<gtk::Widget>) -> gtk::Widget {
+    let row = gtk::Box::builder().css_classes(["content", "illustrated"]).build();
+    row.append(picture);
+    if let Some(text) = text {
+        row.append(&text);
+    }
+    row.upcast()
+}
+
+fn few_lines(body: &gtk::Label) -> gtk::Widget {
     body.set_valign(gtk::Align::Start);
     let scroll = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
         .focusable(false)
-        .child(&body)
+        .child(body)
         .build();
-    let holder = gtk::Box::builder().css_classes(["content"]).build();
+    let holder = gtk::Box::builder().css_classes(["content"]).hexpand(true).build();
     holder.append(&scroll);
     holder.set_layout_manager(Some(glib::Object::new::<Lines>()));
     holder.upcast()
