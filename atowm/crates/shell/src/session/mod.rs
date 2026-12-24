@@ -20,7 +20,7 @@ use atowm_core::{
     settings::PresetWindow,
     target::Target,
 };
-use atowm_hypr::{Dispatch, Hyprland, Node, Snapshot};
+use atowm_hypr::{Dispatch, Hyprland, Node, Snapshot, Workspace, WorkspaceRef};
 use atowm_i18n::tr;
 use atowm_services::notifications::{Lifetime, Notice, Origin, Urgency};
 use futures_channel::{mpsc, oneshot};
@@ -114,6 +114,17 @@ impl Commands {
         self.push(async move {
             if let Err(error) = hyprland.dispatch(&batch).await {
                 shell.report(title, &error);
+            }
+        });
+    }
+
+    /// Correct what the compositor shows. It can change in the meantime, and the next look tries
+    /// again, so there is nothing to tell the user.
+    fn settle(&self, command: Dispatch) {
+        let hyprland = self.hyprland.clone();
+        self.push(async move {
+            if let Err(error) = hyprland.dispatch(&[command]).await {
+                tracing::warn!(%error, "cannot update a workspace");
             }
         });
     }
@@ -261,40 +272,7 @@ impl Session {
     }
 
     fn apply(&mut self, mut snapshot: Snapshot) {
-        let mut renames = Vec::new();
-        // A new monitor gets a part of the workspace on the others, and none of its own.
-        let extend = self.shell.settings.extend_workspaces;
-        let known = |name: &str| self.catalogue.by_workspace(name).is_some();
-        let shown = snapshot.monitors.iter().any(|monitor| known(&monitor.active_workspace.name));
-        for workspace in &mut snapshot.workspaces {
-            if workspace.name.starts_with("special") || self.catalogue.by_workspace(&workspace.name).is_some()
-            {
-                continue;
-            }
-            if extend && (shown || !renames.is_empty()) {
-                continue;
-            }
-            // The last look may have named it already, and the compositor is about to.
-            let named = self.snapshot.workspaces.iter().find(|known| known.id == workspace.id);
-            let named = named.filter(|known| self.catalogue.by_workspace(&known.name).is_some());
-            let named = named.map(|known| known.name.clone());
-            let Some(name) = named.or_else(|| self.adopt(&renames)) else { continue };
-            for monitor in &mut snapshot.monitors {
-                if monitor.active_workspace.id == workspace.id {
-                    monitor.active_workspace.name.clone_from(&name);
-                }
-            }
-            for window in &mut snapshot.windows {
-                if window.workspace.id == workspace.id {
-                    window.workspace.name.clone_from(&name);
-                }
-            }
-            workspace.name.clone_from(&name);
-            renames.push(Dispatch::RenameWorkspace { id: workspace.id, name });
-        }
-        if !renames.is_empty() {
-            self.commands.run(tr!("Cannot update the workspace"), renames);
-        }
+        self.name_workspaces(&mut snapshot);
         for monitor in &snapshot.monitors {
             if !self.outputs.contains(&monitor.name) {
                 self.outputs.push(monitor.name.clone());
@@ -316,20 +294,38 @@ impl Session {
         self.publish();
     }
 
+    /// Every workspace belongs to one in the catalogue, also those that the compositor made.
+    fn name_workspaces(&mut self, snapshot: &mut Snapshot) {
+        let known = |name: &str| self.catalogue.by_workspace(name).is_some();
+        let mut shown = snapshot.monitors.iter().any(|monitor| known(&monitor.active_workspace.name));
+        let strange =
+            |workspace: &&Workspace| !workspace.name.starts_with("special") && !known(&workspace.name);
+        let strangers: Vec<_> = snapshot.workspaces.iter().filter(strange).cloned().collect();
+        for Workspace { id, name: made, .. } in strangers {
+            // A new monitor gets a part of the workspace on the others, and none of its own.
+            if self.shell.settings.extend_workspaces && shown {
+                continue;
+            }
+            // The last look may have named it already, and the compositor is about to.
+            let before = self.snapshot.workspaces.iter().find(|workspace| workspace.id == id);
+            let before = before.map(|workspace| workspace.name.clone());
+            let before = before.filter(|name| self.catalogue.by_workspace(name).is_some());
+            let Some(name) = before.or_else(|| self.adopt(snapshot)) else { continue };
+            shown = true;
+            snapshot.rename(id, &name);
+            self.commands
+                .settle(Dispatch::RenameWorkspace { workspace: WorkspaceRef { id, name: made }, name });
+        }
+    }
+
     /// Give a workspace that the compositor made to a waiting Home workspace, or to a new one.
-    fn adopt(&mut self, renames: &[Dispatch]) -> Option<String> {
-        let taken = |name: &str| {
-            self.snapshot.workspaces.iter().any(|workspace| workspace.name == name)
-                || renames.iter().any(
-                    |rename| matches!(rename, Dispatch::RenameWorkspace { name: other, .. } if other == name),
-                )
-        };
-        let waiting = self.catalogue.tasks().iter().find(|task| {
-            task.is_home()
-                && !task.snoozed
-                && !self.closing.contains_key(&task.id)
-                && !taken(&task.workspace())
-        });
+    fn adopt(&mut self, snapshot: &Snapshot) -> Option<String> {
+        let taken = |name: &str| self.snapshot.has_workspace(name) || snapshot.has_workspace(name);
+        let waiting = self
+            .catalogue
+            .tasks()
+            .iter()
+            .find(|task| task.is_home() && self.available(task) && !taken(&task.workspace()));
         if let Some(task) = waiting {
             return Some(task.workspace());
         }

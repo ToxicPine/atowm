@@ -10,7 +10,7 @@ mod tree;
 
 pub use command::{Dispatch, quote};
 pub use event::Event;
-pub use state::{Keyboard, Monitor, Snapshot, Window, Workspace};
+pub use state::{Keyboard, Monitor, Snapshot, Window, Workspace, WorkspaceRef};
 pub use tree::{Node, Rect};
 
 use anyhow::{Context, Result, bail, ensure};

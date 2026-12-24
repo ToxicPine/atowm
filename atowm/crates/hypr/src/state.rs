@@ -3,7 +3,7 @@
 use anyhow::{Context, Result};
 use serde::{Deserialize, Deserializer, de::Error};
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct WorkspaceRef {
     pub id: i64,
     /// Without the monitor that this part of an extended workspace belongs to.
@@ -109,6 +109,22 @@ impl Snapshot {
             windows: next(&mut rest)?,
             keyboards: next::<Devices>(&mut rest)?.keyboards,
         })
+    }
+
+    pub fn has_workspace(&self, name: &str) -> bool {
+        self.workspaces.iter().any(|workspace| workspace.name == name)
+    }
+
+    /// Give a workspace the name that it is about to have.
+    pub fn rename(&mut self, id: i64, name: &str) {
+        let shown = self.monitors.iter_mut().map(|monitor| &mut monitor.active_workspace);
+        let used = self.windows.iter_mut().map(|window| &mut window.workspace);
+        for place in shown.chain(used).filter(|place| place.id == id) {
+            name.clone_into(&mut place.name);
+        }
+        for workspace in self.workspaces.iter_mut().filter(|workspace| workspace.id == id) {
+            name.clone_into(&mut workspace.name);
+        }
     }
 
     pub fn focused_monitor(&self) -> Option<&Monitor> {

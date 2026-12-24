@@ -1,5 +1,6 @@
 //! Commands as Lua, the language Hyprland's own configuration uses.
 
+use crate::WorkspaceRef;
 use std::fmt::Write;
 
 /// Quote any text as a Lua string. Every byte outside printable ASCII becomes a decimal escape.
@@ -27,7 +28,7 @@ pub enum Dispatch {
     /// Show a workspace on the focused monitor, wherever it was before.
     BringWorkspace(String),
     RenameWorkspace {
-        id: i64,
+        workspace: WorkspaceRef,
         name: String,
     },
     /// Move a window, by its address, without following it.
@@ -50,8 +51,14 @@ impl Dispatch {
                 "hl.dsp.focus({{ workspace = {}, on_current_monitor = true }})",
                 quote(&format!("name:{name}"))
             ),
-            Self::RenameWorkspace { id, name } => {
-                format!("hl.dsp.workspace.rename({{ workspace = \"{id}\", name = {} }})", quote(name))
+            Self::RenameWorkspace { workspace, name } => {
+                // One that was made by name has a negative number, which would mean a step back.
+                let selector = match workspace.id {
+                    1.. => workspace.id.to_string(),
+                    _ => format!("name:{}", workspace.name),
+                };
+                let (selector, name) = (quote(&selector), quote(name));
+                format!("hl.dsp.workspace.rename({{ workspace = {selector}, name = {name} }})")
             }
             Self::MoveToWorkspace { window, workspace } => format!(
                 "hl.dsp.window.move({{ workspace = {}, follow = false, window = \"address:0x{window:x}\" }})",
