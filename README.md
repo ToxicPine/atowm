@@ -163,6 +163,7 @@ desktop events in rolling MKV clips. Run `nix run .#sway-rewind -- record`
 and save them from another terminal with
 `nix run .#sway-rewind -- snapshot ./recent`. Use `sway-rewind window` to
 extract pixels from the private Zstd tracks.
+[**hyprland-rewind**](hyprland-rewind) is the same recorder for Hyprland.
 
 ## Development
 

@@ -100,6 +100,7 @@
         nushell = import ./nushell-theme/module.nix { themeFor = nushellThemeFor; };
         plymouth = ./plymouth-theme;
         sway-rewind = ./sway-rewind/module.nix;
+        hyprland-rewind = ./hyprland-rewind/module.nix;
         login = ./greeter;
         workstation = import ./nixos/workstation.nix { inherit inputs; };
         default.imports = with self.nixosModules; [ wm nushell plymouth login ];
@@ -148,6 +149,7 @@
         };
         waterfall = pkgs.callPackage ./skydive/package.nix { };
         sway-rewind = pkgs.callPackage ./sway-rewind/package.nix { };
+        hyprland-rewind = pkgs.callPackage ./hyprland-rewind/package.nix { };
       });
 
       checks = each (system: let
@@ -198,6 +200,7 @@
         };
         login = import ./greeter/check.nix moduleArgs;
         sway-rewind = import ./sway-rewind/check.nix (moduleArgs // { inherit packages; });
+        hyprland-rewind = import ./hyprland-rewind/check.nix (moduleArgs // { inherit packages; });
         modules = import ./check-modules.nix (moduleArgs // { inherit packages; });
       });
 

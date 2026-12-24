@@ -6,6 +6,7 @@ updates for each window, a timed JSON subtitle track and optionally system
 playback. There is no separate index, event log, shell video or composite
 desktop track. Ordinary players cannot decode the private window codec.
 Use `sway-rewind window` or the small [Python reader](window.py) for pixels.
+[hyprland-rewind](../hyprland-rewind) does the same for Hyprland.
 
 From the repository root, start the recorder in a Sway session. It uses
 `SWAYSOCK` or, if unset, the sole Sway socket in `XDG_RUNTIME_DIR`. In another
@@ -232,6 +233,10 @@ This installs `sway-rewind` and starts a systemd user service with each user's
 `systemctl --user stop sway-rewind` to stop recording in the current session.
 
 ## Development
+
+Everything that depends on Sway is in [compositor.py](compositor.py).
+[hyprland-rewind](../hyprland-rewind) replaces that file and shares the rest,
+so run both checks after a change.
 
 The Nix package uses Python 3.14, PyAV, FFmpeg, libwayland and the staging foreign
 toplevel list, image capture source and image copy capture protocols. The
