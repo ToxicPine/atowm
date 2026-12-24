@@ -1,6 +1,9 @@
 //! What the machine and its workspaces are connected to.
 
-use super::section::item;
+use super::{
+    Room,
+    section::{item, section},
+};
 use crate::{
     session::View,
     shell::Shell,
@@ -8,13 +11,10 @@ use crate::{
 };
 use atowm_core::target::Target;
 use atowm_i18n::tr;
-use atowm_services::{Subscription, network::Link, ssh};
+use atowm_services::{State, Subscription, network::Link, ssh};
 use atowm_theme::Icon;
 use gtk::{gdk, prelude::*};
-use std::{
-    cell::{Cell, RefCell},
-    rc::Rc,
-};
+use std::{cell::RefCell, rc::Rc};
 
 fn link_icon(link: &Link) -> Icon {
     match link {
@@ -34,44 +34,31 @@ fn link_icon(link: &Link) -> Icon {
 }
 
 /// The connection: its signal, and its name if there is room or no signal to show.
-pub struct Network {
-    pub root: gtk::Box,
-    image: gtk::Image,
-    name: gtk::Label,
-    named: Rc<Cell<bool>>,
-    _watch: Subscription,
-}
-
-impl Network {
-    pub fn new(shell: &Shell) -> Self {
-        let root = item("network");
-        let image = shell.icon(Icon::Offline);
-        let name = label("", &["link-name"]);
-        name.set_max_width_chars(26);
-        root.append(&image);
-        root.append(&name);
-        let named = Rc::new(Cell::new(true));
-        let (group, picture, text, room, themed) =
-            (root.clone(), image.clone(), name.clone(), Rc::clone(&named), shell.clone());
-        let watch = shell.network.link.subscribe(move |reading| {
+pub fn network(shell: &Shell, room: &State<Room>) -> (gtk::Box, [Subscription; 2]) {
+    let root = item("network");
+    let image = shell.icon(Icon::Offline);
+    let name = label("", &["link-name"]);
+    name.set_max_width_chars(26);
+    root.append(&image);
+    root.append(&name);
+    let refresh = {
+        let (shell, root, room) = (shell.clone(), root.clone(), room.clone());
+        Rc::new(move || {
+            let link = shell.network.link.get();
             // A missing service is not the same as being offline, so it shows nothing.
-            let Some(link) = reading.ready() else { return group.set_visible(false) };
+            let Some(link) = link.ready() else { return root.set_visible(false) };
             let (title, tip) = describe(link);
-            let icon = themed.theme.icon(link_icon(link));
-            picture.set_icon_name(Some(icon));
-            picture.set_visible(!icon.is_empty());
-            text.set_text(&title);
-            text.set_visible(room.get() || icon.is_empty());
-            group.set_tooltip_text(Some(&tip));
-            group.set_visible(true);
-        });
-        Self { root, image, name, named, _watch: watch }
-    }
-
-    pub fn fit(&self, room: bool) {
-        self.named.set(room);
-        self.name.set_visible(room || !self.image.get_visible());
-    }
+            let icon = shell.theme.icon(link_icon(link));
+            image.set_icon_name(Some(icon));
+            image.set_visible(!icon.is_empty());
+            name.set_text(&title);
+            name.set_visible(room.get().names || icon.is_empty());
+            root.set_tooltip_text(Some(&tip));
+            root.set_visible(true);
+        })
+    };
+    let again = Rc::clone(&refresh);
+    (root, [shell.network.link.subscribe(move |_| refresh()), room.subscribe(move |_| again())])
 }
 
 /// The name of a connection, and what to say about it.
@@ -88,53 +75,65 @@ fn describe(link: &Link) -> (String, String) {
     }
 }
 
-/// Name the server of an SSH workspace on this monitor, in the colour of its connection.
-pub fn remote(shell: &Shell, monitor: &gdk::Monitor) -> (gtk::Box, Subscription) {
-    let group = item("remote");
-    group.append(&shell.icon(Icon::Server));
-    let name = label("", &["link-name"]);
-    name.set_max_width_chars(32);
-    name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
-    group.append(&name);
-    let (root, monitor, shell2) = (group.clone(), monitor.clone(), shell.clone());
+/// Name the server of the SSH workspace on this monitor.
+pub fn remote(shell: &Shell, monitor: &gdk::Monitor, room: &State<Room>) -> (gtk::Box, Subscription) {
+    let section = section(&[]);
+    let (root, monitor, shell2, room) = (section.clone(), monitor.clone(), shell.clone(), room.clone());
     let shown = RefCell::new((None, Vec::new()));
     let subscription = shell.view.subscribe(move |view: &View| {
         let output =
             view.outputs.iter().find(|output| Some(output.name.as_str()) == monitor.connector().as_deref());
         let target = output.and_then(|output| output.remote.as_ref()).map(Target::endpoint);
-        root.set_visible(target.is_some());
         if shown.borrow().0 == target {
             return;
         }
-        let watches = target.as_ref().map(|target| server(&shell2, target, &root, &name)).unwrap_or_default();
-        *shown.borrow_mut() = (target, watches);
+        if let Some(server) = root.first_child() {
+            root.remove(&server);
+        }
+        let watches = target.as_ref().map(|target| {
+            let (item, watches) = server(&shell2, target, &room);
+            root.append(&item);
+            watches
+        });
+        *shown.borrow_mut() = (target, watches.unwrap_or_default());
     });
-    (group, subscription)
+    (section, subscription)
 }
 
-fn server(shell: &Shell, target: &Target, group: &gtk::Box, name: &gtk::Label) -> Vec<Subscription> {
+/// A server, in the colour of its connection if there is one.
+pub fn server(shell: &Shell, target: &Target, room: &State<Room>) -> (gtk::Box, Vec<Subscription>) {
+    let root = item("remote");
+    root.append(&shell.icon(Icon::Server));
+    let name = label("", &["link-name"]);
+    name.set_max_width_chars(32);
+    name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    root.append(&name);
+    let text = name.clone();
+    let mut watches = vec![room.subscribe(move |room| text.set_visible(room.names))];
     let port = target.port.map(|port| format!(":{port}")).unwrap_or_default();
     let login = shell.remotes.login(target);
     let connection = shell.remotes.get(target);
     let refresh = {
-        let (group, name, login, connection) =
-            (group.clone(), name.clone(), login.clone(), connection.clone());
+        let (root, login, connection) = (root.clone(), login.clone(), connection.clone());
         Rc::new(move || {
             let text = format!("{}{port}", login.get());
-            let link = connection.as_ref().map(|connection| connection.link.get()).unwrap_or_default();
-            let state = match link {
-                ssh::Link::Connecting => tr!("Connecting…"),
-                ssh::Link::Connected => tr!("Connected"),
-                ssh::Link::Unreachable => tr!("Unreachable"),
+            let link = connection.as_ref().map(|connection| connection.link.get());
+            let (class, state) = match link {
+                None => ("", String::new()),
+                Some(ssh::Link::Connecting) => ("connecting", tr!("Connecting…")),
+                Some(ssh::Link::Connected) => ("connected", tr!("Connected")),
+                Some(ssh::Link::Unreachable) => ("unreachable", tr!("Unreachable")),
             };
-            set_class(&group, "connected", link == ssh::Link::Connected);
-            set_class(&group, "unreachable", link == ssh::Link::Unreachable);
-            group.set_tooltip_text(Some(&format!("SSH · {text} · {state}")));
+            for state in ["connecting", "connected", "unreachable"] {
+                set_class(&root, state, state == class);
+            }
+            let about = if state.is_empty() { String::new() } else { format!(" · {state}") };
+            root.set_tooltip_text(Some(&format!("SSH · {text}{about}")));
             name.set_text(&text);
         })
     };
     let again = Rc::clone(&refresh);
-    let mut watches = vec![login.subscribe(move |_| refresh())];
+    watches.push(login.subscribe(move |_| refresh()));
     watches.extend(connection.map(|connection| connection.link.subscribe(move |_| again())));
-    watches
+    (root, watches)
 }

@@ -35,6 +35,7 @@ use std::{
 pub use closing::Step;
 pub use placement::Channel;
 pub use presets::local_command;
+pub use remote::remote_title;
 
 /// One workspace, ready to draw.
 #[derive(Clone, Debug, PartialEq)]

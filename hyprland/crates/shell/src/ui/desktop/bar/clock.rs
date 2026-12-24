@@ -1,40 +1,24 @@
 //! The time of day.
 
+use super::Room;
+use crate::ui::kit::label;
 use atowm_i18n::tr;
+use atowm_services::{State, Subscription};
 use gtk::{glib, prelude::*};
-use std::{
-    cell::{Cell, RefCell},
-    rc::Rc,
-};
+use std::{cell::Cell, rc::Rc, time::Duration};
 
-/// Wakes once a minute, on the minute.
-pub struct Clock {
-    pub label: gtk::Label,
-    date: bool,
-    shows_date: Rc<Cell<bool>>,
-    timer: Rc<RefCell<Option<glib::SourceId>>>,
-}
-
-impl Clock {
-    pub fn new(date: bool) -> Self {
-        let label = gtk::Label::builder().css_classes(["bar-item", "clock", "numeric", "heading"]).build();
-        let clock = Self { label, date, shows_date: Rc::default(), timer: Rc::default() };
-        tick(&clock.label, &clock.shows_date, &clock.timer);
-        clock
-    }
-
-    pub fn fit(&self, room: bool) {
-        self.shows_date.set(self.date && room);
-        write(&self.label, self.shows_date.get());
-    }
-}
-
-impl Drop for Clock {
-    fn drop(&mut self) {
-        if let Some(timer) = self.timer.take() {
-            timer.remove();
-        }
-    }
+/// It wakes once a minute, on the minute, until the label is gone.
+pub fn clock(date: bool, room: &State<Room>) -> (gtk::Label, Subscription) {
+    let clock = label("", &["bar-item", "clock", "numeric", "heading"]);
+    clock.set_ellipsize(gtk::pango::EllipsizeMode::None);
+    let dated = Rc::new(Cell::new(false));
+    let (text, shown) = (clock.clone(), Rc::clone(&dated));
+    let subscription = room.subscribe(move |room| {
+        shown.set(date && room.date);
+        write(&text, shown.get());
+    });
+    tick(&clock, dated);
+    (clock, subscription)
 }
 
 fn write(label: &gtk::Label, date: bool) -> Option<f64> {
@@ -45,13 +29,14 @@ fn write(label: &gtk::Label, date: bool) -> Option<f64> {
     Some(now.seconds())
 }
 
-fn tick(label: &gtk::Label, date: &Rc<Cell<bool>>, timer: &Rc<RefCell<Option<glib::SourceId>>>) {
+fn tick(label: &gtk::Label, date: Rc<Cell<bool>>) {
     let seconds = write(label, date.get()).unwrap_or(0.0);
     // Follow the wall clock, so a suspended or adjusted clock catches up at the next tick.
-    let wait = std::time::Duration::from_secs_f64((60.0 - seconds).clamp(0.05, 60.0));
-    let (label, date, slot) = (label.clone(), Rc::clone(date), Rc::clone(timer));
-    *timer.borrow_mut() = Some(glib::timeout_add_local_once(wait, move || {
-        slot.take();
-        tick(&label, &date, &slot);
-    }));
+    let wait = Duration::from_secs_f64((60.0 - seconds).clamp(0.05, 60.0));
+    let label = label.downgrade();
+    glib::timeout_add_local_once(wait, move || {
+        if let Some(label) = label.upgrade() {
+            tick(&label, date);
+        }
+    });
 }

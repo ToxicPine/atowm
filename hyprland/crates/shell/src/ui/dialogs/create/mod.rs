@@ -5,7 +5,7 @@ mod checkout;
 use crate::{
     app::Msg,
     git,
-    session::{Start, local_command},
+    session::{Start, local_command, remote_title},
     shell::Shell,
     ui::kit::{
         frame::{self, Width},
@@ -60,10 +60,10 @@ pub fn dialog(shell: &Shell, catalogue: &Catalogue) -> adw::Dialog {
     let taken: Vec<(String, String)> =
         catalogue.tasks().iter().map(|task| (task.project.clone(), task.title.clone())).collect();
     let titles: Titles = Rc::new(move |project, preset| {
-        let base = match preset {
-            Some(preset) if !project.starts_with("ssh://") => preset.into(),
-            None if !project.starts_with("ssh://") => tr!("Workspace"),
-            _ => Task::project_name_of(project),
+        let base = match (Target::parse(project), preset) {
+            (Ok(target), _) => remote_title(&target),
+            (_, Some(preset)) => preset.into(),
+            (_, None) => tr!("Workspace"),
         };
         atowm_core::model::free_title(
             &base,
@@ -241,7 +241,7 @@ impl Create {
     fn place(self: &Rc<Self>, place: String) -> Choice {
         let remote = Target::parse(&place).ok();
         let (icon, title, detail) = match &remote {
-            Some(target) => (Icon::Server, Task::project_name_of(&place), target.command_line()),
+            Some(target) => (Icon::Server, Task::project_name_of(&place), target.name()),
             None => (Icon::Folder, Task::project_name_of(&place), short_path(&place)),
         };
         let (shell, this) = (self.shell.clone(), Rc::downgrade(self));

@@ -73,7 +73,6 @@ window.surface { background: none; }
 .numbered .workspace:hover .row-menu { opacity: 0; }
 .row-menu > button { min-width: 24px; min-height: 24px; padding: 0; margin: 0 -4px -2px 0; border-radius: 6px; }
 
-/* Also in the bar's title. */
 .detail { border-spacing: 4px; }
 .detail image { -gtk-icon-size: 12px; opacity: var(--dim-opacity); }
 .status { border-spacing: 5px; }
@@ -120,15 +119,15 @@ window.surface { background: none; }
 button.bar-item { min-width: 16px; }
 .bar-item, .bar-item > box { border-spacing: var(--word-gap); }
 .bar-start .bar-item { margin-left: 0; }
-/* A workspace's title starts where the first item does. */
-.workspace-title { padding: 0 15px; border-spacing: 12px; }
-.status-slot { min-width: 16px; margin-right: -4px; }
+.status-slot { min-width: 16px; }
 .bar .lamp:not(.live) { opacity: var(--dim-opacity); }
 .bar .lamp.live { color: var(--error-color); }
 .bar .lamp.microphone.live { color: var(--warning-color); }
 .bar .lamp.camera.live { color: var(--success-color); }
-.bar .remote:not(.connected) { opacity: var(--dim-opacity); }
-.bar .remote.unreachable { opacity: 1; color: var(--error-color); }
+.bar .remote.connecting { opacity: var(--dim-opacity); }
+.bar .remote.unreachable { color: var(--error-color); }
+/* Beside a title, only trouble stands out. */
+.workspace-title .remote:not(.unreachable) { opacity: var(--dim-opacity); }
 .tray-item .emblem { margin: 0 -2px -2px 0; }
 .tray-item.attention { color: var(--warning-color); }
 .bar .skydive label { font-weight: 700; }

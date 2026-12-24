@@ -9,6 +9,11 @@ use atowm_core::{
 };
 use atowm_i18n::tr;
 
+/// What a new workspace is called: its folder.
+pub fn remote_title(target: &Target) -> String {
+    target.folder().map_or_else(|| tr!("Home"), String::from)
+}
+
 impl Session {
     /// The command that starts an application on the workspace's server and shows it here.
     pub(super) fn new_viewer(
@@ -65,7 +70,7 @@ impl Session {
                     .send(Msg::Problem(title, tr!("Its workspace is closing. Try again shortly.")));
             }
             None => {
-                let title = window.target.folder().map_or_else(|| tr!("Home"), String::from);
+                let title = remote_title(&window.target);
                 let home = atowm_core::home().to_string_lossy().into_owned();
                 let task = Task::new(title, self.project_uri(&window.target), home).and_then(|task| {
                     self.catalogue.add(task.clone())?;

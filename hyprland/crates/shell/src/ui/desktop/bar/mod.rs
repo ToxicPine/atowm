@@ -10,36 +10,49 @@
 //!         .bar-end         everything else, up to the clock
 //!           .bar-section   what belongs together
 //!             .bar-item
-//!       .workspace-title   the workspace, while Super is down
+//!       .workspace-title   the same for one workspace, while Super is down
 //! ```
 
 mod clock;
 mod indicators;
 mod links;
 mod section;
+mod title;
 
 use super::{skydive, toggle, tray};
 use crate::{
     app::Msg,
     session::Entry,
     shell::Shell,
-    ui::kit::{arrive, monitor_width, set_class, surface, workspace},
+    ui::kit::{arrive, monitor_width, set_class, surface},
 };
 use atowm_i18n::tr;
-use atowm_services::Subscription;
+use atowm_services::{State, Subscription};
 use atowm_theme::Icon;
-use clock::Clock;
 use gtk::{gdk, prelude::*};
 use gtk4_layer_shell::{Edge, Layer, LayerShell};
 use relm4::{ComponentParts, ComponentSender, SimpleComponent};
 pub use section::{line, section};
 use std::{cell::Cell, rc::Rc};
 
-/// With less room than this beside the sidebar, the bar tightens its gaps, drops the date, then
-/// drops names.
-const COMPACT: i32 = 576;
-const DATE: i32 = 520;
-const NARROW: i32 = 440;
+/// What fits in the bar. As it gets narrower, it tightens its gaps, drops the date, then drops
+/// the names of what has a picture.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Room {
+    gaps: bool,
+    date: bool,
+    pub names: bool,
+    /// How many applications can show their icon.
+    pub icons: usize,
+}
+
+impl Room {
+    /// `width` is what there is beside the sidebar. The icons get a third of what the rest leaves.
+    fn new(width: i32) -> Self {
+        let icons = ((width - 240) / 3 / 34).max(1) as usize;
+        Self { gaps: width >= 576, date: width >= 520, names: width >= 440, icons }
+    }
+}
 
 /// How long the bar takes to change into the workspace's title.
 const TURN: u32 = 90;
@@ -55,15 +68,11 @@ pub enum Input {
 pub struct Bar {
     shell: Shell,
     window: gtk::Window,
-    bar: gtk::Box,
     pages: gtk::Stack,
     status: gtk::Box,
     /// The workspace in the bar while Super is down, and its number.
     title: Option<(Rc<Entry>, Option<usize>)>,
-    network: links::Network,
-    battery: Option<indicators::Level>,
-    clock: Option<Clock>,
-    tray: Option<tray::Area>,
+    room: State<Room>,
     monitor: gdk::Monitor,
     _subscriptions: Vec<Subscription>,
 }
@@ -117,22 +126,28 @@ impl SimpleComponent for Bar {
         bar.append(&pages);
 
         let options = &shell.settings.top_bar;
-        let network = links::Network::new(&shell);
-        let (remote, subscription) = links::remote(&shell, &monitor);
+        let room = State::new(Room::new(monitor_width(Some(&monitor))));
+        let root = bar.clone();
+        subscriptions.push(room.subscribe(move |room: &Room| set_class(&root, "compact", !room.gaps)));
+        let (network, mine) = links::network(&shell, &room);
+        subscriptions.extend(mine);
+        let (remote, subscription) = links::remote(&shell, &monitor, &room);
         subscriptions.push(subscription);
-        let links = section::end(&[&section(&[network.root.upcast_ref()]), &section(&[remote.upcast_ref()])]);
+        let links = section::end(&[&section(&[network.upcast_ref()]), &remote]);
         links.set_hexpand(true);
         status.append(&links);
 
         // The icons of applications come first, so that they never move what is always there.
         let mut sections = Vec::new();
-        let tray = options.tray.enable.then(|| {
-            tray::Area::new(&shell, action(&shell, &monitor, "tray", Icon::Unfold, &tr!("More Icons")))
-        });
-        sections.extend(tray.as_ref().map(|tray| tray.root.clone()));
+        if options.tray.enable {
+            let more = action(&shell, &monitor, "tray", Icon::Unfold, &tr!("More Icons"));
+            let (icons, mine) = tray::area(&shell, more, &room);
+            subscriptions.extend(mine);
+            sections.push(icons);
+        }
         if skydive::enabled(&shell) {
-            let (button, subscription) = skydive::button(&shell);
-            subscriptions.push(subscription);
+            let (button, mine) = skydive::button(&shell, &room);
+            subscriptions.extend(mine);
             sections.push(section(&[button.upcast_ref()]));
         }
         let (inbox, mine) = indicators::inbox(&shell, &monitor);
@@ -148,10 +163,16 @@ impl SimpleComponent for Bar {
             subscriptions.push(subscription);
             sections.push(section(&[keyboard.upcast_ref()]));
         }
-        let battery = options.battery.enable.then(|| indicators::Level::new(&shell, &monitor));
-        sections.extend(battery.as_ref().map(|battery| section(&[battery.button.upcast_ref()])));
-        let clock = options.clock.enable.then(|| Clock::new(options.clock.show_date));
-        sections.extend(clock.as_ref().map(|clock| section(&[clock.label.upcast_ref()])));
+        if options.battery.enable {
+            let (battery, mine) = indicators::battery(&shell, &monitor, &room);
+            subscriptions.extend(mine);
+            sections.push(section(&[battery.upcast_ref()]));
+        }
+        if options.clock.enable {
+            let (clock, subscription) = clock::clock(options.clock.show_date, &room);
+            subscriptions.push(subscription);
+            sections.push(section(&[clock.upcast_ref()]));
+        }
         status.append(&section::end(&sections.iter().collect::<Vec<_>>()));
 
         let resized = sender.input_sender().clone();
@@ -172,14 +193,10 @@ impl SimpleComponent for Bar {
         let model = Self {
             shell,
             window: window.clone(),
-            bar,
             pages,
             status,
             title: None,
-            network,
-            battery,
-            clock,
-            tray,
+            room,
             monitor,
             _subscriptions: subscriptions,
         };
@@ -198,18 +215,7 @@ impl SimpleComponent for Bar {
 
 impl Bar {
     fn fit(&self) {
-        let width = self.room(false);
-        set_class(&self.bar, "compact", width < COMPACT);
-        self.network.fit(width >= NARROW);
-        if let Some(battery) = &self.battery {
-            battery.fit(width >= NARROW);
-        }
-        if let Some(tray) = &self.tray {
-            tray.fit(width);
-        }
-        if let Some(clock) = &self.clock {
-            clock.fit(width >= DATE);
-        }
+        self.room.set(Room::new(self.width(false)));
     }
 
     /// Show the workspace while Super is down, and the usual bar otherwise.
@@ -222,7 +228,9 @@ impl Bar {
         let raised = title.is_some() && self.shell.fullscreen(Some(&self.monitor));
         self.window.set_layer(if raised { Layer::Overlay } else { Layer::Top });
         let page = match &title {
-            Some((entry, number)) => self.page(entry, *number).upcast(),
+            Some((entry, number)) => {
+                title::page(&self.shell, entry, *number, Room::new(self.width(true))).upcast()
+            }
             None => self.status.clone().upcast::<gtk::Widget>(),
         };
         if title.is_some() {
@@ -250,8 +258,8 @@ impl Bar {
         })
     }
 
-    /// The room beside the sidebar, or beside the one that shows while Super is down.
-    fn room(&self, borrowed: bool) -> i32 {
+    /// How much there is beside the sidebar, or beside the one that shows while Super is down.
+    fn width(&self, borrowed: bool) -> i32 {
         let covered = self.shell.sidebar.with(|sidebar| {
             sidebar.monitor.as_ref() == Some(&self.monitor)
                 && sidebar.visible
@@ -259,10 +267,6 @@ impl Bar {
         });
         let sidebar = if covered { self.shell.theme.layout.sidebar_width } else { 0 };
         monitor_width(Some(&self.monitor)) - sidebar
-    }
-
-    fn page(&self, entry: &Entry, number: Option<usize>) -> gtk::Box {
-        workspace::title(&self.shell, entry, number, self.room(true))
     }
 }
 

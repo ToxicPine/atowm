@@ -12,10 +12,6 @@ use atowm_i18n::tr;
 use atowm_theme::Icon;
 use gtk::{pango::EllipsizeMode, prelude::*};
 
-/// The width that a title needs before its project fits beside it, and then its server or branch.
-const PROJECT: i32 = 220;
-const PLACE: i32 = 340;
-
 pub fn section_name(section: Section) -> String {
     match section {
         Section::Pinned => tr!("Pinned"),
@@ -36,7 +32,7 @@ pub fn status_name(status: Status) -> String {
 }
 
 /// The status glyph.
-fn status(shell: &Shell, task: &Task) -> Option<gtk::Box> {
+pub fn status(shell: &Shell, task: &Task) -> Option<gtk::Box> {
     let status = task.status()?;
     let (icon, class) = match status {
         Status::Attention => (Icon::Attention, "attention"),
@@ -70,7 +66,7 @@ fn detail(shell: &Shell, icon: Icon, text: &str) -> gtk::Box {
 /// The server or the branch.
 fn place(shell: &Shell, project: &str, branch: Option<&str>) -> Option<gtk::Box> {
     match Target::parse(project) {
-        Ok(remote) => Some(detail(shell, Icon::Server, &remote.command_line())),
+        Ok(remote) => Some(detail(shell, Icon::Server, &remote.name())),
         Err(_) => branch.map(|branch| detail(shell, Icon::Branch, branch)),
     }
 }
@@ -117,35 +113,6 @@ impl Lines {
 
 pub fn row(shell: &Shell, entry: &Entry) -> gtk::Box {
     Lines::of(shell, entry).root
-}
-
-/// All of it on one line, for the bar, with its number at the end. The title starts at the same
-/// place with and without a status. `room` is the width there is.
-pub fn title(shell: &Shell, entry: &Entry, number: Option<usize>, room: i32) -> gtk::Box {
-    let line = gtk::Box::builder().css_classes(["workspace-title"]).build();
-    let slot = gtk::Box::builder().css_classes(["status-slot"]).build();
-    if let Some(status) = status(shell, &entry.task) {
-        slot.append(&status);
-    }
-    line.append(&slot);
-    line.append(&label(&entry.task.title, &["title", "heading"]));
-    if room >= PROJECT {
-        line.append(&detail(shell, Icon::Folder, &entry.task.project_name()));
-    }
-    if room >= PLACE
-        && let Some(place) = place(shell, &entry.task.project, entry.branch.as_deref())
-    {
-        line.append(&place);
-    }
-    if let Some(number) = number {
-        let digit = label(shell.keys.badge(number), &["digit", "title-4", "numeric"]);
-        digit.set_hexpand(true);
-        digit.set_halign(gtk::Align::End);
-        line.append(&digit);
-    }
-    align(&line);
-    slot.set_valign(gtk::Align::Center);
-    line
 }
 
 /// The same with what the sidebar shows by its order and its stripe: the section and the monitor.

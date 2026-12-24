@@ -78,6 +78,11 @@ impl Target {
         Self { path: String::new(), ..self.clone() }
     }
 
+    /// The server as the user wrote it: `[user@]host[:port]`.
+    pub fn name(&self) -> String {
+        self.endpoint().uri().trim_start_matches("ssh://").into()
+    }
+
     pub fn host(&self) -> &str {
         self.destination.rsplit('@').next().unwrap_or_default()
     }
@@ -135,13 +140,6 @@ impl Target {
         (!self.path.is_empty()).then(|| self.path.trim_end_matches('/').rsplit('/').next().unwrap_or("/"))
     }
 
-    pub fn command_line(&self) -> String {
-        match self.port {
-            Some(port) => format!("ssh -p {port} {}", self.destination),
-            None => format!("ssh {}", self.destination),
-        }
-    }
-
     /// Fields that `atowm-ssh` and `on-remote` read. Empty means use the OpenSSH default.
     pub fn environment(&self) -> [(&'static str, String); 3] {
         [
@@ -187,6 +185,7 @@ mod tests {
         assert_eq!(target.uri(), "ssh://me@build.example:2222/srv/my%20app");
         assert_eq!(Target::parse(&Target::parse("ssh://[::1]:22").unwrap().uri()).unwrap().port, Some(22));
         assert_eq!(Target::parse("ssh://[::1]:22").unwrap().destination, "::1");
+        assert_eq!(target.name(), "me@build.example:2222");
         for bad in [
             "ssh://-oProxyCommand=x",
             "ssh://host:0",

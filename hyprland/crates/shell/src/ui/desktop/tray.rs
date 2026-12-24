@@ -1,5 +1,6 @@
 //! Icons of running applications, in the bar and in a list for the keyboard.
 
+use super::bar::Room;
 use crate::{
     app::Msg,
     shell::Shell,
@@ -14,7 +15,7 @@ use crate::{
 use adw::prelude::*;
 use atowm_i18n::tr;
 use atowm_services::{
-    Reading, Subscription,
+    Reading, State, Subscription,
     tray::{Item, Look, Menu, Picture, Row, Toggle},
 };
 use atowm_theme::Icon;
@@ -29,11 +30,6 @@ use std::{
 
 const SIZE: i32 = 16;
 const EMBLEM: i32 = 10;
-/// The room for one button, and the part of a bar that they can take.
-const BUTTON: i32 = 34;
-const SHARE: i32 = 3;
-/// What the rest of the bar needs at least.
-const REST: i32 = 240;
 
 // Pictures.
 
@@ -334,49 +330,33 @@ fn button(shell: &Shell, item: &Rc<Item>) -> gtk::Button {
 type Buttons = Vec<(Rc<Item>, gtk::Button)>;
 
 /// The icons, first registered at the right. Those that do not fit are in the list of all.
-pub struct Area {
-    pub root: gtk::Box,
-    more: gtk::Button,
-    limit: Option<usize>,
-    room: Rc<Cell<usize>>,
-    buttons: Rc<RefCell<Buttons>>,
-    _watch: Subscription,
-}
-
-impl Area {
-    pub fn new(shell: &Shell, more: gtk::Button) -> Self {
-        let root = super::bar::section(&[more.upcast_ref()]);
-        let limit = shell.settings.top_bar.tray.max_icons;
-        let room = Rc::new(Cell::new(usize::MAX));
-        let buttons: Rc<RefCell<Buttons>> = Rc::default();
-        let (shell2, area, last, shown, space) =
-            (shell.clone(), root.clone(), more.clone(), Rc::clone(&buttons), Rc::clone(&room));
-        let watch = shell.tray.items.subscribe(move |items| {
-            let items = items.ready().cloned().unwrap_or_default();
-            let mut shown = shown.borrow_mut();
-            shown.retain(|(item, button)| {
-                let keep = items.contains(item);
-                if !keep {
-                    area.remove(button);
-                }
-                keep
-            });
-            for item in items {
-                if !shown.iter().any(|(other, _)| *other == item) {
-                    let button = button(&shell2, &item);
-                    area.insert_child_after(&button, Some(&last));
-                    shown.push((item, button));
-                }
+pub fn area(shell: &Shell, more: gtk::Button, room: &State<Room>) -> (gtk::Box, [Subscription; 2]) {
+    let root = super::bar::section(&[more.upcast_ref()]);
+    let limit = shell.settings.top_bar.tray.max_icons;
+    let shown: Rc<RefCell<Buttons>> = Rc::default();
+    let (shell2, area, last, buttons, space) =
+        (shell.clone(), root.clone(), more.clone(), Rc::clone(&shown), room.clone());
+    let watch = shell.tray.items.subscribe(move |items| {
+        let items = items.ready().cloned().unwrap_or_default();
+        let mut shown = shown.borrow_mut();
+        shown.retain(|(item, button)| {
+            let keep = items.contains(item);
+            if !keep {
+                area.remove(button);
             }
-            arrange(&shown, &last, limit, space.get());
+            keep
         });
-        Self { root, more, limit, room, buttons, _watch: watch }
-    }
-
-    pub fn fit(&self, width: i32) {
-        self.room.set(((width - REST) / SHARE / BUTTON).max(1) as usize);
-        arrange(&self.buttons.borrow(), &self.more, self.limit, self.room.get());
-    }
+        for item in items {
+            if !shown.iter().any(|(other, _)| *other == item) {
+                let button = button(&shell2, &item);
+                area.insert_child_after(&button, Some(&last));
+                shown.push((item, button));
+            }
+        }
+        arrange(&shown, &last, limit, space.get().icons);
+    });
+    let fit = room.subscribe(move |room| arrange(&buttons.borrow(), &more, limit, room.icons));
+    (root, [watch, fit])
 }
 
 fn arrange(buttons: &[(Rc<Item>, gtk::Button)], more: &gtk::Button, limit: Option<usize>, room: usize) {

@@ -63,7 +63,8 @@ The bar has two ends: the connections, and everything else up to the clock. Each
 
 - Every item has the class `bar-item`, which alone sets its height and the space around it. What a button shows is centred.
 - A theme draws dividers with `.bar-section + .bar-section`. GTK skips hidden sections there, so dividers only ever stand between two visible ones. `prophecy` has them, `adwaita` doesn’t.
-- Breakpoints count the room beside the sidebar. The bar first tightens its gaps, then drops the date, then names. Tray icons that don’t fit move behind one button.
+- [`Room`](crates/shell/src/ui/desktop/bar/mod.rs) says what fits beside the sidebar, and every item follows it. The bar first tightens its gaps, then drops the date, then shows pictures instead of names. Tray icons that don’t fit move behind one button.
+- While Super is down, the workspace’s title takes the bar’s place. It has the same ends, sections and items, and its text starts at the same place in every workspace.
 
 ## Text and icons
 

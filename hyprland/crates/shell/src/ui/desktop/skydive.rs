@@ -1,6 +1,6 @@
 //! Skydive in the top bar, in the shortcut list and on the keyboard.
 
-use super::bar;
+use super::bar::{self, Room};
 use crate::{
     shell::Shell,
     ui::kit::{label, set_class},
@@ -8,7 +8,7 @@ use crate::{
 use atowm_hypr::{Hyprland, quote};
 use atowm_i18n::tr;
 use atowm_services::{
-    Subscription,
+    State, Subscription,
     waterfall::{Microphone, Phase, Status, Step},
 };
 use atowm_theme::Icon;
@@ -76,20 +76,27 @@ fn describe(status: &Status) -> String {
     format!("Skydive  ·  {detail}\n{microphone}")
 }
 
-pub fn button(shell: &Shell) -> (gtk::Button, Subscription) {
+/// The state in a word. Without room for one, the word is in the tooltip.
+pub fn button(shell: &Shell, room: &State<Room>) -> (gtk::Button, [Subscription; 2]) {
     let text = label("", &[]);
     // One word, which says nothing once it is cut.
     text.set_ellipsize(gtk::pango::EllipsizeMode::None);
+    let picture = shell.icon(Icon::Sharing);
     let muted = shell.icon(Icon::MicrophoneMuted);
     let button = gtk::Button::builder()
         .css_classes(["flat", "bar-item", "skydive"])
         .focusable(false)
-        .child(&bar::line(&[text.upcast_ref(), muted.upcast_ref()]))
+        .child(&bar::line(&[picture.upcast_ref(), text.upcast_ref(), muted.upcast_ref()]))
         .build();
     let clicked = shell.clone();
     button.connect_clicked(move |_| clicked.waterfall.activate());
+    let word = text.clone();
+    let fit = room.subscribe(move |room| {
+        word.set_visible(room.names);
+        picture.set_visible(!room.names);
+    });
     let (root, themed) = (button.clone(), shell.clone());
-    let subscription = shell.waterfall.status.subscribe(move |status| {
+    let state = shell.waterfall.status.subscribe(move |status| {
         text.set_text(&name(status.phase));
         muted.set_visible(status.microphone == Some(Microphone::Muted));
         for class in ["idle", "pending", "live", "warning"] {
@@ -98,7 +105,7 @@ pub fn button(shell: &Shell) -> (gtk::Button, Subscription) {
         root.set_sensitive(status.step.is_some());
         bar::describe(&themed, &root, "", &describe(status));
     });
-    (button, subscription)
+    (button, [state, fit])
 }
 
 /// The entry of [`PROMPT`] to use now.

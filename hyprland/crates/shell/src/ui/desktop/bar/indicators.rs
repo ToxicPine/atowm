@@ -1,6 +1,6 @@
 //! Buttons that show a state: unread messages, what records, the keyboard layout and the battery.
 
-use super::{action, describe, line, section};
+use super::{Room, action, describe, line, section};
 use crate::{
     session::View,
     shell::Shell,
@@ -8,7 +8,7 @@ use crate::{
 };
 use atowm_i18n::{tr, trn};
 use atowm_services::{
-    Reading, Subscription,
+    Reading, State, Subscription,
     audio::{Audio, Direction},
     battery::{Battery, Charge},
     waterfall::Phase,
@@ -151,35 +151,28 @@ pub fn keyboard(shell: &Shell, monitor: &gdk::Monitor) -> (gtk::Button, Subscrip
 }
 
 /// How full the battery is.
-pub struct Level {
-    pub button: gtk::Button,
-    percent: gtk::Label,
-    show: bool,
-    _watch: Subscription,
-}
-
-impl Level {
-    pub fn new(shell: &Shell, monitor: &gdk::Monitor) -> Self {
-        let button = action(shell, monitor, "power", Icon::PowerOff, &tr!("Power Mode"));
-        button.add_css_class("battery");
-        let image = gtk::Image::new();
-        let percent = label("", &["numeric"]);
-        button.set_child(Some(&line(&[image.upcast_ref(), percent.upcast_ref()])));
-        let (root, text, themed) = (button.clone(), percent.clone(), shell.clone());
-        let watch = shell.battery.subscribe(move |reading: &Reading<Battery>| {
-            let Some(battery) = reading.ready() else { return root.set_visible(false) };
-            image.set_icon_name(Some(&battery.icon()));
-            text.set_text(&tr!("{n}%", n = battery.percent));
-            set_class(&root, "low", battery.low());
-            describe(&themed, &root, "power", &charge(battery));
-            root.set_visible(true);
-        });
-        Self { button, percent, show: shell.settings.top_bar.battery.show_percentage, _watch: watch }
-    }
-
-    pub fn fit(&self, room: bool) {
-        self.percent.set_visible(self.show && room);
-    }
+pub fn battery(
+    shell: &Shell,
+    monitor: &gdk::Monitor,
+    room: &State<Room>,
+) -> (gtk::Button, [Subscription; 2]) {
+    let button = action(shell, monitor, "power", Icon::PowerOff, &tr!("Power Mode"));
+    button.add_css_class("battery");
+    let image = gtk::Image::new();
+    let percent = label("", &["numeric"]);
+    button.set_child(Some(&line(&[image.upcast_ref(), percent.upcast_ref()])));
+    let (root, text, themed) = (button.clone(), percent.clone(), shell.clone());
+    let state = shell.battery.subscribe(move |reading: &Reading<Battery>| {
+        let Some(battery) = reading.ready() else { return root.set_visible(false) };
+        image.set_icon_name(Some(&battery.icon()));
+        text.set_text(&tr!("{n}%", n = battery.percent));
+        set_class(&root, "low", battery.low());
+        describe(&themed, &root, "power", &charge(battery));
+        root.set_visible(true);
+    });
+    let show = shell.settings.top_bar.battery.show_percentage;
+    let fit = room.subscribe(move |room| percent.set_visible(show && room.names));
+    (button, [state, fit])
 }
 
 fn charge(battery: &Battery) -> String {

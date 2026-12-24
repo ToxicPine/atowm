@@ -293,13 +293,12 @@ row:selected .section-name, row:selected .place { font-weight: 700; color: var(-
   background: image(color-mix(in srgb, var(--reflection) 14%, transparent)) left center / 1px 18px no-repeat;
 }
 .bar.compact .bar-section + .bar-section { margin-left: 1px; padding-left: 2px; }
-.workspace-title { padding: 0 12px; border-spacing: 10px; }
 .workspace-title .title { color: var(--textStrong); }
 .workspace-title .digit { font-size: 16px; }
-.workspace-title .dimmed, .workspace-title .detail image { color: var(--steelText); }
+.workspace-title .place image, .bar .remote image { color: var(--steelText); }
 .bar .network image { color: var(--signalInfo); }
-.bar .remote, .bar .remote:not(.connected) { opacity: 1; }
-.bar .remote image { color: var(--signalWarning); }
+.bar .remote:not(.unreachable) { opacity: 1; }
+.bar .remote.connecting image { color: var(--signalWarning); }
 .bar .remote.connected image { color: var(--signalSuccess); }
 .bar .remote.unreachable image { color: var(--danger); }
 .bar .link-name { font-weight: 600; color: var(--steelText); }
