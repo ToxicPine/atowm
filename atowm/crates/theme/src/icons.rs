@@ -40,6 +40,7 @@ icons! {
     Up = "go-up-symbolic",
     Refresh = "view-refresh-symbolic",
     // Top bar and controls.
+    Connection = "network-server-symbolic",
     Notifications = "preferences-system-notifications-symbolic",
     NotificationsQuiet = "notifications-disabled-symbolic",
     Controls = "applications-system-symbolic",
@@ -84,6 +85,7 @@ icons! {
     // Places to open.
     Home = "user-home-symbolic",
     Folder = "folder-symbolic",
+    RemoteFolder = "folder-remote-symbolic",
     Browse = "folder-open-symbolic",
     Application = "application-x-executable-symbolic",
     Display = "computer-symbolic",

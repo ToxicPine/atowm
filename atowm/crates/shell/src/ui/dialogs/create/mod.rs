@@ -241,7 +241,7 @@ impl Create {
     fn place(self: &Rc<Self>, place: String) -> Choice {
         let remote = Target::parse(&place).ok();
         let (icon, title, detail) = match &remote {
-            Some(target) => (Icon::Server, Task::project_name_of(&place), target.name()),
+            Some(target) => (Icon::RemoteFolder, Task::project_name_of(&place), target.name()),
             None => (Icon::Folder, Task::project_name_of(&place), short_path(&place)),
         };
         let (shell, this) = (self.shell.clone(), Rc::downgrade(self));

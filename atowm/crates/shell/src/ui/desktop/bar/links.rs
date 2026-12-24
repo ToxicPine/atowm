@@ -103,7 +103,7 @@ pub fn remote(shell: &Shell, monitor: &gdk::Monitor, room: &State<Room>) -> (gtk
 /// A server, in the colour of its connection if there is one.
 pub fn server(shell: &Shell, target: &Target, room: &State<Room>) -> (gtk::Box, Vec<Subscription>) {
     let root = item("remote");
-    root.append(&shell.icon(Icon::Server));
+    root.append(&shell.icon(Icon::Connection));
     let name = label("", &["link-name"]);
     name.set_max_width_chars(32);
     name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
