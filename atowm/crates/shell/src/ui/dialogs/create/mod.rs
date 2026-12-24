@@ -147,7 +147,9 @@ impl Create {
     fn projects(self: &Rc<Self>, wanted: impl Fn(&str) -> bool) -> Vec<Choice> {
         // The login folder of each server is a place too.
         let hosts: Vec<String> = self.shell.settings.ssh_hosts.iter().map(Target::uri).collect();
-        let saved = self.shell.remembered.with(|saved| saved.projects.clone());
+        let limits = self.shell.settings.limits();
+        let mut saved = self.shell.remembered.with(|saved| saved.projects.clone());
+        saved.retain(|project| limits.is_project(project));
         let others: Vec<&String> = hosts.iter().filter(|host| !saved.contains(host)).collect();
         let place = |project: &String| {
             let mut choice = self.place(project.clone());

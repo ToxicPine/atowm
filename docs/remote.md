@@ -33,7 +33,8 @@ for credentials.
 Use `ssh://[user@]host[:port][/absolute/path]`. Omit the path to use your
 remote home. Spaces are fine. Encode a literal `#`, `?` or `%` as `%23`,
 `%3F` or `%25`. Use a bracketed IPv6 address. Keep passwords out of the
-address. The address is saved with the workspace and in recent projects.
+address. The address is saved with the workspace. Recent projects only keep it
+if its host is in `programs.atowm.sshHosts`.
 
 The sidebar shows the directory above the workspace title. A server icon and
 `ssh sam@atlas` sit below it, where a local worktree shows its branch. An

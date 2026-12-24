@@ -408,11 +408,19 @@ impl TryFrom<SavedTask> for Task {
     }
 }
 
-/// How many launches and projects the catalogue keeps.
-#[derive(Clone, Copy, Debug)]
+/// What the catalogue keeps for the user to open again.
+#[derive(Clone, Debug)]
 pub struct Limits {
     pub history: usize,
     pub projects: usize,
+    /// The SSH hosts whose folders count as projects. Another host is used once.
+    pub hosts: Vec<Target>,
+}
+
+impl Limits {
+    pub fn is_project(&self, project: &str) -> bool {
+        Target::parse(project).map_or(!project.is_empty(), |target| self.hosts.contains(&target.endpoint()))
+    }
 }
 
 /// What the user can open again, starting with the newest.
@@ -514,10 +522,11 @@ impl Catalogue {
     /// Add a workspace that is in another checkout than the project to remember, perhaps together
     /// with its entry in the history.
     pub fn add_from(&mut self, task: Task, project: String, entry: Option<Launch>) -> Result<()> {
+        let keep = self.limits.is_project(&project);
         self.commit(|now| {
             let remembered = Rc::make_mut(&mut now.remembered);
             remembered.history.splice(0..0, entry);
-            if !project.is_empty() {
+            if keep {
                 remembered.projects.retain(|path| *path != project);
                 remembered.projects.insert(0, project);
             }
@@ -590,7 +599,7 @@ impl Catalogue {
     fn commit(&mut self, change: impl FnOnce(&mut Contents) -> Result<()>) -> Result<()> {
         let mut next = self.now.clone();
         change(&mut next)?;
-        let Limits { history, projects } = self.limits;
+        let Limits { history, projects, .. } = self.limits;
         if next.remembered.history.len() > history || next.remembered.projects.len() > projects {
             let remembered = Rc::make_mut(&mut next.remembered);
             remembered.history.truncate(history);
@@ -653,8 +662,12 @@ mod tests {
         }
     }
 
+    fn limits(history: usize, projects: usize) -> Limits {
+        Limits { history, projects, hosts: vec![Target::parse("ssh://dev").unwrap()] }
+    }
+
     fn open(folder: &Folder) -> Result<Catalogue> {
-        Catalogue::open(&folder.0, Limits { history: 2, projects: 3 })
+        Catalogue::open(&folder.0, limits(2, 3))
     }
 
     fn task(project: &str) -> Task {
@@ -721,7 +734,7 @@ mod tests {
             (saved.history.iter().map(|it| it.origin.as_str()).collect::<String>(), saved.projects.concat())
         };
         let kept_as = |history: &str, projects: &str| (history.to_owned(), projects.to_owned());
-        let mut catalogue = Catalogue::open(&folder.0, Limits { history: 9, projects: 9 }).unwrap();
+        let mut catalogue = Catalogue::open(&folder.0, limits(9, 9)).unwrap();
         for name in ["a", "b", "c", "d"] {
             catalogue.add_from(task("/"), format!("/{name}"), Some(launch(name))).unwrap();
         }
@@ -740,6 +753,11 @@ mod tests {
         catalogue.add(task("/f")).unwrap();
         assert_eq!(kept(&catalogue), kept_as("ed", "/f/d/c"));
         assert_eq!(kept(&open(&folder).unwrap()), kept_as("ed", "/f/d/c"));
+
+        // A host that is not listed opens a workspace, and is not offered again.
+        catalogue.add(task("ssh://other/srv")).unwrap();
+        catalogue.add(task("ssh://dev/srv")).unwrap();
+        assert_eq!(kept(&catalogue), kept_as("ed", "ssh://dev/srv/f/d"));
     }
 
     #[test]

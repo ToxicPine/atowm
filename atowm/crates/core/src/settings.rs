@@ -358,7 +358,7 @@ impl Settings {
     }
 
     pub fn limits(&self) -> Limits {
-        Limits { history: self.history.limit, projects: self.projects.limit }
+        Limits { history: self.history.limit, projects: self.projects.limit, hosts: self.ssh_hosts.clone() }
     }
 
     pub fn preset_names(&self) -> impl Iterator<Item = &str> {
