@@ -30,7 +30,7 @@ fn text(elapsed: Elapsed) -> String {
 impl Clocks {
     /// A label that follows the task's running time while it is on screen.
     pub fn label(&self, task: &Task) -> gtk::Label {
-        let label = gtk::Label::builder().css_classes(["elapsed", "numeric"]).build();
+        let label = gtk::Label::builder().css_classes(["elapsed", "caption", "numeric"]).build();
         if let Some((elapsed, _)) = task.elapsed(Instant::now()) {
             label.set_text(&text(elapsed));
         }

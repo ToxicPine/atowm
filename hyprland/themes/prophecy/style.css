@@ -48,10 +48,17 @@
 * {
   border-radius: 0;
   font-family: "DejaVu Sans", sans-serif;
-  font-size: 13px;
   outline-color: var(--focus);
 }
-.caption, .project, .time, .source, .elapsed, .detail label, .link-name { font-size: 11px; }
+
+/* Type scale. No other rule sets a size. Each step is about 1.2 times the one before: details, text,
+   titles, numbers. Labels get theirs from libadwaita's classes, so both themes give a label the same
+   step. The other selectors are where this theme differs. Weights are normal or bold. */
+* { font-size: 13px; }
+.caption, .caption-heading, .bar .link-name, viewswitcherbar button.toggle label { font-size: 11px; }
+.title-4, .dialog-title, .clock { font-size: 16px; }
+.title-2, .workspaces .digit { font-size: 20px; font-weight: bold; }
+
 .count, .elapsed, .digit, .clock, .layout-code, .shortcut, .legend label, .key-hints label,
 .source, .time {
   font-family: "JetBrains Mono", monospace;
@@ -139,8 +146,7 @@
 }
 .group.open + .sidebar-footer { background-image: none; }
 .section-title {
-  font-size: 12px;
-  font-weight: 700;
+  font-weight: bold;
   letter-spacing: 1px;
   text-transform: uppercase;
   color: var(--text);
@@ -160,7 +166,7 @@
 .section .count {
   min-width: 39px;
   background: -gtk-scaled(url("count.png"), url("count@2x.png")) center 4px no-repeat;
-  font-weight: 700;
+  font-weight: bold;
   letter-spacing: 1px;
   color: var(--glassText);
 }
@@ -196,7 +202,7 @@
   box-shadow: 1px 0 6px color-mix(in srgb, var(--output-accent) 38%, transparent);
 }
 .workspace-row .workspace-labels { padding: 10px 13px 10px 10px; }
-.workspace-labels .title, .heading { font-weight: 700; color: var(--text); }
+.workspace-labels .title, .heading { font-weight: bold; color: var(--text); }
 .shown .title, .current .title, row:selected .title { color: var(--glassHighlight); }
 .shown .dimmed, .current .dimmed, row:selected .dimmed { color: var(--glassText); }
 .detail image { -gtk-icon-size: 14px; opacity: 1; color: var(--textMuted); }
@@ -210,7 +216,7 @@
   box-shadow: 0 1px var(--enamelEdge);
 }
 .sidebar-body .current .elapsed { box-shadow: 0 1px var(--glassEdge); }
-.digit { font-size: 20px; color: var(--text); text-shadow: 0 1px 2px var(--shadow); }
+.digit { color: var(--text); text-shadow: 0 1px 2px var(--shadow); }
 .workspaces .digit {
   padding: 18px 13px 8px 59px;
   border-radius: 0;
@@ -221,7 +227,7 @@
 
 .section-name { font-family: "JetBrains Mono", monospace; letter-spacing: 1px; text-transform: uppercase; color: var(--textSecondary); }
 .place { font-family: "JetBrains Mono", monospace; color: var(--accentHighlight); }
-row:selected .section-name, row:selected .place { font-weight: 700; color: var(--accentHighlight); }
+row:selected .section-name, row:selected .place { font-weight: bold; color: var(--accentHighlight); }
 
 /* Panes and tabs */
 
@@ -229,16 +235,16 @@ row:selected .section-name, row:selected .place { font-weight: 700; color: var(-
 .guide-number, .guide-number.target {
   border-radius: 0;
   font-family: "JetBrains Mono", monospace;
-  font-weight: 700;
+  font-weight: bold;
   color: var(--text);
   text-shadow: 0 1px 2px var(--shadow);
   background: radial-gradient(farthest-side at bottom right, color-mix(in srgb, var(--shadow) 56%, transparent), transparent);
 }
 .guide-number.target { color: var(--focus); }
-.guide-number.pane { min-width: 14px; min-height: 26px; margin: 0; padding: 10px 13px 8px 45px; font-size: 20px; }
-.guide-number.tab { min-width: 12px; min-height: 0; margin: 0 1px 1px 0; padding: 0 6px 0 26px; font-size: 14px; }
+.guide-number.pane { min-width: 14px; min-height: 26px; margin: 0; padding: 10px 13px 8px 45px; }
+.guide-number.tab { min-width: 12px; min-height: 0; margin: 0 1px 1px 0; padding: 0 6px 0 26px; }
 .guide-list { border-radius: 0; background-color: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
-.guide-list .guide-number { min-width: 12px; padding: 0 6px 0 26px; font-size: 14px; }
+.guide-list .guide-number { min-width: 12px; padding: 0 6px 0 26px; }
 
 .row-menu > button { margin: 0 7px 7px 0; min-width: 29px; min-height: 27px; background: none; color: var(--glassText); }
 .row-menu > button:hover, .row-menu > button:checked {
@@ -262,7 +268,7 @@ row:selected .section-name, row:selected .place { font-weight: 700; color: var(-
   background-size: auto, auto, 100% calc(100% - 32px);
   background-repeat: no-repeat;
 }
-.legend label { font-size: 12px; color: var(--glassText); text-shadow: 0 1px var(--glassDeep); }
+.legend label { color: var(--glassText); text-shadow: 0 1px var(--glassDeep); }
 .legend .shortcut { color: var(--glassHighlight); }
 .sidebar-footer .legend separator { opacity: 1; min-height: 1px; background: var(--glassEdge); }
 /* The handle on the sidebar's edge. It stays at the same height when the sidebar goes. */
@@ -294,14 +300,13 @@ row:selected .section-name, row:selected .place { font-weight: 700; color: var(-
 }
 .bar.compact .bar-section + .bar-section { margin-left: 1px; padding-left: 2px; }
 .workspace-title .title { color: var(--textStrong); }
-.workspace-title .digit { font-size: 16px; }
 .workspace-title .place image, .bar .remote image { color: var(--steelText); }
 .bar .network image { color: var(--signalInfo); }
 .bar .remote:not(.unreachable) { opacity: 1; }
 .bar .remote.connecting image { color: var(--signalWarning); }
 .bar .remote.connected image { color: var(--signalSuccess); }
 .bar .remote.unreachable image { color: var(--danger); }
-.bar .link-name { font-weight: 600; color: var(--steelText); }
+.bar .link-name { font-weight: bold; color: var(--steelText); }
 .bar-item image, image.bar-item { -gtk-icon-size: 18px; }
 button.bar-item { min-width: 18px; color: var(--textSecondary); }
 button.bar-item:hover { background-color: var(--surfaceHover); }
@@ -312,9 +317,9 @@ button.bar-item:active { background-color: var(--surfacePressed); }
 .bar .skydive.idle { opacity: 1; }
 .bar .skydive.live label { text-shadow: 0 0 5px var(--primaryStrong); }
 .bar .low { color: var(--warning); }
-.layout-code { font-size: 12px; font-weight: 700; color: var(--glassText); }
+.layout-code { font-weight: bold; color: var(--glassText); }
 /* The spacing also stands after the last digit. */
-.clock { padding-right: 5px; font-size: 15px; font-weight: bold; letter-spacing: 1px; color: var(--steelText); }
+.clock { padding-right: 5px; font-weight: bold; letter-spacing: 1px; color: var(--steelText); }
 
 .backdrop { background: var(--canvas) url("mesh.png") repeat; }
 
@@ -339,8 +344,7 @@ sheet headerbar {
   box-shadow: inset 0 -1px var(--shadow), inset 0 -2px var(--enamelEdge);
 }
 .dialog-title {
-  font-size: 16px;
-  font-weight: 700;
+  font-weight: bold;
   letter-spacing: 1px;
   text-transform: uppercase;
   color: var(--textStrong);
@@ -361,7 +365,7 @@ sheet headerbar {
 headerbar button.back { margin: 4px 6px 4px 0; }
 .header-lead button:hover, headerbar button.back:hover { color: var(--reflection); background: var(--glassLight); }
 .header-lead button:active, headerbar button.back:active { background: var(--glassDeep); }
-.dialog-path { font-family: "JetBrains Mono", monospace; font-size: 12px; margin-left: 10px; color: var(--textOnFill); }
+.dialog-path { font-family: "JetBrains Mono", monospace; margin-left: 10px; color: var(--textOnFill); }
 windowcontrols button.close, windowcontrols button.close > image { min-width: 28px; min-height: 28px; padding: 0; margin: 0; background: none; box-shadow: none; }
 windowcontrols button.close > image {
   color: var(--reflection);
@@ -380,14 +384,13 @@ windowcontrols button.close:active > image { background: var(--primaryDeep); }
 }
 .key-hint { margin-right: 24px; border-spacing: 12px; }
 .key-hints.end .key-hint { margin-right: 0; }
-.key-hint label { font-size: 12px; color: var(--glassText); }
+.key-hint label { color: var(--glassText); }
 .key-hint .key { padding: 0; background: none; color: var(--glassHighlight); }
 /* The names of a dialog's pages stand on the console with the keys. */
 viewswitcherbar { margin: 0 22px 0 16px; background: var(--glass); box-shadow: inset 0 1px var(--glassLight), 0 0 0 1px var(--shadow); }
 viewswitcherbar actionbar > revealer > box { padding: 1px 0 0; background: none; box-shadow: none; }
 viewswitcherbar viewswitcher { margin: 0; border-spacing: 0; }
 viewswitcherbar button.toggle { padding: 4px 0; color: var(--glassText); background: none; }
-viewswitcherbar button.toggle label { font-size: 12px; }
 viewswitcherbar button.toggle image { -gtk-icon-size: 18px; }
 viewswitcherbar button.toggle:hover { background: var(--glassRaised); }
 viewswitcherbar button.toggle:checked { color: var(--glassHighlight); background: var(--glassRaised); box-shadow: inset 0 2px var(--info); }
@@ -405,7 +408,7 @@ button.text-button:active { background: var(--surfacePressed); }
 button.suggested-action, button.destructive-action, alertdialog button.destructive, .dialog-footer button {
   padding: 6px 12px;
   color: var(--glassDeep);
-  font-weight: 700;
+  font-weight: bold;
   border-color: var(--glassDeep);
   background: linear-gradient(color-mix(in srgb, var(--reflection) 28%, transparent),
     color-mix(in srgb, var(--reflection) 10%, transparent) 48%, transparent 52%), var(--glassLight);
@@ -435,7 +438,7 @@ entry, .picker-search, row.entry, row.combo {
 listview.picker { padding: 0; }
 listview.picker > row { padding: 10px 13px; }
 listview.picker > row:selected { box-shadow: inset 3px 0 var(--info), inset 0 1px var(--glassLight), inset 0 -1px var(--glassEdge); }
-listview.picker > row .title { font-weight: 700; }
+listview.picker > row .title { font-weight: bold; }
 listview.entries > row { padding: 0; }
 /* Also on the cards of new notifications. */
 .source { text-transform: uppercase; font-weight: bold; letter-spacing: .7px; color: var(--info); }
@@ -449,7 +452,7 @@ listview.entries > row { padding: 0; }
 .unfolding picture { border-radius: 0; }
 .paragraph { line-height: 19px; }
 .unfolding .message { margin-right: 10px; color: var(--glassText); }
-.unfolding.code .subject, .unfolding.code .message { font-family: "JetBrains Mono", monospace; font-size: 12px; font-weight: normal; color: var(--textStrong); }
+.unfolding.code .subject, .unfolding.code .message { font-family: "JetBrains Mono", monospace; font-weight: normal; color: var(--textStrong); }
 .unfolding.open .subject { color: var(--glassHighlight); }
 .unfolding.open .time { color: var(--glassText); }
 .unfolded { border-spacing: 10px; }
@@ -461,7 +464,6 @@ listview.entries > row { padding: 0; }
   min-height: 38px;
   margin: 0;
   padding: 0 11px;
-  font-size: 12px;
   font-weight: bold;
   color: var(--glassText);
   text-shadow: 0 1px var(--glassDeep);
@@ -487,16 +489,16 @@ listview.entries > row { padding: 0; }
 .ghost { opacity: 1; color: var(--textHint); }
 .suggestions list.boxed-list > row { margin: 0; border: none; border-bottom: 1px solid var(--shadow); }
 .suggestions list > row:selected, .suggestions list > row:selected:hover { color: var(--glassHighlight); background: var(--glass); box-shadow: inset 3px 0 var(--info); }
-.picker-section { opacity: 1; color: var(--textSecondary); font-weight: 700; letter-spacing: 1px; }
+.picker-section { opacity: 1; color: var(--textSecondary); font-weight: bold; letter-spacing: 1px; }
 list.boxed-list { background: none; box-shadow: none; }
 list.boxed-list > row { margin-bottom: 8px; border: 1px solid var(--border); }
 
 .shortcuts { padding: 0 22px 16px 16px; border-spacing: 16px; }
-.shortcuts preferencesgroup label.heading { color: var(--textSecondary); font-size: 12px; font-weight: 700; letter-spacing: 1px; }
+.shortcuts preferencesgroup label.heading { color: var(--textSecondary); font-weight: bold; letter-spacing: 1px; }
 .shortcuts list.boxed-list { background: var(--surfaceInset); border: 1px solid var(--border); }
 .shortcuts list.boxed-list > row { margin: 0; border: none; border-bottom: 1px solid var(--shadow); }
 .shortcuts list.boxed-list > row:last-child { border-bottom: none; }
-.shortcut-keys .key { min-width: 12px; padding: 2px 7px; font-family: "JetBrains Mono", monospace; font-size: 12px; color: var(--glassHighlight); background: var(--accentMuted); box-shadow: 0 0 0 1px var(--shadow); }
+.shortcut-keys .key { min-width: 12px; padding: 2px 7px; font-family: "JetBrains Mono", monospace; color: var(--glassHighlight); background: var(--accentMuted); box-shadow: 0 0 0 1px var(--shadow); }
 
 .control-panel { padding: 16px 22px 16px 16px; border-spacing: 12px; }
 .control-panel .tiles { margin: -7px; }
@@ -510,7 +512,7 @@ list.boxed-list > row { margin-bottom: 8px; border: 1px solid var(--border); }
 }
 .control-panel .tile:hover, .control-panel .tile:checked:hover { background: var(--surfaceHover); }
 .tile .title { font-weight: normal; }
-.control-panel .tile .detail { opacity: 1; font-size: 12px; color: var(--textSecondary); }
+.control-panel .tile .detail { opacity: 1; color: var(--textSecondary); }
 .tile-icon {
   -gtk-icon-size: 26px;
   padding: 9px;
@@ -539,7 +541,6 @@ list.boxed-list > row { margin-bottom: 8px; border: 1px solid var(--border); }
 .level.muted .level-icon, .level.muted scale > trough > highlight { background: var(--accentSurface); }
 .control-panel .level.muted scale { opacity: 1; }
 .level .device > button { min-width: 112px; min-height: 42px; padding: 0 12px 0 14px; color: var(--textSecondary); background: var(--surfaceHigh); box-shadow: inset 1px 0 var(--border); }
-.level .device label { font-size: 12px; }
 .device-row .numeric { font-family: "JetBrains Mono", monospace; color: var(--accentHighlight); }
 
 /* Menus */
@@ -586,6 +587,6 @@ tooltip > contents, tooltip { background: var(--surfaceRaised); color: var(--tex
   background: repeating-linear-gradient(to top, var(--signalWarning), var(--warning) 1px, var(--signalWarning) 3px, var(--shadow) 3px, var(--shadow) 4px);
 }
 .notice .lines { margin: 10px 14px 10px 21px; }
-.notice .subject { font-size: 14px; color: var(--textStrong); }
-.notice .message { font-size: 12px; line-height: 18px; color: var(--textSecondary); }
+.notice .subject { color: var(--textStrong); }
+.notice .message { color: var(--textSecondary); }
 .notice .close { margin: -3px -6px -3px 0; color: var(--accentHighlight); }

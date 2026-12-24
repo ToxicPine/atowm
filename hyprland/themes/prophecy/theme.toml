@@ -82,8 +82,8 @@ rounding = 0
 shade = true
 center = false
 font = "DejaVu Sans"
-font-size = 12
-font-weight = 600
+font-size = 13
+font-weight = 700
 outline = "enamelLight"
 focused = { edge = "enamelLight", frame = "enamelEdge", face = "enamelRaised", text = "text" }
 selected = { edge = "border", frame = "borderSubtle", face = "surfaceTinted", text = "textSecondary" }

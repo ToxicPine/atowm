@@ -93,12 +93,12 @@ window.surface { background: none; }
   min-width: 20px;
   min-height: 20px;
   border-radius: 99px;
-  font-weight: 700;
+  font-weight: bold;
   background-color: var(--popover-bg-color);
   color: var(--accent-color);
 }
 .guide-number.target { background-color: var(--accent-bg-color); color: var(--accent-fg-color); }
-.guide-number.pane { min-width: 40px; min-height: 40px; margin: 12px; font-size: 1.5em; }
+.guide-number.pane { min-width: 40px; min-height: 40px; margin: 12px; }
 .guide-number.tab { margin: 4px; }
 .guide-list { padding: 6px; background-color: var(--popover-bg-color); color: var(--popover-fg-color); }
 .guide-line { padding: 3px 3px 3px 9px; border-spacing: 12px; min-width: 240px; }
@@ -130,7 +130,7 @@ button.bar-item { min-width: 16px; }
 .workspace-title .remote:not(.unreachable) { opacity: var(--dim-opacity); }
 .tray-item .emblem { margin: 0 -2px -2px 0; }
 .tray-item.attention { color: var(--warning-color); }
-.bar .skydive label { font-weight: 700; }
+.bar .skydive label { font-weight: bold; }
 .bar .skydive.idle { opacity: var(--dim-opacity); }
 .bar .skydive.pending { color: var(--accent-color); }
 .bar .skydive.warning { color: var(--warning-color); }

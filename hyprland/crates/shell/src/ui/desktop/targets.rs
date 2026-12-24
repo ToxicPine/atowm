@@ -230,7 +230,7 @@ impl Targets {
                     let cell = gtk::Overlay::builder().child(&gtk::Box::default()).build();
                     cell.set_size_request(area.width, area.height);
                     if self.kind == Kind::Panes {
-                        number.add_css_class("pane");
+                        number.set_css_classes(&["guide-number", "numeric", "pane", "title-2"]);
                         number.set_valign(gtk::Align::End);
                     } else {
                         number.add_css_class("tab");

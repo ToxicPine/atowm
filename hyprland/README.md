@@ -71,6 +71,7 @@ The bar has two ends: the connections, and everything else up to the clock. Each
 Everything with a title uses the same few parts from the [kit](crates/shell/src/ui/kit), so a change to one applies everywhere.
 
 - Lines go from what something is to where it is: project or app, title, what needs attention, then the branch and server.
+- Text has four sizes: details, text, titles and numbers. Give a label libadwaita’s `caption`, nothing, `title-4` or `title-2`, never a size of its own. Weights are normal or bold. `prophecy` sets its four sizes in [one block](themes/prophecy/style.css).
 - Lines are `--line-gap` apart, whether they are [separate labels or one that wraps](crates/shell/src/ui/kit/text.rs). Things on one line are `--word-gap` apart. [base.css](crates/theme/src/base.css) sets both.
 - An icon that comes and goes has a slot of its own, so the text beside it never moves.
 - Red or amber on the first line means that something is urgent.

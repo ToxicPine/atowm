@@ -121,7 +121,7 @@ impl Page {
             title.set_ellipsize(gtk::pango::EllipsizeMode::None);
             header.pack_start(&title);
             if !detail.is_empty() {
-                header.pack_start(&super::label(detail, &["dialog-path"]));
+                header.pack_start(&super::label(detail, &["dialog-path", "caption"]));
             }
         } else {
             header.set_title_widget(Some(&adw::WindowTitle::new(title, detail)));
