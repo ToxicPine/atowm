@@ -35,7 +35,7 @@ let
   });
   config = writeText "atowm-nested-hyprland.lua" (import ../session.nix {
     inherit lib;
-    inherit (bindings) labels;
+    inherit (bindings) keysyms;
     nested = true;
     plugin = "${plugin}/${plugin.library}";
     shell = "${lib.getExe shell} --config ${settings}";

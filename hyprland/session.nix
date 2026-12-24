@@ -1,5 +1,5 @@
 # The compositor's configuration, in Hyprland's Lua. Shortcuts come from the shared catalogue.
-{ lib, labels, plugin, shell, prepare ? "", nested ? false, extraConfig ? "" }:
+{ lib, keysyms, plugin, shell, prepare ? "", nested ? false, extraConfig ? "" }:
 let
   toLua = lib.generators.toLua { multiline = false; };
   event = name: "hl.dsp.event(${toLua "atowm ${name}"})";
@@ -67,28 +67,33 @@ let
     nestedFullscreen = once (layout "host fullscreen");
   };
 
-  # A crash must not leave the desktop without its bars. The compositor runs this shell, so once
-  # the parent is gone there is nothing left to restart for.
-  start = "${prepare}until ${shell}; do kill -0 $PPID || exit; sleep 1; done";
-
-  names = {
-    Super = "SUPER"; Alt = "ALT"; Ctrl = "CTRL"; Shift = "SHIFT";
-    Enter = "Return"; Esc = "Escape"; Backtick = "grave"; Space = "space";
-    "/" = "slash"; "\\" = "backslash"; "[" = "bracketleft"; "]" = "bracketright";
-    "-" = "minus"; "=" = "equal"; "," = "comma"; "." = "period"; ";" = "semicolon";
-    "'" = "apostrophe"; PageUp = "Prior"; PageDown = "Next"; Backspace = "BackSpace";
-  };
-  chord = label: lib.concatMapStringsSep " + " (key: names.${key} or key) (lib.splitString "+" label);
+  chord = keys: lib.concatStringsSep " + " (map lib.toUpper (lib.init keys) ++ [ (lib.last keys) ]);
   line = keys: { dispatch, options }: "hl.bind(${toLua keys}, ${dispatch}, ${toLua options})";
-  shortcuts = lib.concatLists (lib.mapAttrsToList (name: action:
-    map (label: line (chord label) action) (labels.${name} or [ ])) actions);
+  # Holding Super alone is below.
+  unknown = lib.subtractLists ([ "guideHold" ] ++ builtins.attrNames actions) (builtins.attrNames keysyms);
+  shortcuts = assert lib.assertMsg (unknown == [ ]) "Hyprland has no action for ${toString unknown}";
+    lib.concatLists (lib.mapAttrsToList (name: keys: map (keys: line (chord keys) actions.${name}) keys)
+      (removeAttrs keysyms [ "guideHold" ]));
+
+  # A crash must not leave the desktop without its bars. The compositor runs this shell, so once
+  # the parent is gone there is nothing left to restart for. With 78 the shell says that it can
+  # never start, and has told the user why. Its session menu is missing then, so log out directly.
+  leave = lib.findFirst (_: true) [ "Super" "Shift" "E" ] (keysyms.session or [ ]);
+  # Without a GPU, GTK would still emulate one, which takes far more memory than its own renderer.
+  renderer = "if [ \"$(hyprctl atowm renderer)\" = software ]; then "
+    + "export GSK_RENDERER=\"\${GSK_RENDERER:-cairo}\"; fi; ";
+  start = "${prepare}${renderer}until ${shell}; do "
+    + "if [ $? = 78 ]; then "
+    + "hyprctl eval ${lib.escapeShellArg (line (chord leave) (once "hl.dsp.exit()"))}; "
+    + "exec hyprctl notify 1 600000 0 ${lib.escapeShellArg "Press ${lib.concatStringsSep "+" leave} to log out"}; fi; "
+    + "kill -0 $PPID || exit; sleep 1; done";
 
   # Holding Super shows the workspace numbers. Letting go always reaches the shell, even after
   # another shortcut, because it also ends browsing.
   super = [
     (line "SUPER + SUPER_L" { dispatch = event "super-release";
       options = { release = true; transparent = true; non_consuming = true; ignore_mods = true; }; })
-  ] ++ lib.optional (labels.guideHold or [ ] != [ ]) (line "SUPER_L" {
+  ] ++ lib.optional (keysyms.guideHold or [ ] != [ ]) (line "SUPER_L" {
     dispatch = event "super-hold";
     options = { long_press = true; non_consuming = true; ignore_mods = true; };
   });
@@ -106,8 +111,12 @@ in ''
     ecosystem = { no_update_news = true, no_donation_nag = true },
     xwayland = { enabled = false },
   })
-  -- Dialogs dim the desktop themselves, and the bars never move.
-  hl.layer_rule({ match = { namespace = "^(wallpaper|backdrop|bar|sidebar|sidebar-edge|prompt|previews|guide)$" }, no_anim = true })
+  -- Dialogs dim the desktop themselves, and most surfaces never move.
+  hl.layer_rule({ match = { namespace = "^(wallpaper|backdrop|bar|sidebar-guide|prompt|previews|guide)$" }, no_anim = true })
+  -- The sidebar moves along with the windows that make room for it.
+  hl.layer_rule({ match = { namespace = "^sidebar(-edge)?$" }, animation = "slide left" })
+  -- The bar gets its edge of the screen first and lies below the sidebar.
+  hl.layer_rule({ match = { namespace = "^bar$" }, order = 1 })
   -- Some applications restore a maximized window, which would cover the tiles beside it.
   hl.window_rule({ match = { class = ".*" }, suppress_event = "maximize" })
   hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })

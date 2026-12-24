@@ -6,25 +6,13 @@ let
   hyprland = config.programs.hyprland.package;
   # Hyprland only loads plugins that were built for exactly its own version.
   plugin = pkgs.callPackage ./plugin/package.nix { inherit hyprland; };
-  bindings = import ../atowm/keybindings.nix {
-    inherit lib;
-    overrides = atowm.keybindings;
-    clipboard = atowm.clipboard.enable;
-    takeAction = atowm.takeAction.enable;
-    tray = atowm.topBar.tray.enable;
-    waterfall = atowm.waterfall.enable;
-    session = true;
-  };
-  settings = pkgs.writeText "atowm-hyprland.json" (builtins.toJSON {
+  settings = pkgs.writeText "atowm-hyprland.json" (builtins.toJSON (atowm.shared.settings // {
     appearance = { inherit (cfg) theme colorScheme; };
-    inherit (atowm) autocomplete clipboard defaultWorkspacePreset notifications sidebar statusItems
-      takeAction topBar workspacePresets;
-    keybindings = bindings.labels;
     wallpaper = {
       default = background atowm.wallpaper;
       outputs = lib.mapAttrs (_: background) atowm.wallpaper.outputs;
     };
-  });
+  }));
   # The themes have a desktop of their own. It replaces the mesh, which only suits one of them.
   background = { image, mode, color, ... }:
     let mesh = image == options.programs.atowm.wallpaper.image.default;
@@ -36,7 +24,7 @@ let
   target = "atowm-hyprland.target";
   lua = pkgs.writeText "atowm-hyprland.lua" (import ./session.nix {
     inherit lib;
-    inherit (bindings) labels;
+    inherit (atowm.shared.bindings) keysyms;
     inherit (cfg) extraConfig;
     plugin = "${plugin}/${plugin.library}";
     # Services need the display before they start.

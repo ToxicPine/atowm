@@ -17,12 +17,7 @@ let
     waterfall = cfg.waterfall.enable;
     session = true;
   };
-  settings = pkgs.writeText "atowm.json" (builtins.toJSON {
-    inherit (cfg) defaultWorkspacePreset workspacePresets;
-    inherit (cfg) notifications sidebar statusItems topBar;
-    inherit (cfg) autocomplete takeAction clipboard;
-    keybindings = bindings.labels;
-  });
+  settings = pkgs.writeText "atowm.json" (builtins.toJSON cfg.shared.settings);
   hostSway = config.programs.sway.package.override {
     sway-unwrapped = pkgs.callPackage ./sway { };
   };
@@ -100,6 +95,21 @@ in {
       internal = true;
       default = [ ];
       description = "Top-bar providers contributed by enabled integrations.";
+    };
+    shared = lib.mkOption {
+      type = lib.types.raw;
+      internal = true;
+      readOnly = true;
+      default = {
+        inherit bindings;
+        settings = {
+          inherit (cfg) defaultWorkspacePreset workspacePresets;
+          inherit (cfg) notifications sidebar statusItems topBar;
+          inherit (cfg) autocomplete takeAction clipboard;
+          keybindings = bindings.labels;
+        };
+      };
+      description = "What the Sway and Hyprland sessions have in common.";
     };
     package = lib.mkOption {
       type = lib.types.package;

@@ -141,4 +141,6 @@ in assert check; {
     # Release also completes quick workspace steps when bare hold is disabled.
     + "bindsym --release Mod4 nop atowm-super-release\n";
   labels = lib.mapAttrs (_: map (lib.concatStringsSep "+")) resolved;
+  # The same chords as lists of modifiers and keysyms.
+  keysyms = lib.mapAttrs (_: map (map (key: symbols.${key} or key))) resolved;
 }
