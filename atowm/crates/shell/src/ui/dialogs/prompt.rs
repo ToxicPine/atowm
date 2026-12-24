@@ -13,7 +13,7 @@ pub struct Prompts {
     /// Has the keyboard once a dialog starts to close. GTK 4.22 leaks a dialog that hides with it.
     rest: gtk::Box,
     shell: Shell,
-    open: Option<(&'static str, adw::Dialog)>,
+    open: Option<(String, adw::Dialog)>,
     /// Counts dialogs, so a late signal from an old one cannot close its successor.
     serial: u32,
 }
@@ -28,11 +28,11 @@ impl Prompts {
         Self { window, rest, shell: shell.clone(), open: None, serial: 0 }
     }
 
-    pub fn current(&self) -> Option<&'static str> {
-        self.open.as_ref().map(|(name, _)| *name)
+    pub fn current(&self) -> Option<&str> {
+        self.open.as_ref().map(|(name, _)| name.as_str())
     }
 
-    pub fn show(&mut self, name: &'static str, monitor: Option<&gdk::Monitor>, dialog: adw::Dialog) {
+    pub fn show(&mut self, name: &str, monitor: Option<&gdk::Monitor>, dialog: adw::Dialog) {
         if let Some((_, old)) = self.open.take()
             && old.is_mapped()
         {
@@ -48,7 +48,7 @@ impl Prompts {
         // libadwaita gives the keyboard back to what had it before.
         self.rest.grab_focus();
         dialog.present(Some(&self.window));
-        self.open = Some((name, dialog));
+        self.open = Some((name.to_owned(), dialog));
     }
 
     /// Hide the surface once its last dialog has gone. Returns whether it did.
@@ -61,7 +61,7 @@ impl Prompts {
         last
     }
 
-    pub fn dismiss(&mut self) {
+    pub fn dismiss(&self) {
         if let Some((_, dialog)) = &self.open {
             // Give the keyboard back now, not after the closing animation.
             self.window.set_keyboard_mode(KeyboardMode::None);
@@ -69,7 +69,7 @@ impl Prompts {
         }
     }
 
-    pub fn dismiss_if(&mut self, name: &str) -> bool {
+    pub fn dismiss_if(&self, name: &str) -> bool {
         let matches = self.current() == Some(name);
         if matches {
             self.dismiss();

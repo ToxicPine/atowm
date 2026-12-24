@@ -195,29 +195,8 @@ impl SimpleComponent for App {
                 sender.emit(Msg::Problem(title, complaint.reason));
             });
         }
-        let mut subscriptions = Vec::new();
         if skydive::enabled(&shell) {
             shell.waterfall.follow();
-            let input = input.clone();
-            subscriptions.push(shell.waterfall.status.subscribe(move |_| input.emit(Msg::PromptKey)));
-        }
-        let screencast = shell.screencast.clone();
-        subscriptions.push(shell.camera.screen.subscribe(move |on| screencast.share(*on)));
-        let reports = shell.clone();
-        subscriptions.push(shell.sound.refusals.subscribe(move |reason| {
-            reports.send(Msg::Problem(tr!("Cannot change the sound"), reason.to_owned()));
-        }));
-        let reports = shell.clone();
-        subscriptions.push(shell.brightness.refusals.subscribe(move |reason| {
-            reports.send(Msg::Problem(tr!("Cannot change the brightness"), reason.to_owned()));
-        }));
-        if let Some(codex) = &shell.codex {
-            let input = input.clone();
-            subscriptions.push(codex.access.subscribe(move |access| {
-                if *access == Access::Ready {
-                    input.emit(Msg::CodexChanged);
-                }
-            }));
         }
         let events_path = events::path(&glib::user_runtime_dir(), &display.name());
         let served = Events::serve(
@@ -236,7 +215,7 @@ impl SimpleComponent for App {
         let model = Self {
             _events: served,
             prompt_key: PromptKey::new(init.hyprland.clone()),
-            _subscriptions: subscriptions,
+            _subscriptions: subscriptions(&shell),
             codex_notice: 0,
             prompts: Prompts::new(root, &shell),
             previews: Previews::new(&shell),
@@ -333,6 +312,34 @@ impl SimpleComponent for App {
     fn shutdown(&mut self, _widgets: &mut Self::Widgets, _output: relm4::Sender<()>) {
         self.prompts.dismiss();
     }
+}
+
+/// What happens in the services without anyone asking for it.
+fn subscriptions(shell: &Shell) -> Vec<Subscription> {
+    let sender = |shell: &Shell| shell.sender.clone();
+    let (screencast, sound, brightness) = (shell.screencast.clone(), sender(shell), sender(shell));
+    let mut subscriptions = vec![
+        shell.camera.screen.subscribe(move |on| screencast.share(*on)),
+        shell.sound.refusals.subscribe(move |reason| {
+            sound.emit(Msg::Problem(tr!("Cannot change the sound"), reason.to_owned()));
+        }),
+        shell.brightness.refusals.subscribe(move |reason| {
+            brightness.emit(Msg::Problem(tr!("Cannot change the brightness"), reason.to_owned()));
+        }),
+    ];
+    if skydive::enabled(shell) {
+        let sender = sender(shell);
+        subscriptions.push(shell.waterfall.status.subscribe(move |_| sender.emit(Msg::PromptKey)));
+    }
+    if let Some(codex) = &shell.codex {
+        let sender = sender(shell);
+        subscriptions.push(codex.access.subscribe(move |access| {
+            if *access == Access::Ready {
+                sender.emit(Msg::CodexChanged);
+            }
+        }));
+    }
+    subscriptions
 }
 
 /// These act on the shell alone, so they never wait for the compositor.
@@ -479,7 +486,7 @@ impl App {
         self.prompts.dismiss();
     }
 
-    fn show(&mut self, name: &'static str, monitor: Option<gdk::Monitor>, dialog: adw::Dialog) {
+    fn show(&mut self, name: &str, monitor: Option<gdk::Monitor>, dialog: adw::Dialog) {
         self.guide.end();
         self.previews.cover(true);
         let monitor = monitor.or_else(|| self.shell.focused_monitor());
@@ -537,8 +544,8 @@ impl App {
         }
         self.guide.end();
         if let Some(dialog) = self.dialog(action) {
-            if let (name, Some(dialog)) = dialog {
-                self.show(name, monitor, dialog);
+            if let Some(dialog) = dialog {
+                self.show(action, monitor, dialog);
             }
             return;
         }
@@ -634,23 +641,23 @@ impl App {
     }
 
     /// Build the dialog for an action. The dialog is missing if there is nothing to show in it.
-    fn dialog(&mut self, action: &str) -> Option<(&'static str, Option<adw::Dialog>)> {
+    fn dialog(&mut self, action: &str) -> Option<Option<adw::Dialog>> {
         let shell = &self.shell;
         Some(match action {
-            "new" => ("new", Some(create::dialog(shell, &self.session.catalogue))),
-            "switch" => ("switch", Some(switcher::dialog(shell))),
-            "apps" => ("apps", launcher::dialog(shell)),
-            "history" => ("history", Some(history::dialog(shell, self.session.catalogue.history()))),
-            "recover" => ("recover", Some(recover::dialog(shell, &self.session))),
-            "controls" => ("controls", Some(controls::dialog(shell))),
-            "inbox" => ("inbox", Some(inbox::dialog(shell))),
-            "power" => ("power", power::dialog(shell)),
-            "keyboard" => ("keyboard", keyboard::dialog(shell, self.session.keyboards())),
-            "session" => ("session", Some(session_menu::dialog(shell))),
-            "clipboard" => ("clipboard", self.clipboard()),
-            "take-action" => ("take-action", self.take_action()),
-            "tray" => ("tray", tray::dialog(shell)),
-            "help" => ("help", Some(help::dialog(shell))),
+            "new" => Some(create::dialog(shell, &self.session.catalogue)),
+            "switch" => Some(switcher::dialog(shell)),
+            "apps" => launcher::dialog(shell),
+            "history" => Some(history::dialog(shell, self.session.catalogue.history())),
+            "recover" => Some(recover::dialog(shell, &self.session)),
+            "controls" => Some(controls::dialog(shell)),
+            "inbox" => Some(inbox::dialog(shell)),
+            "power" => power::dialog(shell),
+            "keyboard" => keyboard::dialog(shell, self.session.keyboards()),
+            "session" => Some(session_menu::dialog(shell)),
+            "clipboard" => self.clipboard(),
+            "take-action" => self.take_action(),
+            "tray" => tray::dialog(shell),
+            "help" => Some(help::dialog(shell)),
             _ => return None,
         })
     }

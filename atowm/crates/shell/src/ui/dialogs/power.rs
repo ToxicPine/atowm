@@ -37,7 +37,7 @@ pub fn dialog(shell: &Shell) -> Option<adw::Dialog> {
     };
     let source = shell.clone();
     let active = profiles.active;
-    let mut order = profiles.available.clone();
+    let mut order = profiles.available;
     order.reverse();
     let index = order.iter().position(|profile| *profile == active).unwrap_or(0);
     let picker = Picker::new(

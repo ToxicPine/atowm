@@ -74,9 +74,8 @@ async fn read(logind: &Reader) -> bus::Result<Vec<PowerAction>> {
     let mut actions = Vec::new();
     for (action, question) in questions {
         match logind.call(MANAGER, question, &()).await?.as_str() {
-            "yes" | "challenge" => actions.push(action),
-            // Something holds it back for now. logind says what if the user tries.
-            "inhibitor-blocked" | "challenge-inhibitor-blocked" => actions.push(action),
+            // Something can hold it back for now. logind says what if the user tries.
+            "yes" | "challenge" | "inhibitor-blocked" | "challenge-inhibitor-blocked" => actions.push(action),
             "no" | "na" => {}
             other => return Err(Error::failed(format!("logind answered {other} to {}", question.name))),
         }

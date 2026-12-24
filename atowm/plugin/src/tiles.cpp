@@ -86,7 +86,7 @@ void Tiles::drop(const Target& target, const Vector2D& point) {
     m_targets[id] = target;
     Node* under = nullptr;
     auto side = Side::Tab;
-    for (auto* leaf : m_tree.leaves()) {
+    for (auto* leaf : m_tree.root()->leaves()) {
         // A group's strip belongs to several titles. Each one leads to its own window.
         for (auto* node = leaf; node->parent; node = node->parent) {
             // The titles inside a tab behind keep the place that they had in front.
@@ -98,7 +98,7 @@ void Tiles::drop(const Target& target, const Vector2D& point) {
     }
     if (!under) {
         double nearest = INFINITY;
-        for (auto* leaf : m_tree.leaves()) {
+        for (auto* leaf : m_tree.root()->leaves()) {
             const auto& box = leaf->content;
             if (!leaf->visible)
                 continue;
@@ -212,7 +212,7 @@ void Tiles::apply() {
 
     std::vector<PHLWINDOW> behind;
     const auto focused = Desktop::focusState()->window();
-    for (auto* leaf : m_tree.leaves()) {
+    for (auto* leaf : m_tree.root()->leaves()) {
         const auto target = m_targets[leaf->window].lock();
         const auto window = target ? target->window() : nullptr;
         if (!window)

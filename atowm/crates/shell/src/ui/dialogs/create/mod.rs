@@ -274,7 +274,7 @@ impl Create {
         if self.folder.borrow().0 != parent {
             // The folder can be on a slow disk or a network, so read it in the background.
             self.folder.replace((parent.clone(), Reading::Unknown));
-            glib::spawn_future_local(read(Rc::downgrade(self), parent.clone()));
+            glib::spawn_future_local(read(Rc::downgrade(self), parent));
         }
         let folder = self.folder.borrow();
         if let Some(picker) = self.picker.get() {

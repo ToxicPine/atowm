@@ -155,7 +155,7 @@ struct Reader {
     last: BTreeMap<&'static str, Value>,
     flushing: bool,
     watch: Option<glib::SourceId>,
-    _subscriptions: Vec<Subscription>,
+    subscriptions: Vec<Subscription>,
 }
 
 impl Drop for Reader {
@@ -284,7 +284,7 @@ impl Shared {
             last: BTreeMap::new(),
             flushing: false,
             watch: Some(watch),
-            _subscriptions: Vec::new(),
+            subscriptions: Vec::new(),
         });
         let first: BTreeMap<_, _> = self.topics.iter().map(|topic| (topic.name, (topic.value)())).collect();
         let sent = self.send(json!({"time": time, "event": "shell", "state": first}));
@@ -297,7 +297,7 @@ impl Shared {
         // Subscribing repeats the current value. That is not a change.
         let subscriptions = self.subscribe();
         if let Some(reader) = &mut *self.reader.borrow_mut() {
-            reader._subscriptions = subscriptions;
+            reader.subscriptions = subscriptions;
         }
     }
 

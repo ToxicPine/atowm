@@ -16,7 +16,6 @@ from atowm_action.environment import HOME
 # Plugin names can include a namespace. Sentence punctuation isn't part of a skill.
 SKILL = re.compile(r"(?<![\w$])\$([\w-]+(?:[.:][\w-]+)*)")
 
-
 # The name of a chat until it has a request.
 TITLE = "Take Action"
 

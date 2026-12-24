@@ -1,6 +1,5 @@
 #include "commands.hpp"
 
-#include <functional>
 #include <map>
 #include <unordered_set>
 
@@ -47,13 +46,8 @@ PHLWINDOW activeWindow(Node* node) {
 
 std::vector<uint64_t> windowsIn(Node* node) {
     std::vector<uint64_t> found;
-    const std::function<void(Node*)> walk = [&](Node* at) {
-        if (at->leaf())
-            found.push_back(at->window);
-        for (const auto& child : at->children)
-            walk(child.get());
-    };
-    walk(node);
+    for (const auto* leaf : node->leaves())
+        found.push_back(leaf->window);
     return found;
 }
 

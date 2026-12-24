@@ -14,28 +14,23 @@ pub fn remote_title(target: &Target) -> String {
     target.folder().map_or_else(|| tr!("Home"), String::from)
 }
 
-impl Session {
-    /// The command that starts an application on the workspace's server and shows it here.
-    pub(super) fn new_viewer(
-        &self,
-        task: &Task,
-        desktop: &str,
-        name: &str,
-    ) -> Result<(Vec<String>, RemoteSession)> {
-        let target = task.remote().context("A remote application needs an SSH workspace")?;
-        let session = RemoteSession {
-            desktop: desktop.into(),
-            name: name.into(),
-            session: atowm_core::random_hex(16)?,
-            target,
-        };
-        Ok((session.viewer(&task.project, true), session))
-    }
+/// The command that starts an application on the workspace's server and shows it here.
+pub(super) fn new_viewer(task: &Task, desktop: &str, name: &str) -> Result<(Vec<String>, RemoteSession)> {
+    let target = task.remote().context("A remote application needs an SSH workspace")?;
+    let session = RemoteSession {
+        desktop: desktop.into(),
+        name: name.into(),
+        session: atowm_core::random_hex(16)?,
+        target,
+    };
+    Ok((session.viewer(&task.project, true), session))
+}
 
+impl Session {
     pub fn launch_remote(&mut self, task: &str, desktop: &str, name: &str) {
         let Some(task) = self.catalogue.task(task).cloned() else { return };
         self.cancel_cooperation(&task.id, false);
-        match self.new_viewer(&task, desktop, name) {
+        match new_viewer(&task, desktop, name) {
             Ok((command, viewer)) => {
                 self.launch(Job { viewer: Some(viewer), ..Job::new(&task.id, command) });
             }

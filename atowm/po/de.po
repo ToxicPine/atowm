@@ -170,14 +170,6 @@ msgid "{name} did not respond"
 msgstr "{name} hat nicht geantwortet"
 
 #: crates/shell/src/app.rs
-msgid "Cannot change the sound"
-msgstr "Der Ton kann nicht geändert werden"
-
-#: crates/shell/src/app.rs
-msgid "Cannot change the brightness"
-msgstr "Die Helligkeit kann nicht geändert werden"
-
-#: crates/shell/src/app.rs
 msgid "Using the default theme"
 msgstr "Das Standardthema wird verwendet"
 
@@ -189,6 +181,14 @@ msgstr "Arbeitsbereich kann nicht geschlossen werden"
 #: crates/shell/src/session/remote.rs crates/shell/src/ui/dialogs/create/mod.rs
 msgid "Cannot create a workspace"
 msgstr "Arbeitsbereich kann nicht erstellt werden"
+
+#: crates/shell/src/app.rs
+msgid "Cannot change the sound"
+msgstr "Der Ton kann nicht geändert werden"
+
+#: crates/shell/src/app.rs
+msgid "Cannot change the brightness"
+msgstr "Die Helligkeit kann nicht geändert werden"
 
 #: crates/shell/src/app.rs
 msgid "Create another workspace first."
@@ -269,7 +269,7 @@ msgstr "Schalten Sie es mit programs.atowm.takeAction.enable ein."
 msgid "Take Action is off"
 msgstr "„Aufgabe starten“ ist aus"
 
-#: crates/shell/src/app.rs crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/app.rs crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "Check again"
 msgstr "Erneut prüfen"
 
@@ -369,10 +369,6 @@ msgstr "Anwendung kann nicht geöffnet werden"
 msgid "Cannot move the window"
 msgstr "Das Fenster kann nicht verschoben werden"
 
-#: crates/shell/src/session/mod.rs
-msgid "Cannot update the workspace"
-msgstr "Arbeitsbereich kann nicht aktualisiert werden"
-
 #: crates/shell/src/session/mod.rs crates/shell/src/session/remote.rs
 #: crates/shell/src/ui/dialogs/create/mod.rs
 msgid "Home"
@@ -394,6 +390,10 @@ msgstr "Es gibt keine Vorlage namens {name}."
 #: crates/shell/src/session/mod.rs
 msgid "Cannot restore the workspace"
 msgstr "Arbeitsbereich kann nicht wiederhergestellt werden"
+
+#: crates/shell/src/session/mod.rs
+msgid "Cannot update the workspace"
+msgstr "Arbeitsbereich kann nicht aktualisiert werden"
 
 #: crates/shell/src/session/mod.rs
 msgid "Cannot show the window"
@@ -577,7 +577,7 @@ msgid "Not Connected"
 msgstr "Nicht verbunden"
 
 #: crates/shell/src/ui/desktop/bar/links.rs
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "Connecting…"
 msgstr "Verbinden …"
 
@@ -616,7 +616,7 @@ msgid "Later Notifications"
 msgstr "Spätere Benachrichtigungen"
 
 #: crates/shell/src/ui/desktop/previews/mod.rs
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "Hide"
 msgstr "Ausblenden"
 
@@ -875,126 +875,127 @@ msgstr "vor {n} s"
 msgid "{n}m ago"
 msgstr "vor {n} min"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "Still checking your Codex sign-in"
 msgstr "Ihre Codex-Anmeldung wird noch geprüft"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "Try again in a moment."
 msgstr "Versuchen Sie es gleich erneut."
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "You are signed out of Codex"
 msgstr "Sie sind bei Codex abgemeldet"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 #, rust-format
 msgid "Run {command}"
 msgstr "Führen Sie {command} aus"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "Cannot check your Codex sign-in"
 msgstr "Ihre Codex-Anmeldung kann nicht geprüft werden"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "Start"
 msgstr "Starten"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "Take Action"
 msgstr "Aufgabe starten"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "Target"
 msgstr "Ziel"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "ssh:// address"
 msgstr "ssh://-Adresse"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "Task for Codex"
 msgstr "Aufgabe für Codex"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "This computer"
 msgstr "Dieser Computer"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "Add a server…"
 msgstr "Server hinzufügen …"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "Cannot use this address"
 msgstr "Diese Adresse kann nicht verwendet werden"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "Cannot use this target"
 msgstr "Dieses Ziel kann nicht verwendet werden"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "Check the target, then start again."
 msgstr "Prüfen Sie das Ziel und starten Sie erneut."
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "Codex would run somewhere else"
 msgstr "Codex würde woanders laufen"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "Cannot start Codex"
 msgstr "Codex kann nicht gestartet werden"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "Another app is using this chat"
 msgstr "Eine andere App verwendet diesen Chat"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "Saved worktree"
 msgstr "Gespeicherter Worktree"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "Starting…"
 msgstr "Wird gestartet …"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 #: crates/shell/src/ui/dialogs/create/mod.rs
 msgid "Checking the folder…"
 msgstr "Ordner wird geprüft …"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 #: crates/shell/src/ui/dialogs/controls.rs
 #: crates/shell/src/ui/dialogs/create/checkout.rs
 msgid "Move"
 msgstr "Weiter"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 #: crates/shell/src/ui/dialogs/controls.rs crates/shell/src/ui/dialogs/help.rs
 #: crates/shell/src/ui/kit/picker.rs
 msgid "Close"
 msgstr "Schließen"
 
-#: crates/shell/src/ui/dialogs/composer.rs crates/shell/src/ui/kit/picker.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
+#: crates/shell/src/ui/kit/picker.rs
 msgid "Select"
 msgstr "Auswählen"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "Insert"
 msgstr "Einfügen"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 #: crates/shell/src/ui/dialogs/create/mod.rs
 msgid "Complete"
 msgstr "Ergänzen"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/mod.rs
 msgid "New line"
 msgstr "Neue Zeile"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/suggestions.rs
 msgid "Describe a task for Codex…"
 msgstr "Beschreiben Sie eine Aufgabe für Codex …"
 
-#: crates/shell/src/ui/dialogs/composer.rs
+#: crates/shell/src/ui/dialogs/composer/suggestions.rs
 msgid "Cannot list the skills"
 msgstr "Skills können nicht aufgelistet werden"
 

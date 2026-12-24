@@ -17,6 +17,17 @@ bool backwards(Direction direction) {
     return direction == Direction::Left || direction == Direction::Up;
 }
 
+// The container that puts a window on this side of another one.
+Layout layoutFor(Side side) {
+    if (side == Side::Tab)
+        return Layout::Tabs;
+    return side == Side::Left || side == Side::Right ? Layout::Row : Layout::Column;
+}
+
+bool follows(Side side) {
+    return side != Side::Left && side != Side::Above;
+}
+
 double extent(const Node& node, bool horizontal) {
     return horizontal ? node.box.w : node.box.h;
 }
@@ -74,6 +85,18 @@ bool Node::contains(const Node* other) const {
     return other == this;
 }
 
+std::vector<Node*> Node::leaves() {
+    std::vector<Node*> found;
+    const std::function<void(Node&)> walk = [&](Node& node) {
+        if (node.leaf())
+            found.push_back(&node);
+        for (const auto& child : node.children)
+            walk(*child);
+    };
+    walk(*this);
+    return found;
+}
+
 Tree::Tree(Layout orientation) {
     m_root = create();
     m_root->layout = m_root->split = orientation;
@@ -86,22 +109,10 @@ std::unique_ptr<Node> Tree::create() {
 }
 
 Node* Tree::find(uint64_t window) {
-    for (Node* leaf : leaves())
+    for (Node* leaf : m_root->leaves())
         if (leaf->window == window)
             return leaf;
     return nullptr;
-}
-
-std::vector<Node*> Tree::leaves() {
-    std::vector<Node*> found;
-    const std::function<void(Node&)> walk = [&](Node& node) {
-        if (node.leaf())
-            found.push_back(&node);
-        for (const auto& child : node.children)
-            walk(*child);
-    };
-    walk(*m_root);
-    return found;
 }
 
 Node* Tree::target() {
@@ -169,12 +180,10 @@ void Tree::insert(uint64_t window) {
 void Tree::insert(uint64_t window, Node* anchor, Side side) {
     auto node = create();
     node->window = window;
-    const Layout layout = side == Side::Tab                       ? Layout::Tabs :
-        side == Side::Left || side == Side::Right ? Layout::Row :
-                                                    Layout::Column;
+    const Layout layout = layoutFor(side);
     if (anchor->parent->layout != layout)
         wrap(anchor, layout);
-    const bool after = side != Side::Left && side != Side::Above;
+    const bool after = follows(side);
     attach(anchor->parent, anchor->index() + after, std::move(node));
 }
 
@@ -358,10 +367,8 @@ void Tree::swap(Node* a, Node* b) {
 }
 
 void Tree::place(Node* node, Side side, Node* anchor) {
-    const Layout layout = side == Side::Tab                       ? Layout::Tabs :
-        side == Side::Left || side == Side::Right ? Layout::Row :
-                                                    Layout::Column;
-    const bool after = side != Side::Left && side != Side::Above;
+    const Layout layout = layoutFor(side);
+    const bool after = follows(side);
     Node* const old = node->parent;
     const bool reorder = old == anchor->parent && old->layout == layout;
     if (reorder && node->index() == anchor->index() + (after ? 1 : -1))

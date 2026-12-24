@@ -145,18 +145,20 @@ impl Chat {
                     return Err(Problem::Skill(name.clone()));
                 }
             }
-            if self.started() {
+            let thread = if self.started() {
                 self.take_back(server).await?;
+                self.thread()?
             } else {
                 // The server already runs in the folder. Naming it again could mark it as trusted,
                 // and a sandbox set here would stay with the chat. Only paginated chats can be
                 // reverted.
                 let thread = server.call("thread/start", json!({ "historyMode": "paginated" })).await?;
-                let thread = id(&thread["thread"])?;
-                // Codex saves a chat once it has a name or a turn.
-                rename(server, &thread, &title(prompt)).await?;
-                self.thread.replace(Some(thread));
-            }
+                id(&thread["thread"])?
+            };
+            // Codex saves a chat once it has a name or a turn.
+            let name = json!({ "threadId": thread, "name": title(prompt) });
+            server.call("thread/name/set", name).await?;
+            self.thread.replace(Some(thread));
             Ok(names
                 .iter()
                 .filter_map(|name| {
@@ -169,7 +171,6 @@ impl Chat {
         let thread = self.thread()?;
         // A server that has opened the chat would start the request at once.
         self.on_server(folder, async |server| {
-            rename(server, &thread, &title(prompt)).await?;
             let request = json!({ "threadId": thread, "clientUserMessageId": self.key, "input": message });
             server.call("thread/queue/add", request).await
         })
@@ -198,11 +199,10 @@ impl Chat {
                 Ok(path) if watch.is_none() => {
                     let file = gio::File::for_path(path);
                     let monitor = file.monitor_file(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE).ok();
-                    let changed = changed.clone();
-                    monitor.iter().for_each(|monitor| {
+                    if let Some(monitor) = &monitor {
                         let changed = changed.clone();
                         monitor.connect_changed(move |_, _, _, _| drop(changed.unbounded_send(())));
-                    });
+                    }
                     watch = monitor;
                     // Something may have happened just before.
                     continue;
@@ -240,8 +240,4 @@ async fn queue(server: &Server, thread: &str) -> Result<Vec<Value>, Problem> {
         Value::Array(requests) => Ok(requests),
         _ => Err(Problem::Unexpected),
     }
-}
-
-async fn rename(server: &Server, thread: &str, name: &str) -> Result<(), Problem> {
-    server.call("thread/name/set", json!({ "threadId": thread, "name": name })).await.map(drop)
 }

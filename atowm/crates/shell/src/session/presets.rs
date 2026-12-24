@@ -4,6 +4,7 @@
 use super::{
     Session,
     launch::{Goal, Job},
+    remote::new_viewer,
 };
 use anyhow::{Context, Result};
 use atowm_core::{
@@ -50,7 +51,7 @@ impl Session {
         if let Some(desktop) = &entry.remote_app {
             // The server checks the name. Its list of applications may still be on the way.
             let name = desktop.trim_end_matches(".desktop");
-            let (command, viewer) = self.new_viewer(task, desktop, name)?;
+            let (command, viewer) = new_viewer(task, desktop, name)?;
             (job.command, job.viewer) = (command, Some(viewer));
         } else if let Some(command) = &entry.remote_command {
             task.remote().context("A remote command needs an SSH workspace")?;

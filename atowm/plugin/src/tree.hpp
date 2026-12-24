@@ -55,6 +55,7 @@ struct Node {
     Node* active() const;    // The child that had focus last.
     Node* activeLeaf();
     bool contains(const Node* other) const;
+    std::vector<Node*> leaves();
 };
 
 bool grouped(Layout layout);
@@ -103,7 +104,6 @@ class Tree {
     void grow(Node* node, bool horizontal, double fraction, double minimum);
 
     void arrange(const Box& area, const Metrics& metrics);
-    std::vector<Node*> leaves();
 
     // A container on its way to another tree.
     struct Shape {
