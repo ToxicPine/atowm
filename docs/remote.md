@@ -4,7 +4,22 @@ The other computer only needs SSH. It can run any operating system. The
 local app launcher and workspace shortcuts work without installing atowm
 there. The optional Linux package adds remote app discovery and VNC windows.
 
-Press **Super+N**, type `ssh://dev/home/sam/project` and press **Enter**.
+Press **Super+N**, type `ssh://dev/home/sam/project` and press **Enter**. This
+works for any host that SSH can reach. To have your hosts offered instead,
+list them in the NixOS configuration of the desktop, then rebuild and log in
+again:
+
+```nix
+programs.atowm.sshHosts = [ "dev" "sam@build.example:2222" ];
+```
+
+Write each host as `[user@]host[:port]`. Names can be aliases, so users, ports,
+jump hosts and identity files can stay in your SSH configuration. **New
+Workspace**, **Take Action** and **Recover** offer these hosts in this order.
+In **New Workspace**, a host opens its login folder. `dev` and `sam@dev` count
+as different hosts. The [nested package](../nested/README.md) takes the same list
+as `.override { sshHosts = [ … ]; }`.
+
 The workspace starts empty unless you set a [remote layout](controllers.md#workspace-presets).
 Press **Super+D** for the app launcher or **Super+Return** for an SSH terminal.
 The tab and split shortcuts use SSH too. You can create the workspace and
@@ -17,10 +32,9 @@ for credentials.
 
 Use `ssh://[user@]host[:port][/absolute/path]`. Omit the path to use your
 remote home. Spaces are fine. Encode a literal `#`, `?` or `%` as `%23`,
-`%3F` or `%25`. SSH aliases work, so you can keep hostnames, ports, jump
-hosts and identity files in `~/.ssh/config`. Use a bracketed IPv6 address.
-Keep passwords out of the address. The address is saved with the workspace
-and in recent projects.
+`%3F` or `%25`. Use a bracketed IPv6 address. Keep passwords out of the
+address. The address is saved with the workspace. Recent projects only keep it
+if its host is in `programs.atowm.sshHosts`.
 
 The sidebar shows the directory above the workspace title. A server icon and
 `ssh sam@atlas` sit below it, where a local worktree shows its branch. An
@@ -41,10 +55,11 @@ Sign in on the host with `atowm-action-codex login`. Check that
 `ssh -T -o BatchMode=yes dev 'command -v atowm-action-host'` prints a path.
 Allow SSH Unix socket forwarding for workspace activity and notifications.
 
-Press **Super+Shift+A** and choose the SSH workspace under **Target**.
-To use a new host, choose **Add SSH target…**, enter an address such as
-`ssh://dev/home/sam/project` and press **Enter**. An address without a path
-starts in the remote home directory.
+Press **Super+Shift+A** and choose the host under **Target**. It starts in the
+current workspace’s folder if that is on the host, or else in the last project
+you opened there. Without either, it starts in the remote home directory. For
+any other host or folder, choose **Other Host…**, enter an address such as
+`ssh://dev/home/sam/project` and press **Enter**.
 
 Your local autocomplete model receives the draft and the selected path.
 Before **Start**, the host checks the inferred location, Git refs and skills.
@@ -63,10 +78,14 @@ during submission, a notification appears and the form unlocks. Press
 **Start** again with the unchanged draft to reuse the same request ID.
 The host can return the saved chat without creating another checkout.
 
-Editing the draft or changing targets makes the next **Start** a new
-request. When you edit, switch targets or close the form, the desktop
-tries to archive any abandoned chat. A disconnected host may keep an
-unstarted chat or worktree. Only the workspace terminal starts a model turn.
+An edited draft is a new request, but it goes to
+[the same chat](desktop.md#take-action). The host remembers which chat
+belongs to the form, even if its first reply got lost, and takes back an
+unanswered request before it adds the next one. While a failed form is
+open, the host also reports if another Codex client starts using the chat.
+Closing the form deletes a chat that never started. A disconnected host may
+keep an unstarted chat or worktree. Only the workspace terminal starts a
+model turn.
 
 ## If a project won't open
 
@@ -157,9 +176,13 @@ The bar on each screen shows the visible workspace’s SSH login next to the
 network name. If you leave out the username, atowm asks OpenSSH which user
 it would use for the alias. Hover for the status in words and any explicit port.
 
-The server icon is **green** once SSH authenticates, **orange** while connecting
-or just after a drop, and **red** after 15 seconds without a connection.
-Retries continue while the icon is red.
+The server icon has three states. Retries continue in the last one.
+
+| State | Default theme | `prophecy` |
+| --- | --- | --- |
+| Connecting, or just after a drop | Dimmed | Orange |
+| SSH authenticated | Plain | Green |
+| No connection for 15 seconds | Red | Red |
 
 Visible workspaces for the same destination and port share one SSH connection.
 Checking reachability runs no remote command. OpenSSH sends keepalives after
@@ -167,8 +190,8 @@ three seconds of inactivity and allows two missed replies. The connection
 stays open for 30 seconds after switching away. Remote app discovery and
 pending zmx closes can reuse it.
 
-A green icon means SSH authenticated. An SSH-only host can show green
-while the launcher offers just your local SSH-capable apps.
+An SSH-only host can show as connected while the launcher offers just your
+local SSH-capable apps.
 
 ## Optional Linux support for remote apps
 
@@ -355,7 +378,8 @@ another run.
 - **Super+Q** or closing a local tab sends one normal close request to the
   focused window in the remote display. The viewer stays available for a
   save prompt, a veto or another window. For apps with several windows,
-  use the app’s own Quit command to close all of them.
+  use the app’s own Quit command to close all of them. Each window fills
+  the view, and **Alt+Tab** goes to the next one.
 - Closing the workspace requests close on its remote windows too. If any
   windows remain open, atowm keeps the workspace.
 - If the picture is frozen or reconnecting, closing the window shows
@@ -395,9 +419,10 @@ this desktop. A viewer that’s already open reconnects on its own.
   menu opens the same picker.
 - **From Home or a local project**, you get one list grouped by device.
   Each row shows its folder, with windows from the same folder together.
-  atowm checks each SSH login in open workspaces, saved projects and
-  History once, up to four at a time. You can recover a window while
-  other hosts are still replying. Closing the picker stops its lookups.
+  atowm checks each host in `programs.atowm.sshHosts` once, up to four at
+  a time. You can recover a window while other hosts are still replying.
+  Closing the picker stops its lookups. For another host, open the picker
+  from a workspace on it.
 
 If two SSH aliases report the same display ID, the first reply supplies
 the route. You see one entry, and the desktop opens at most one viewer
@@ -418,14 +443,15 @@ needs the updated `atowm-remote` helper.
 
 Each new launch uses its random display ID as the request key. Each
 deliberate close gets a fresh key. The host reserves the key before asking
-systemd to launch or Sway to close. A second copy of the same request gets
+systemd to launch or the app to close. A second copy of the same request gets
 the saved answer or a “pending” response while the first is running. Reusing
 the key with different arguments fails. The host releases the database lock
-before talking to systemd or Sway so a slow app can't block other requests.
+before talking to systemd or the display so a slow app can't block other
+requests.
 
 This gives **at most one attempt per retained key**. A request can still
-get lost before it arrives. A successful close receipt means Sway accepted
-the request. The app can still ask you to save or decline to quit. The
+get lost before it arrives. A successful close receipt means the display passed
+on the request. The app can still ask you to save or decline to quit. The
 viewer checks separately whether the display ended.
 
 Ordinary launches and closes need no extra round trip. If a reply is lost,
@@ -449,7 +475,7 @@ reserving the key and saving the answer can leave an unfinished entry.
 After 30 seconds the helper reports that outcome as unknown. Older helpers
 and expired receipts can also leave the outcome unknown.
 
-Take Action also uses these receipts for staging. Ending the same
+Take Action also uses these receipts for its requests and chats. Ending the same
 uniquely named zmx session twice is safe. A resize sends the latest size
 and a menu refresh reads current state. A controller report could overwrite
 newer progress and a saved command could run a job twice, so the desktop
@@ -479,13 +505,14 @@ in the background until the picture returns or the host confirms the app ended.
 ## What runs on the server
 
 SSH starts `atowm-remote` on demand. For a new app it asks systemd to start
-a private headless Sway display with a separate session bus. The helper
+a private headless display with a separate session bus. [labwc](https://labwc.github.io)
+runs it, needs no GPU and reads none of your own labwc settings. The helper
 records the launch result, then hands the same SSH connection to VNC.
 If the display takes more than ten seconds to appear, or an older helper
 only acknowledges the launch, the viewer attaches separately. Only the
 first connection can start the app.
 
-Sway runs `atowm-remote-host` from the same package.
+labwc runs `atowm-remote-host` from the same package.
 This helper watches the app’s windows even while the viewer is disconnected.
 If WayVNC exits, the helper restarts it and restores the current window title.
 The app keeps running. After the last window closes, the helper exits and

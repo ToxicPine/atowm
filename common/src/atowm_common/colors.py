@@ -52,12 +52,6 @@ ANSI = ("black", *HUES, "white")
 PALETTE_PATH = Path(__file__).with_name("palette.json")
 
 
-@cache
-def accent(index: int) -> str:
-    # Output identities are open-ended. Start at cyan and rotate by the golden angle.
-    return oklch(0.84, 0.072, HUES["cyan"] - 137.508 * index)
-
-
 def _scale(hue: float, chroma: float, *, shadows: float = 0.35, lights: float = 0.69) -> dict[int, str]:
     """Taper saturation towards black and white before gamut mapping."""
 

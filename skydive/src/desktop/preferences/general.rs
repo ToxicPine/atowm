@@ -110,7 +110,10 @@ impl Preferences {
             tr("Available while sharing. Enter sends your prompt. Shift+Enter adds a new line."),
         );
         use crate::backend::display::Compositor;
-        if matches!(compositor, Compositor::X11 | Compositor::Sway) {
+        if matches!(
+            compositor,
+            Compositor::X11 | Compositor::Sway | Compositor::Hyprland
+        ) {
             use CommandCorner::*;
             let corners = [
                 (BottomRight, tr("Bottom Right")),

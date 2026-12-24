@@ -1,11 +1,12 @@
+import base64
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 from unittest.mock import patch
 
-from atowm_common import icons
 from atowm_common.desktop import GioUnix
-from atowm_remote.icons import Artwork, GdkPixbuf, fetch
+from atowm_remote.icons import BATCH, SIZE, Artwork, GdkPixbuf, fetch
 from atowm_remote.server import catalogue, handle
 
 
@@ -33,14 +34,13 @@ class Icons(unittest.TestCase):
                     check = dict(op="list", revision=revision)
                     self.assertNotIn("apps", handle(check))
                     (row,) = catalogue()
-                    self.assertTrue(icons.KEY.fullmatch(row["icon"]))
+                    self.assertRegex(row["icon"], "^[0-9a-f]{32}$")
                     self.assertEqual(fetch(str(path)), {})
                     render.assert_not_called()
-                decoded = icons.unpack(fetch(desktop)[row["icon"]])
-                assert decoded
-                pixels = decoded.pixels
+                pixels = zlib.decompress(base64.b64decode(fetch(desktop)[row["icon"]]))
+                self.assertEqual(len(pixels), SIZE * SIZE * 4)
                 self.assertEqual(pixels[:4], bytes(4))
-                center = icons.SIZE * icons.SIZE * 2
+                center = SIZE * SIZE * 2
                 self.assertEqual(pixels[center : center + 4], b"\x12\x88\xff\xff")
                 # Changing only artwork invalidates the list, even though
                 # neither the desktop entry nor its Icon field changed.
@@ -69,4 +69,4 @@ class Icons(unittest.TestCase):
 
     def test_batch_limit(self) -> None:
         with self.assertRaises(ValueError):
-            fetch("\n".join(str(i) for i in range(icons.BATCH + 1)))
+            fetch("\n".join(str(i) for i in range(BATCH + 1)))

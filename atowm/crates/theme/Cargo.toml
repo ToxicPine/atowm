@@ -1,0 +1,23 @@
+[package]
+name = "atowm-theme"
+description = "Themes as data: styles, icons, layout and window colours"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+adw.workspace = true
+anyhow.workspace = true
+atowm-hypr.workspace = true
+gtk.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+tracing.workspace = true
+
+[build-dependencies]
+glib-build-tools.workspace = true
+
+[lints]
+workspace = true

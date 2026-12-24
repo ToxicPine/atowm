@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="39" height="17" viewBox="0 0 39 17">
+  <!-- Behind the number of workspaces in a section. -->
+  <path fill="$canvasInset" stroke="$shadow" stroke-width="3" d="M5 1.5H34L37.5 5V12L34 15.5H5L1.5 12V5Z"/>
+  <path fill="$canvasInset" stroke="$enamelEdge" d="M5 1.5H34L37.5 5V12L34 15.5H5L1.5 12V5Z"/>
+</svg>

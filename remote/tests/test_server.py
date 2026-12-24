@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import shutil
 import sqlite3
 import sys
 import tempfile
@@ -16,6 +17,8 @@ from atowm_remote import receipts
 from atowm_remote.__main__ import main
 from atowm_remote.host import WayVNC, caption
 from atowm_remote.server import answer, application, handle
+from atowm_remote.toplevels import Window
+from display import Display, display_error
 
 SESSION = "a" * 32
 
@@ -44,8 +47,8 @@ class Server(unittest.TestCase):
 
     def test_caption(self) -> None:
         self.assertEqual(caption([], "Editor"), "Editor")
-        self.assertEqual(caption([{"focused": True, "name": "  a\nb  "}], "Editor"), "a b")
-        title = caption([{"focused": True, "name": "é" * 150}], "Editor")
+        self.assertEqual(caption([Window("Main"), Window("  a\nb  ", focused=True)], "Editor"), "a b")
+        title = caption([Window("é" * 150, focused=True)], "Editor")
         self.assertEqual(title, "é" * 127)
 
     def test_server_restart_republishes_the_title_and_throttles_failures(self) -> None:
@@ -111,18 +114,14 @@ class Server(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     application("a")
                 installed.assert_called_with(False)
-            tree = dict(nodes=[dict(pid=42, id=2), dict(pid=43, id=3, focused=True)])
-            with (
-                patch("atowm_common.sway.query", return_value=tree),
-                patch("atowm_common.sway.edit") as command,
-            ):
+            with Display(directory, "Editor", "Save changes?") as display:
                 reply = handle(dict(op="close", session=SESSION))
-                command.assert_called_once_with("[con_id=3] kill")
                 self.assertEqual(reply, dict(status="ok", last_window=False))
-                tree["nodes"].pop(0)
+                display.titles.pop(0)
                 self.assertEqual(
                     handle(dict(op="close", session=SESSION)), dict(status="ok", last_window=True)
                 )
+                self.assertEqual(display.closed, ["Save changes?", "Save changes?"])
 
     def test_reconnect_omits_unchanged_catalogue_and_invalidates_every_field(self) -> None:
         rows = [
@@ -197,19 +196,14 @@ class Receipts(unittest.TestCase):
         self.close = dict(op="close", key="b" * 32, session=SESSION)
 
     def test_duplicate_close_never_retargets_and_survives_display_cleanup(self) -> None:
-        window = dict(pid=15, id=5, focused=True)
-        with (
-            patch("atowm_common.sway.query", return_value=window) as query,
-            patch("atowm_common.sway.edit") as command,
-        ):
+        with Display(self.directory, "First") as display:
             reply = handle(self.close)
             self.assertEqual(reply, {"status": "ok", "last_window": True})
-            window["id"] = 6
+            display.titles = ["Second"]
             self.assertEqual(handle(self.close), reply)
-            self.directory.rmdir()
+            shutil.rmtree(self.directory)
             self.assertEqual(handle(self.close), reply)
-            command.assert_called_once_with("[con_id=5] kill")
-            query.assert_called_once()
+            self.assertEqual(display.closed, ["First"])
         check = dict(session=SESSION, key=self.close["key"], check="close")
         self.assertEqual(handle(dict(check, op="attach")), dict(status="gone", receipt=reply))
         self.assertEqual(handle(dict(check, op="receipt"))["receipt"], reply)
@@ -258,24 +252,24 @@ class Receipts(unittest.TestCase):
             self.assertEqual(handle(message), first.result())
             start.assert_called_once()
 
-    def test_close_requires_one_sway_acknowledgement_and_never_repeats_an_uncertain_edit(self) -> None:
-        window = dict(pid=15, id=5, focused=True)
-        for index, (response, expected) in enumerate(
-            (
-                ([], {"status": "unknown"}),
-                (ValueError("Lost IPC reply"), {"status": "unknown"}),
-                ([{"success": False, "error": "No match"}], {"status": "error", "error": "No match"}),
-                ([{"success": True}], {"status": "ok", "last_window": True}),
-            )
+    def test_close_never_repeats_an_uncertain_request(self) -> None:
+        unknown = {"status": "unknown"}
+        for index, (after_close, expected) in enumerate(
+            ((b"", unknown), (display_error("No such window"), unknown), (None, {"status": "ok", "last_window": True}))
         ):
             message = dict(self.close, key=f"{index:032x}")
-            with (
-                self.subTest(response=response),
-                patch("atowm_common.sway.query", side_effect=[window, response]) as query,
-            ):
+            with self.subTest(after_close=after_close), Display(self.directory, "Editor") as display:
+                display.after_close = after_close
                 self.assertEqual(handle(message), expected)
                 self.assertEqual(handle(message), expected)
-                self.assertEqual(query.call_count, 2)
+                self.assertEqual(display.closed, ["Editor"])
+
+    def test_close_without_a_focused_window_is_refused(self) -> None:
+        with Display(self.directory) as display:
+            self.assertEqual(
+                handle(self.close), dict(status="error", error="No focused remote window")
+            )
+            self.assertEqual(display.closed, [])
 
     def test_crash_is_unknown_and_refusals_are_stable(self) -> None:
         with patch("atowm_remote.server.mutate", side_effect=SystemExit) as action:

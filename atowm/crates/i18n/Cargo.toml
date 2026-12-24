@@ -1,0 +1,15 @@
+[package]
+name = "atowm-i18n"
+description = "Translations compiled into the shell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gettext.workspace = true
+glib.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

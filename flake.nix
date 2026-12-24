@@ -52,7 +52,8 @@
         inherit uv2nix pyproject-nix pyproject-build-systems;
       };
       build = path: pkgs: pkgs.callPackage path { pythonSet = workspaceFor pkgs; };
-      packageFor = pkgs: pkgs.callPackage ./atowm/package.nix {
+      packageFor = build ./atowm/package.nix;
+      actionFor = pkgs: pkgs.callPackage ./action/package.nix {
         pythonSet = workspaceFor pkgs;
         codex = cliFor pkgs "codex";
       };
@@ -77,10 +78,18 @@
           plugin = import (./coding-harness + "/${name}/package.nix");
           pythonSet = workspaceFor pkgs;
         };
+      # Every Python package and its type stubs.
+      devEnvFor = pkgs: (workspaceFor pkgs).mkVirtualEnv "atowm-dev" {
+        atowm-action = [ ];
+        atowm-codex = [ ];
+        atowm-harness = [ "opencode" ];
+        pygobject-stubs = [ ];
+      };
       viewerFor = build ./viewer/package.nix;
       toolsFor = build ./tools/package.nix;
       kittyThemeFor = build ./kitty-theme/package.nix;
       nushellThemeFor = build ./nushell-theme/package.nix;
+      prophecyThemeFor = pkgs: pkgs.callPackage ./prophecy-theme/package.nix { };
     in {
       lib = { mkPackage = packageFor; mkTools = toolsFor; };
       overlays.default = final: _: {
@@ -88,10 +97,12 @@
         atowm-tools = toolsFor final;
         atowm-remote = remoteFor final;
         atowm-viewer = viewerFor final;
+        atowm-prophecy-theme = prophecyThemeFor final;
       };
       nixosModules = {
         wm.imports = [
-          (import ./atowm/module.nix { inherit packageFor; })
+          (import ./atowm/module.nix { inherit packageFor actionFor; })
+          (import ./prophecy-theme/module.nix { themeFor = prophecyThemeFor; })
           self.nixosModules.kitty
           (import ./coding-harness/module.nix { inherit agentNames cliFor agentFor; })
           ./skydive/module.nix
@@ -99,7 +110,7 @@
         kitty = import ./kitty-theme/module.nix { themeFor = kittyThemeFor; };
         nushell = import ./nushell-theme/module.nix { themeFor = nushellThemeFor; };
         plymouth = ./plymouth-theme;
-        sway-rewind = ./sway-rewind/module.nix;
+        hyprland-rewind = ./hyprland-rewind/module.nix;
         login = ./greeter;
         workstation = import ./nixos/workstation.nix { inherit inputs; };
         default.imports = with self.nixosModules; [ wm nushell plymouth login ];
@@ -119,9 +130,10 @@
         gtk4-theme = pkgs.callPackage ./gtk4-theme/package.nix { };
         kitty-theme = kittyThemeFor pkgs;
         nushell-theme = nushellThemeFor pkgs;
+        prophecy-theme = prophecyThemeFor pkgs;
         theme = pkgs.symlinkJoin {
           name = "atowm-theme";
-          paths = with self.packages.${system}; [ gtk4-theme kitty-theme nushell-theme ];
+          paths = with self.packages.${system}; [ gtk4-theme kitty-theme nushell-theme prophecy-theme ];
         };
       } // lib.optionalAttrs (pkgs.stdenv.isLinux || system == "aarch64-darwin")
         ((lib.genAttrs agentNames (name: agentFor pkgs name (cliFor pkgs name))) // {
@@ -129,25 +141,26 @@
             nativeBuildInputs = [ (cliFor pkgs "codex") ];
           } ''
             export HOME="$TMPDIR"
-            ${pkgs.python3.interpreter} -I ${./atowm/generate_codex.py} > "$out"
+            ${pkgs.python3.interpreter} -I ${./action/generate_requests.py} > "$out"
           '';
         })
       // lib.optionalAttrs pkgs.stdenv.isLinux {
         default = packageFor pkgs;
-        action-host = (packageFor pkgs).actionHost;
+        action-host = actionFor pkgs;
         remote = remoteFor pkgs;
         viewer = viewerFor pkgs;
-        sway = pkgs.callPackage ./atowm/sway { };
+        plugin = pkgs.callPackage ./atowm/plugin/package.nix { };
         nested = pkgs.callPackage ./nested/package.nix {
-          inherit (self.packages.${system}) sway palette;
+          inherit (self.packages.${system}) palette;
           atowm = self.packages.${system}.default;
+          themePackages = [ self.packages.${system}.prophecy-theme ];
         };
         plymouth = pkgs.callPackage ./plymouth-theme/theme.nix { };
         greeter = pkgs.callPackage ./greeter/package.nix {
           sessions = [{ name = "atowm"; command = [ "/run/current-system/sw/bin/atowm-session" ]; }];
         };
         waterfall = pkgs.callPackage ./skydive/package.nix { };
-        sway-rewind = pkgs.callPackage ./sway-rewind/package.nix { };
+        hyprland-rewind = pkgs.callPackage ./hyprland-rewind/package.nix { };
       });
 
       checks = each (system: let
@@ -182,41 +195,37 @@
           inherit (packages) opencode claude-code antigravity;
         };
       } // lib.optionalAttrs pkgs.stdenv.isLinux {
-        inherit (packages) default remote viewer;
+        inherit (packages) default action-host remote viewer;
         # The Codex daemon reads managed preferences outside the Darwin build sandbox.
         codex = pkgs.callPackage ./coding-harness/codex/check.nix { client = packages.codex; };
         types = pkgs.callPackage ./check-python.nix {
-          inherit (packages.default) devEnv;
+          devEnv = devEnvFor pkgs;
           inherit (packages) codex-requests;
         };
-        sway-focus = pkgs.callPackage ./atowm/sway/upstream/check.nix {
-          sway = pkgs.callPackage ./atowm/sway/upstream { };
-        };
-        session = pkgs.callPackage ./atowm/tests/session.nix {
-          atowm = packages.default;
-          inherit (packages) sway remote viewer;
-        };
         login = import ./greeter/check.nix moduleArgs;
-        sway-rewind = import ./sway-rewind/check.nix (moduleArgs // { inherit packages; });
+        session = import ./atowm/checks/session.nix (moduleArgs // { inherit packages; });
+        prophecy = import ./prophecy-theme/check.nix { atowm = packages.default; theme = packages.prophecy-theme; };
+        services = pkgs.callPackage ./atowm/checks/services.nix { atowm = packages.default; };
+        hyprland-rewind = import ./hyprland-rewind/check.nix (moduleArgs // { inherit packages; });
         modules = import ./check-modules.nix (moduleArgs // { inherit packages; });
       });
 
       devShells = each (system: let
         pkgs = nixpkgs.legacyPackages.${system};
-        inherit (self.packages.${system}) remote viewer;
         app = self.packages.${system}.default;
+        devEnv = devEnvFor pkgs;
         inherit (pkgs.stdenv) isLinux;
         python = [ pkgs.uv pkgs.ty pkgs.ruff pkgs.gitMinimal ];
         env = { UV_PYTHON = pkgs.python3.interpreter; UV_PYTHON_DOWNLOADS = "never"; };
       in {
         default = pkgs.mkShell {
           packages = python ++ [ pkgs.nushell ]
-            ++ (if isLinux then [ remote ] ++ app.runtimeTools ++ [ app.devEnv ] else [ pkgs.python3 ]);
-          inputsFrom = lib.optionals isLinux [ app viewer ];
+            ++ (if isLinux then [ devEnv pkgs.clippy pkgs.rustfmt pkgs.hyprland pkgs.shellcheck ] else [ pkgs.python3 ]);
+          inputsFrom = lib.optionals isLinux [ app self.packages.${system}.viewer ];
           env = env // lib.optionalAttrs isLinux {
             UV_NO_SYNC = "1";
-            UV_PROJECT_ENVIRONMENT = "${app.devEnv}";
-            TY_PYTHON = "${app.devEnv}";
+            UV_PROJECT_ENVIRONMENT = "${devEnv}";
+            TY_PYTHON = "${devEnv}";
           };
         };
         tools = pkgs.mkShell { packages = python ++ [ pkgs.python3 ]; inherit env; };

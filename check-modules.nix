@@ -18,7 +18,7 @@ let
   validLayout = local: let
     presets = (pkgs.lib.evalModules {
       modules = [{
-        options.layouts = import ./atowm/workspace-presets.nix { inherit (pkgs) lib; };
+        options.layouts = import ./atowm/nix/workspace-presets.nix { inherit (pkgs) lib; };
         config.layouts.Test = { inherit local; };
       }];
     }).config.layouts;
@@ -45,6 +45,7 @@ let
     kitty.enable = false;
     polkitAgent.enable = false;
     keybindings = { launcher = [ "Super+Y" "Alt+F2" ]; history = null; };
+    sshHosts = [ "dev" "sam@build.example:2222" "dev" ];
     defaultWorkspacePreset = { local = "Dev"; remote = "Monitor"; };
     workspacePresets.Monitor.remote = [ { remoteCommand = [ "htop" ]; } ];
     workspacePresets.Dev = {
@@ -66,12 +67,14 @@ let
       timeoutSeconds = 12;
     };
     clipboard = { enable = true; images = false; limit = 12; minutes = 5; maxBytes = 2048; };
+    history.limit = 30;
+    projects.limit = 20;
     topBar.clock.enable = false;
     topBar.battery.enable = false;
     topBar.keyboard.enable = false;
     topBar.tray.enable = false;
     wallpaper = {
-      image = ./atowm/src/atowm/theme/art/meridian.png;
+      image = ./art/meridian.png;
       mode = "fill";
       color = "#162030";
       outputs."eDP-1".mode = "fit";
@@ -122,7 +125,7 @@ let
   settingsOf = host: (pkgs.lib.findFirst (p: p ? settings) null host.services.displayManager.sessionPackages).settings;
   inherit (packages) kitty-theme nushell-theme waterfall;
 in
-assert import ./atowm/tests/keybindings.nix { inherit (pkgs) lib; };
+assert import ./atowm/checks/keybindings.nix { inherit (pkgs) lib; };
 assert wm.programs.atowm.keybindings == {};
 assert custom.programs.atowm.keybindings == { launcher = [ "Super+Y" "Alt+F2" ]; history = null; };
 assert !(builtins.tryEval (builtins.length (evaluate modules.wm {
@@ -132,7 +135,7 @@ assert !(builtins.tryEval (builtins.length (evaluate modules.wm {
 assert builtins.all (client: !(builtins.elem client wm.environment.systemPackages)) agents;
 assert builtins.all (client: builtins.elem client agentDesktop.environment.systemPackages) agents;
 assert wm.security.polkit.enable;
-assert agent.wantedBy == [ "sway-session.target" ] && agent.partOf == agent.wantedBy;
+assert agent.wantedBy == [ "atowm-session.target" ] && agent.partOf == agent.wantedBy;
 assert !(custom.systemd.user.services ? atowm-polkit-agent);
 assert !(inactive.systemd.user.services ? atowm-polkit-agent);
 assert cameras.services.pipewire.wireplumber.extraConfig."90-atowm-camera"."wireplumber.profiles".main."hardware.video-capture" == "disabled";
@@ -144,21 +147,25 @@ assert !(systemAudio.services.pipewire.wireplumber.extraConfig ? "90-atowm-camer
 assert !(builtins.elem waterfall wm.environment.systemPackages);
 assert !builtins.hasAttr waterfallStyle wm.environment.etc;
 assert !wm.programs.atowm.clipboard.enable;
-assert !wm.programs.atowm.package.withTakeAction;
-assert !agentDesktop.programs.atowm.package.withTakeAction;
 assert workstation.programs.atowm.takeAction.enable;
-assert custom.programs.atowm.package.withTakeAction;
-assert !(builtins.elem packages.codex.codex wm.programs.atowm.package.runtimeTools);
-assert !(builtins.elem packages.codex.codex custom.programs.atowm.package.runtimeTools);
+assert builtins.elem packages.action-host custom.environment.systemPackages;
+assert builtins.all (host: !(builtins.elem packages.action-host host.environment.systemPackages)) [ wm agentDesktop ];
 assert custom.programs.atowm.clipboard == {
   enable = true; images = false; limit = 12; minutes = 5; maxBytes = 2048;
 };
-assert wm.programs.atowm.statusItems == [ ] && wm.programs.atowm.extraSwayConfig == "";
+assert wm.programs.atowm.history.limit == 200 && wm.programs.atowm.projects.limit == 100;
+assert wm.programs.atowm.statusItems == [ ] && wm.programs.atowm.extraConfig == "";
 assert validLayout [ terminal (terminal // { tabWith = 1; }) ];
 assert !(validLayout [ { remoteCommand = [ "htop" ]; } ]);
 assert !(validLayout [ (terminal // { localApp = "kitty.desktop"; }) ]);
 assert !(validLayout [ terminal (terminal // { below = 2; }) ]);
 assert !(validLayout [ terminal (terminal // { tabWith = 1; size = 50; }) ]);
+assert wm.programs.atowm.sshHosts == [ ];
+assert custom.programs.atowm.sshHosts == [ "dev" "sam@build.example:2222" ];
+assert builtins.all (host: !(builtins.tryEval (builtins.deepSeq (evaluate modules.wm {
+  enable = true;
+  sshHosts = [ host ];
+}).programs.atowm.sshHosts true)).success) [ "ssh://dev" "dev/srv" "-oProxyCommand=x" "dev:0" "" ];
 assert wm.programs.atowm.workspacePresets == {};
 assert wm.programs.atowm.defaultWorkspacePreset == { local = null; remote = null; };
 assert custom.programs.atowm.defaultWorkspacePreset == { local = "Dev"; remote = "Monitor"; };
@@ -172,7 +179,7 @@ assert custom.programs.atowm.sidebar == {
   maxDockedRows = 5; showToggleButton = false; showShortcutHints = false;
 };
 assert wm.programs.atowm.wallpaper == {
-  image = "${wm.programs.atowm.package}/share/atowm/mesh.png";
+  image = "theme";
   mode = null;
   color = null;
   outputs = { };
@@ -188,7 +195,7 @@ assert sharing.programs.atowm.statusItems == [ "waterfall" ];
 assert builtins.elem waterfall sharing.environment.systemPackages;
 assert builtins.hasAttr waterfallStyle sharing.environment.etc;
 assert builtins.elem pkgs.adwaita-icon-theme sharing.environment.systemPackages;
-assert wm.programs.sway.enable && wm.users.defaultUserShell == pkgs.bashInteractive;
+assert wm.programs.hyprland.enable && wm.users.defaultUserShell == pkgs.bashInteractive;
 assert wm.programs.atowm.topBar == {
   keyboard.enable = true;
   clock = { enable = true; showDate = false; };
@@ -204,11 +211,10 @@ assert tlp.services.upower.enable;
 assert localOnly.services.upower.enable && localOnly.services.power-profiles-daemon.enable;
 assert laptop.services.power-profiles-daemon.enable && !laptop.services.tlp.enable;
 assert builtins.elem pkgs.kitty wm.environment.systemPackages;
-assert !(builtins.elem pkgs.foot wm.programs.sway.extraPackages);
-assert !shell.programs.sway.enable && shell.users.users.example.shell == pkgs.nushell;
+assert !shell.programs.hyprland.enable && shell.users.users.example.shell == pkgs.nushell;
 assert !(shell.programs.atowm ? kitty);
 assert !builtins.hasAttr kittyConfig shell.environment.etc;
-assert !kitty.programs.sway.enable && kitty.users.defaultUserShell == pkgs.bashInteractive;
+assert !kitty.programs.hyprland.enable && kitty.users.defaultUserShell == pkgs.bashInteractive;
 assert !(kitty.programs.atowm ? nushell);
 assert kitty.environment.etc.${kittyConfig}.source == "${kitty-theme}/share/atowm/kitty.conf";
 assert wm.environment.etc.${kittyConfig}.source == kitty.environment.etc.${kittyConfig}.source;
@@ -218,7 +224,7 @@ assert builtins.elem pkgs.kitty custom.environment.systemPackages;
 assert builtins.elem nushell-theme themed.environment.systemPackages;
 assert themed.users.defaultUserShell == pkgs.bashInteractive;
 assert !builtins.hasAttr kittyConfig themed.environment.etc;
-assert both.programs.sway.enable && both.users.defaultUserShell == pkgs.nushell;
+assert both.programs.hyprland.enable && both.users.defaultUserShell == pkgs.nushell;
 assert both.users.users.root.shell == pkgs.bashInteractive;
 assert both.users.users.custom.shell == pkgs.bashInteractive;
 assert builtins.elem pkgs.nushell both.environment.shells;
@@ -251,26 +257,21 @@ pkgs.runCommand "atowm-module-check" {
   buildInputs = [ pkgs.gtk4 pkgs.libadwaita pkgs.gsettings-desktop-schemas pkgs.gtk3 pkgs.gtk-layer-shell ];
 } ''
   test -x ${agent.serviceConfig.ExecStart}
-  test ! -e ${wm.programs.atowm.package}/bin/atowm-action-codex
-  test -x ${custom.programs.atowm.package}/bin/atowm-action-codex
+  test -x ${packages.action-host}/bin/atowm-action-codex
   export HOME="$TMPDIR" GTK_A11Y=none GSK_RENDERER=cairo GSETTINGS_BACKEND=memory
   export XDG_DATA_DIRS="$GSETTINGS_SCHEMAS_PATH:$XDG_DATA_DIRS"
   xvfb-run -a python3 ${./gtk4-theme/check.py} ${packages.palette} \
     ${packages.gtk4-theme}/share/atowm/gtk4.css ${./skydive/src/desktop/style.css} \
     ${sharing.environment.etc.${waterfallStyle}.source}
-  # The session refuses settings it does not know, so it must accept every option here.
+  # The session refuses settings it does not know, so it must accept every option here. It reads
+  # them before it opens the display, which is missing.
+  export XDG_RUNTIME_DIR="$TMPDIR" HYPRLAND_INSTANCE_SIGNATURE=none
+  mkdir -p hypr/none
+  touch hypr/none/.socket.sock
   for settings in ${settingsOf wm} ${settingsOf custom} ${settingsOf sharing}; do
-    ${packages.default.env}/bin/python -c '
-import sys
-from pathlib import Path
-from atowm.autocomplete import Autocomplete
-from atowm.workspaces.action_server import ActionOptions
-from atowm.settings import Settings
-settings = Settings.load(Path(sys.argv[1]), nested=False)
-custom = sys.argv[1] == sys.argv[2]
-assert settings.autocomplete == (Autocomplete("preview-model", "medium", 300, 0.9, 12, "/preview/codex") if custom else Autocomplete())
-assert bool(settings.keys.first("takeAction")) == custom
-assert settings.take_action == (ActionOptions(enable=True, codexHome="/work/codex", profile="work") if custom else ActionOptions())' "$settings" "${settingsOf custom}"
+    if ${packages.default}/bin/atowm-shell --config "$settings" 2>error; then exit 1; fi
+    cat error
+    grep -qF '{"error":"Cannot open the display' error
   done
   touch "$out"
 ''

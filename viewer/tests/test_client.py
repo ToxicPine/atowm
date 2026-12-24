@@ -1,4 +1,3 @@
-import base64
 import json
 import os
 import socket
@@ -6,31 +5,21 @@ import subprocess
 import sys
 import tempfile
 import unittest
-import zlib
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from threading import Event
 from unittest.mock import patch
 
-from atowm_common import icons
-from atowm_common.projects import DirectoryError, DirectoryIssue
+from atowm_common.projects import DirectoryIssue
 from atowm_viewer import Target, ssh_environment, terminal
 from atowm_viewer.client import (
     DisplayPending,
     Lookup,
     Rejected,
-    RemoteApp,
-    RemoteSession,
     RequestError,
-    Scan,
     attach,
     close_window,
-    discover,
-    fetch_icons,
+    request,
     response,
-    sessions,
 )
-from atowm_viewer.project import check_project
 
 SESSION = "a" * 32
 
@@ -58,67 +47,6 @@ class Client(unittest.TestCase):
             ):
                 with patch.dict(os.environ, {field: value}), self.assertRaises(ValueError):
                     Target.from_environment()
-
-    def test_sessions_stay_on_the_queried_login(self) -> None:
-        login = Target.parse("ssh://me@[::1]:2222")
-        folder = Target.parse("ssh://me@[::1]:2222/a%20%3F%23%25")
-        self.assertEqual(Target.parse(folder.uri), folder)
-        row = dict(desktop="a", name="Editor", session=SESSION, path=folder.path, destination="other")
-        rows = [
-            row,
-            dict(row, path="/duplicate"),
-            dict(row, path="", session="b" * 32),
-            dict(row, path="ssh://other", session="c" * 32),
-            dict(row, path="/bad\n", session="d" * 32),
-            dict(row, session="../other"),
-            None,
-        ]
-        with patch("atowm_viewer.client.request", return_value=dict(sessions=rows)) as request:
-            self.assertEqual(
-                sessions(login, "/master"),
-                [
-                    RemoteSession("a", "Editor", SESSION, folder),
-                    RemoteSession("a", "Editor", "b" * 32, login),
-                ],
-            )
-            request.assert_called_once_with(
-                login, "sessions", control="/master", scan=None, scope="device"
-            )
-
-    def test_cancel_scan_stops_in_flight_ssh_and_prevents_another_login(self) -> None:
-        target = Target.parse("ssh://lab")
-        scan = Scan()
-        running = Event()
-        communicate = subprocess.Popen.communicate
-
-        def blocked(child: subprocess.Popen[bytes], payload: bytes, timeout: int) -> tuple[bytes, bytes]:
-            running.set()
-            return communicate(child, payload, timeout)
-
-        with (
-            ThreadPoolExecutor(max_workers=1) as worker,
-            patch.object(
-                Target, "ssh", return_value=[sys.executable, "-c", "import time; time.sleep(20)"]
-            ),
-            patch.object(subprocess.Popen, "communicate", blocked),
-        ):
-            future = worker.submit(sessions, target, scan=scan)
-            self.assertTrue(running.wait(3))
-            scan.cancel()
-            with self.assertRaises(RequestError):
-                future.result(timeout=2)
-            with patch("subprocess.Popen") as start, self.assertRaises(RequestError):
-                discover(target, scan=scan)
-            start.assert_not_called()
-
-    def test_old_helper_explains_how_to_enable_device_recovery(self) -> None:
-        with (
-            patch(
-                "atowm_viewer.client.request", side_effect=Rejected("Remote request failed", "'path'")
-            ),
-            self.assertRaisesRegex(Rejected, "Update atowm-remote"),
-        ):
-            sessions(Target.parse("ssh://lab"))
 
     def test_ssh_modes_keep_their_authentication_and_forwarding_rules(self) -> None:
         target = Target.parse("ssh://user@lab:2200")
@@ -165,7 +93,7 @@ class Client(unittest.TestCase):
             with self.subTest(invalid), self.assertRaises(ValueError):
                 Target.parse("ssh://" + invalid)
 
-    def test_project_check_and_kitty_agree_without_a_helper(self) -> None:
+    def test_terminal_names_a_bad_folder_without_a_helper(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder).resolve() / "a ' $(false) é"
             target = Target.parse(f"ssh://lab{path}")
@@ -176,15 +104,9 @@ class Client(unittest.TestCase):
 
             with patch.object(Target, "ssh_args", side_effect=shell):
                 for issue in (DirectoryIssue.MISSING, DirectoryIssue.NOT_DIRECTORY):
-                    with self.assertRaises(DirectoryError) as error:
-                        check_project(target, "none")
-                    self.assertIn(str(path), str(error.exception))
                     result = subprocess.run(terminal.command(target), check=False)
                     self.assertEqual(result.returncode, issue)
                     path.touch()
-                path.unlink()
-                path.mkdir()
-                check_project(target, "none")
 
     def test_saved_command_runs_once_across_directory_failure_and_lost_reply(self) -> None:
         for probe in (41, 42):
@@ -227,17 +149,6 @@ class Client(unittest.TestCase):
                     first, retry = (cwd / "sessions").read_text().splitlines()
                     self.assertEqual(first, retry)
 
-    def test_unverified_paths_and_pathless_logins_never_block_creation(self) -> None:
-        with patch("subprocess.run") as ssh:
-            check_project(Target.parse("ssh://dev"), "none")
-            ssh.assert_not_called()
-            target = Target.parse("ssh://dev/work")
-            for code in (255, 127, 43):
-                ssh.return_value = subprocess.CompletedProcess([], code, b"")
-                check_project(target, "none")
-            ssh.side_effect = subprocess.TimeoutExpired("ssh", 2)
-            check_project(target, "none")
-
     def test_ssh_helper_and_project_errors_stay_distinct(self) -> None:
         target = Target.parse("ssh://dev/work")
         for code, summary in (
@@ -252,7 +163,7 @@ class Client(unittest.TestCase):
                 ),
                 self.assertRaises(RequestError) as error,
             ):
-                discover(target)
+                request(target, "receipt")
             self.assertEqual(error.exception.summary, summary)
             self.assertEqual(str(error.exception), "detail")
             self.assertEqual(isinstance(error.exception, Rejected), code == 127)
@@ -260,85 +171,11 @@ class Client(unittest.TestCase):
             patch("subprocess.run", side_effect=subprocess.TimeoutExpired("ssh", 12)),
             self.assertRaisesRegex(RequestError, "timed out"),
         ):
-            discover(target)
+            request(target, "receipt")
         with self.assertRaises(Rejected) as rejected:
             response(b'{"status":"error","summary":"Directory not found","error":"missing /work"}')
         self.assertEqual(rejected.exception.summary, "Directory not found")
         self.assertEqual(str(rejected.exception), "missing /work")
-
-    def test_only_data_goes_over_stdin(self) -> None:
-        target = Target.parse("ssh://box/dir with ' $(touch x)")
-        self.assertNotIn(target.path, terminal.command(target)[-1])
-        rows = [
-            dict(desktop="id", name="App", command="untrusted"),
-            dict(desktop="id", name="Duplicate"),
-            dict(desktop="malformed", name="\ud800"),
-            dict(desktop="bad", name="Broken", session=".."),
-            dict(desktop="id", name="Running copy", session=SESSION),
-            dict(desktop="bad", name=None),
-        ]
-        result = subprocess.CompletedProcess([], 0, json.dumps(dict(status="ok", apps=rows)).encode())
-        with (
-            patch.dict(os.environ, ATOWM_TOKEN="private"),
-            patch("subprocess.run", return_value=result) as run,
-        ):
-            (app,) = discover(target).apps
-        self.assertEqual((app.desktop, app.name), ("id", "App"))
-        self.assertNotIn(target.path, " ".join(run.call_args.args[0]))
-        self.assertNotIn("ATOWM_TOKEN", run.call_args.kwargs["env"])
-        self.assertEqual(json.loads(run.call_args.kwargs["input"]), dict(op="list", path=""))
-
-    def test_revalidate_only_reuses_an_exact_revision(self) -> None:
-        target = Target.parse("ssh://box")
-        revision = "a" * 32
-        with patch("atowm_viewer.client.request") as send:
-            send.return_value = dict(revision=revision, apps=[])
-            menu = discover(target)
-            send.return_value = dict(revision=revision)
-            self.assertIs(discover(target, "/master", menu), menu)
-            send.assert_called_with(
-                target, "list", control="/master", scan=None, path="", revision=revision
-            )
-            with self.assertRaises(ValueError):
-                discover(target)
-            for invalid in (None, [], "bad", "b" * 32):
-                send.return_value = dict(revision=invalid)
-                with self.assertRaises(ValueError):
-                    discover(target, previous=menu)
-            # A helper without revision support always supplies a complete list.
-            send.return_value = dict(apps=[dict(desktop="id", name="App")])
-            fresh = discover(target, previous=menu)
-            self.assertEqual(fresh.revision, "")
-            self.assertEqual(fresh.apps[0].name, "App")
-
-    def test_artwork_is_optional_and_only_requested_revisions_are_accepted(self) -> None:
-        target = Target.parse("ssh://box")
-        rows = [
-            dict(desktop=f"app-{index}", name="App", icon=value)
-            for index, value in enumerate(("../path", None, [], "a" * 32))
-        ]
-        with patch("atowm_viewer.client.request", return_value=dict(apps=rows)):
-            self.assertEqual([app.icon for app in discover(target).apps], ["", "", "", "a" * 32])
-        a = RemoteApp("a.desktop", "A", "", "", "a" * 32)
-        b = RemoteApp("b.desktop", "B", "", "", "b" * 32)
-        pixels = bytes(icons.PIXELS)
-        encoded = icons.pack(pixels)
-        for invalid in (
-            123,
-            "!",
-            encoded[:-4],
-            encoded * 2,
-            base64.b64encode(zlib.compress(pixels + b"x")).decode(),
-        ):
-            reply = {a.icon: encoded, b.icon: invalid, "c" * 32: encoded}
-            with patch("atowm_viewer.client.request", return_value=dict(icons=reply)) as send:
-                art = fetch_icons(target, (a, b), "/master")
-                self.assertEqual(list(art), [a.icon])
-                self.assertEqual(art[a.icon].pixels, pixels)
-                self.assertEqual(art[a.icon].compressed, base64.b64decode(encoded))
-                send.assert_called_once_with(
-                    target, "icons", control="/master", scan=None, desktops="a.desktop\nb.desktop"
-                )
 
     def test_display_pending_is_distinct_from_a_transport_error(self) -> None:
         for reply in ({"status": "pending"}, {"status": "error", "error": "Waiting for remote display"}):

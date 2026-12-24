@@ -17,7 +17,11 @@ let
     login.sessions = [{ name = "Test"; command = [ "/bin/false" ]; }];
   };
   greeter = pkgs.callPackage ./package.nix { inherit (combined.programs.atowm.login) sessions; };
-  still = greeter.override { enableMotion = false; };
+  # A second session, so that the conversation covers choosing one.
+  moving = greeter.override {
+    sessions = combined.programs.atowm.login.sessions ++ standalone.programs.atowm.login.sessions;
+  };
+  still = moving.override { enableMotion = false; };
   fonts = pkgs.makeFontsConf {
     fontDirectories = [ pkgs.dejavu_fonts pkgs.orbitron pkgs.jetbrains-mono ];
   };
@@ -31,9 +35,9 @@ assert lib.hasSuffix "quit --retain-splash" (lib.last combined.systemd.services.
 assert combined.security.pam.services.greetd.startSession;
 assert combined.services.greetd.settings.default_session.user == "greeter";
 assert combined.services.greetd.settings.default_session.command == lib.getExe greeter;
-assert map (s: s.name) combined.programs.atowm.login.sessions == [ "atowm" "Sway" ];
+assert map (s: s.name) combined.programs.atowm.login.sessions == [ "atowm" ];
 pkgs.runCommand "atowm-login-check" {
-  nativeBuildInputs = with pkgs; [ quickshell sway-unwrapped wtype grim dbus python3 ty ruff ];
+  nativeBuildInputs = with pkgs; [ quickshell cage wtype grim dbus python3 ty ruff ];
   FONTCONFIG_FILE = fonts;
 } ''
   set -eu
@@ -51,6 +55,6 @@ pkgs.runCommand "atowm-login-check" {
   export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1
   export QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software QT_QUICK_CONTROLS_STYLE=Basic
   dbus-run-session --config-file=${pkgs.dbus}/share/dbus-1/session.conf -- \
-    bash ${./tests/headless.sh} ${./tests/conversation.py} ${greeter.theme} ${still.theme}
+    cage -d -- bash ${./tests/headless.sh} ${./tests/conversation.py} ${moving.theme} ${still.theme}
   touch "$out"
 ''

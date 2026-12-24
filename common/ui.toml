@@ -1,5 +1,4 @@
-# Shared by the desktop and greeter. Color roles live in colors.py.
-# Logical pixels and milliseconds. Both notification surfaces use the same bounds.
+# The greeter's notification. Color roles live in colors.py. Logical pixels and milliseconds.
 [notice]
 width = 366
 height = 86

@@ -18,7 +18,7 @@ For SSH projects, [remote terminals and apps](remote.md#report-progress-from-the
 
 New workspaces start empty. Set `programs.atowm.defaultWorkspacePreset.local` for Home and local projects, and `.remote` for SSH projects. Each selects a named preset independently. Leave either unset to start those workspaces empty.
 
-Bind `nop atowm-new NAME` to preselect a different preset. Press **Shift+Enter** in the project picker to skip the preset once. For local projects, you can also choose **None** under **Preset** while reviewing the checkout.
+Bind the event `atowm new NAME` to preselect a different preset, as below. Press **Shift+Enter** in the project picker to skip the preset once. For local projects, you can also choose **None** under **Preset** while reviewing the checkout.
 
 ```nix
 programs.atowm = {
@@ -38,8 +38,8 @@ programs.atowm = {
       { localApp = "kitty.desktop"; below = 2; }
     ];
   };
-  extraSwayConfig = ''
-    bindsym --no-repeat Mod4+Shift+y nop atowm-new Coding
+  extraConfig = ''
+    hl.bind("SUPER + SHIFT + Y", hl.dsp.event("atowm new Coding"))
   '';
 };
 ```
@@ -125,7 +125,7 @@ An exit hook can safely release the lock after `finish`. Unlocking alone leaves 
 
 Before `finish`, unlocking or losing the controller cancels coordination. A fresh lock claim or opening an app or terminal through the desktop cancels even an armed close.
 
-**Force can discard unsaved work.** Use `atowm close finish --force` to cancel pending placements, ask unmapped local launches to terminate and disconnect remaining eligible Wayland clients. This can close several windows on the same connection. Sway refuses to disconnect clients with windows outside the workspace. Resolve remote viewers separately.
+**Force can discard unsaved work.** Use `atowm close finish --force` to cancel pending placements, ask unmapped local launches to terminate and disconnect remaining eligible Wayland clients. This can close several windows on the same connection. The compositor refuses to disconnect clients with windows outside the workspace. Resolve remote viewers separately.
 
 `atowm close --force` skips the polite pass. If it fails partway, `begin` can still request normal closes for the original windows that haven’t been asked. Both forms require the controller to exit after success. Check `atowm close status` before retrying. Some windows may already have closed, and repeating force can target newly arrived windows even after arming.
 
@@ -156,7 +156,7 @@ This Bash exit hook saves a command to reopen the current checkout in Vim. It ig
 atowmctl lock && trap '
   trap "" HUP
   trap - EXIT
-  exec atowm remember --title "Review sidebar" -- kitty vim atowm/src/atowm/workspaces/rail.py </dev/null >/dev/null 2>&1
+  exec atowm remember --title "Review sidebar" -- kitty vim atowm/crates/shell/src/ui/desktop/sidebar.rs </dev/null >/dev/null 2>&1
 ' HUP EXIT
 ```
 
@@ -192,13 +192,13 @@ atowm drag "$window" 20 50 240 50
 
 Pointer coordinates are logical pixels from the top left of the application surface. Clicks and drags accept `--button left|middle|right` and default to left. A double-click sends two press and release pairs. Scroll accepts `up`, `down`, `left` or `right` and an optional count of 1–100 wheel steps (default 1).
 
-A drag presses at the first point, moves in a straight line and releases at the second point in one request. Before pressing, Sway checks that the start and up to 32 sampled motion points hit the same input surface. All events share one timestamp. This works for text selection and sliders. Apps that use drag speed may ignore the gesture. You can’t hold a button across requests, drag between surfaces or start a compositor-managed drag and drop.
+A drag presses at the first point, moves in a straight line and releases at the second point in one request. Before pressing, the compositor checks that the start and up to 32 sampled motion points hit the same input surface. All events share one timestamp. This works for text selection and sliders. Apps that use drag speed may ignore the gesture. You can’t hold a button across requests, drag between surfaces or start a compositor-managed drag and drop.
 
-Right-click works for actions handled inside the window. Separate popup surfaces can’t be targeted, and Sway dismisses popup grabs requested with background input serials. Use the foreground for context menus.
+Right-click works for actions handled inside the window. Separate popup surfaces can’t be targeted, and the compositor dismisses popup grabs requested with background input serials. Use the foreground for context menus.
 
 Capture uses `grim -T` and writes PNG to stdout. Check the image scale on HiDPI displays. Hidden apps can throttle rendering or ignore input when inactive.
 
-Each input command targets one client. The atowm build of Sway rejects input while locked or when any window on that Wayland connection has keyboard or pointer focus. It never switches focus or moves the cursor. Use separate app instances when sharing a process would put the user and the agent on the same connection.
+Each input command targets one client. The compositor rejects input while locked or when any window on that Wayland connection has keyboard or pointer focus. It never switches focus or moves the cursor. Use separate app instances when sharing a process would put the user and the agent on the same connection.
 
 Use up to 256 printable characters or XKB key names per call. The active keyboard layout must support the full sequence. Combine keys with `Ctrl+`, `Alt+` or `Shift+`. Avoid secrets in command arguments and compositor logs.
 
@@ -206,7 +206,7 @@ In the background, `atowm wm "$window" ACTION` accepts `kill`, `split h`, `split
 
 ### Native window control
 
-With atowm’s Sway build, a controller can work in a hidden workspace or on another monitor without taking focus. Use tiled Wayland IDs from `atowm windows`. Sway checks the workspace and targets before editing, and refuses locked sessions, active drags and fullscreen layouts.
+A controller can work in a hidden workspace or on another monitor without taking focus. Use tiled Wayland IDs from `atowm windows`. The compositor checks the workspace and targets before editing, and refuses locked sessions, active drags and fullscreen layouts.
 
 ```sh
 atowm tab --anchor 42 -- kitty

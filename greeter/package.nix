@@ -17,6 +17,7 @@ let
   palette = callPackage ../common/palette.nix { };
   ui = builtins.fromTOML (builtins.readFile ../common/ui.toml);
   artwork = callPackage ../art/boot-login.nix { };
+  prophecy = callPackage ../prophecy-theme/package.nix { };
   theme = runCommand "atowm-login-theme" { } ''
     mkdir -p "$out"
     cp ${./ui}/*.qml "$out/"
@@ -30,8 +31,8 @@ let
     for icon in ${./ui}/icons/*.svg; do
       ${palette.render} < "$icon" > "$out/icons/$(basename "$icon")"
     done
-    cp ${../atowm/src/atowm/theme/art}/mesh.png "$out/"
-    cp ${callPackage ../art/notice.nix { }}/*.png "$out/"
+    cp ${../prophecy-theme/art/mesh.png} "$out/mesh.png"
+    cp ${prophecy.notice}/*.png "$out/"
     cp ${artwork}/deck.png "$out/"
     printf 'const settings = ' > "$out/Settings.js"
     cat ${config} >> "$out/Settings.js"

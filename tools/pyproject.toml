@@ -1,12 +1,14 @@
 [project]
 name = "atowm-tools"
 version = "0.1.0"
-description = "Report workspace titles, activity and attention to atowm"
+description = "Report workspace activity to atowm and control its windows"
 requires-python = ">=3.13"
 dependencies = ["atowm-common"]
 
 [project.scripts]
 atowmctl = "atowm_tools.cli:main"
+# The desktop package installs this one. A server has no windows to control.
+atowm = "atowm_tools.desktop:cli"
 
 [build-system]
 requires = ["uv_build>=0.10,<0.12"]

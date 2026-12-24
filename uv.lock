@@ -4,7 +4,7 @@ requires-python = ">=3.13"
 
 [manifest]
 members = [
-    "atowm",
+    "atowm-action",
     "atowm-codex",
     "atowm-common",
     "atowm-harness",
@@ -27,42 +27,23 @@ version = "2.20.0"
 requires-dist = ["typing-extensions"]
 
 [[package]]
-name = "atowm"
+name = "atowm-action"
 version = "0.1.0"
-source = { editable = "atowm" }
+source = { editable = "action" }
 dependencies = [
-    { name = "atowm-common", extra = ["desktop"] },
+    { name = "atowm-common" },
+    { name = "atowm-remote" },
     { name = "atowm-tools" },
-    { name = "atowm-viewer" },
-    { name = "netifaces", marker = "sys_platform == 'linux'" },
-    { name = "pycairo", marker = "sys_platform == 'linux'" },
-    { name = "pygobject", marker = "sys_platform == 'linux'" },
-]
-
-[package.optional-dependencies]
-take-action = [
     { name = "websockets" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pygobject-stubs" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "atowm-common", extras = ["desktop"], editable = "common" },
+    { name = "atowm-common", editable = "common" },
+    { name = "atowm-remote", editable = "remote" },
     { name = "atowm-tools", editable = "tools" },
-    { name = "atowm-viewer", editable = "viewer" },
-    { name = "netifaces", marker = "sys_platform == 'linux'", specifier = "==0.11.0" },
-    { name = "pycairo", marker = "sys_platform == 'linux'", specifier = "==1.29.0" },
-    { name = "pygobject", marker = "sys_platform == 'linux'", specifier = "==3.56.3" },
-    { name = "websockets", marker = "extra == 'take-action'", specifier = "==16.0" },
+    { name = "websockets", specifier = "==16.0" },
 ]
-provides-extras = ["take-action"]
-
-[package.metadata.requires-dev]
-dev = [{ name = "pygobject-stubs", specifier = "==2.20.0" }]
 
 [[package]]
 name = "atowm-codex"
@@ -171,12 +152,20 @@ dependencies = [
     { name = "pygobject", marker = "sys_platform == 'linux'" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "pygobject-stubs" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "atowm-common", editable = "common" },
     { name = "atowm-tools", editable = "tools" },
     { name = "pygobject", marker = "sys_platform == 'linux'", specifier = "==3.56.3" },
 ]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pygobject-stubs", specifier = "==2.20.0" }]
 
 [[package]]
 name = "json5"
@@ -186,12 +175,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/77/e8/a3f261a66e4663f22
 wheels = [
     { url = "https://files.pythonhosted.org/packages/d7/9e/038522f50ceb7e74f1f991bf1b699f24b0c2bbe7c390dd36ad69f4582258/json5-0.13.0-py3-none-any.whl", hash = "sha256:9a08e1dd65f6a4d4c6fa82d216cf2477349ec2346a38fd70cc11d2557499fbcc", size = 36163, upload-time = "2026-01-01T19:42:13.962Z" },
 ]
-
-[[package]]
-name = "netifaces"
-version = "0.11.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/a6/91/86a6eac449ddfae239e93ffc1918cf33fd9bab35c04d1e963b311e347a73/netifaces-0.11.0.tar.gz", hash = "sha256:043a79146eb2907edf439899f262b3dfe41717d34124298ed281139a8b93ca32", size = 30106, upload-time = "2021-05-31T08:33:02.506Z" }
 
 [[package]]
 name = "pycairo"

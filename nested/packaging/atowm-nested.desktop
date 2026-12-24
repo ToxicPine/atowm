@@ -7,4 +7,4 @@ Exec=atowm-nested
 Icon=atowm-nested
 Terminal=false
 Categories=System;
-Keywords=Wayland;Sway;Tiling;Workspace;
+Keywords=Wayland;Hyprland;Tiling;Workspace;

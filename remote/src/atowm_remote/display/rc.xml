@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<!-- One private display per launch. Its windows fill the screen. Dialogs and fixed-size windows keep
+     their size in the middle. Every key and click reaches the app, except Alt+Tab. -->
+<labwc_config>
+  <placement><policy>center</policy></placement>
+  <keyboard>
+    <keybind key="A-Tab"><action name="NextWindow" /></keybind>
+    <keybind key="A-S-Tab"><action name="PreviousWindow" /></keybind>
+  </keyboard>
+  <mouse>
+    <context name="Client">
+      <mousebind button="Left" action="Press"><action name="Focus" /><action name="Raise" /></mousebind>
+      <mousebind button="Middle" action="Press"><action name="Focus" /><action name="Raise" /></mousebind>
+      <mousebind button="Right" action="Press"><action name="Focus" /><action name="Raise" /></mousebind>
+    </context>
+  </mouse>
+  <windowRules>
+    <windowRule identifier="*" serverDecoration="no" />
+    <windowRule type="normal"><action name="Maximize" /></windowRule>
+  </windowRules>
+</labwc_config>

@@ -1,4 +1,4 @@
-"""Exercise agent ownership and recovery against the real workspace broker."""
+"""Exercise agent ownership and recovery against a workspace broker."""
 
 import asyncio
 import json
@@ -9,27 +9,21 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 from uuid import uuid4
 
-from atowm.model import Task
-from atowm.scopes.control import Control
 from atowm_harness.activity import Reporter
 from atowm_harness.plugins import Forwarder, PluginSession
 from atowm_harness.reports import CLAUDE, OPENCODE, remote_reports
+from broker import Broker
 
 
 class Sharing(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         root = self.enterContext(tempfile.TemporaryDirectory(dir="/tmp"))
-        self.task = Task("workspace", "Test", root, root, [])
-        self.ui = Mock()
-        self.ui.change.side_effect = Task.update
-        self.broker = Control(Path(root) / "broker", self.ui, lambda callback: callback())
-        self.broker.start()
-        self.addCleanup(self.broker.close)
+        self.broker = self.enterContext(Broker(Path(root)))
         self.grants = {
-            name: self.broker.grant(self.task) | {"ATOWM_OPENCODE_WINDOW": uuid4().hex} for name in "ABC"
+            name: self.broker.grant() | {"ATOWM_OPENCODE_WINDOW": uuid4().hex} for name in "ABC"
         }
         self.root = Path(root)
         self.windows: dict[str, asyncio.subprocess.Process] = {}
@@ -75,53 +69,51 @@ class Sharing(unittest.IsolatedAsyncioTestCase):
 
     async def expect(self, state: str, *, approval: bool = False, owner: str | None = None) -> None:
         for _ in range(700):
-            actual = "working" if self.task.working else self.task.run
-            owns = owner is None or self.broker.owners.get(self.task.id) == self.token(owner)
-            if owns and actual == state and bool(self.task.attention) == approval:
+            owns = owner is None or self.broker.owner == self.token(owner)
+            if owns and self.broker.state == state and bool(self.broker.attention) == approval:
                 return
             await asyncio.sleep(0.01)
-        self.fail(f"Expected {state=}, {approval=}, {owner=}. Got {self.task.snapshot()}")
+        self.fail(f"Expected {state=}, {approval=}, {owner=}. Got {self.broker.status()}")
 
     async def test_attention_and_work_survive_handoff(self) -> None:
         await self.start("A")
         await self.expect("working", owner="A")
-        timer = self.task.run
+        started = self.broker.started
         await self.start("B", approval=True)
         await self.expect("working", approval=True, owner="A")
         await self.start("C")
         async with asyncio.timeout(5):
             while len(list(self.root.glob("agents-workspace/*.json"))) != 3:
                 await asyncio.sleep(0.01)
-        self.assertIs(self.task.run, timer)
-        self.assertEqual(self.task.title, "A")
+        self.assertEqual(self.broker.started, started)
+        self.assertEqual(self.broker.title, "A")
         self.send("A", "complete")
         await self.close_window("A")
         await self.expect("working", approval=True)
-        self.assertIn(self.broker.owners[self.task.id], {self.token("B"), self.token("C")})
+        self.assertIn(self.broker.owner, {self.token("B"), self.token("C")})
         self.send("B", "complete")
         await self.expect("working")
         self.send("C", "complete")
         await self.expect("complete")
 
     async def test_foreign_lock_release_without_another_event(self) -> None:
-        self.broker.lock(self.task, self.token("C"))
+        self.broker.lock(self.token("C"))
         await self.start("A", approval=True)
         async with asyncio.timeout(5):
             while not list(self.root.glob("agents-workspace/*.json")):
                 await asyncio.sleep(0.01)
-        self.assertEqual(self.broker.owners[self.task.id], self.token("C"))
-        self.broker.unlock(self.task)
+        self.assertEqual(self.broker.owner, self.token("C"))
+        self.broker.unlock()
         await self.expect("working", approval=True, owner="A")
 
     async def test_unlock_during_publish_yields_to_another_window(self) -> None:
-        def unlock_on_working(task: Task, action: str, value: str = "") -> None:
-            task.update(action, value)
-            if action == "working":
+        def unlock_on_working(op: str) -> None:
+            if op == "working":
                 # Revoke the grant between the working and ack operations.
-                self.ui.change.side_effect = Task.update
-                self.broker.unlock(task)
+                self.broker.reported = None
+                self.broker.unlock()
 
-        self.ui.change.side_effect = unlock_on_working
+        self.broker.reported = unlock_on_working
         await self.start("A")
         await self.expect("stopped")
         await self.start("B", "complete")
@@ -145,7 +137,7 @@ class Sharing(unittest.IsolatedAsyncioTestCase):
         await self.start("B", approval=True)
         await self.expect("working", approval=True, owner="A")
         await self.close_window("A", kill=True)
-        self.broker.ended(self.task, self.token("A"))
+        self.broker.ended(self.token("A"))
         await self.expect("working", approval=True, owner="B")
         self.send("B", "complete")
         await self.expect("stopped")
@@ -156,12 +148,12 @@ class Sharing(unittest.IsolatedAsyncioTestCase):
             await self.expect("working", owner="A")
             await self.close_window("A", kill=True)
             if manual:
-                self.broker.unlock(self.task)
-                self.broker.lock(self.task, self.token("A"))
+                self.broker.unlock()
+                self.broker.lock(self.token("A"))
             await self.start("A", "complete")
             await self.expect("complete", owner="A")
             await self.close_window("A")
-            self.assertEqual(self.broker.owners.get(self.task.id), self.token("A") if manual else None)
+            self.assertEqual(self.broker.owner, self.token("A") if manual else None)
 
     async def test_forwarded_hook_finishes_while_disconnected(self) -> None:
         # zmx keeps the original address. Reattachment replaces its symlink.
@@ -186,9 +178,8 @@ class Sharing(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.1)
             link.symlink_to(path)
             await self.expect("complete")
-            self.assertEqual(self.ui.catalogue.remember.call_count, 1)
-            launch = self.ui.catalogue.remember.call_args.args[0]
-            self.assertEqual(launch.command, ["kitty", "--", "atowm-claude", "--resume", session])
+            (command,) = self.broker.saved
+            self.assertEqual(command, ["kitty", "--", "atowm-claude", "--resume", session])
         finally:
             stop.set()
             await server
@@ -219,8 +210,7 @@ class Sharing(unittest.IsolatedAsyncioTestCase):
             await self.expect("working", approval=True)
             await self.expect("stopped")
             # The remote peer can select a session, never a local command.
-            launch = self.ui.catalogue.remember.call_args.args[0]
-            self.assertEqual(launch.command[2:], ["atowm-opencode", "--session", "ses_main"])
+            self.assertEqual(self.broker.saved[-1][2:], ["atowm-opencode", "--session", "ses_main"])
             self.assertEqual(await report("ses_main"), b"ok\n")
             await self.expect("working", approval=True)
         finally:

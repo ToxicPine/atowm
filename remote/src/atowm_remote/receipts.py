@@ -33,7 +33,7 @@ def database() -> Iterator[sqlite3.Connection]:
 
 
 def identity(session: str, op: str, key: str) -> tuple[str, str, str]:
-    if op not in ("start", "close", "prepare") or not re.fullmatch("[a-f0-9]{32}", key):
+    if op not in ("start", "close", "prepare", "chat") or not re.fullmatch("[a-f0-9]{32}", key):
         raise ValueError("Invalid request ID")
     return session, op, key
 
@@ -84,7 +84,7 @@ def once(message: dict[str, str], perform: Callable[[], Reply]) -> Reply:
                 (MAX_RESULTS, now - UNFINISHED),
             )
 
-        # Never hold the database lock while calling systemd or Sway. A crash
+        # Never hold the database lock while calling systemd or the display. A crash
         # here leaves a reservation, not permission to act on a new window.
         reply = perform()
         try:

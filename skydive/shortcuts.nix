@@ -1,6 +1,6 @@
 {
-  "Mod4+Shift+g" = { command = "waterfall toggle"; };
-  "Mod4+Shift+x" = { command = "waterfall force-stop"; locked = true; };
-  "Mod4+Shift+m" = { command = "waterfall mute"; };
-  "Mod4+Shift+comma" = { command = "waterfall-preferences"; };
+  "Super+Shift+G" = { command = "waterfall toggle"; };
+  "Super+Shift+X" = { command = "waterfall force-stop"; locked = true; };
+  "Super+Shift+M" = { command = "waterfall mute"; };
+  "Super+Shift+," = { command = "waterfall-preferences"; };
 }

@@ -16,7 +16,7 @@ Rebuild and reboot to see the splash. Plymouth uses its native two-step plugin f
 
 ## Sign in
 
-Enter your username, press **Enter** and follow the prompts. **Esc** cancels authentication. **F2** cycles sessions before you sign in. The first session is the default. With atowm enabled you can choose atowm or plain Sway. Restart and power off require a second press and follow the host's power policy.
+Enter your username, press **Enter** and follow the prompts. **Esc** cancels authentication. **F2** cycles sessions before you sign in. The first session is the default. Restart and power off require a second press and follow the host's power policy.
 
 A failed sign-in shows a six-second notification in the upper right. Click it to dismiss, or press **Enter** to retry with the selected username. Login notifications stay in the greeter and never enter desktop history.
 
@@ -28,7 +28,7 @@ NixOS controls authentication through `security.pam.services.greetd`. The greete
 
 Set `programs.atowm.login.motion = false;` to skip the sign-in and desktop entrance animations. Plymouth keeps its own boot animation. With both modules enabled, Plymouth requests that the display retain its last frame as the greeter starts. A driver or video mode change can briefly blank the screen.
 
-To use either component independently, import `atowm.nixosModules.plymouth` or `atowm.nixosModules.login` and enable the corresponding option. Without atowm or Sway, supply a session list. An explicit list replaces the defaults.
+To use either component independently, import `atowm.nixosModules.plymouth` or `atowm.nixosModules.login` and enable the corresponding option. Without atowm, supply a session list. An explicit list replaces the defaults.
 
 ```nix
 { pkgs, ... }:
@@ -48,4 +48,4 @@ Each command is an argument list. Use absolute executable paths and keep secrets
 
 From another TTY, run `journalctl -b -u greetd` for the session manager and `journalctl -b -t atowm-greeter` for Cage and the sign-in panel. Keep a working TTY or previous boot generation available when changing PAM.
 
-The greeter and Plymouth share the [Meridian renderer](../art/boot-login.nix). Plymouth renders its animation layers at build time. The greeter uses the same base image at login. The flake's `login` check compares those images, checks the initrd theme and drives the greeter over a test greetd socket on headless Sway. It exercises multi-step prompts, cancellation, retries and session selection with motion on and off.
+The greeter and Plymouth share the [Meridian renderer](../art/boot-login.nix). Plymouth renders its animation layers at build time. The greeter uses the same base image at login. The flake's `login` check compares those images, checks the initrd theme and drives the greeter over a test greetd socket in headless Cage. It exercises multi-step prompts, cancellation, retries and session selection with motion on and off.

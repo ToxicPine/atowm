@@ -1,0 +1,246 @@
+/* The shell's structure on top of libadwaita. Only use its variables and style classes here,
+   so the user's colour scheme, accent and high contrast setting apply. Themes add the rest. */
+
+/* Shared measures. libadwaita's own rows follow them too. */
+
+:root {
+  --line-gap: 4px; /* between the lines of one thing */
+  --word-gap: 6px; /* between things on one line */
+}
+.lines, row > box.header > box.title { border-spacing: 0 var(--line-gap); }
+.line { border-spacing: var(--word-gap); }
+/* Wrapped lines are as far apart as separate ones: a line of the interface's font and the gap. The
+   margin takes back what this adds above and below. */
+.paragraph { line-height: 22px; margin: -2px 0; }
+
+/* The windows behind the bar, the sidebar and the like have no look of their own. */
+window.surface { background: none; }
+
+/* Sidebar */
+
+.sidebar-body {
+  min-width: var(--sidebar-width);
+  background-color: var(--sidebar-bg-color);
+  color: var(--sidebar-fg-color);
+}
+.sidebar-body .group { padding-bottom: 6px; }
+.sidebar-body .section {
+  margin: 4px 6px 0;
+  padding: 4px 10px 4px 8px;
+  min-height: 24px;
+  border-radius: 9px;
+}
+.section image.fold { -gtk-icon-size: 12px; margin-right: 6px; }
+.section:checked { background-color: transparent; }
+.section:hover, .section:checked:hover { background-color: color-mix(in srgb, currentColor 7%, transparent); }
+.workspaces { padding: 0; background-color: transparent; }
+.workspaces > row.workspace {
+  --row-shade: 0%;
+  /* Opaque, so a number can fade the labels out into it. */
+  --row-color: color-mix(in srgb, var(--sidebar-fg-color) var(--row-shade), var(--sidebar-bg-color));
+  margin: 1px 6px;
+  padding: 0;
+  border-radius: 9px;
+  min-height: 0;
+  background-color: var(--row-color);
+}
+.workspaces > row.workspace:hover { --row-shade: 7%; }
+.workspaces > row.workspace.shown { --row-shade: 5%; }
+.workspaces > row.workspace.current { --row-shade: 10%; }
+.workspaces > row.workspace.current:hover { --row-shade: 13%; }
+.workspaces > row.workspace:active { --row-shade: 16%; }
+.workspaces > row.workspace.target { box-shadow: inset 0 0 0 2px var(--accent-color); }
+.workspace-row { padding: 8px 10px 8px 12px; }
+.workspace-row .stripe {
+  min-width: 3px;
+  margin: 0 7px 0 -8px;
+  border-radius: 99px;
+  background-color: transparent;
+}
+.several-outputs .shown .stripe { background-color: var(--output-accent); }
+/* Numbers cover a corner of the row, so the labels never move. The fade keeps both readable. */
+.digit { color: var(--accent-color); }
+.workspaces .digit {
+  padding: 14px 10px 5px 40px;
+  border-bottom-right-radius: 9px;
+  /* Not `transparent`, which is black, and shows on the way there without a GPU. */
+  background: radial-gradient(farthest-side at bottom right, var(--row-color) 45%, rgb(from var(--row-color) r g b / 0));
+}
+
+/* The menu button replaces nothing, so it only appears where the pointer already is. */
+.row-menu { opacity: 0; }
+.workspace:hover .row-menu, .row-menu:checked { opacity: 1; }
+.numbered .workspace:hover .row-menu { opacity: 0; }
+.row-menu > button { min-width: 24px; min-height: 24px; padding: 0; margin: 0 -4px -2px 0; border-radius: 6px; }
+
+.detail { border-spacing: 4px; }
+.detail image { -gtk-icon-size: 12px; opacity: var(--dim-opacity); }
+.status { border-spacing: 5px; }
+.status.running { color: var(--accent-color); }
+.status.attention { color: var(--warning-color); }
+.status.complete { color: var(--success-color); }
+.status.failed { color: var(--error-color); }
+.status.stopped { opacity: var(--dim-opacity); }
+
+.sidebar-footer { border-top: 1px solid var(--sidebar-border-color); }
+.sidebar-footer .legend { padding: 10px 16px 10px 18px; border-spacing: 0 var(--line-gap); }
+.sidebar-footer .legend separator { opacity: 0; }
+
+/* Numbers on panes and tabs */
+
+.guide-shade { border-radius: 12px; background-color: rgb(0 0 6 / 50%); }
+.guide-number {
+  min-width: 20px;
+  min-height: 20px;
+  border-radius: 99px;
+  font-weight: bold;
+  background-color: var(--popover-bg-color);
+  color: var(--accent-color);
+}
+.guide-number.target { background-color: var(--accent-bg-color); color: var(--accent-fg-color); }
+.guide-number.pane { min-width: 40px; min-height: 40px; margin: 12px; }
+.guide-number.tab { margin: 4px; }
+.guide-list { padding: 6px; background-color: var(--popover-bg-color); color: var(--popover-fg-color); }
+.guide-line { padding: 3px 3px 3px 9px; border-spacing: 12px; min-width: 240px; }
+
+/* Top bar */
+
+.bar { min-height: var(--bar-height); background-color: var(--sidebar-bg-color); color: var(--sidebar-fg-color); }
+/* The corner that belongs to the sidebar. Hyprland moves the windows and the sidebar with this curve
+   when the sidebar comes or goes, so what is beside the corner moves along. */
+.bar-start { min-width: 0; }
+.bar-start.with-button { min-width: 33px; padding-left: 6px; }
+.bar-start.covered { min-width: var(--sidebar-width); }
+.bar-start.with-button.covered { min-width: calc(var(--sidebar-width) - 6px); }
+.bar-start.gliding { transition: min-width 800ms cubic-bezier(0, 0.75, 0.15, 1); }
+.bar-status { padding: 0 6px; }
+/* The same for everything in the bar, so what it shows is evenly spaced whatever comes and goes. */
+.bar-item { margin: 4px 1px; padding: 0 8px; min-height: 0; min-width: 0; }
+button.bar-item { min-width: 16px; }
+.bar-item, .bar-item > box { border-spacing: var(--word-gap); }
+.bar-start .bar-item { margin-left: 0; }
+.status-slot { min-width: 16px; }
+.bar .lamp:not(.live) { opacity: var(--dim-opacity); }
+.bar .lamp.live { color: var(--error-color); }
+.bar .lamp.microphone.live { color: var(--warning-color); }
+.bar .lamp.camera.live { color: var(--success-color); }
+.bar .remote.connecting { opacity: var(--dim-opacity); }
+.bar .remote.unreachable { color: var(--error-color); }
+/* Beside a title, only trouble stands out. */
+.workspace-title .remote:not(.unreachable) { opacity: var(--dim-opacity); }
+.tray-item .emblem { margin: 0 -2px -2px 0; }
+.tray-item.attention { color: var(--warning-color); }
+.bar .skydive label { font-weight: bold; }
+.bar .skydive.idle { opacity: var(--dim-opacity); }
+.bar .skydive.pending { color: var(--accent-color); }
+.bar .skydive.warning { color: var(--warning-color); }
+.bar .skydive.live { color: var(--error-color); }
+.bar .low { color: var(--error-color); }
+.unread-dot {
+  min-width: 7px;
+  min-height: 7px;
+  margin: -1px -2px 0 0;
+  border-radius: 99px;
+  background-color: var(--accent-color);
+}
+.bar.compact .bar-item { padding: 0 6px; }
+
+/* Dialogs */
+
+.header-lead switch { margin-left: 6px; }
+.dialog-footer { padding: 6px 12px 12px; }
+.dialog-footer button { margin-left: 12px; }
+.dialog-footer undershoot { background: none; box-shadow: none; }
+.key-hint { margin-right: 16px; border-spacing: 6px; min-height: 24px; }
+.key-hints.end .key-hint { margin-right: 0; }
+.key {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+.picker-search { margin: 0 12px 6px; }
+listview.picker { background-color: transparent; padding: 0 6px 6px; }
+listview.picker > row { padding: 8px 10px; margin: 1px 6px; }
+.choice { border-spacing: 12px; min-height: 32px; }
+listview.picker > header { padding: 10px 16px 4px; }
+.picker-section { opacity: var(--dim-opacity); }
+.picker-notice { margin: 0 18px 6px; }
+.picker-counter { margin: 0 6px; }
+.picker-empty { padding: 32px 24px; }
+listview.entries > row { padding: 0; }
+.unfolding .headline { padding: 9px 12px; }
+.unfolding.open.has-content .headline { padding-bottom: var(--line-gap); }
+/* The scrollbar of a long text stands beside it. */
+.unfolding .content { margin: 0 4px 0 12px; }
+.unfolding .message { margin-right: 8px; }
+/* The line above the actions is enough. */
+.unfolding undershoot { background: none; box-shadow: none; }
+.unfolding .picture { padding: 4px 0; }
+.unfolding picture { border-radius: 6px; }
+.unfolding.code .subject, .unfolding.code .message { font-family: monospace; }
+.unfolded { border-spacing: 8px; }
+/* The actions are the entry's last line, not buttons on top of it. The names stand under the title. */
+.unfolded-actions { min-height: 40px; padding: 0 4px 0 3px; border-top: 1px solid var(--border-color); }
+.unfolded-actions .choices { border-spacing: 2px; }
+.unfolded-actions button { min-height: 32px; margin: 4px 0; padding: 0 9px; border-radius: 6px; }
+.unfolded-actions button:not(:hover):not(:active):not(:checked) { background: none; }
+.unfolded-actions button.main { color: var(--accent-color); }
+.unfolded-actions button.dismiss { min-width: 32px; padding: 0; }
+/* Also on the cards of new notifications. */
+.unread .source { color: var(--accent-color); }
+.urgent .source { color: var(--error-color); }
+.form { padding: 6px 12px 12px; border-spacing: 12px; }
+.shortcuts { padding: 6px 12px 12px; border-spacing: 18px; }
+.shortcut-keys { border-spacing: 6px; }
+.shortcut-keys .key { min-width: 14px; padding: 3px 8px; }
+.composer { border-radius: 12px; }
+.composer:focus-within { outline: 2px solid color-mix(in srgb, var(--accent-color) 50%, transparent); outline-offset: -2px; }
+.composer-text { background: none; }
+.ghost { opacity: var(--dim-opacity); }
+.suggestions { border-radius: 12px; }
+row .target { border-spacing: 6px; }
+.suggestion { padding: 8px 12px; border-spacing: 12px; }
+
+.control-panel { padding: 0 12px 6px; border-spacing: 6px; }
+.control-panel .tiles { margin: 0 -6px 6px; }
+.control-panel .tiles > flowboxchild { padding: 6px; background: none; }
+.control-panel .tile { padding: 9px 18px; min-height: 36px; border-radius: 99px; }
+.control-panel .tile > box { border-spacing: 12px; }
+.control-panel .tile .detail { opacity: 0.8; }
+.control-panel .tile:checked { background-color: var(--accent-bg-color); color: var(--accent-fg-color); }
+.control-panel .tile:checked:hover { background-color: color-mix(in srgb, var(--accent-bg-color), currentColor 10%); }
+.control-panel .level { border-spacing: 6px; min-height: 42px; }
+/* Without a choice, it only names the device. */
+.level .device > button:disabled { filter: none; }
+.device-row { border-spacing: 12px; min-width: 160px; }
+.control-panel .level.muted scale { opacity: var(--dim-opacity); }
+
+/* Notification previews */
+
+.preview-stack { padding: 12px; }
+.stack-edge { min-width: 0; min-height: 0; padding: 0; }
+.stack-edge, .stack-edge:hover, .stack-edge:active { background: none; }
+.sheet {
+  border-radius: 15px;
+  background-color: color-mix(in srgb, var(--popover-bg-color), var(--window-fg-color) var(--sheet-shade));
+  box-shadow: 0 0 0 1px var(--popover-shade-color), 0 2px 8px var(--shade-color);
+}
+.sheet.first { --sheet-shade: 4%; }
+.sheet.second { --sheet-shade: 8%; }
+.sheet.third { --sheet-shade: 12%; }
+.stack-edge:hover .first { --sheet-shade: 9%; }
+.stack-edge:hover .second { --sheet-shade: 13%; }
+.stack-edge:hover .third { --sheet-shade: 17%; }
+.notice {
+  min-width: 338px;
+  padding: 12px 14px;
+  border-spacing: 12px;
+  border-radius: 15px;
+  background-color: var(--popover-bg-color);
+  color: var(--popover-fg-color);
+  box-shadow: 0 0 0 1px var(--popover-shade-color), 0 2px 8px var(--shade-color);
+}
+/* It reaches into the padding, so the first line is no higher than its text. */
+.notice .close { min-width: 24px; min-height: 24px; margin: -5px -6px -5px 0; padding: 0; }
+.notice .close:hover { background-color: color-mix(in srgb, currentColor 12%, transparent); }
+

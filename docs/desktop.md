@@ -1,6 +1,6 @@
 # Desktop
 
-In dialogs, **Tab** and **Shift+Tab** cycle forward and backward through available controls, including the title bar’s **×**. Press **Enter** or **Space** to activate a focused button. **Esc** goes back one page or closes the dialog. Holding down an action key won’t activate a second button or skip the next page.
+In dialogs, **Tab** and **Shift+Tab** cycle forward and backward through available controls, including those in the title bar. Press **Enter** or **Space** to activate a focused button. **Esc** goes back one page or closes the dialog. Holding down an action key won’t activate a second button or skip the next page.
 
 In a search dialog, typing from a button continues your query at the cursor. In Clipboard and Notifications, holding **Delete** while editing stops at the end of the query. Press it again to remove the selected item.
 
@@ -18,9 +18,9 @@ Home and project workspaces stay in the sidebar after you close their last windo
 
 At login, atowm reuses an available, awake Home workspace or creates one if needed. You can rename, pin, snooze or close it like any other workspace.
 
-For a [remote workspace](remote.md), press **Super+N** and enter `ssh://user@host/path`. The terminal, tab and split shortcuts open [local Kitty with SSH](remote.md#open-a-terminal-over-ssh). On a disconnect, press **Enter** to reconnect, **A** to keep trying or **Q** to close. With zmx, reconnecting resumes the same shell. Closing Kitty asks the server to end that session, even if the request has to wait for SSH to return. Local SSH frontends work with any SSH host. Installing the optional Linux helper adds the remote computer’s applications.
+For a [remote workspace](remote.md), press **Super+N** and enter `ssh://user@host/path`, or choose a host from `programs.atowm.sshHosts`. The terminal, tab and split shortcuts open [local Kitty with SSH](remote.md#open-a-terminal-over-ssh). On a disconnect, press **Enter** to reconnect, **A** to keep trying or **Q** to close. With zmx, reconnecting resumes the same shell. Closing Kitty asks the server to end that session, even if the request has to wait for SSH to return. Local SSH frontends work with any SSH host. Installing the optional Linux helper adds the remote computer’s applications.
 
-For a local project, press **Super+N** and type a name, abbreviation or directory path. Relative paths start at Home. Highlight a result with **↑ ↓**. Press **Ctrl+Enter** to open the current checkout with the defaults, or **Enter** to review the options first. Choose **None** under **Preset** to start empty. Creating the workspace registers the directory.
+For a local project, press **Super+N** and type a name, abbreviation or directory path. Relative paths start at Home. Highlight a result with **↑ ↓**. Press **Ctrl+Enter** to open the current checkout with the defaults, or **Enter** to review the options first. Choose **None** under **Preset** to start empty. Creating the workspace saves the project for next time, unless it is on an SSH host outside `programs.atowm.sshHosts`. Press **Delete** to [remove a saved project](#saved-history-and-projects) from the list.
 
 You can also choose **Browse** to find a folder in the Workspace dialog. **Select** opens the project options. **Esc** returns to your search and keeps the query.
 
@@ -43,7 +43,7 @@ Press **F5** to refresh remote branch names. If the project has several remotes,
 
 **Enter** selects the highlighted branch and restores the checkout preview. Click **Create** to create the workspace directly from the highlighted branch. **Esc** keeps the previous base and cancels any refresh. **Alt+↓** and **Alt+↑** open and close the list. **Tab** and **Shift+Tab** move between fields without accepting a highlighted branch.
 
-Hold **Ctrl** to see the shortcut for creating directly. **Ctrl+Enter** uses the highlighted result while the list is open and the saved settings elsewhere. **Enter** in the name field also creates the workspace. From the form, click the folder in the title bar or press **Esc** to return to your project search. **×** closes the dialog.
+Hold **Ctrl** to see the shortcut for creating directly. **Ctrl+Enter** uses the highlighted result while the list is open and the saved settings elsewhere. **Enter** in the name field also creates the workspace. From the form, click **Back** in the title bar or press **Esc** to return to your project search.
 
 While Create runs, the form locks and keeps the checkout preview visible. The dialog closes once the workspace is saved. If creation fails, a notification explains the problem and the form stays open. A network or sign-in failure keeps the selected branch for another attempt. A deleted branch requires a new choice. If Git already created a checkout, the form selects it under **Existing worktree**. Check any setup errors before continuing. Retrying opens that checkout without running the checkout hook again.
 
@@ -55,13 +55,13 @@ Set `programs.atowm.takeAction.enable = true;` in NixOS, rebuild and restart the
 
 Press **Super+Shift+A** in any workspace. The desktop tracks Codex sign-in in the background. If you’re signed out, the editor stays closed and a notification shows the login command. On a packaged desktop, run `atowm-action-codex login`, setting `CODEX_HOME` as shown if needed. Press the shortcut again after signing in. If a keyring change goes unnoticed, choose **Recheck** in the notification inbox.
 
-**Target** starts on the current workspace’s computer and folder. Choose **This computer**, select a saved SSH workspace or choose **Add SSH target…** and enter an [SSH address](remote.md#take-action-over-ssh). Switching targets keeps your draft and checks the new destination before enabling **Start**.
+**Target** starts on the current workspace’s computer and folder. Choose **This computer**, one of your [SSH hosts](remote.md#take-action-over-ssh) or **Other Host…** to enter an address. Switching targets keeps your draft and checks the new destination before enabling **Start**.
 
 Describe a task in the editor. Try “In atowm, fix the flaky sidebar test in a new worktree from main.” Use **Shift+Enter** for another line.
 
 If you lose access while editing, your draft and the last verified destination stay visible. Suggestions pause and **Start** and **Enter** stay disabled, including for `/here`. Hover over **Start** for details. If sign-in expires during submission or the terminal’s first turn, a notification tells you to sign in again. After a failed submission, **F5** can recheck local sign-in. Press **Start** to submit again.
 
-Once Codex is available, Take Action sends the draft and current path to the autocomplete model through a private Codex app-server on your computer after a short pause. This happens **before you press Enter**, including when you sign back in with a draft open. The summary shows the folder and checkout that Enter will use. **Tab** accepts a suggested continuation. Unaccepted text stays out of the request.
+Once Codex is available, Take Action sends the draft and current path to the autocomplete model through a private Codex app-server on your computer after a short pause. This happens **before you press Enter**, including when you sign back in with a draft open. **Target** shows the folder and checkout that Enter will use. **Tab** accepts a suggested continuation. Unaccepted text stays out of the request.
 
 Type `$` for skills enabled in the folder shown below the editor, or start with `/` for commands. While the list is open, use **↑ ↓** to select a match and **Enter** or **Tab** to insert it. **Esc** hides the list, then closes the dialog. If the destination changes and a selected skill is missing or points to a different file, Take Action asks you to choose again.
 
@@ -72,15 +72,17 @@ Type `$` for skills enabled in the folder shown below the editor, or start with 
 | `/review` | Ask Codex to review uncommitted changes without editing |
 | `/plan` | Ask Codex for a plan without changing files |
 
-Take Action checks project names against saved projects and nearby directories. If a name doesn’t match, the summary keeps the last verified folder or falls back to the current workspace. For ambiguous names, enter a full path. You can’t combine `/worktree` with `/here` or `/review`.
+Take Action checks project names against saved projects and nearby directories. If a name doesn’t match, **Target** keeps the last verified folder or falls back to the current workspace. For ambiguous names, enter a full path. You can’t combine `/worktree` with `/here` or `/review`.
 
 For a new worktree, name a local branch or a known remote branch such as `origin/main`. **New worktree from main** uses the local branch. **New worktree from latest origin/main** fetches that branch on submission. Previews only read Git data already on the target. If names overlap, use a full ref such as `refs/remotes/origin/main`. The selected commit must contain the requested subfolder.
 
-Check the summary, then press **Enter** or click **Start**. If a pending check changes the destination, review the new details and press **Enter** again to confirm. No checkout is created during preview. The form stays in place with its controls disabled while the workspace is created.
+Check **Target**, then press **Enter** or click **Start**. If it shows no destination, pressing **Start** explains why. If a pending check changes the destination, review the new details and press **Enter** again to confirm. No checkout is created during preview. The form stays in place with its controls disabled while the workspace is created.
 
-If staging fails after Codex returns a chat ID or atowm can’t save the workspace, atowm asks Codex to archive the unstarted chat. The dialog stays open. If a worktree was created, the summary shows its saved path. Press **Enter** to retry in that checkout without another fetch. If the display disconnects during creation, atowm finishes the accepted request or reports the error.
+Each dialog uses one Codex chat, which it creates on the first **Start**. The request waits in that chat until the workspace’s terminal opens it. If anything fails before then, the dialog stays open. The next **Start** takes the unanswered request back and leaves the new one in the same chat. If a worktree was created, **Target** shows its saved path and the retry uses that checkout without another fetch. Closing the dialog deletes a chat that never started. If the display disconnects during creation, atowm finishes the accepted request or reports the error.
 
-The new workspace appears in the sidebar while you stay where you are. Codex stages the request and opens its terminal UI. You may see “Start the staged request.” in the terminal. The model receives your original request once. If Codex asks you to trust a checkout or sign in, open that workspace to answer. History resumes the conversation without resubmitting the request.
+Atowm never changes a chat that holds anything but its own unanswered request. If another Codex client opens or writes to it, the form locks and a notification says so. You can still copy the draft. Open Take Action again to use a new chat.
+
+The new workspace appears in the sidebar while you stay where you are, and Codex starts the request in its terminal UI. If Codex asks you to trust a checkout or sign in, open that workspace to answer. History resumes the conversation without resubmitting the request.
 
 ### Codex and autocomplete settings
 
@@ -116,7 +118,7 @@ Press **Super+C** on the focused monitor or click the sliders beside the bell on
 
 The shell tracks devices and power modes from login, even while the panel is closed. All monitors share the latest readings and pending changes. Opening a panel or a device list uses those readings immediately.
 
-Wi-Fi, Bluetooth and Mobile Data stay hidden when the service confirms there’s no matching adapter. A dimmed tile shows when the shell is still checking, the service is unavailable, or a hardware switch or networking setting blocks the radio. A cyan circle means the radio is on. Wi-Fi shows the current network name or “Not connected”. Bluetooth shows the connected device name or a count when several are connected. Mobile Data shows the carrier and network generation when available, or “Not connected” for an idle modem. Hover over a shortened name to read it in full.
+Wi-Fi, Bluetooth and Mobile Data stay hidden when the service confirms there’s no matching adapter. A dimmed tile shows when the shell is still checking, the service is unavailable, or a hardware switch or networking setting blocks the radio. A highlighted tile means the radio is on. Wi-Fi shows the current network name or “Not Connected”. Bluetooth shows the connected device name or a count when several are connected. Mobile Data shows the carrier and network generation when available, or “Not Connected” for an idle modem. Hover over a shortened name to read it in full.
 
 The icon pulses while a change is pending, with a steady highlight when motion is reduced. **Do Not Disturb** pauses previews for this session. Non-transient messages still reach the inbox. Errors from atowm remain visible.
 
@@ -131,17 +133,17 @@ Wi-Fi and Mobile Data use NetworkManager. Bluetooth uses the first BlueZ adapter
 
 ## Sidebar and monitors
 
-The sidebar starts collapsed on the leftmost monitor. Click the ribbed tab near the bottom left or press **Super+B** to expand or collapse it. Both controls save your choice. When collapsed, the tab floats over the desktop and windows can use the full width.
+The sidebar starts collapsed on the leftmost monitor. Click the button at the start of the top bar or press **Super+B** to expand or collapse it. Both controls save your choice. When it’s collapsed, windows use the full width.
 
-**Super+Space** opens the workspace switcher on the focused monitor. Search by title, project, branch or status. Results update if a linked worktree changes branch while you search. Selecting a visible workspace moves focus to its monitor.
+**Super+Space** opens the workspace switcher on the focused monitor. Search by title, project, branch or status. Results update if a linked worktree changes branch while you search. See [Several monitors](#several-monitors) for which one a workspace opens on.
 
-**Active** starts open. Pinned tasks appear above it. Working and snoozed tasks appear near the bottom. Folding a section keeps every on-screen workspace visible, with a colored stripe for each monitor. A dashed circle marks ongoing work. The timer shows seconds for the first minute, then whole minutes, then hours and minutes. An amber mark means an app needs input.
+**Active** starts open. Pinned tasks appear above it. Working and snoozed tasks appear near the bottom. Folding a section keeps every on-screen workspace visible, with a mark for each monitor. A still ring marks ongoing work. The timer shows seconds for the first minute, then whole minutes, then hours and minutes. An amber mark means an app needs input.
 
 **Working** and **Snoozed** each show up to three rows when expanded. Scroll within either section to see the rest. On-screen workspaces count toward the limit. Short displays can show fewer rows. **Pinned** and **Active** use the available space.
 
 Hold **Super** to see workspace numbers and, when space permits, the shortcuts for Workspace, Terminal, Apps and Help. Shortcuts remapped to other modifiers stay in the expanded sidebar. If you disable `guideHold`, all four hints stay there.
 
-Set `showToggleButton` to `false` to hide the tab in both states. Set `showShortcutHints` to `false` to hide the hints in both the sidebar and the guide. The sidebar and keyboard help shortcuts (**Super+B** and **Super+/** by default) still work if assigned.
+Set `showToggleButton` to `false` to hide the button in both states. Set `showShortcutHints` to `false` to hide the hints in both the sidebar and the guide. The sidebar and keyboard help shortcuts (**Super+B** and **Super+/** by default) still work if assigned.
 
 This NixOS example hides the button, keeps the hints and raises the row limit to five. Use a positive integer for the limit. Restart the session after rebuilding.
 
@@ -153,7 +155,7 @@ programs.atowm.sidebar = {
 };
 ```
 
-For `atowm session --config`, use the same settings in JSON. An unknown setting or a value of the wrong type stops the session with an error that names the file and the setting.
+`atowm-shell --config` takes the same settings in JSON. An unknown setting or a value of the wrong type stops the session, and Hyprland shows which one it is.
 
 ```json
 {
@@ -171,7 +173,7 @@ Snoozing leaves processes running. Snoozing the focused workspace returns you to
 
 Each monitor shows network status. “Offline” means the check found no connection. If the check fails, the network area stays blank. A single temporary notification explains the failure unless Do Not Disturb is on. The next successful check clears it.
 
-Red indicates screen capture, amber indicates microphone use and green indicates camera use. Detection uses PipeWire plus checks for `wf-recorder` and `wl-screenrec`. Apps that bypass these sources may go undetected.
+Red indicates screen capture, amber indicates microphone use and green indicates camera use. Microphones and cameras are read from PipeWire, so an app that opens a device directly can go unnoticed. Screen capture is read from Hyprland as well, which notices any program. A capture has to last a second, so screenshots don’t light it. Hyprland reports none while the screen is still, when only sharing through the desktop portal keeps the light on.
 
 The 24-hour clock and laptop battery are on by default. Hover for the full date and time zone or the battery’s charge and status. Under `programs.atowm.topBar`, set `clock.enable` or `battery.enable` to `false` to hide either.
 
@@ -220,15 +222,15 @@ programs.atowm.topBar.tray.maxIcons = 5;
 
 ## Keyboard input
 
-Click the layout code in the top bar to choose a keyboard layout. **Super+Ctrl+Space** opens the picker on the focused monitor. The checkmark shows the active layout. Use **↑ ↓** to browse, **Enter** or **Space** to switch, and **Esc** to cancel. The picker closes immediately. If Sway rejects the change or fails to confirm it, a notification explains what went wrong.
+Click the layout code in the top bar to choose a keyboard layout. **Super+Ctrl+Space** opens the picker on the focused monitor. The checkmark shows the active layout. Use **↑ ↓** to browse, **Enter** or **Space** to switch, and **Esc** to cancel. The picker closes immediately. If the compositor rejects the change or fails to confirm it, a notification explains what went wrong.
 
-By default, the button appears when Sway has multiple layouts. Set `programs.atowm.topBar.keyboard.enable = false;` to hide it and keep **Super+Ctrl+Space** available.
+By default, the button appears when there are multiple layouts. Set `programs.atowm.topBar.keyboard.enable = false;` to hide it and keep **Super+Ctrl+Space** available.
 
 To configure US English and German on NixOS, add this to your configuration, rebuild and restart the session.
 
 ```nix
-programs.atowm.extraSwayConfig = ''
-  input type:keyboard xkb_layout us,de
+programs.atowm.extraConfig = ''
+  hl.config({ input = { kb_layout = "us,de" } })
 '';
 ```
 
@@ -238,32 +240,51 @@ Letter shortcuts follow the active layout. For example, on a Russian layout the 
 
 In a nested desktop, switch layouts on the host.
 
-## Display scaling
+## Several monitors
 
-Each display can have its own scale, including fractional ones. Run `swaymsg -t get_outputs` for connector names and try a scale live with `swaymsg 'output eDP-1 scale 1.5'`. To keep it across logins, add Sway output rules to your NixOS configuration.
+Each monitor shows a workspace of its own. A workspace you open appears on the monitor you’re on. If another monitor already shows it, focus moves there. To move a workspace to another monitor, show something else first, then open it there.
+
+Press **Super** with **H J K L** to move between monitors past the outermost window. Add **Shift** and use the arrow keys to take the window or selection with you, into the workspace on that monitor.
+
+To use all monitors for one task, let each workspace extend over them. They then switch, snooze and close together, and a new monitor joins the current workspace. When you unplug one, its windows return to the first monitor.
 
 ```nix
-programs.atowm.extraSwayConfig = ''
-  output eDP-1 scale 1.5
-  output DP-1 scale 1.25
+programs.atowm.extendWorkspaces = true;
+```
+
+### Arrange and scale
+
+New monitors extend the desktop to the right, at a scale that suits them. Each can have its own, including fractional ones. Run `hyprctl monitors` for connector names and try a scale live.
+
+```sh
+hyprctl eval "hl.monitor({ output = 'eDP-1', mode = 'preferred', position = 'auto', scale = 1.5 })"
+```
+
+To keep it across logins, add the monitors to your NixOS configuration.
+
+```nix
+programs.atowm.extraConfig = ''
+  hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 1.5 })
+  hl.monitor({ output = "DP-1", mode = "preferred", position = "auto-left", scale = 1.25 })
+  hl.monitor({ output = "HDMI-A-1", mirror = "eDP-1" })
 '';
 ```
 
-Output positions use logical pixels, so a 3840×2160 display at 1.5 is 2560 wide. GTK 3 draws at integer scales and Sway resamples for fractional outputs, so fine lines can look slightly softer.
+`mirror` repeats another monitor instead of extending the desktop. Positions use logical pixels, so a 3840×2160 display at 1.5 is 2560 wide. The desktop and GTK 4 apps draw at the exact scale.
 
 ## Wallpaper
 
-The default desktop tiles the bundled perforated mesh at its original size. To try a different image immediately, run these commands in a terminal on the desktop.
+Without a wallpaper, each theme has its own desktop. `adwaita` is plain and `prophecy` tiles a perforated mesh.
 
-```sh
-swaymsg -t get_outputs
-swaymsg 'output * bg ~/Pictures/coast.jpg fill'
-swaymsg 'output eDP-1 bg ~/Pictures/coast.jpg fit'
+For a personal setting, write one line per display in `~/.config/atowm/wallpaper.conf` (under `$XDG_CONFIG_HOME` if set). It applies when you save the file. Nested sessions use it too.
+
+```
+output * bg ~/Pictures/coast.jpg fill
+output eDP-1 bg ~/Pictures/coast.jpg fit
+output DP-2 bg #152234 solid_color
 ```
 
-`fill` covers the display and crops the edges if needed. `fit` keeps the entire image visible. Both preserve its proportions. Sway also supports `stretch`, `center` and `tile`.
-
-For a personal setting, put the `output` lines in `~/.config/atowm/wallpaper.conf` (under `$XDG_CONFIG_HOME` if set). Run `swaymsg reload` to apply the file or discard a temporary change. Both the desktop and nested session read this file as Sway configuration.
+`fill` covers the display and crops the edges if needed. `fit` keeps the entire image visible. Both preserve its proportions. The other modes are `stretch`, `center` and `tile`. Run `hyprctl monitors` for the names of your displays.
 
 For a NixOS default, configure the image and any per-monitor overrides, rebuild and start a new session.
 
@@ -279,9 +300,9 @@ programs.atowm.wallpaper = {
 };
 ```
 
-A Nix path copies the image into the store. Use an absolute string such as `"/home/alice/Pictures/coast.jpg"` to load the file at runtime instead. With no explicit mode, custom images use `fill`. Set `image = null;` for a solid background. The optional `color` also fills uncovered areas and replaces missing files. It defaults to the theme’s canvas color.
+A Nix path copies the image into the store. Use an absolute string such as `"/home/alice/Pictures/coast.jpg"` to load the file at runtime instead. With no explicit mode, images use `fill`. Set `image = null;` for a solid background. The optional `color` also fills uncovered areas and replaces missing files. It defaults to the theme’s own color. `image = "theme";` is the theme’s desktop.
 
-Output names or monitor identifiers from `swaymsg -t get_outputs` inherit any omitted settings. Sway reads the NixOS defaults first, then the personal file, then `programs.atowm.extraSwayConfig`. Remove custom settings and reload the corresponding configuration to restore the mesh.
+Connector names and monitor descriptions both work as output names and inherit any omitted settings. The NixOS defaults come first, then the personal file.
 
 ## Skydive
 
@@ -291,7 +312,7 @@ Enable the optional [Waterfall integration](../skydive/README.md) alongside `pro
 programs.atowm.waterfall.enable = true;
 ```
 
-The session starts one background provider. Press **Super+Shift+,** or run `waterfall-preferences` to choose an account, microphone and display. Sharing is off by default. Starting a session lets Skydive see and control the desktop. On Sway the start command can grant access immediately, without a portal dialog.
+The session starts one background provider. Press **Super+Shift+,** or run `waterfall-preferences` to choose an account, microphone and display. Sharing is off by default. Starting a session lets Skydive see and control the desktop. The start command can grant access immediately, without a portal dialog.
 
 Click **Login** for browser or device-code sign-in, **Idle** or **Listening** to start sharing, and **Skydiving** to stop. The button is disabled while connecting or stopping.
 
@@ -344,25 +365,25 @@ The guide dims each window from border to border, including its title bar. App i
 | Super+Q | Close the focused window |
 | Super+Tab | Return to the previous open, awake workspace |
 | Super+/ | Show keyboard help |
-| Super+Shift+E | Open Power & session |
+| Super+Shift+E | Open Power and Session |
 
-Right-click a title bar to add a terminal tab. Scroll over the strip to switch tabs. Middle-click a tab to close its window. See the [shortcut catalogue](../atowm/keybindings.nix) for the complete list of defaults.
+Right-click a title bar to add a terminal tab. Scroll over the strip to switch tabs. Middle-click a tab to close its window. See the [shortcut catalogue](../atowm/nix/keybindings.nix) for the complete list of defaults.
 
 ## Power and session
 
 On the installed desktop, use the [`session` shortcut](keybindings.md) (default **Super+Shift+E**). Use **↑ ↓** to select an action. When several actions are available, hold **Alt** to see their numbers. Select by number with or without **Alt**, including on the numeric keypad. Release **Alt** and press **Enter** to choose, or click a row. If the selected action disappears, select again before pressing **Enter**.
 
-**Suspend** puts the computer to sleep immediately. **Log out**, **Restart** and **Power off** ask for confirmation. Press **Esc** to go back or close the menu. Logging out ends only this Sway session.
+**Suspend** puts the computer to sleep immediately. **Log Out**, **Restart** and **Power Off** ask for confirmation. Press **Esc** to go back or close the menu. Logging out ends only this session.
 
 Only available actions appear. For actions marked **Authentication required**, polkit prompts for credentials after the menu closes. Cancelling the prompt leaves the session running.
 
-The atowm NixOS module starts a graphical polkit agent with Sway for all desktop applications. If you already run an agent, set `programs.atowm.polkitAgent.enable = false;` to disable the bundled one.
+The atowm NixOS module starts a graphical polkit agent with the session for all desktop applications. If you already run an agent, set `programs.atowm.polkitAgent.enable = false;` to disable the bundled one.
 
 In the [nested desktop](../nested/README.md), **Super+Shift+E** still exits the nested window.
 
 ## Close and reopen
 
-**Super+Shift+Q** asks for confirmation before closing the workspace. As in Power & session, **Cancel** starts focused. Press **Tab** or **→** and then **Enter** to confirm. If this is the last workspace, atowm asks you to create another first. Closing a visible workspace on another monitor keeps focus where it is and leaves a Home workspace on that monitor.
+**Super+Shift+Q** asks for confirmation before closing the workspace. **Cancel** starts focused. Press **Tab** or **→** and then **Enter** to confirm. If this is the last workspace, atowm asks you to create another first. Closing a visible workspace on another monitor keeps focus where it is and leaves a Home workspace on that monitor.
 
 If a window remains open, finish saving and try again. Branches and worktrees stay on disk.
 
@@ -370,7 +391,20 @@ If a window remains open, finish saving and try again. Branches and worktrees st
 
 Only the controller or its [resume hook](controllers.md#resume-a-session) can save an entry with `atowm remember` or `atowmctl remember`. Closing a workspace leaves history unchanged. Other windows and layouts last only for the session.
 
-Projects, tasks and history live in `$XDG_STATE_HOME/atowm/tasks.json`. The default state directory is `~/.local/state`. If atowm cannot read the file, it leaves it untouched and `atowm session` exits with an error that names it. Move the file away to start with an empty list.
+### Saved history and projects
+
+atowm keeps the newest launches and projects. These are the NixOS defaults. Entries over a limit are dropped the next time atowm saves.
+
+```nix
+programs.atowm = {
+  history.limit = 200;
+  projects.limit = 100; # folders and SSH addresses
+};
+```
+
+Press **Delete** in history or the project picker to remove the selected entry. In search, it first edits selected text or text after the cursor. This only forgets the entry. Folders, worktrees and open workspaces stay as they are. Home, a typed address and the hosts in `programs.atowm.sshHosts` cannot be removed.
+
+Projects, tasks and history live in `$XDG_STATE_HOME/atowm/tasks.json`. The default state directory is `~/.local/state`. If atowm cannot read the file, it leaves it untouched and shows an error that names it. Log out with **Super+Shift+E** and move the file away to start with an empty list.
 
 ## Clipboard history
 
@@ -386,18 +420,15 @@ programs.atowm.clipboard = {
 };
 ```
 
-Press **Super+Shift+V**. Search for copied text, or for `image`, `link`, `code` or `pinned`. The selected row expands into a preview. **Enter** restores the original contents and closes the dialog, ready to paste.
+Press **Super+Shift+V**. Search for copied text, or for `image`, `link` or `code`. The selected entry opens in place, as does one that you point at or scroll to. **Enter** or a click on the open entry copies the original contents again and closes the dialog, ready to paste.
 
 | Key | Action |
 | --- | --- |
-| Ctrl+↑ ↓, Ctrl+Page Up / Down, Ctrl+Home / End | Scroll the preview without moving the selection |
-| Tab / Shift+Tab | Cycle through search, Restore, Pin, Delete and Close |
-| Ctrl+P | Pin or unpin the selected entry |
+| Tab / Shift+Tab | Cycle through search, the entry’s buttons and **Clear All** |
 | Delete | Remove the selected entry. In search, it first edits selected text or text after the cursor |
-| Ctrl+Shift+P | Pause or resume recording. The title shows when history is paused |
-| Ctrl+Shift+Delete | Review clearing all clips, including pins. Cancel starts focused. Press Tab or →, then Enter to clear |
+| Ctrl+Shift+P | Pause or resume recording, like the switch in the title bar |
 
-History stays in memory, is shared across workspaces and ends with the session. Copying the same content again moves it to the top and keeps its pin. Pinned entries never expire but count toward both limits, so a new copy is skipped when pins leave no room. Deleting or clearing leaves the current clipboard untouched.
+**Clear All** asks before it empties the history. History stays in memory, is shared across workspaces and ends with the session. Copying the same content again moves it to the top. Removing entries leaves the current clipboard untouched.
 
 Only the regular clipboard is recorded, never the primary selection. Offers that a password manager marks as sensitive are skipped. **Some apps copy secrets without marking them**, so pause history first.
 
@@ -407,11 +438,11 @@ Text entries hold up to 256 KiB of UTF-8 and restore byte for byte. Images must 
 
 Switching workspaces keeps previews and their timers running. A dialog or keyboard guide hides the stack and pauses its timers. When it closes, existing previews resume with their remaining time and new arrivals get their full duration. Messages you read in the inbox, dismiss or acknowledge stay out of the stack.
 
-Hover to pause the preview timers. With reduced motion enabled, previews show the full text immediately and skip the moving countdown. They expire on the same schedule.
+Previews appear in the order they arrive. When more arrive than `visible` allows, the edges of their cards look out below the last one, and move up as earlier ones expire. Scroll or click the edges to browse in either direction. Each timer only runs while its preview is on screen. Hover to pause them. With reduced motion enabled, previews show the full text immediately and skip the moving countdown. They expire on the same schedule.
 
-Scroll to browse the stack. **Super+Esc** hides previews and **Super+I** opens the notification inbox. Search or use **↑ ↓** to select a message.
+**Super+Esc** or a right-click hides all previews and **Super+I** opens the notification inbox. Search or use **↑ ↓** to select a message. As in the clipboard history, it opens in place.
 
-Press **Enter** to run the default action. **Tab** and **Shift+Tab** cycle through search, the message’s actions, its dismiss button and the inbox’s close button. The focused action scrolls into view. Press **Enter** to activate it, or use **Delete** to dismiss the selected message. In the search field, **Delete** edits the query when text is selected or follows the cursor.
+Press **Enter** to run the default action. **Tab** and **Shift+Tab** cycle through search, the message’s actions, its dismiss button and **Clear All**. The focused action scrolls into view. Press **Enter** to activate it, or use **Delete** to dismiss the selected message. An action closes its message, unless the app asked to keep it open (`resident`). In the search field, **Delete** edits the query when text is selected or follows the cursor.
 
 The inbox keeps messages in memory until dismissal, withdrawal, eviction or logout. Transient messages skip history. If another service owns desktop notifications, atowm still shows workspace requests and errors. An error from the active dialog appears immediately while other previews stay paused.
 
@@ -431,13 +462,7 @@ Nix builds the [OKLCH palette](../common/src/atowm_common/colors.py) once for th
 
 Each color family uses the same tone numbers, which are OKLCH lightness percentages. `MATERIALS` maps steel, enamel and glass finishes to families and tones. Other roles describe purpose, so `selection` and `primary` can evolve independently even when they share a swatch.
 
-[GTK CSS](../atowm/src/atowm/theme/style.css) owns typography, material layers and interaction states. Each monitor overrides only `@outputAccent` using the generated connector color. [Cairo primitives](../atowm/src/atowm/theme/paint.py) draw the continuous frame and joins. Treat shared gradient patterns as read-only.
-
-Define custom symbols in [glyphs.py](../atowm/src/atowm/ui/glyphs.py) with a path, stroke and logical size. The shared icon widget caches the shape as an alpha mask at each display scale and takes its foreground from GTK at draw time. Reuse the same glyph across states that only change color. Keep badges and animated effects in the widget’s `render` method. Use the native icon theme for application and system icons. Keep action button labels text-only and put key combinations in the shortcut hints.
-
-Use [ActionMenu](../atowm/src/atowm/ui/widgets.py) for **⋯** menus. Add every command with `add_action` when you create the menu, because its popup is only built when it first opens. Mark destructive commands with `destructive=True`. GTK keeps the trigger highlighted, opens the menu beside it and adjusts the position at screen edges.
-
-Top-bar glyphs use the same 24-pixel grid. Draw the longest side at 16 logical pixels, including the stroke. Leave the inset for badges and glows. The surrounding button provides the 30-pixel click target.
+The `prophecy` theme gets the palette as [CSS variables](../atowm/README.md#themes). `adwaita` uses libadwaita’s own colors.
 
 Choose a role by what the element communicates. Keep gradient stops, opacity and transitions in the component.
 
@@ -452,7 +477,7 @@ Choose a role by what the element communicates. Keep gradient stops, opacity and
 | Status | `info`, `success`, `warning` and `danger` for text. Use their `signal` variants for lamps and progress indicators |
 | Decoration | `primary` and `accent` shades for bevels and highlights, `shadow` for depth, `scrim` for dimming |
 
-A warning label uses `@warning` in GTK, `Theme.colors.warning` in QML, `rgb("warning")` in Cairo and `$warning` in a native template. Add a new role in `_ui` only when its purpose is distinct. Check foreground and background combinations in the [contrast tests](../common/tests/test_colors.py).
+A warning label uses `var(--warning)` in the desktop’s CSS, `Theme.colors.warning` in QML and `$warning` in a native template. Add a new role in `_ui` only when its purpose is distinct. Check foreground and background combinations in the [contrast tests](../common/tests/test_colors.py).
 
 ### GTK 4 and libadwaita
 
@@ -460,7 +485,7 @@ Run `nix build .#gtk4-theme` to generate `result/share/atowm/gtk4.css`. Load it 
 
 ## Kitty and Nushell
 
-Build the terminal themes separately with `nix build .#kitty-theme` or `nix build .#nushell-theme`. The combined `nix build .#theme` puts both configurations and the GTK 4 stylesheet under `result/share/`.
+Build the terminal themes separately with `nix build .#kitty-theme` or `nix build .#nushell-theme`. The combined `nix build .#theme` puts both configurations, the GTK 4 stylesheet and the `prophecy` theme under `result/share/`.
 
 ### Kitty
 

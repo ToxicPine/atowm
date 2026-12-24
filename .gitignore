@@ -10,6 +10,7 @@ dist/
 .DS_Store
 
 /skydive/target/
+/atowm/target/
 /nushell-theme/share/
 /kitty-theme/share/
 
