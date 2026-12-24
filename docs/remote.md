@@ -161,9 +161,13 @@ The bar on each screen shows the visible workspace’s SSH login next to the
 network name. If you leave out the username, atowm asks OpenSSH which user
 it would use for the alias. Hover for the status in words and any explicit port.
 
-The server icon is **green** once SSH authenticates, **orange** while connecting
-or just after a drop, and **red** after 15 seconds without a connection.
-Retries continue while the icon is red.
+The server icon has three states. Retries continue in the last one.
+
+| State | Default theme | `prophecy` |
+| --- | --- | --- |
+| Connecting, or just after a drop | Dimmed | Orange |
+| SSH authenticated | Plain | Green |
+| No connection for 15 seconds | Red | Red |
 
 Visible workspaces for the same destination and port share one SSH connection.
 Checking reachability runs no remote command. OpenSSH sends keepalives after
@@ -171,8 +175,8 @@ three seconds of inactivity and allows two missed replies. The connection
 stays open for 30 seconds after switching away. Remote app discovery and
 pending zmx closes can reuse it.
 
-A green icon means SSH authenticated. An SSH-only host can show green
-while the launcher offers just your local SSH-capable apps.
+An SSH-only host can show as connected while the launcher offers just your
+local SSH-capable apps.
 
 ## Optional Linux support for remote apps
 
