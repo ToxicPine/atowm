@@ -61,8 +61,12 @@ impl Apps {
 
     /// The application that a notification comes from, by its desktop entry or else its name.
     pub fn sender(&self, id: &str, name: &str) -> Option<Rc<App>> {
-        let named = || self.list.with(|list| list.iter().find(|app| app.name == name).cloned());
-        entry(id).map(|info| Rc::new(app(&info))).or_else(named)
+        let find =
+            |which: &dyn Fn(&App) -> bool| self.list.with(|list| list.iter().find(|app| which(app)).cloned());
+        // Launchers leave some applications out, but those have a desktop entry as well.
+        find(&|app| app.id.strip_suffix(".desktop") == Some(id))
+            .or_else(|| entry(id).map(|info| Rc::new(app(&info))))
+            .or_else(|| find(&|app| app.name == name))
     }
 
     /// The icon for the ID that a window gives itself. It usually names a desktop entry.

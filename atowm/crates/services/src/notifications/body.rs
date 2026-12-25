@@ -170,7 +170,7 @@ fn with_links(text: &str) -> String {
         let address = link[..end].trim_end_matches(['.', ',', ';', ':', '!', '?', '\'']);
         let address = if address.contains('(') { address } else { address.trim_end_matches(')') };
         let escaped = glib::markup_escape_text(address);
-        if LINKS.contains(&address) || address.is_empty() {
+        if LINKS.contains(&address) {
             out.push_str(&escaped);
         } else {
             out.push_str(&format!("<a href=\"{escaped}\">{escaped}</a>"));
