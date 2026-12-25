@@ -315,6 +315,7 @@ in {
         default = 7;
         description = "Default preview lifetime in seconds of visible time.";
       };
+      sounds = lib.mkEnableOption "the sounds that apps play with their notifications" // { default = true; };
     };
     keybindings = lib.mkOption {
       type = with lib.types; attrsOf (nullOr (either nonEmptyStr (nonEmptyListOf nonEmptyStr)));

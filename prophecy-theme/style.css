@@ -571,10 +571,7 @@ tooltip > contents, tooltip { background: var(--surfaceRaised); color: var(--tex
 
 .preview-stack { padding: 4px 18px 20px 20px; }
 .notice {
-  min-width: 366px;
   min-height: 86px;
-  padding: 0;
-  border-spacing: 0;
   background-image:
     -gtk-scaled(url("notice-top.png"), url("notice-top@2x.png")),
     -gtk-scaled(url("notice-bottom.png"), url("notice-bottom@2x.png")),
@@ -602,7 +599,8 @@ tooltip > contents, tooltip { background: var(--surfaceRaised); color: var(--tex
 .notice.urgent .gauge > trough > progress {
   background: repeating-linear-gradient(to top, var(--signalWarning), var(--warning) 1px, var(--signalWarning) 3px, var(--shadow) 3px, var(--shadow) 4px);
 }
-.notice .lines { margin: 10px 14px 10px 21px; }
+.notice .face { padding: 13px 14px 10px 21px; }
+.notice .unfolded-actions { margin-left: 10px; }
 .notice .subject { color: var(--textStrong); }
 .notice .message { color: var(--textSecondary); }
 .notice .close { margin: -3px -6px -3px 0; color: var(--accentHighlight); }

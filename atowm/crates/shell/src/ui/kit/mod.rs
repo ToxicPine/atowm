@@ -12,7 +12,7 @@ pub mod workspace;
 
 pub use clock::Clocks;
 pub use surface::{activation_token, arrive, attach, monitor_of, monitor_width, surface};
-pub use text::{Headline, align, empty, filler, label, line, lines, paragraph};
+pub use text::{Headline, align, empty, label, line, lines, paragraph};
 
 use adw::prelude::*;
 
@@ -22,6 +22,10 @@ pub fn set_class(widget: &impl IsA<gtk::Widget>, class: &str, on: bool) {
     } else {
         widget.remove_css_class(class);
     }
+}
+
+pub fn children(widget: &impl IsA<gtk::Widget>) -> Vec<gtk::Widget> {
+    std::iter::successors(widget.first_child(), WidgetExt::next_sibling).collect()
 }
 
 /// Keep something, such as a subscription, for as long as a widget exists.

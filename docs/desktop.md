@@ -204,9 +204,9 @@ Apps that run in the background, such as chat, sync and VPN clients, can show an
 - **Double-click** — Activate the app, which usually opens its window. Some apps offer only a menu.
 - **Middle-click** or **scroll** — Send the app’s secondary action or a scroll step, such as changing the volume.
 
-In the **⌄** menu, highlight an app to open its menu. Selecting an app without a menu activates it.
+Press **Super+Y** to move every icon into the **⌄** menu and open it on the focused monitor. Over a fullscreen window, the top bar appears for as long as the menu is open. The icons return to the bar when you close it. To change the shortcut, set [`tray`](keybindings.md#names).
 
-Press **Super+Y** to list every tray app on the focused monitor, including those with an icon in the bar. Use **↑ ↓** to browse, **→** or **Enter** to open an app’s menu, **←** to go back and **Esc** to close. Pressing the shortcut again also closes the list. It works over fullscreen windows. To change it, set [`tray`](keybindings.md#names).
+The menu lists every app. Use **↑ ↓** to browse, **→** or **Enter** to open an app’s menu beside it and **←** to go back. An app without a menu is activated instead. **Esc**, the shortcut or a click elsewhere closes everything. With the mouse, a line in the menu works like the app’s icon.
 
 After you activate an app or choose an item from its menu, its window comes to the front if the app asks for focus within three seconds. An app that needs attention can switch to a different icon. Text that an app would show beside its icon, such as a network speed, appears in the tooltip. Icons disappear when an app exits or reports that it’s idle.
 
@@ -436,15 +436,25 @@ Text entries hold up to 256 KiB of UTF-8 and restore byte for byte. Images must 
 
 ## Notifications
 
-Switching workspaces keeps previews and their timers running. A dialog or keyboard guide hides the stack and pauses its timers. When it closes, existing previews resume with their remaining time and new arrivals get their full duration. Messages you read in the inbox, dismiss or acknowledge stay out of the stack.
+A new notification appears as a preview on the focused monitor and stays in the inbox afterwards. Point at a preview to read the whole message and see its actions. Urgent ones are open from the start and stay until you dismiss them, unless the app sets a time.
 
-Previews appear in the order they arrive. When more arrive than `visible` allows, the edges of their cards look out below the last one, and move up as earlier ones expire. Scroll or click the edges to browse in either direction. Each timer only runs while its preview is on screen. Hover to pause them. With reduced motion enabled, previews show the full text immediately and skip the moving countdown. They expire on the same schedule.
+Previews appear in the order they arrive, with urgent ones ahead of those that wait. When more arrive than `visible` allows, the edges of their cards look out below the last one, and move up as earlier ones expire. Scroll or click the edges to browse in either direction. Each timer only runs while its preview is on screen, and stops while the pointer is on the previews. **Super+Esc** or a right-click hides all previews.
 
-**Super+Esc** or a right-click hides all previews and **Super+I** opens the notification inbox. Search or use **↑ ↓** to select a message. As in the clipboard history, it opens in place.
+Click a notification to open what it’s about. If the app doesn’t say what that is, you go to its window, or it starts if it has none, and its other notifications close. A web address in the text opens in your browser. An action closes its notification, unless the app asked to keep it open to update it. GTK apps can still answer after they quit. Notifications from other apps then lose their actions, but you can read them and open the app.
 
-Press **Enter** to run the default action. **Tab** and **Shift+Tab** cycle through search, the message’s actions, its dismiss button and **Clear All**. The focused action scrolls into view. Press **Enter** to activate it, or use **Delete** to dismiss the selected message. An action closes its message, unless the app asked to keep it open (`resident`). In the search field, **Delete** edits the query when text is selected or follows the cursor.
+Some notifications have no preview, or a later one:
 
-The inbox keeps messages in memory until dismissal, withdrawal, eviction or logout. Transient messages skip history. If another service owns desktop notifications, atowm still shows workspace requests and errors. An error from the active dialog appears immediately while other previews stay paused.
+- With Do Not Disturb on, only urgent notifications and errors from the desktop itself appear. It’s the switch in the inbox.
+- Low-priority notifications go straight to the inbox.
+- While a window fills the focused monitor, all but urgent ones wait. The last three appear when it no longer does.
+- A dialog, the menu of tray icons or a keyboard guide hides the previews and pauses their timers. An error from the dialog itself still appears.
+- An app that keeps updating one notification shows no preview for it while you use that app.
+
+Apps can play a sound with a preview. The names they use come from the freedesktop.org sound theme.
+
+**Super+I** opens the inbox. Search or use **↑ ↓** to select a message. As in the clipboard history, it opens in place. Press **Enter** to open what it’s about. **Tab** and **Shift+Tab** cycle through search, the message’s actions, its dismiss button and **Clear All**. The focused action scrolls into view. Press **Enter** to activate it, or use **Delete** to dismiss the selected message. In the search field, **Delete** edits the query when text is selected or follows the cursor.
+
+The inbox keeps messages in memory until dismissal, withdrawal, eviction or logout. Transient messages skip it. If another service owns desktop notifications, atowm still shows workspace requests and errors.
 
 These are the NixOS defaults. An app can override the preview timeout.
 
@@ -453,6 +463,7 @@ programs.atowm.notifications = {
   visible = 2;
   limit = 100;
   timeout = 7; # seconds of visible time
+  sounds = true;
 };
 ```
 

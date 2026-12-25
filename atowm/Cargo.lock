@@ -67,6 +67,7 @@ dependencies = [
  "blake2",
  "futures-channel",
  "futures-util",
+ "gdk-pixbuf",
  "gio",
  "glib",
  "glib-unix",

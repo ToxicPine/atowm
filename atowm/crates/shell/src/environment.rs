@@ -25,6 +25,8 @@ pub struct Environment {
     pub state: PathBuf,
     /// The user's own files for atowm.
     pub config: PathBuf,
+    /// Folders of shared data. The user's own comes first.
+    pub data: Vec<PathBuf>,
     /// Folders of themes. The first one that has a theme wins.
     pub themes: Vec<PathBuf>,
     /// Where Codex keeps its account, unless the settings name another folder.
@@ -60,14 +62,16 @@ impl Environment {
         // A user's themes come before installed ones, and those of a developer before both.
         let mut themes: Vec<PathBuf> =
             env::var_os(THEMES).map(|paths| env::split_paths(&paths).collect()).unwrap_or_default();
-        let data = std::iter::once(glib::user_data_dir()).chain(glib::system_data_dirs());
-        themes.extend(data.map(|path| path.join("atowm/themes")));
+        let data: Vec<PathBuf> =
+            std::iter::once(glib::user_data_dir()).chain(glib::system_data_dirs()).collect();
+        themes.extend(data.iter().map(|path| path.join("atowm/themes")));
         let codex = path("CODEX_HOME").unwrap_or_else(|| home.join(".codex"));
         atowm_core::set_home(home);
         Ok(Self {
             runtime,
             state: state.join("atowm"),
             config: config.join("atowm"),
+            data,
             themes,
             codex,
             arriving: env::var_os(ARRIVAL).is_some_and(|value| value == "1"),

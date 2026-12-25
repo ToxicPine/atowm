@@ -12,6 +12,7 @@ atowm-core.workspace = true
 blake2.workspace = true
 futures-channel.workspace = true
 futures-util.workspace = true
+gdk-pixbuf.workspace = true
 gio.workspace = true
 glib.workspace = true
 glib-unix.workspace = true

@@ -1,35 +1,26 @@
-//! The desktop's notification server and the session's notification history.
+//! The desktop's notification servers and the session's notification history.
+//!
+//! Most applications use the [interface](freedesktop) that every desktop has. Those based on GIO
+//! prefer [another one](gtk) if there is one, because it still reaches them after they quit.
 
-use crate::{State, bus};
+mod body;
+mod freedesktop;
+mod gtk;
+mod picture;
+
+pub use self::{
+    body::Body,
+    picture::{Picture, Pixels, Thumbnail},
+};
+
+use crate::{State, sounds::Sound};
 use anyhow::Result;
-use glib::variant::{ToVariant, Variant};
+use glib::variant::Variant;
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
     rc::Rc,
 };
-
-const NAME: &str = "org.freedesktop.Notifications";
-const PATH: &str = "/org/freedesktop/Notifications";
-const INTERFACE: &str = r#"
-<node><interface name="org.freedesktop.Notifications">
-  <method name="GetCapabilities"><arg type="as" direction="out"/></method>
-  <method name="GetServerInformation">
-    <arg type="s" direction="out"/><arg type="s" direction="out"/>
-    <arg type="s" direction="out"/><arg type="s" direction="out"/>
-  </method>
-  <method name="Notify">
-    <arg type="s" name="app_name" direction="in"/><arg type="u" name="replaces_id" direction="in"/>
-    <arg type="s" name="app_icon" direction="in"/><arg type="s" name="summary" direction="in"/>
-    <arg type="s" name="body" direction="in"/><arg type="as" name="actions" direction="in"/>
-    <arg type="a{sv}" name="hints" direction="in"/><arg type="i" name="expire_timeout" direction="in"/>
-    <arg type="u" direction="out"/>
-  </method>
-  <method name="CloseNotification"><arg type="u" direction="in"/></method>
-  <signal name="NotificationClosed"><arg type="u"/><arg type="u"/></signal>
-  <signal name="ActionInvoked"><arg type="u"/><arg type="s"/></signal>
-  <signal name="ActivationToken"><arg type="u"/><arg type="s"/></signal>
-</interface></node>"#;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Urgency {
@@ -58,6 +49,11 @@ pub enum Lifetime {
 pub enum Origin {
     /// A D-Bus client, by its unique name.
     Client(String),
+    /// An application by its ID, and what it calls the notification.
+    App {
+        id: String,
+        key: String,
+    },
     /// The shell's own message about a workspace.
     Workspace(String),
     Shell,
@@ -67,15 +63,20 @@ pub enum Origin {
 pub struct Notice {
     pub id: u32,
     pub origin: Origin,
+    /// What the sender calls itself.
     pub app: String,
     /// The name of its desktop entry, if the sender gave one.
     pub desktop: String,
-    /// The name of an icon, or the path of a picture.
+    /// The name of an icon.
     pub icon: String,
+    pub picture: Option<Rc<Picture>>,
+    pub sound: Option<Sound>,
     pub summary: String,
-    pub body: String,
+    pub body: Body,
     pub urgency: Urgency,
-    /// Pairs of a key and its label. The key `default` activates the whole notification.
+    /// What to tell the sender when the user chooses the notification itself.
+    pub default: Option<String>,
+    /// Pairs of a key and its label.
     pub actions: Vec<(String, String)>,
     pub lifetime: Lifetime,
     /// Show a preview, but keep it out of the history.
@@ -88,16 +89,19 @@ pub struct Notice {
 }
 
 impl Notice {
-    pub fn new(origin: Origin, summary: impl Into<String>, body: impl Into<String>) -> Self {
+    pub fn new(origin: Origin, summary: impl Into<String>, body: impl Into<Body>) -> Self {
         Self {
             id: 0,
             origin,
             app: String::new(),
             desktop: String::new(),
             icon: String::new(),
+            picture: None,
+            sound: None,
             summary: summary.into(),
             body: body.into(),
             urgency: Urgency::Normal,
+            default: None,
             actions: Vec::new(),
             lifetime: Lifetime::Default,
             transient: false,
@@ -107,19 +111,22 @@ impl Notice {
         }
     }
 
-    /// Whether choosing it leads somewhere.
-    pub fn opens(&self) -> bool {
-        self.default_action().is_some() || matches!(self.origin, Origin::Workspace(_))
-    }
-
-    pub fn default_action(&self) -> Option<&str> {
-        self.actions.iter().map(|(key, _)| key.as_str()).find(|key| *key == "default")
+    /// Whether the same application sent both.
+    fn has_sender_of(&self, other: &Self) -> bool {
+        let sent = |origin: &Origin| matches!(origin, Origin::Client(_) | Origin::App { .. });
+        let name = |notice: &Self| {
+            let name = if notice.desktop.is_empty() { &notice.app } else { &notice.desktop };
+            Some(name.clone()).filter(|name| !name.is_empty() && sent(&notice.origin))
+        };
+        name(self).is_some_and(|own| name(other) == Some(own))
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
     Posted(u32),
+    /// The sender is gone, and with it what the user could do.
+    Orphaned(u32),
     Removed(u32),
 }
 
@@ -127,6 +134,8 @@ type Observer = Rc<dyn Fn(Change)>;
 
 struct Inner {
     connection: RefCell<Option<gio::DBusConnection>>,
+    /// The clients that wait for an answer.
+    senders: RefCell<HashMap<String, gio::WatcherId>>,
     next: Cell<u32>,
     limit: usize,
     observers: RefCell<Vec<Observer>>,
@@ -151,6 +160,7 @@ impl Notifications {
             quiet: State::default(),
             inner: Rc::new(Inner {
                 connection: RefCell::default(),
+                senders: RefCell::default(),
                 next: Cell::new(1),
                 limit,
                 observers: RefCell::default(),
@@ -165,20 +175,34 @@ impl Notifications {
 
     /// Become the session's notification server. `failed` runs if another one owns the name.
     pub fn serve(&self, failed: impl Fn() + 'static) {
-        let node = gio::DBusNodeInfo::for_xml(INTERFACE).expect("the interface is valid");
-        let interface = node.lookup_interface(NAME).expect("the interface is declared");
+        self.own(freedesktop::NAME, freedesktop::PATH, freedesktop::INTERFACE, Self::freedesktop, failed);
+        // Without this one, applications fall back to the other.
+        self.own(gtk::NAME, gtk::PATH, gtk::INTERFACE, Self::gtk, || {
+            tracing::warn!("another program owns {}", gtk::NAME);
+        });
+    }
+
+    fn own(
+        &self,
+        name: &'static str,
+        path: &'static str,
+        interface: &str,
+        call: fn(&Self, &str, &str, &Variant) -> Result<Option<Variant>>,
+        failed: impl Fn() + 'static,
+    ) {
+        let node = gio::DBusNodeInfo::for_xml(interface).expect("the interface is valid");
+        let interface = node.lookup_interface(name).expect("the interface is declared");
         let this = self.clone();
         gio::bus_own_name(
             gio::BusType::Session,
-            NAME,
+            name,
             gio::BusNameOwnerFlags::DO_NOT_QUEUE,
             move |connection, _| {
                 let server = this.clone();
                 let registration = connection
-                    .register_object(PATH, &interface)
+                    .register_object(path, &interface)
                     .method_call(move |_, sender, _, _, method, arguments, invocation| {
-                        let sender = sender.unwrap_or_default();
-                        let reply = server.call(sender, method, &arguments);
+                        let reply = call(&server, sender.unwrap_or_default(), method, &arguments);
                         invocation.return_result(reply.map_err(|error| {
                             glib::Error::new(gio::DBusError::InvalidArgs, &error.to_string())
                         }));
@@ -186,7 +210,7 @@ impl Notifications {
                     .build();
                 match registration {
                     Ok(_) => *this.inner.connection.borrow_mut() = Some(connection),
-                    Err(error) => tracing::error!(%error, "cannot serve notifications"),
+                    Err(error) => tracing::error!(%error, "cannot serve {name}"),
                 }
             },
             |_, _| {},
@@ -194,31 +218,18 @@ impl Notifications {
         );
     }
 
-    fn call(&self, sender: &str, method: &str, arguments: &Variant) -> Result<Option<Variant>> {
-        Ok(match method {
-            "GetCapabilities" => Some((vec!["actions", "body", "persistence"],).to_variant()),
-            "GetServerInformation" => Some(("atowm", "atowm", env!("CARGO_PKG_VERSION"), "1.2").to_variant()),
-            "Notify" => {
-                let notice = parse(sender, arguments)?;
-                Some((self.post(notice),).to_variant())
-            }
-            "CloseNotification" => {
-                let (id,) = arguments.get::<(u32,)>().unwrap_or_default();
-                self.remove(id, Reason::Withdrawn);
-                None
-            }
-            _ => anyhow::bail!("Unknown method {method}"),
-        })
-    }
-
     /// Add a notification, or replace the one with the same ID and origin.
     pub fn post(&self, mut notice: Notice) -> u32 {
-        let replaced = self.find(notice.id).is_some_and(|old| old.origin == notice.origin);
-        if !replaced {
+        let old = self.history.with(|history| {
+            let named = matches!(notice.origin, Origin::App { .. });
+            let mut same = history.iter().filter(|old| old.origin == notice.origin);
+            same.find(|old| named || old.id == notice.id).map(|old| old.id)
+        });
+        notice.id = old.unwrap_or_else(|| {
             let id = self.inner.next.get();
             self.inner.next.set(id.checked_add(1).unwrap_or(1));
-            notice.id = id;
-        }
+            id
+        });
         notice.time = glib::DateTime::now_utc().map_or(0, |now| now.to_unix());
         let id = notice.id;
         let mut dropped = Vec::new();
@@ -266,11 +277,40 @@ impl Notifications {
     /// Remove messages that no longer apply to a workspace.
     pub fn withdraw(&self, workspace: &str) {
         let origin = Origin::Workspace(workspace.to_owned());
-        let ids: Vec<u32> = self.history.with(|history| {
-            history.iter().filter(|notice| notice.origin == origin).map(|notice| notice.id).collect()
-        });
+        self.remove_all(Reason::Withdrawn, |notice| notice.origin == origin);
+    }
+
+    /// The user went to the application that sent this, where they see what it had to say.
+    pub fn visited(&self, sent: &Notice) {
+        self.remove_all(Reason::Dismissed, |notice| !notice.resident && notice.has_sender_of(sent));
+    }
+
+    fn remove_all(&self, reason: Reason, which: impl Fn(&Notice) -> bool) {
+        let ids: Vec<u32> = self
+            .history
+            .with(|history| history.iter().filter(|notice| which(notice)).map(|notice| notice.id).collect());
         for id in ids {
-            self.remove(id, Reason::Withdrawn);
+            self.remove(id, reason);
+        }
+    }
+
+    /// Nobody waits for an answer to these any more, but they still have something to say.
+    fn orphan(&self, client: &str) {
+        let mut orphans = Vec::new();
+        self.history.update(|history| {
+            for notice in history.iter_mut() {
+                let waits = notice.default.is_some() || !notice.actions.is_empty();
+                if waits && matches!(&notice.origin, Origin::Client(name) if name == client) {
+                    let notice = Rc::make_mut(notice);
+                    notice.default = None;
+                    notice.actions.clear();
+                    notice.resident = false;
+                    orphans.push(notice.id);
+                }
+            }
+        });
+        for id in orphans {
+            self.tell(Change::Orphaned(id));
         }
     }
 
@@ -287,13 +327,21 @@ impl Notifications {
     }
 
     /// Send the chosen action to the application, and close the notification unless it is resident.
-    pub fn activate(&self, id: u32, action: &str, token: Option<&str>) {
+    /// `unreachable` runs if the application quit and cannot start for this.
+    pub fn activate(
+        &self,
+        id: u32,
+        action: Option<&str>,
+        token: Option<&str>,
+        unreachable: impl FnOnce() + 'static,
+    ) {
         let Some(notice) = self.find(id) else { return };
-        if let Origin::Client(client) = &notice.origin {
-            if let Some(token) = token {
-                self.signal(client, "ActivationToken", &(id, token).to_variant());
+        if let Some(action) = action {
+            match &notice.origin {
+                Origin::Client(client) => self.answer(client, id, action, token),
+                Origin::App { id, key } => self.run(id, key, action, token, unreachable),
+                Origin::Workspace(_) | Origin::Shell => {}
             }
-            self.signal(client, "ActionInvoked", &(id, action).to_variant());
         }
         if !notice.resident {
             self.remove(id, Reason::Dismissed);
@@ -302,7 +350,7 @@ impl Notifications {
 
     fn closed(&self, notice: &Notice, reason: Reason) {
         if let Origin::Client(client) = &notice.origin {
-            self.signal(client, "NotificationClosed", &(notice.id, reason as u32).to_variant());
+            self.say_closed(client, notice.id, reason);
         }
         self.tell(Change::Removed(notice.id));
     }
@@ -314,79 +362,67 @@ impl Notifications {
             observer(change.clone());
         }
     }
-
-    fn signal(&self, client: &str, name: &str, arguments: &Variant) {
-        if let Some(connection) = &*self.inner.connection.borrow()
-            && let Err(error) = connection.emit_signal(Some(client), PATH, NAME, name, Some(arguments))
-        {
-            tracing::warn!(error = bus::explain(&error), "cannot answer a notification's sender");
-        }
-    }
-}
-
-type Notify = (String, u32, String, String, String, Vec<String>, HashMap<String, Variant>, i32);
-
-fn parse(sender: &str, arguments: &Variant) -> Result<Notice> {
-    let (app, replaces, icon, summary, body, actions, hints, timeout) =
-        arguments.get::<Notify>().ok_or_else(|| anyhow::anyhow!("Invalid notification"))?;
-    let text = |name: &str| hints.get(name).and_then(|value| value.get::<String>());
-    let flag = |name: &str| hints.get(name).and_then(|value| value.get::<bool>()).unwrap_or(false);
-    let urgency = match hints.get("urgency").and_then(|value| value.get::<u8>()) {
-        Some(0) => Urgency::Low,
-        Some(2) => Urgency::Critical,
-        _ => Urgency::Normal,
-    };
-    Ok(Notice {
-        id: replaces,
-        app: clip(&app, 80),
-        desktop: text("desktop-entry").unwrap_or_default(),
-        icon,
-        urgency,
-        actions: actions.chunks_exact(2).take(8).map(|pair| (pair[0].clone(), clip(&pair[1], 80))).collect(),
-        lifetime: match timeout {
-            // Senders often mark an ordinary message as permanent. Only trust urgent ones.
-            0 if urgency == Urgency::Critical => Lifetime::UntilDismissed,
-            1.. => Lifetime::Milliseconds(timeout.unsigned_abs()),
-            _ => Lifetime::Default,
-        },
-        transient: flag("transient"),
-        resident: flag("resident"),
-        ..Notice::new(Origin::Client(sender.to_owned()), clip(&summary, 240), clip(&body, 4000))
-    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn message(replaces: u32, summary: &str) -> Variant {
-        let hints = HashMap::from([("urgency".to_owned(), 2u8.to_variant())]);
-        ("app", replaces, "", summary, "body", vec!["default", "Open", "odd"], hints, 0i32).to_variant()
+    fn from(client: &str) -> Notice {
+        Notice::new(Origin::Client(client.into()), "", "")
     }
 
     #[test]
     fn only_the_sender_can_replace_its_notification() {
-        let feed = Notifications::new(3);
-        let first = feed.post(parse(":1.1", &message(0, "one")).unwrap());
-        assert_eq!(feed.post(parse(":1.1", &message(first, "two")).unwrap()), first);
-        let other = feed.post(parse(":1.2", &message(first, "three")).unwrap());
-        assert_ne!(other, first);
-        let titles: Vec<_> = feed.history.get().iter().map(|n| n.summary.clone()).collect();
-        assert_eq!(titles, ["three", "two"]);
-        let notice = feed.find(first).unwrap();
-        assert_eq!((notice.actions.len(), notice.lifetime), (1, Lifetime::UntilDismissed));
+        let feed = Notifications::new(9);
+        let first = feed.post(from(":1.1"));
+        assert_eq!(feed.post(Notice { id: first, ..from(":1.1") }), first);
+        assert_ne!(feed.post(Notice { id: first, ..from(":1.2") }), first);
+        // These have names instead of numbers.
+        let named = |key: &str| {
+            let origin = Origin::App { id: "org.example.App".into(), key: key.into() };
+            feed.post(Notice::new(origin, "", ""))
+        };
+        assert_eq!(named("sync"), named("sync"));
+        assert_ne!(named("sync"), named("mail"));
+        assert_eq!(feed.history.with(Vec::len), 4);
     }
 
     #[test]
     fn an_action_closes_all_but_resident_notifications() {
         let feed = Notifications::new(3);
-        let client = || Notice::new(Origin::Client(":1.1".into()), "", "");
-        let usual = feed.post(client());
-        let resident = feed.post(Notice { resident: true, ..client() });
+        let usual = feed.post(from(":1.1"));
+        let resident = feed.post(Notice { resident: true, ..from(":1.1") });
         for id in [usual, resident] {
-            feed.activate(id, "next", None);
+            feed.activate(id, Some("next"), None, || {});
         }
         assert!(feed.find(usual).is_none() && feed.find(resident).is_some());
+    }
+
+    #[test]
+    fn a_message_outlives_its_sender_without_its_actions() {
+        let feed = Notifications::new(3);
+        let actions = vec![("reply".to_owned(), "Reply".to_owned())];
+        let gone = feed.post(Notice { actions: actions.clone(), resident: true, ..from(":1.1") });
+        let other = feed.post(Notice { actions, ..from(":1.2") });
+        feed.orphan(":1.1");
+        let [gone, other] = [gone, other].map(|id| feed.find(id).unwrap());
+        assert_eq!((gone.actions.len(), gone.resident, other.actions.len()), (0, false, 1));
+    }
+
+    #[test]
+    fn a_visit_clears_what_the_same_application_sent() {
+        let feed = Notifications::new(9);
+        let sent = |app: &str, desktop: &str, resident| {
+            let notice = Notice { app: app.into(), desktop: desktop.into(), resident, ..from(":1.1") };
+            feed.post(notice)
+        };
+        let mail = sent("Mail", "org.example.Mail", false);
+        sent("Post", "org.example.Mail", false);
+        let kept = [sent("Mail", "org.example.Mail", true), sent("Mail", "", false), sent("", "", false)];
+        feed.visited(&feed.find(mail).unwrap());
+        let left: Vec<_> = feed.history.with(|history| history.iter().rev().map(|n| n.id).collect());
+        assert_eq!(left, kept);
     }
 
     #[test]

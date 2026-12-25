@@ -2,33 +2,41 @@
 //!
 //! A few have a card. The rest wait, and the ends of their cards show how many there are. Time only
 //! passes for the notifications on screen, and stands still under the pointer or behind a dialog.
+//! A card unfolds under the pointer. An urgent one is always open.
 //!
 //! ```text
-//! .preview-stack   the canvas, which places its children itself
-//!   .stack-edge    .above and .below, with up to three .sheet
-//!   .notice        a card
+//! .preview-stack        the canvas, which places its children itself
+//!   .stack-edge         .above and .below, with up to three .sheet
+//!   .notice             a card. It has no padding of its own
+//!     .gauge            the time that is left
+//!     .face             what always shows
+//!     .unfolded-actions
 //! ```
 
 mod edge;
+mod fold;
 mod queue;
 
-use self::{edge::Edge, queue::Queue};
+use self::{edge::Edge, fold::Fold, queue::Queue};
 use crate::{
     app::Msg,
     shell::Shell,
     ui::{
         dialogs::inbox,
-        kit::{Headline, filler, paragraph, set_class, surface},
+        kit::{Headline, lines, paragraph, set_class, surface, unfolding},
     },
 };
 use adw::prelude::*;
 use atowm_i18n::tr;
-use atowm_services::notifications::{Change, Lifetime, Notice, Notifications, Origin, Urgency};
+use atowm_services::{
+    Subscription,
+    notifications::{Change, Lifetime, Notice, Notifications, Origin, Urgency},
+};
 use atowm_theme::Icon;
 use gtk::{cairo, gdk, glib};
 use gtk4_layer_shell::{Edge as Side, Layer, LayerShell};
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     collections::HashMap,
     rc::Rc,
     time::{Duration, Instant},
@@ -40,6 +48,10 @@ const SLIDE: f64 = 20.0;
 const GAP: i32 = 8;
 /// The most lines of an error.
 const ERROR: i32 = 6;
+/// The most notifications to show after a window that filled the monitor. The inbox has the others.
+const HELD: usize = 3;
+/// How far the pointer moves before it means a card, and not whatever was there before it.
+const NUDGE: f64 = 4.0;
 
 /// A notification that has not run out, whether or not it has a card.
 struct Item {
@@ -47,22 +59,65 @@ struct Item {
     time: Option<(Duration, Cell<Duration>)>,
     /// Stays above the dialog, which it can be about.
     above: Cell<bool>,
+    /// Even a window that fills the monitor does not hold it back.
+    pressing: bool,
+}
+
+/// Where a card is, or on its way to.
+#[derive(Clone, Copy, Default)]
+struct Place {
+    y: f64,
+    opacity: f64,
+    height: f64,
+}
+
+impl Place {
+    fn between(from: Self, to: Self, progress: f64) -> Self {
+        let mix = |from: f64, to: f64| from + (to - from) * progress;
+        Self {
+            y: mix(from.y, to.y),
+            opacity: mix(from.opacity, to.opacity),
+            height: mix(from.height, to.height),
+        }
+    }
 }
 
 struct Card {
     id: u32,
     root: gtk::Box,
+    fold: Fold,
     gauge: gtk::ProgressBar,
     close: gtk::Button,
-    height: i32,
-    /// Its place and opacity now, and at both ends of a transition.
-    now: Cell<(f64, f64)>,
-    ends: Cell<((f64, f64), (f64, f64))>,
+    /// One line of its text, and all of it with the actions.
+    parts: [Vec<gtk::Widget>; 2],
+    /// Its height without and with all of it.
+    heights: [i32; 2],
+    urgent: bool,
+    open: Cell<bool>,
+    /// Now, and at both ends of a transition.
+    now: Cell<Place>,
+    ends: Cell<(Place, Place)>,
 }
 
 impl Card {
+    fn height(&self) -> i32 {
+        self.heights[usize::from(self.open.get())]
+    }
+
+    fn unfolds(&self) -> bool {
+        self.heights[1] > self.heights[0]
+    }
+
+    /// Which parts show.
+    fn show(&self, open: bool) {
+        for (parts, visible) in self.parts.iter().zip([!open, open]) {
+            parts.iter().for_each(|part| part.set_visible(visible));
+        }
+    }
+
     fn aim(&self, y: f64, opacity: f64) {
-        self.ends.set((self.now.get(), (y, opacity)));
+        let place = Place { y, opacity, height: self.height().into() };
+        self.ends.set((self.now.get(), place));
     }
 }
 
@@ -84,8 +139,13 @@ struct Inner {
     started: Cell<Option<Instant>>,
     timer: RefCell<Option<glib::SourceId>>,
     hovered: Cell<bool>,
+    /// Where the pointer came in.
+    entrance: Cell<(f64, f64)>,
     /// A dialog covers the previews that came before it.
     covered: Cell<bool>,
+    /// A window fills the monitor.
+    held: Cell<bool>,
+    _view: OnceCell<Subscription>,
 }
 
 #[derive(Clone)]
@@ -117,7 +177,10 @@ impl Previews {
             started: Cell::default(),
             timer: RefCell::default(),
             hovered: Cell::default(),
+            entrance: Cell::default(),
             covered: Cell::default(),
+            held: Cell::default(),
+            _view: OnceCell::new(),
         }));
         this.listen();
         this
@@ -130,10 +193,24 @@ impl Previews {
                 let previews = Self(inner);
                 match change {
                     Change::Posted(id) => previews.post(id),
+                    Change::Orphaned(id) => {
+                        previews.replace(id);
+                        previews.arrange(1.0, MOVE);
+                    }
                     Change::Removed(id) => previews.drop_item(id),
                 }
             }
         });
+        let weak = Rc::downgrade(&self.0);
+        let view = self.0.shell.view.subscribe(move |_| {
+            if let Some(inner) = weak.upgrade() {
+                let held = inner.shell.fullscreen(inner.shell.focused_monitor().as_ref());
+                if inner.held.replace(held) != held {
+                    Self(inner).arrange(1.0, MOVE);
+                }
+            }
+        });
+        let _ = self.0._view.set(view);
         for (edge, step) in self.0.edges.iter().zip([-1, 1]) {
             let this = self.clone();
             edge.root.connect_clicked(move |_| this.scroll(step));
@@ -149,13 +226,21 @@ impl Previews {
         self.0.canvas.add_controller(wheel);
         // Reading one stops the time.
         let pointer = gtk::EventControllerMotion::new();
-        let (enter, leave) = (self.clone(), self.clone());
-        pointer.connect_enter(move |_, _, _| {
+        let (enter, over, leave) = (self.clone(), self.clone(), self.clone());
+        pointer.connect_enter(move |_, x, y| {
             enter.pause();
             enter.0.hovered.set(true);
+            enter.0.entrance.set((x, y));
+        });
+        pointer.connect_motion(move |_, x, y| {
+            let (from_x, from_y) = over.0.entrance.get();
+            if (x - from_x).hypot(y - from_y) >= NUDGE {
+                over.unfold(y);
+            }
         });
         pointer.connect_leave(move |_| {
             leave.0.hovered.set(false);
+            leave.fold();
             leave.run();
         });
         self.0.canvas.add_controller(pointer);
@@ -173,11 +258,25 @@ impl Previews {
         let Some(notice) = self.feed().find(id) else { return };
         // Do Not Disturb still lets urgent messages through, and what this session could not do.
         let own = notice.origin == Origin::Shell;
-        if self.feed().quiet.get() && notice.urgency != Urgency::Critical && !own {
-            return self.feed().expire(id);
+        let pressing = own || notice.urgency == Urgency::Critical;
+        let shell = &self.0.shell;
+        // Someone looking at the application already sees what a resident notification has to say.
+        let watched = || {
+            let app = shell.focused_app.get();
+            inbox::sender(shell, &notice).is_some_and(|sender| sender.has_window(&app))
+        };
+        let quiet = notice.urgency == Urgency::Low
+            || self.feed().quiet.get() && !pressing
+            || notice.resident && !self.0.items.borrow().contains_key(&id) && watched();
+        if quiet {
+            return self.expire(id);
         }
         self.pause();
-        let default = Duration::from_secs(self.0.shell.settings.notifications.timeout.into());
+        let held = self.0.held.get() && !pressing;
+        if let Some(sound) = notice.sound.as_ref().filter(|_| shell.settings.notifications.sounds && !held) {
+            shell.sounds.play(sound);
+        }
+        let default = Duration::from_secs(shell.settings.notifications.timeout.into());
         let time = match notice.lifetime {
             Lifetime::Default => Some(default),
             Lifetime::Milliseconds(time) => Some(Duration::from_millis(time.max(1000).into())),
@@ -186,24 +285,70 @@ impl Previews {
         let item = Item {
             time: time.map(|time| (time, Cell::new(time))),
             above: Cell::new(self.0.covered.get() && own),
+            pressing,
         };
         self.0.items.borrow_mut().insert(id, Rc::new(item));
         {
             let mut queue = self.0.queue.borrow_mut();
-            queue.push(id);
             if own {
+                queue.push(id);
                 queue.show(id);
+            } else if pressing {
+                queue.push_ahead(id, self.0.cards.borrow().len());
+            } else {
+                queue.push(id);
             }
         }
-        // A new version takes the place of the old one.
-        let old = self.0.cards.borrow().iter().position(|card| card.id == id);
-        if let Some(index) = old {
-            let card = self.card(&notice);
-            let old = std::mem::replace(&mut self.0.cards.borrow_mut()[index], Rc::clone(&card));
-            card.now.set(old.now.get());
-            self.0.canvas.remove(&old.root);
-        }
+        self.replace(id);
         self.arrange(1.0, MOVE);
+        if held {
+            let waiting = self.filtered(|item| !item.pressing);
+            waiting.iter().rev().skip(HELD).for_each(|id| self.expire(*id));
+        }
+    }
+
+    /// A new version takes the place of the old one.
+    fn replace(&self, id: u32) {
+        let index = self.0.cards.borrow().iter().position(|card| card.id == id);
+        let (Some(index), Some(notice)) = (index, self.feed().find(id)) else { return };
+        let card = self.card(&notice);
+        let old = std::mem::replace(&mut self.0.cards.borrow_mut()[index], Rc::clone(&card));
+        card.now.set(old.now.get());
+        if old.open.get() && card.unfolds() {
+            card.open.set(true);
+            card.show(true);
+        }
+        self.0.canvas.remove(&old.root);
+    }
+
+    /// Open the card below the pointer. Those above stay open, so that nothing moves up from under it.
+    fn unfold(&self, y: f64) {
+        let card = {
+            let cards = self.0.cards.borrow();
+            let below = |card: &&Rc<Card>| {
+                let Place { y: top, height, .. } = card.now.get();
+                (top..top + height).contains(&y)
+            };
+            let Some(card) = cards.iter().find(below) else { return };
+            let used: i32 = cards.iter().map(|card| card.height() + GAP).sum();
+            let more = card.heights[1] - card.heights[0];
+            if card.open.get() || !card.unfolds() || used + more > self.space() {
+                return;
+            }
+            Rc::clone(card)
+        };
+        card.open.set(true);
+        card.show(true);
+        self.arrange(1.0, MOVE);
+    }
+
+    fn fold(&self) {
+        let cards = self.0.cards.borrow().clone();
+        let open: Vec<_> = cards.iter().filter(|card| card.open.get() && !card.urgent).collect();
+        if !open.is_empty() {
+            open.iter().for_each(|card| card.open.set(false));
+            self.arrange(1.0, MOVE);
+        }
     }
 
     fn scroll(&self, step: isize) {
@@ -215,14 +360,23 @@ impl Previews {
         }
     }
 
+    /// What waits here and fits a description, in order.
+    fn filtered(&self, which: impl Fn(&Item) -> bool) -> Vec<u32> {
+        let (queue, items) = (self.0.queue.borrow(), self.0.items.borrow());
+        queue.ids().iter().filter(|id| items.get(id).is_some_and(|item| which(item))).copied().collect()
+    }
+
     /// What has a card now. A dialog leaves only what it caused.
     fn wanted(&self) -> Vec<u32> {
-        let queue = self.0.queue.borrow();
+        let limit = self.0.shell.settings.notifications.visible;
         if self.0.covered.get() {
-            let items = self.0.items.borrow();
-            queue.ids().iter().filter(|id| items.get(id).is_some_and(|it| it.above.get())).copied().collect()
+            self.filtered(|item| item.above.get())
+        } else if self.0.held.get() {
+            let mut pressing = self.filtered(|item| item.pressing);
+            pressing.truncate(limit);
+            pressing
         } else {
-            queue.next(self.0.shell.settings.notifications.visible).to_vec()
+            self.0.queue.borrow().next(limit).to_vec()
         }
     }
 
@@ -251,16 +405,16 @@ impl Previews {
                     None => continue,
                 },
             };
-            if !cards.is_empty() && used + card.height > space {
+            if !cards.is_empty() && used + card.height() > space {
                 old.push(card);
                 full = true;
                 break;
             }
-            used += card.height + GAP;
+            used += card.height() + GAP;
             cards.push(card);
         }
         let (mut above, mut below) = (0, 0);
-        if !inner.covered.get() {
+        if !inner.covered.get() && !inner.held.get() {
             let mut queue = inner.queue.borrow_mut();
             queue.fit(cards.len(), full);
             (above, below) = (queue.above(), queue.below());
@@ -270,22 +424,23 @@ impl Previews {
         inner.edges[0].aim(above);
         inner.canvas.move_(&inner.edges[0].root, 0.0, inner.edges[0].top(y.into()));
         for card in &cards {
-            if card.now.get().1 == 0.0 {
-                card.now.set((f64::from(y) + SLIDE * direction, 0.0));
+            if card.now.get().opacity == 0.0 {
+                let y = f64::from(y) + SLIDE * direction;
+                card.now.set(Place { y, opacity: 0.0, height: card.height().into() });
             }
             card.aim(y.into(), 1.0);
-            y += card.height + GAP;
+            y += card.height() + GAP;
         }
         let bottom = (y - GAP).max(0);
         inner.edges[1].aim(below);
         inner.canvas.move_(&inner.edges[1].root, 0.0, inner.edges[1].top(bottom.into()));
         for card in old {
-            if card.now.get().1 == 0.0 {
+            if card.now.get().opacity == 0.0 {
                 inner.canvas.remove(&card.root);
                 continue;
             }
             card.root.set_sensitive(false);
-            card.aim(card.now.get().0 - SLIDE * direction, 0.0);
+            card.aim(card.now.get().y - SLIDE * direction, 0.0);
             inner.leaving.borrow_mut().push(card);
         }
         for card in &cards {
@@ -303,6 +458,10 @@ impl Previews {
             return self.settle();
         }
         inner.window.set_visible(true);
+        // The pointer can already be where a card grows.
+        if let Some(surface) = inner.window.surface() {
+            surface.set_input_region(None);
+        }
         self.draw(0.0);
         let this = self.clone();
         let target = adw::CallbackAnimationTarget::new(move |progress| this.draw(progress));
@@ -325,12 +484,12 @@ impl Previews {
     fn draw(&self, progress: f64) {
         let inner = &self.0;
         for card in inner.cards.borrow().iter().chain(&*inner.leaving.borrow()) {
-            let ((from, fade), (to, opacity)) = card.ends.get();
-            let y = from + (to - from) * progress;
-            let opacity = fade + (opacity - fade) * progress;
-            card.now.set((y, opacity));
-            inner.canvas.move_(&card.root, 0.0, y.round());
-            card.root.set_opacity(opacity);
+            let (from, to) = card.ends.get();
+            let place = Place::between(from, to, progress);
+            card.now.set(place);
+            card.fold.set_height(Some(place.height.round() as i32));
+            inner.canvas.move_(&card.root, 0.0, place.y.round());
+            card.root.set_opacity(place.opacity);
         }
         for edge in &inner.edges {
             edge.draw(inner.width.get(), progress);
@@ -343,6 +502,8 @@ impl Previews {
         for card in inner.leaving.take() {
             inner.canvas.remove(&card.root);
         }
+        // Text that is on its way out of sight stays until it is.
+        inner.cards.borrow().iter().for_each(|card| card.show(card.open.get()));
         inner.canvas.set_size_request(inner.width.get(), inner.height.get());
         let empty = inner.cards.borrow().is_empty();
         inner.window.set_visible(!empty);
@@ -372,42 +533,69 @@ impl Previews {
             }
         }
         surface.set_input_region(Some(&region));
+        // The compositor hears of it with the next frame.
+        inner.canvas.queue_draw();
     }
 
     fn card(&self, notice: &Notice) -> Rc<Card> {
         let shell = &self.0.shell;
         let counts = shell.theme.layout.countdown_steps > 0 && notice.lifetime != Lifetime::UntilDismissed;
-        let body = gtk::Box::builder().css_classes(["notice"]).build();
-        set_class(&body, "urgent", notice.urgency == Urgency::Critical);
+        let urgent = notice.urgency == Urgency::Critical;
+        let root = gtk::Box::builder().css_classes(["notice"]).build();
+        set_class(&root, "urgent", urgent);
+        let content = gtk::Box::default();
+        root.append(&content);
         let gauge = gtk::ProgressBar::builder()
             .orientation(gtk::Orientation::Vertical)
             .inverted(true)
             .css_classes(["gauge"])
             .visible(counts)
             .build();
-        body.append(&gauge);
+        content.append(&gauge);
+        let column = gtk::Box::builder().orientation(gtk::Orientation::Vertical).hexpand(true).build();
+        content.append(&column);
         let icon = inbox::icon(shell, notice);
-        let Headline { root: lines, first, .. } = Headline::new(
+        let Headline { root: rows, first, title } = Headline::new(
             icon.as_deref(),
-            &inbox::source(notice),
+            &inbox::source(shell, notice),
             &inbox::time(notice),
             &one_line(&notice.summary),
         );
-        if !notice.body.is_empty() {
-            let text = one_line(&notice.body);
-            // The inbox has the whole message. An error can be about an open dialog, which the inbox
-            // would close, so it is whole here.
-            let message = if notice.origin == Origin::Shell {
-                let message = paragraph(&text, &["message"]);
-                message.set_ellipsize(gtk::pango::EllipsizeMode::End);
-                message.set_lines(ERROR);
-                message
-            } else {
-                filler(&text, &["message"])
-            };
-            lines.append(&message);
+        // Nothing moves as the card opens.
+        rows.set_valign(gtk::Align::Start);
+        rows.add_css_class("face");
+        column.append(&rows);
+        let mut texts = rows.clone();
+        if let Some(picture) = inbox::picture(shell, notice) {
+            rows.remove(&title);
+            texts = lines();
+            texts.set_valign(gtk::Align::Start);
+            texts.append(&title);
+            let row = gtk::Box::builder().css_classes(["illustrated"]).build();
+            row.append(&picture);
+            row.append(&texts);
+            rows.append(&row);
         }
-        body.append(&lines);
+
+        let mut parts = [Vec::new(), Vec::new()];
+        if notice.origin == Origin::Shell && !notice.body.is_empty() {
+            // It can be about an open dialog, which the inbox would close, so it is whole here.
+            texts.append(&clipped(&one_line(&notice.body.text()), ERROR));
+        } else if !notice.body.is_empty() {
+            let brief = clipped("", 1);
+            brief.set_markup(&notice.body.line());
+            texts.append(&brief);
+            let whole = unfolding::marked_up(shell, &notice.body.markup());
+            texts.append(&whole);
+            parts[0].push(brief.upcast());
+            parts[1].push(whole);
+        }
+        let actions = inbox::actions(shell, notice);
+        if !actions.is_empty() {
+            let strip = unfolding::actions(None, &actions);
+            column.append(&strip);
+            parts[1].push(strip.upcast());
+        }
         // On the first line, so it is level with the source and the time.
         let close = gtk::Button::builder()
             .icon_name(shell.theme.icon(Icon::Close))
@@ -421,24 +609,44 @@ impl Previews {
         let hide = self.clone();
         let id = notice.id;
         close.connect_clicked(move |_| hide.expire(id));
-        let opens = notice.opens();
+        let opens = inbox::opens(shell, notice);
         let click = gtk::GestureClick::new();
         let this = self.clone();
         click.connect_released(move |_, _, _, _| {
             if opens {
-                this.0.shell.send(Msg::Notice(id, "default".into()));
+                this.0.shell.send(Msg::Notice(id, None));
             } else {
                 this.expire(id);
             }
         });
-        lines.add_controller(click);
-        self.0.canvas.put(&body, 0.0, 0.0);
-        body.set_opacity(0.0);
-        let width = body.measure(gtk::Orientation::Horizontal, -1).1.max(self.0.width.get());
+        rows.add_controller(click);
+
+        self.0.canvas.put(&root, 0.0, 0.0);
+        root.set_opacity(0.0);
+        let fold = Fold::of(&root);
+        let mut card = Card {
+            id,
+            root,
+            fold,
+            gauge,
+            close,
+            parts,
+            heights: [0; 2],
+            urgent,
+            open: Cell::default(),
+            now: Cell::default(),
+            ends: Cell::default(),
+        };
+        card.show(false);
+        let width = card.root.measure(gtk::Orientation::Horizontal, -1).1.max(self.0.width.get());
         self.0.width.set(width);
-        body.set_size_request(width, -1);
-        let height = body.measure(gtk::Orientation::Vertical, width).0;
-        let card = Card { id, root: body, gauge, close, height, now: Cell::default(), ends: Cell::default() };
+        card.root.set_size_request(width, -1);
+        card.heights = [false, true].map(|open| {
+            card.show(open);
+            card.root.measure(gtk::Orientation::Vertical, width).0
+        });
+        card.open.set(urgent && card.unfolds());
+        card.show(card.open.get());
         Rc::new(card)
     }
 
@@ -537,6 +745,14 @@ impl Previews {
         // One frame. A fade would keep the compositor busy while a dialog opens.
         self.arrange(1.0, 0);
     }
+}
+
+/// Text that ends with dots if it has more lines.
+fn clipped(text: &str, lines: i32) -> gtk::Label {
+    let message = paragraph(text, &["message"]);
+    message.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    message.set_lines(lines);
+    message
 }
 
 fn one_line(text: &str) -> String {

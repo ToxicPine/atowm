@@ -6,6 +6,7 @@
 use crate::shell::Shell;
 use atowm_core::target::RemoteSession;
 use atowm_services::{
+    notifications::{Picture, Pixels, Thumbnail},
     remote,
     remote::{Connection, Menu},
 };
@@ -39,6 +40,28 @@ pub fn follow(image: &gtk::Image, server: &Connection, key: &str, size: i32) {
         }
     });
     super::keep(image, picture);
+}
+
+/// The picture of a notification, as soon as it is there.
+pub fn thumbnail(picture: &Picture, size: i32) -> gtk::Image {
+    let image = gtk::Image::builder()
+        .pixel_size(size)
+        .valign(gtk::Align::Start)
+        .overflow(gtk::Overflow::Hidden)
+        .css_classes(["thumbnail"])
+        .build();
+    let target = image.downgrade();
+    let shown = picture.thumbnail.subscribe(move |thumbnail| {
+        let Some(image) = target.upgrade() else { return };
+        image.set_visible(*thumbnail != Thumbnail::Failed);
+        if let Thumbnail::Ready(Pixels { width, height, stride, alpha, data }) = thumbnail {
+            let format = if *alpha { gdk::MemoryFormat::R8g8b8a8 } else { gdk::MemoryFormat::R8g8b8 };
+            let texture = gdk::MemoryTexture::new(*width, *height, format, data, *stride as usize);
+            image.set_paintable(Some(&texture));
+        }
+    });
+    super::keep(&image, shown);
+    image
 }
 
 /// The picture of a window's application.

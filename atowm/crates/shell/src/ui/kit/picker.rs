@@ -155,6 +155,8 @@ pub struct Picker {
     /// Keep the selected entry in view until it has opened.
     follow: Cell<bool>,
     settled: Cell<Option<Instant>>,
+    /// The button of the open entry that waits for the focus.
+    button: Cell<Option<usize>>,
     /// The Delete key, for as long as it is down.
     held: Cell<Option<u32>>,
 }
@@ -329,6 +331,7 @@ impl Picker {
             wheel: Cell::default(),
             follow: Cell::default(),
             settled: Cell::default(),
+            button: Cell::default(),
             held: Cell::default(),
         });
         picker.connect(shell);
@@ -487,10 +490,16 @@ impl Picker {
             if this.follow.get() && index < this.model.n_items() {
                 view.scroll_to(index, gtk::ListScrollFlags::empty(), None);
             }
+            if let Some(button) = this.button.get()
+                && this.opened().is_some_and(|row| row.focus_button(button))
+            {
+                this.button.set(None);
+            }
             if this.settled.get().is_some_and(|end| Instant::now() < end) {
                 return glib::ControlFlow::Continue;
             }
             this.settled.set(None);
+            this.button.set(None);
             this.hint();
             glib::ControlFlow::Break
         });
@@ -524,7 +533,9 @@ impl Picker {
     /// The entry that is open.
     fn opened(&self) -> Option<Rc<Row>> {
         let rows = self.entries.as_ref()?.rows.borrow();
-        rows.iter().find_map(|(item, row)| item.is_selected().then(|| Rc::clone(row)))
+        // A row that is about to go can still say that it is selected.
+        let selected = self.selection.selected_item()?;
+        rows.iter().find_map(|(item, row)| (item.item()? == selected).then(|| Rc::clone(row)))
     }
 
     pub fn query(&self) -> String {
@@ -551,6 +562,7 @@ impl Picker {
             .map(glib::BoxedAnyObject::new)
             .collect();
         let had_focus = self.view.focus_child().is_some() || self.empty.has_focus();
+        let button = self.opened().and_then(|row| row.focused());
         self.keep_still(true);
         self.model.splice(start as u32, changed, &new);
         self.pages.set_visible_child_name(if count == 0 { "empty" } else { "list" });
@@ -559,7 +571,9 @@ impl Picker {
         if position != gtk::INVALID_LIST_POSITION && count > 0 && moved {
             self.select(position.min(count - 1));
         }
-        if had_focus && self.view.focus_child().is_none() {
+        // The new version of an entry has the same buttons, but only once it is on screen.
+        self.button.set(button.filter(|_| same.is_some()));
+        if button.is_some() || had_focus && self.view.focus_child().is_none() {
             self.focus();
         }
         self.keep_still(false);
@@ -597,6 +611,9 @@ impl Picker {
     fn grow(&self) {
         let width = if self.view.width() > 0 { self.view.width() } else { -1 };
         let (_, height, _, _) = self.view.measure(gtk::Orientation::Vertical, width);
+        // `GtkListView` measures its rows as if no text wrapped, then shows them at full height.
+        let shown = self.scroll.vadjustment();
+        let height = if shown.upper() > shown.page_size() { shown.upper() as i32 } else { height };
         if self.page.root.is_mapped() && height > self.scroll.min_content_height() {
             self.scroll.set_min_content_height(height.min(GROWN));
         }

@@ -1,16 +1,10 @@
-//! Icons of running applications, in the bar and in a list for the keyboard.
+//! Icons of running applications, in the bar and in the menu for those that do not fit.
 
 use super::bar::Room;
 use crate::{
     app::Msg,
-    shell::Shell,
-    ui::kit::{
-        activation_token,
-        frame::Width,
-        keep,
-        picker::{self, Choice, Options, Picker},
-        pictures, set_class,
-    },
+    shell::{Shell, TrayMenu},
+    ui::kit::{activation_token, children, keep, label, pictures, set_class},
 };
 use adw::prelude::*;
 use atowm_i18n::tr;
@@ -206,18 +200,27 @@ fn pointed(button: &gtk::Button) -> bool {
     inside().unwrap_or(false)
 }
 
-/// Open the application's menu below its button. `secondary` is a right click.
+/// Open the application's menu below its icon, or beside its line. `secondary` is a right click.
 fn open(shell: &Shell, item: &Rc<Item>, button: &gtk::Button, secondary: bool) {
+    // The menu of all icons, if the button is in it.
+    let outer = button.ancestor(gtk::Popover::static_type()).and_downcast::<gtk::Popover>();
     let Some(menu) = item.menu() else {
         let act = if secondary { Item::context_menu } else { Item::activate };
-        return act(item, position(button), activation_token());
+        act(item, position(button), activation_token());
+        return outer.iter().for_each(PopoverExt::popdown);
     };
     if let Some(loading) = button.last_child().and_downcast::<gtk::PopoverMenu>() {
         // A second click that was faster than the menu.
         return loading.emit_by_name::<()>("closed", &[]);
     }
-    let popover = gtk::PopoverMenu::from_model(gio::MenuModel::NONE);
+    let popover = gtk::PopoverMenu::from_model_full(&gio::Menu::new(), gtk::PopoverMenuFlags::NESTED);
     popover.set_parent(button);
+    if outer.is_some() {
+        popover.set_position(gtk::PositionType::Left);
+        popover.set_valign(gtk::Align::Start);
+        popover.set_has_arrow(false);
+    }
+    lead_back(&popover);
     let actions = gio::SimpleActionGroup::new();
     popover.insert_action_group("tray", Some(&actions));
     button.set_state_flags(gtk::StateFlags::CHECKED, false);
@@ -250,6 +253,7 @@ fn open(shell: &Shell, item: &Rc<Item>, button: &gtk::Button, secondary: bool) {
             let shape = shape(rows);
             if last.borrow().as_ref() != Some(&shape) {
                 popover.set_menu_model(Some(&model(rows)));
+                lead_submenus_back(&popover);
                 *last.borrow_mut() = Some(shape);
             }
             if !opened.replace(true) {
@@ -274,6 +278,9 @@ fn open(shell: &Shell, item: &Rc<Item>, button: &gtk::Button, secondary: bool) {
         if doubled && !secondary && !only_menu && pointed(&button) {
             item.activate(position(&button), activation_token());
         }
+        if let Some(outer) = outer.as_ref().filter(|_| useless.get()) {
+            outer.popdown();
+        }
         let popover = popover.clone();
         // GTK closes the menu before it runs the chosen action.
         glib::idle_add_local_once(move || {
@@ -283,15 +290,46 @@ fn open(shell: &Shell, item: &Rc<Item>, button: &gtk::Button, secondary: bool) {
     });
 }
 
-fn button(shell: &Shell, item: &Rc<Item>) -> gtk::Button {
-    let button = gtk::Button::builder()
-        .child(&icon(shell, item, SIZE))
-        .css_classes(["flat", "bar-item", "tray-item"])
-        .focusable(false)
-        .build();
+/// Let a key lead from a menu back to the one it opened from. GTK's own closes them all.
+fn lead_back(menu: &gtk::PopoverMenu) {
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    keys.connect_key_pressed(move |keys, key, _, _| {
+        let step = || {
+            let menu = keys.widget()?;
+            let origin = menu.parent()?;
+            let outer = origin.ancestor(gtk::Popover::static_type())?;
+            // Unlike `popdown`, this leaves the others open.
+            menu.set_visible(false);
+            origin.grab_focus();
+            // Now GTK's own key only makes the outer menu forget this one.
+            outer.child_focus(gtk::DirectionType::Left);
+            Some(())
+        };
+        if key == gdk::Key::Left && step().is_some() {
+            glib::Propagation::Stop
+        } else {
+            glib::Propagation::Proceed
+        }
+    });
+    menu.add_controller(keys);
+}
+
+/// The same for every submenu. Each of them has the keyboard to itself while it is open.
+fn lead_submenus_back(widget: &impl IsA<gtk::Widget>) {
+    for child in children(widget) {
+        if let Some(menu) = child.downcast_ref() {
+            lead_back(menu);
+        }
+        lead_submenus_back(&child);
+    }
+}
+
+/// Let a button stand for an application.
+fn follow(shell: &Shell, item: &Rc<Item>, button: &gtk::Button) {
     let target = button.downgrade();
     keep(
-        &button,
+        button,
         item.look.subscribe(move |look| {
             if let (Some(button), Some(look)) = (target.upgrade(), look) {
                 button.set_tooltip_text(Some(&look.tooltip));
@@ -313,6 +351,15 @@ fn button(shell: &Shell, item: &Rc<Item>) -> gtk::Button {
         }
     });
     button.add_controller(click);
+}
+
+fn button(shell: &Shell, item: &Rc<Item>) -> gtk::Button {
+    let button = gtk::Button::builder()
+        .child(&icon(shell, item, SIZE))
+        .css_classes(["flat", "bar-item", "tray-item"])
+        .focusable(false)
+        .build();
+    follow(shell, item, &button);
     let wheel = gtk::EventControllerScroll::new(
         gtk::EventControllerScrollFlags::VERTICAL | gtk::EventControllerScrollFlags::DISCRETE,
     );
@@ -327,203 +374,180 @@ fn button(shell: &Shell, item: &Rc<Item>) -> gtk::Button {
     button
 }
 
-type Buttons = Vec<(Rc<Item>, gtk::Button)>;
+/// A line in the menu, which looks like one in any other.
+fn line(shell: &Shell, item: &Rc<Item>) -> gtk::Button {
+    let content = gtk::Box::builder().css_classes(["tray-line"]).build();
+    let title = label("", &[]);
+    title.set_hexpand(true);
+    title.set_max_width_chars(32);
+    let more = shell.icon(Icon::Next);
+    content.append(&icon(shell, item, SIZE));
+    content.append(&title);
+    content.append(&more);
+    let line =
+        gtk::Button::builder().css_name("modelbutton").css_classes(["tray-item"]).child(&content).build();
+    follow(shell, item, &line);
+    let shown = Rc::downgrade(item);
+    let look = item.look.subscribe(move |look| {
+        if let (Some(item), Some(look)) = (shown.upgrade(), look) {
+            title.set_text(&look.title);
+            more.set_opacity(if item.has_menu() { 1.0 } else { 0.0 });
+        }
+    });
+    keep(&line, look);
+    let keys = gtk::EventControllerKey::new();
+    let opened = Rc::clone(item);
+    keys.connect_key_pressed(move |keys, key, _, _| {
+        let line = keys.widget().and_downcast::<gtk::Button>();
+        let Some(line) = line.filter(|it| key == gdk::Key::Right && it.has_focus() && opened.has_menu())
+        else {
+            return glib::Propagation::Proceed;
+        };
+        line.emit_clicked();
+        glib::Propagation::Stop
+    });
+    line.add_controller(keys);
+    line
+}
 
-/// The icons, first registered at the right. Those that do not fit are in the list of all.
-pub fn area(shell: &Shell, more: gtk::Button, room: &State<Room>) -> (gtk::Box, [Subscription; 2]) {
-    let root = super::bar::section(&[more.upcast_ref()]);
-    let limit = shell.settings.top_bar.tray.max_icons;
-    let shown: Rc<RefCell<Buttons>> = Rc::default();
-    let (shell2, area, last, buttons, space) =
-        (shell.clone(), root.clone(), more.clone(), Rc::clone(&shown), room.clone());
-    let watch = shell.tray.items.subscribe(move |items| {
-        let items = items.ready().cloned().unwrap_or_default();
-        let mut shown = shown.borrow_mut();
-        shown.retain(|(item, button)| {
+/// An application's icon in the bar and its line in the menu.
+struct Entry {
+    item: Rc<Item>,
+    button: gtk::Button,
+    line: gtk::Button,
+}
+
+/// The icons in one bar, first registered at the right, and the button for those that do not fit.
+/// Its menu has them all.
+pub struct Area {
+    shell: Shell,
+    pub root: gtk::Box,
+    more: gtk::Button,
+    menu: gtk::Popover,
+    lines: gtk::Box,
+    entries: RefCell<Vec<Entry>>,
+    room: Cell<usize>,
+    open: RefCell<Option<TrayMenu>>,
+    watches: RefCell<Vec<Subscription>>,
+}
+
+impl Area {
+    pub fn new(shell: &Shell, more: gtk::Button, room: &State<Room>) -> Rc<Self> {
+        let lines = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let menu = gtk::Popover::builder()
+            .css_classes(["menu", "tray-menu"])
+            .cascade_popdown(true)
+            .child(&lines)
+            .build();
+        menu.set_parent(&more);
+        let orphan = menu.downgrade();
+        more.connect_destroy(move |_| orphan.upgrade().iter().for_each(WidgetExt::unparent));
+        let this = Rc::new(Self {
+            shell: shell.clone(),
+            root: super::bar::section(&[more.upcast_ref()]),
+            more,
+            menu,
+            lines,
+            entries: RefCell::default(),
+            room: Cell::new(room.get().icons),
+            open: RefCell::default(),
+            watches: RefCell::default(),
+        });
+        let area = Rc::downgrade(&this);
+        this.menu.connect_closed(move |_| {
+            // Unless the bar closed it.
+            if let Some(area) = area.upgrade().filter(|area| area.open.borrow().is_some()) {
+                area.shell.tray_menu.set(None);
+            }
+        });
+        let area = Rc::downgrade(&this);
+        let items = shell.tray.items.subscribe(move |items| {
+            if let Some(area) = area.upgrade() {
+                area.fill(items.ready().map(Vec::as_slice).unwrap_or_default());
+            }
+        });
+        let area = Rc::downgrade(&this);
+        let fit = room.subscribe(move |room| {
+            if let Some(area) = area.upgrade() {
+                area.room.set(room.icons);
+                area.arrange();
+            }
+        });
+        this.watches.replace(vec![items, fit]);
+        this
+    }
+
+    fn fill(&self, items: &[Rc<Item>]) {
+        self.entries.borrow_mut().retain(|Entry { item, button, line }| {
             let keep = items.contains(item);
             if !keep {
-                area.remove(button);
+                self.root.remove(button);
+                self.lines.remove(line);
             }
             keep
         });
         for item in items {
-            if !shown.iter().any(|(other, _)| *other == item) {
-                let button = button(&shell2, &item);
-                area.insert_child_after(&button, Some(&last));
-                shown.push((item, button));
+            let known = self.entries.borrow().iter().any(|entry| entry.item == *item);
+            if !known {
+                let (button, line) = (button(&self.shell, item), line(&self.shell, item));
+                self.root.insert_child_after(&button, Some(&self.more));
+                self.lines.append(&line);
+                self.entries.borrow_mut().push(Entry { item: Rc::clone(item), button, line });
             }
         }
-        arrange(&shown, &last, limit, space.get().icons);
-    });
-    let fit = room.subscribe(move |room| arrange(&buttons.borrow(), &more, limit, room.icons));
-    (root, [watch, fit])
-}
-
-fn arrange(buttons: &[(Rc<Item>, gtk::Button)], more: &gtk::Button, limit: Option<usize>, room: usize) {
-    let all = buttons.len();
-    let limit = limit.unwrap_or(all);
-    let count = if all <= limit.min(room) { all } else { limit.min(room - 1) };
-    for (index, (_, button)) in buttons.iter().enumerate() {
-        button.set_visible(index < count);
-    }
-    more.set_visible(count < all);
-}
-
-// The list.
-
-/// Where the user is: at the applications, or in the menu of one.
-struct Place {
-    menu: Rc<Menu>,
-    /// The submenus on the way, from the outside in.
-    path: Vec<i32>,
-}
-
-impl Place {
-    fn rows(&self) -> Reading<Vec<Row>> {
-        self.menu.rows.get().map(|mut rows| {
-            for id in &self.path {
-                let next = rows.into_iter().find(|row| row.id == *id).and_then(|row| row.submenu);
-                rows = next.unwrap_or_default();
-            }
-            rows
-        })
-    }
-}
-
-#[derive(Default)]
-struct List {
-    place: RefCell<Option<Place>>,
-    watch: RefCell<Option<Subscription>>,
-    picker: RefCell<std::rc::Weak<Picker>>,
-}
-
-impl List {
-    fn show(&self) {
-        if let Some(picker) = self.picker.borrow().upgrade() {
-            picker.refresh();
-            picker.select(0);
+        if items.is_empty() {
+            self.menu.popdown();
         }
+        self.arrange();
     }
 
-    /// Leave a submenu, a menu, or nothing.
-    fn back(&self) -> bool {
-        let mut place = self.place.borrow_mut();
-        let Some(current) = place.as_mut() else { return false };
-        if current.path.pop().is_none() {
-            *place = None;
-            self.watch.take();
-        }
-        drop(place);
-        self.show();
-        true
-    }
-
-    fn choices(self: &Rc<Self>, shell: &Shell) -> Vec<Choice> {
-        let place = self.place.borrow();
-        let picker = self.picker.borrow().upgrade();
-        let tell = |text: String| {
-            if let Some(picker) = &picker {
-                picker.when_empty(text);
-            }
+    fn arrange(&self) {
+        let (entries, open) = (self.entries.borrow(), self.open.borrow());
+        let all = entries.len();
+        let limit = self.shell.settings.top_bar.tray.max_icons.unwrap_or(all);
+        let count = match self.room.get() {
+            _ if open.as_ref().is_some_and(|menu| menu.folded) => 0,
+            room if all <= limit.min(room) => all,
+            room => limit.min(room - 1),
         };
-        let Some(place) = place.as_ref() else {
-            let items = match shell.tray.items.get() {
-                Reading::Ready(items) => items,
-                Reading::Unavailable => {
-                    tell(tr!("Another program shows the icons of applications"));
-                    return Vec::new();
-                }
-                Reading::Failed(reason) => {
-                    tell(reason);
-                    return Vec::new();
-                }
-                Reading::Unknown => Vec::new(),
-            };
-            tell(tr!("No running application has an icon"));
-            return items.into_iter().map(|item| self.item(shell, item)).collect();
-        };
-        match place.rows() {
-            Reading::Ready(rows) => {
-                tell(tr!("This menu is empty"));
-                rows.into_iter().filter(|row| row.enabled).map(|row| self.row(shell, row)).collect()
-            }
-            Reading::Failed(reason) => {
-                tell(reason);
-                Vec::new()
-            }
-            Reading::Unknown | Reading::Unavailable => {
-                tell(tr!("Checking…"));
-                Vec::new()
-            }
+        for (index, entry) in entries.iter().enumerate() {
+            entry.button.set_visible(index < count);
         }
+        self.more.set_visible(count < all || open.is_some());
     }
 
-    fn item(self: &Rc<Self>, shell: &Shell, item: Rc<Item>) -> Choice {
-        let (drawn, shown) = (shell.clone(), Rc::clone(&item));
-        let (this, sender) = (Rc::clone(self), shell.clone());
-        Choice::line(
-            item.key(),
-            item.title(),
-            move || {
-                let look = shown.look.get();
-                let (title, tip) = look.map(|look| (look.title, look.tooltip)).unwrap_or_default();
-                let detail = tip.lines().find(|line| *line != title).unwrap_or_default().to_owned();
-                let end = shown.has_menu().then(|| drawn.icon(Icon::Next));
-                picker::row(&icon(&drawn, &shown, 24), &title, &detail, end)
-            },
-            move |_| {
-                let Some(menu) = item.menu() else {
-                    item.activate((0, 0), activation_token());
-                    return sender.dismiss();
-                };
-                let list = Rc::downgrade(&this);
-                let watch = menu.rows.subscribe(move |_| {
-                    if let Some(picker) = list.upgrade().and_then(|list| list.picker.borrow().upgrade()) {
-                        picker.refresh();
-                    }
-                });
-                *this.place.borrow_mut() = Some(Place { menu, path: Vec::new() });
-                *this.watch.borrow_mut() = Some(watch);
-                this.show();
-            },
-        )
-    }
-
-    fn row(self: &Rc<Self>, shell: &Shell, row: Row) -> Choice {
-        let (drawn, title, toggle) = (shell.clone(), row.label.clone(), row.toggle);
-        let nested = row.submenu.is_some();
-        let (this, sender) = (Rc::clone(self), shell.clone());
-        Choice::line(
-            row.id.to_string(),
-            row.label,
-            move || {
-                let end = match toggle {
-                    Some(Toggle::Check(true) | Toggle::Radio(true)) => Some(Icon::Complete),
-                    _ => nested.then_some(Icon::Next),
-                };
-                picker::row(&gtk::Box::default(), &title, "", end.map(|icon| drawn.icon(icon)))
-            },
-            move |_| {
-                let mut place = this.place.borrow_mut();
-                let Some(place) = place.as_mut() else { return };
-                if nested {
-                    place.menu.open_submenu(row.id);
-                    place.path.push(row.id);
-                    let this = Rc::clone(&this);
-                    glib::idle_add_local_once(move || this.show());
-                } else {
-                    place.menu.choose(row.id, activation_token());
-                    sender.dismiss();
-                }
-            },
-        )
+    /// Open or close the menu.
+    pub fn show(&self, menu: Option<TrayMenu>) {
+        let open = menu.is_some();
+        if self.open.replace(menu).is_some() == open {
+            return;
+        }
+        self.arrange();
+        if !open {
+            self.more.unset_state_flags(gtk::StateFlags::CHECKED);
+            return self.menu.popdown();
+        }
+        self.more.set_state_flags(gtk::StateFlags::CHECKED, false);
+        // The button may only get its place with the next frame, and the menu goes below it.
+        let (placed, menu) = (Cell::new(false), self.menu.downgrade());
+        self.more.add_tick_callback(move |more, _| {
+            if !placed.replace(true) {
+                return glib::ControlFlow::Continue;
+            }
+            // It can close before that.
+            if let Some(menu) =
+                menu.upgrade().filter(|_| more.state_flags().contains(gtk::StateFlags::CHECKED))
+            {
+                menu.popup();
+            }
+            glib::ControlFlow::Break
+        });
     }
 }
 
-/// Every application, shown or hidden, and its menu. Returns nothing after telling the user why
-/// there is nothing to show.
-pub fn dialog(shell: &Shell) -> Option<adw::Dialog> {
-    let reason = match shell.tray.items.get() {
+/// Why there is no menu to open.
+pub fn nothing(shell: &Shell) -> Option<String> {
+    match shell.tray.items.get() {
         _ if !shell.settings.top_bar.tray.enable => {
             Some(tr!("Turn them on with programs.atowm.topBar.tray.enable."))
         }
@@ -531,38 +555,5 @@ pub fn dialog(shell: &Shell) -> Option<adw::Dialog> {
         Reading::Unknown => Some(tr!("The service has not answered yet. Try again in a moment.")),
         Reading::Unavailable => Some(tr!("Another program shows them.")),
         Reading::Failed(reason) => Some(reason),
-    };
-    if let Some(reason) = reason {
-        shell.send(Msg::Problem(tr!("No tray icons"), reason));
-        return None;
     }
-    let list: Rc<List> = Rc::default();
-    let (source, owner, inside) = (shell.clone(), Rc::clone(&list), Rc::clone(&list));
-    let picker = Picker::new(
-        shell,
-        Options {
-            title: tr!("Tray Icons"),
-            keys: Box::new(move |_, _| {
-                let back = inside.place.borrow().is_some().then(|| ("←", tr!("Back")));
-                back.into_iter().collect()
-            }),
-            list: Box::new(move |_| owner.choices(&source)),
-            ..Options::default()
-        },
-    );
-    *list.picker.borrow_mut() = Rc::downgrade(&picker);
-    let keys = gtk::EventControllerKey::new();
-    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-    let owner = Rc::clone(&list);
-    keys.connect_key_pressed(move |_, key, _, _| {
-        let back = matches!(key, gdk::Key::Left | gdk::Key::BackSpace);
-        if back && owner.back() { glib::Propagation::Stop } else { glib::Propagation::Proceed }
-    });
-    picker.page.root.add_controller(keys);
-    let dialog = picker.dialog(shell, Width::Compact, vec![shell.tray.items.subscribe(picker.refresher())]);
-    dialog.connect_closed(move |_| {
-        list.place.take();
-        list.watch.take();
-    });
-    Some(dialog)
 }

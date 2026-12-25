@@ -18,6 +18,13 @@ impl Queue {
         }
     }
 
+    /// Put an urgent one ahead of those that wait, after the `shown` ones that have a card now.
+    pub fn push_ahead(&mut self, id: u32, shown: usize) {
+        if !self.ids.contains(&id) {
+            self.ids.insert((self.offset + shown).min(self.ids.len()), id);
+        }
+    }
+
     pub fn remove(&mut self, id: u32) {
         if let Some(index) = self.ids.iter().position(|other| *other == id) {
             self.ids.remove(index);
@@ -85,6 +92,9 @@ mod tests {
         assert_eq!((queue.visible(), queue.above(), queue.below()), (&[1, 2][..], 0, 3));
         queue.remove(1);
         assert_eq!((queue.visible(), queue.below()), (&[2, 3][..], 2));
+        queue.push_ahead(9, 2);
+        assert_eq!(queue.ids(), [2, 3, 9, 4, 5]);
+        queue.remove(9);
         assert!(queue.scroll(9) && !queue.scroll(1));
         assert_eq!((queue.visible(), queue.above(), queue.below()), (&[4, 5][..], 2, 0));
         // What goes away out of sight moves nothing.

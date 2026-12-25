@@ -105,11 +105,13 @@ pub struct Notifications {
     pub limit: usize,
     /// Seconds a preview stays visible.
     pub timeout: u32,
+    /// Play the sounds that applications ask for.
+    pub sounds: bool,
 }
 
 impl Default for Notifications {
     fn default() -> Self {
-        Self { visible: 2, limit: 100, timeout: 7 }
+        Self { visible: 2, limit: 100, timeout: 7, sounds: true }
     }
 }
 
