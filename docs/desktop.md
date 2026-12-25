@@ -204,9 +204,9 @@ Apps that run in the background, such as chat, sync and VPN clients, can show an
 - **Double-click** — Activate the app, which usually opens its window. Some apps offer only a menu.
 - **Middle-click** or **scroll** — Send the app’s secondary action or a scroll step, such as changing the volume.
 
-In the **⌄** menu, highlight an app to open its menu. Selecting an app without a menu activates it.
+Press **Super+Y** to move every icon into the **⌄** menu and open it on the focused monitor. Over a fullscreen window, the top bar appears for as long as the menu is open. The icons return to the bar when you close it. To change the shortcut, set [`tray`](keybindings.md#names).
 
-Press **Super+Y** to list every tray app on the focused monitor, including those with an icon in the bar. Use **↑ ↓** to browse, **→** or **Enter** to open an app’s menu, **←** to go back and **Esc** to close. Pressing the shortcut again also closes the list. It works over fullscreen windows. To change it, set [`tray`](keybindings.md#names).
+The menu lists every app. Use **↑ ↓** to browse, **→** or **Enter** to open an app’s menu beside it and **←** to go back. An app without a menu is activated instead. **Esc**, the shortcut or a click elsewhere closes everything. With the mouse, a line in the menu works like the app’s icon.
 
 After you activate an app or choose an item from its menu, its window comes to the front if the app asks for focus within three seconds. An app that needs attention can switch to a different icon. Text that an app would show beside its icon, such as a network speed, appears in the tooltip. Icons disappear when an app exits or reports that it’s idle.
 
@@ -447,7 +447,7 @@ Some notifications have no preview, or a later one:
 - With Do Not Disturb on, only urgent notifications and errors from the desktop itself appear. It’s the switch in the inbox.
 - Low-priority notifications go straight to the inbox.
 - While a window fills the focused monitor, all but urgent ones wait. The last three appear when it no longer does.
-- A dialog or keyboard guide hides the previews and pauses their timers. An error from the dialog itself still appears.
+- A dialog, the menu of tray icons or a keyboard guide hides the previews and pauses their timers. An error from the dialog itself still appears.
 - An app that keeps updating one notification shows no preview for it while you use that app.
 
 Apps can play a sound with a preview. The names they use come from the freedesktop.org sound theme.

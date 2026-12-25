@@ -23,7 +23,7 @@ use super::{skydive, toggle, tray};
 use crate::{
     app::Msg,
     session::Entry,
-    shell::Shell,
+    shell::{Shell, TrayMenu},
     ui::kit::{arrive, monitor_width, set_class, surface},
 };
 use atowm_i18n::tr;
@@ -63,6 +63,8 @@ pub enum Input {
     Resized,
     /// The guide or the workspaces changed.
     Title,
+    /// The menu of the tray opened or closed.
+    Tray,
 }
 
 pub struct Bar {
@@ -73,6 +75,7 @@ pub struct Bar {
     /// The workspace in the bar while Super is down, and its number.
     title: Option<(Rc<Entry>, Option<usize>)>,
     room: State<Room>,
+    tray: Option<Rc<tray::Area>>,
     monitor: gdk::Monitor,
     _subscriptions: Vec<Subscription>,
 }
@@ -139,12 +142,11 @@ impl SimpleComponent for Bar {
 
         // The icons of applications come first, so that they never move what is always there.
         let mut sections = Vec::new();
-        if options.tray.enable {
+        let tray = options.tray.enable.then(|| {
             let more = action(&shell, &monitor, "tray", Icon::Unfold, &tr!("More Icons"));
-            let (icons, mine) = tray::area(&shell, more, &room);
-            subscriptions.extend(mine);
-            sections.push(icons);
-        }
+            tray::Area::new(&shell, more, &room)
+        });
+        sections.extend(tray.as_ref().map(|tray| tray.root.clone()));
         if skydive::enabled(&shell) {
             let (button, mine) = skydive::button(&shell, &room);
             subscriptions.extend(mine);
@@ -185,6 +187,8 @@ impl SimpleComponent for Bar {
         let (guide, view, guided) =
             (sender.input_sender().clone(), sender.input_sender().clone(), shell.guide.clone());
         subscriptions.push(shell.guide.subscribe(move |_| guide.emit(Input::Title)));
+        let menu = sender.input_sender().clone();
+        subscriptions.push(shell.tray_menu.subscribe(move |_| menu.emit(Input::Tray)));
         subscriptions.push(shell.view.subscribe(move |_| {
             if guided.with(Option::is_some) {
                 view.emit(Input::Title);
@@ -197,6 +201,7 @@ impl SimpleComponent for Bar {
             status,
             title: None,
             room,
+            tray,
             monitor,
             _subscriptions: subscriptions,
         };
@@ -209,6 +214,7 @@ impl SimpleComponent for Bar {
         match input {
             Input::Resized => self.fit(),
             Input::Title => self.turn(),
+            Input::Tray => self.open_tray(),
         }
     }
 }
@@ -224,9 +230,6 @@ impl Bar {
         if title == self.title {
             return;
         }
-        // The guide also shows over a window that fills the screen.
-        let raised = title.is_some() && self.shell.fullscreen(Some(&self.monitor));
-        self.window.set_layer(if raised { Layer::Overlay } else { Layer::Top });
         let page = match &title {
             Some((entry, number)) => {
                 title::page(&self.shell, entry, *number, Room::new(self.width(true))).upcast()
@@ -241,6 +244,32 @@ impl Bar {
         self.pages.set_transition_duration(if browsing { 0 } else { TURN });
         self.pages.set_visible_child(&page);
         self.title = title;
+        self.raise();
+    }
+
+    /// The guide and the menu of the tray also show over a window that fills the screen.
+    fn raise(&self) {
+        let wanted = self.title.is_some() || self.menu().is_some();
+        let raised = wanted && self.shell.fullscreen(Some(&self.monitor));
+        self.window.set_layer(if raised { Layer::Overlay } else { Layer::Top });
+        // The sidebar stays below the window unless the guide shows it, but still has its room.
+        let gap = raised && self.title.is_none();
+        self.window.set_margin(
+            Edge::Left,
+            if gap { self.width(false) - monitor_width(Some(&self.monitor)) } else { 0 },
+        );
+    }
+
+    /// The tray's menu, if it is open in this bar.
+    fn menu(&self) -> Option<TrayMenu> {
+        self.shell.tray_menu.get().filter(|menu| menu.monitor == self.monitor)
+    }
+
+    fn open_tray(&self) {
+        self.raise();
+        if let Some(tray) = &self.tray {
+            tray.show(self.menu());
+        }
     }
 
     /// The workspace that the user browsed to, or the one on this monitor.

@@ -31,6 +31,14 @@ use atowm_theme::{Icon, Theme};
 use gtk::{gdk, prelude::*};
 use std::{cell::Cell, ops::Deref, rc::Rc};
 
+/// Where the menu of the tray is open.
+#[derive(Clone, PartialEq)]
+pub struct TrayMenu {
+    pub monitor: gdk::Monitor,
+    /// It stands for every icon, so the bar shows none.
+    pub folded: bool,
+}
+
 /// Where the sidebar is.
 #[derive(Clone, Default, PartialEq)]
 pub struct Place {
@@ -54,6 +62,7 @@ pub struct Shared {
     pub sidebar: State<Place>,
     /// The workspaces that have a number, while Super is down.
     pub guide: State<Option<Browse>>,
+    pub tray_menu: State<Option<TrayMenu>>,
     pub clocks: Clocks,
     pub apps: Apps,
     pub notifications: Notifications,
@@ -107,6 +116,7 @@ impl Shell {
             remembered: State::default(),
             sidebar: State::default(),
             guide: State::default(),
+            tray_menu: State::default(),
             clocks: Clocks::default(),
             apps: Apps::follow(),
             notifications: Notifications::new(settings.notifications.limit),

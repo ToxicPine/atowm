@@ -130,6 +130,10 @@ button.bar-item { min-width: 16px; }
 .workspace-title .remote:not(.unreachable) { opacity: var(--dim-opacity); }
 .tray-item .emblem { margin: 0 -2px -2px 0; }
 .tray-item.attention { color: var(--warning-color); }
+.tray-menu > contents > box { padding: 6px; }
+.tray-menu modelbutton:focus, .tray-menu modelbutton:checked { background-color: color-mix(in srgb, currentColor 10%, transparent); outline: none; }
+.tray-line { border-spacing: 12px; min-width: 160px; font-weight: normal; }
+.tray-line > image { opacity: 30%; }
 .bar .skydive label { font-weight: bold; }
 .bar .skydive.idle { opacity: var(--dim-opacity); }
 .bar .skydive.pending { color: var(--accent-color); }
@@ -248,4 +252,3 @@ row .target { border-spacing: 6px; }
 /* It reaches into the padding, so the first line is no higher than its text. */
 .notice .close { min-width: 24px; min-height: 24px; margin: -5px -6px -5px 0; padding: 0; }
 .notice .close:hover { background-color: color-mix(in srgb, currentColor 12%, transparent); }
-

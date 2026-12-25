@@ -6,7 +6,7 @@ use crate::{
     control::{Control, Reply},
     environment::Environment,
     session::{Channel, Session, Start},
-    shell::Shell,
+    shell::{Shell, TrayMenu},
     ui::{
         desktop::{
             backdrop::Backdrops,
@@ -131,6 +131,8 @@ pub enum Msg {
     Browse(String),
     Dismiss,
     PromptClosed(u32),
+    /// The menu of the tray opened or closed.
+    TrayMenu,
     Monitors,
 }
 
@@ -320,12 +322,13 @@ impl SimpleComponent for App {
             Msg::Notice(id, action) => self.open_notice(id, action),
             Msg::OpenApp(app) => self.session.open_app(&app),
             Msg::Browse(address) => self.browse(&address),
-            Msg::Dismiss => self.prompts.dismiss(),
+            Msg::Dismiss => self.dismiss(),
             Msg::PromptClosed(serial) => {
                 if self.prompts.closed(serial) {
-                    self.previews.cover(false);
+                    self.cover();
                 }
             }
+            Msg::TrayMenu => self.cover(),
             Msg::Monitors => self.sync_monitors(),
         }
     }
@@ -348,6 +351,8 @@ fn subscriptions(shell: &Shell) -> Vec<Subscription> {
             brightness.emit(Msg::Problem(tr!("Cannot change the brightness"), reason.to_owned()));
         }),
     ];
+    let covered = sender(shell);
+    subscriptions.push(shell.tray_menu.subscribe(move |_| covered.emit(Msg::TrayMenu)));
     if skydive::enabled(shell) {
         let sender = sender(shell);
         subscriptions.push(shell.waterfall.status.subscribe(move |_| sender.emit(Msg::PromptKey)));
@@ -429,6 +434,9 @@ impl App {
 
     fn sync_monitors(&mut self) {
         let present = self.present();
+        if self.shell.tray_menu.with(|menu| menu.as_ref().is_some_and(|it| !present.contains(&it.monitor))) {
+            self.shell.tray_menu.set(None);
+        }
         self.backdrops.sync(&present);
         self.bars.retain(|monitor, bar| {
             let keep = present.contains(monitor);
@@ -530,6 +538,7 @@ impl App {
 
     fn show(&mut self, name: &str, monitor: Option<gdk::Monitor>, dialog: adw::Dialog) {
         self.guide.end();
+        self.shell.tray_menu.set(None);
         self.previews.cover(true);
         let monitor = monitor.or_else(|| self.shell.focused_monitor());
         self.prompts.show(name, monitor.as_ref(), dialog);
@@ -540,6 +549,14 @@ impl App {
         if self.prompts.dismiss_if(action) {
             return;
         }
+        // Super comes up again after it helped to open the menu.
+        if !matches!(action, "super-hold" | "super-release") {
+            let open = self.shell.tray_menu.get().is_some();
+            self.shell.tray_menu.set(None);
+            if open && action == "tray" {
+                return;
+            }
+        }
         // A confirmation needs an answer before anything else happens.
         let question = matches!(self.prompts.current(), Some("close-workspace" | "question"));
         if question && action != "hide-notifications" {
@@ -547,7 +564,7 @@ impl App {
         }
         match action {
             "super-hold" | "workspaces" => {
-                if self.prompts.current().is_none() {
+                if !self.busy() {
                     self.guide.start();
                 }
                 return;
@@ -608,6 +625,7 @@ impl App {
             "next-tab" => self.session.step_tab(true),
             "vertical" => self.session.open_terminal(Some(Side::Below)),
             "sidebar" => self.toggle_sidebar(),
+            "tray" => self.open_tray(monitor),
             "hide-notifications" => self.previews.hide(),
             "microphone" => self.toggle_microphone(),
             "camera" => self.toggle_camera(),
@@ -658,7 +676,22 @@ impl App {
             Some(Goal::Window(id)) => self.session.focus_window(id),
             None => {}
         }
-        self.previews.cover(self.prompts.current().is_some());
+        self.cover();
+    }
+
+    /// Close whatever has the keyboard.
+    fn dismiss(&self) {
+        self.prompts.dismiss();
+        self.shell.tray_menu.set(None);
+    }
+
+    fn busy(&self) -> bool {
+        self.prompts.current().is_some() || self.shell.tray_menu.with(Option::is_some)
+    }
+
+    /// Previews make way for what has the keyboard.
+    fn cover(&self) {
+        self.previews.cover(self.busy());
     }
 
     fn ask_for_windows(&mut self, kind: Kind) {
@@ -698,7 +731,6 @@ impl App {
             "session" => Some(session_menu::dialog(shell)),
             "clipboard" => self.clipboard(),
             "take-action" => self.take_action(),
-            "tray" => tray::dialog(shell),
             "help" => Some(help::dialog(shell)),
             _ => return None,
         })
@@ -751,6 +783,17 @@ impl App {
             Ok(()) => self.session.publish(),
             Err(error) => self.shell.report(problem, &error),
         }
+    }
+
+    /// A key folds every icon into the menu. The button leaves the bar as it is, and so stays
+    /// under the pointer.
+    fn open_tray(&self, button: Option<gdk::Monitor>) {
+        if let Some(reason) = tray::nothing(&self.shell) {
+            return self.shell.send(Msg::Problem(tr!("No tray icons"), reason));
+        }
+        let folded = button.is_none();
+        let monitor = button.or_else(|| self.shell.focused_monitor());
+        self.shell.tray_menu.set(monitor.map(|monitor| TrayMenu { monitor, folded }));
     }
 
     fn toggle_sidebar(&mut self) {

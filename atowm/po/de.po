@@ -262,6 +262,10 @@ msgid "Check again"
 msgstr "Erneut prüfen"
 
 #: crates/shell/src/app.rs
+msgid "No tray icons"
+msgstr "Keine Tray-Symbole"
+
+#: crates/shell/src/app.rs
 msgid "Cannot save the setting"
 msgstr "Einstellung kann nicht gespeichert werden"
 
@@ -509,7 +513,7 @@ msgid "The microphone is on"
 msgstr "Das Mikrofon ist eingeschaltet"
 
 #: crates/shell/src/ui/desktop/bar/indicators.rs
-#: crates/shell/src/ui/desktop/tray.rs crates/shell/src/ui/dialogs/controls.rs
+#: crates/shell/src/ui/dialogs/controls.rs
 #: crates/shell/src/ui/dialogs/create/mod.rs
 msgid "Checking…"
 msgstr "Wird geprüft …"
@@ -788,18 +792,6 @@ msgid "Cannot open the menu of {name}"
 msgstr "Menü von {name} kann nicht geöffnet werden"
 
 #: crates/shell/src/ui/desktop/tray.rs
-msgid "Another program shows the icons of applications"
-msgstr "Ein anderes Programm zeigt die Symbole von Anwendungen an"
-
-#: crates/shell/src/ui/desktop/tray.rs
-msgid "No running application has an icon"
-msgstr "Keine laufende Anwendung hat ein Symbol"
-
-#: crates/shell/src/ui/desktop/tray.rs
-msgid "This menu is empty"
-msgstr "Dieses Menü ist leer"
-
-#: crates/shell/src/ui/desktop/tray.rs
 msgid "Turn them on with programs.atowm.topBar.tray.enable."
 msgstr "Aktivieren Sie sie mit programs.atowm.topBar.tray.enable."
 
@@ -815,19 +807,6 @@ msgstr ""
 #: crates/shell/src/ui/desktop/tray.rs
 msgid "Another program shows them."
 msgstr "Ein anderes Programm zeigt sie an."
-
-#: crates/shell/src/ui/desktop/tray.rs
-msgid "No tray icons"
-msgstr "Keine Tray-Symbole"
-
-#: crates/shell/src/ui/desktop/tray.rs
-msgid "Tray Icons"
-msgstr "Symbole von Anwendungen"
-
-#: crates/shell/src/ui/desktop/tray.rs
-#: crates/shell/src/ui/dialogs/create/checkout.rs
-msgid "Back"
-msgstr "Zurück"
 
 #: crates/shell/src/ui/dialogs/clipboard.rs
 #: crates/shell/src/ui/dialogs/inbox.rs
@@ -1101,6 +1080,10 @@ msgstr "Auf dem Server nach neuen Branches suchen"
 #: crates/shell/src/ui/dialogs/create/checkout.rs
 msgid "Create"
 msgstr "Erstellen"
+
+#: crates/shell/src/ui/dialogs/create/checkout.rs
+msgid "Back"
+msgstr "Zurück"
 
 #: crates/shell/src/ui/dialogs/create/checkout.rs
 msgid "Name"
